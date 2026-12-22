@@ -200,8 +200,13 @@ prefix and suffix of the two revisions, `linediff.Ends`), so `app` code works wi
   (`edWire.fallback`: Go to Line, completion, definition, hover, soft wrap, Revert Change). While a caret is active in an editable diff,
   unmodified keys return early before `Style.Keys` so `J`/`K` type normally (`Esc` drops the caret).
 - **Find, replace and occurrences (`find.go`, `occur.go`)**: `Style.FindBar` (`ui/gedfind.go`) sits at the top right;
-  matching uses ASCII case-folding up to `findMax` (20,000) matches in aligned order (new side + changed old lines),
-  expanding folds on `Step`. `ReplaceAll` replaces every match inside the `Find in Selection` scope (when active) up to
+  `Search` finds up to `findMax` (20,000) matches in aligned order (new side + changed old lines), expanding folds on `Step`.
+  A plain ASCII text with all three options off is matched here, ignoring case; anything else goes to `Style.Finder`, for
+  which `ui` passes `search.Compile`, so match case, whole word and regular expressions mean what they mean on the Search
+  page (`search/line.go` matches one line at a time, so a match never spans lines). A pass that takes longer than
+  `findBudget` (1 s) gives up with `ErrFindSlow` and isn't tried again until the query changes. `scroll` keeps the current
+  match clear of the bar and of the sticky lines; at the top of a file, where it can't scroll, the bar goes below it
+  (`barY`). `ReplaceAll` replaces every match inside the `Find in Selection` scope (when active) up to
   `lineMax` bytes per line as one edit, ignoring `findMax`. Closing the bar drops its query and matches so subsequent
   edits don't re-search. `occurs` highlights identical single-line selections or rested identifiers (`OccurRest` 250 ms)
   across visible lines only.

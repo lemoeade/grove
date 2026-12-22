@@ -490,7 +490,7 @@ func (v *termView) exitedBar(p *app.TermPane) {
 
 // find 是一格终端右上角的查找条：敲字就找（屏幕和回看），↩ 往旧的输出找下一个，⇧↩ 上一个，Esc 关掉。
 func (v *termView) find(p *app.TermPane) {
-	row := floatLook(wui.Row().Style(s.Position(s.Absolute), s.Top(6), s.Right(12), s.Height(headerHeight), s.Padding(0, 4, 0, 12)), floatPanel)
+	row := floatLook(wui.Row().Style(s.Position(s.Absolute), s.Top(6), s.Right(12), s.Padding(4)), floatPanel)
 	on := func(fn func(*terminal.Terminal)) func() {
 		return func() {
 			if p.Term != nil {

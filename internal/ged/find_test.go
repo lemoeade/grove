@@ -1,7 +1,9 @@
 package ged
 
 import (
+	"errors"
 	"math/rand/v2"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +11,8 @@ import (
 	"github.com/lemoeade/grove/internal/linediff"
 	"github.com/lemoeade/grove/internal/testutil"
 
+	"github.com/egoist/mygo/style"
+	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -207,6 +211,186 @@ func TestReplaceLeavesOneCaret(t *testing.T) {
 		}
 		if len(d.extra) != 0 {
 			t.Errorf("全部替换 %v：还留着光标 %q", all, cursorsText(d))
+		}
+	}
+}
+
+// reFinder 是测试用的 Finder：标准库的正则；slow 时每一行都说太慢。
+type reFinder struct {
+	re   *regexp.Regexp
+	slow bool
+}
+
+func (f reFinder) FindLine(line string, emit func(start, end int)) error {
+	if f.slow {
+		return errors.New("slow")
+	}
+	for _, loc := range f.re.FindAllStringIndex(line, -1) {
+		emit(loc[0], loc[1])
+	}
+	return nil
+}
+
+func (f reFinder) ExpandLine(line string, start int, with string) string {
+	loc := f.re.FindStringSubmatchIndex(line[start:])
+	return string(f.re.ExpandString(nil, with, line[start:], loc))
+}
+
+// TestFindOptions：三个开关都没开、要找的是 ASCII 时 ged 自己找，别的交给 Style.Finder；换开关就重找，写错了说得出为什么。
+func TestFindOptions(t *testing.T) {
+	d := replaceState(t, "foo Foo\nfoobar 1\nbar 22|")
+	var asked []string
+	d.style.Finder = func(text string, by FindOptions) (Finder, error) {
+		asked = append(asked, text)
+		if !by.Regexp {
+			text = regexp.QuoteMeta(text)
+		}
+		if by.Word {
+			text = `\b` + text + `\b`
+		}
+		if !by.Case {
+			text = "(?i)" + text
+		}
+		re, err := regexp.Compile(text)
+		if err != nil {
+			return nil, err
+		}
+		return reFinder{re: re}, nil
+	}
+	count := func(q string, by FindOptions) int {
+		t.Helper()
+		d.Find.Text, d.Find.FindOptions = q, by
+		d.search.Set(q)
+		_, n, _ := d.search.Status()
+		return n
+	}
+	if n := count("foo", FindOptions{}); n != 3 || asked != nil {
+		t.Errorf("平时找到 %d 处，问了 %q", n, asked)
+	}
+	if n := count("foo", FindOptions{Case: true}); n != 2 {
+		t.Errorf("区分大小写找到 %d 处", n)
+	}
+	if n := count("foo", FindOptions{Word: true}); n != 2 {
+		t.Errorf("全字找到 %d 处", n)
+	}
+	if n := count("行", FindOptions{}); n != 0 || asked[len(asked)-1] != "行" {
+		t.Errorf("不是 ASCII 的没交给 Finder：%d 处，问了 %q", n, asked)
+	}
+
+	// 写错了的正则：一处都没有，说得出原因；改对了就好
+	if n := count("(", FindOptions{Regexp: true}); n != 0 || d.search.Err() == nil || errors.Is(d.search.Err(), ErrFindSlow) {
+		t.Errorf("写错了的正则：%d 处，%v", n, d.search.Err())
+	}
+	if n := count(`(\d)(\d*)`, FindOptions{Regexp: true}); n != 2 || d.search.Err() != nil {
+		t.Fatalf("正则找到 %d 处，%v", n, d.search.Err())
+	}
+
+	// 替换展开 $1，改过的行按同一个条件重找
+	d.Find.With = "<$2$1>"
+	if n := d.search.ReplaceAll(); n != 2 {
+		t.Fatalf("换了 %d 处", n)
+	}
+	if got := strings.Join(d.lines[1], "\n"); got != "foo Foo\nfoobar <1>\nbar <22>" {
+		t.Errorf("全部替换：%q", got)
+	}
+	d.Find.With = "$1"
+	d.search.cur = 0
+	d.search.ReplaceOne()
+	if n := len(d.search.at[1]); n != 2 || d.lines[1][1] != "foobar <1>" { // 旧的一边还有两处，不算
+		t.Errorf("替换一处以后新的一边 %d 处，%q", n, d.lines[1][1])
+	}
+
+	// 选着字打开查找条：开着正则时要找的是这几个字
+	d.sel = selection{side: 1, a: pos{1, 7}, b: pos{1, 8}}
+	d.lines[1][1] = "foobar .1>"
+	d.search.Open()
+	if d.Find.Text != `\.` {
+		t.Errorf("选中的点成了 %q", d.Find.Text)
+	}
+	d.search.Close()
+	if d.search.Err() != nil || d.search.finder != nil {
+		t.Error("关了还留着查找条件")
+	}
+}
+
+// TestFindSlow：正则太慢没找完时一处都不给、也不换；内容再变不重试（每敲一个字都卡），改了条件才再找。
+func TestFindSlow(t *testing.T) {
+	d := replaceState(t, "aa\naa|")
+	slow, tries := true, 0
+	d.style.Finder = func(string, FindOptions) (Finder, error) {
+		tries++
+		return reFinder{regexp.MustCompile("a"), slow}, nil
+	}
+	d.Find.Regexp = true
+	d.search.Set("a")
+	if _, n, _ := d.search.Status(); n != 0 || !errors.Is(d.search.Err(), ErrFindSlow) {
+		t.Fatalf("太慢时 %d 处，%v", n, d.search.Err())
+	}
+	if n := d.search.ReplaceAll(); n != 0 || d.lines[1][0] != "aa" {
+		t.Fatalf("没找完还换了 %d 处", n)
+	}
+	d.search.finder = reFinder{re: regexp.MustCompile("a")}
+	d.search.again()
+	if _, n, _ := d.search.Status(); n != 0 {
+		t.Error("内容变了又找了一遍")
+	}
+	slow = false
+	d.search.Set("aa?")
+	if _, n, _ := d.search.Status(); n != 4 || d.search.Err() != nil {
+		t.Errorf("改了条件以后 %d 处，%v", n, d.search.Err())
+	}
+
+	// 每一行都不慢，加起来太久
+	defer func(b time.Duration) { findBudget = b }(findBudget)
+	findBudget = -1
+	d.search.Set("a+")
+	if !errors.Is(d.search.Err(), ErrFindSlow) {
+		t.Errorf("过了 findBudget 还在找：%v", d.search.Err())
+	}
+}
+
+// TestFindClearOfBar：跳到的那一处不会压在查找条或者吸着的行底下：能滚的滚开，已经在最顶上的让查找条挪到它下面。
+func TestFindClearOfBar(t *testing.T) {
+	const w, h, barW, barH = 700, 400, 320, 64
+	pad := strings.Repeat("x", 70) // 不折时整行摆得下，最后的 hit 在查找条的位置
+	lines := make([]string, 200)
+	for i := range lines {
+		lines[i] = pad
+		if i%5 == 1 {
+			lines[i] = pad + " hit"
+		}
+	}
+	for _, wrap := range []bool{false, true} {
+		d := plainEd(t, lines)
+		s := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}, Wrap: wrap,
+			FindBar: func(bar wui.Element) { bar.Style(style.Width(barW), style.Height(barH)) }}
+		tt := mounted(d, func() Style { return s }, w, h)
+		tt.Frame()
+		d.search.Open()
+		d.search.Set("hit")
+		d.Refresh()
+		moved := false
+		for range 45 {
+			for range 3 {
+				tt.Frame()
+			}
+			g := d.geomNow(&s)
+			m := d.search.matches[d.search.cur]
+			y := float32(d.wrap.top(m.line)+d.cache.line(1, m.line, &s).caretRow(m.start))*g.lh - d.ScrollY
+			x0, x1 := d.search.curX(g, &s)
+			box := d.search.box
+			if y < 0 || y+g.lh > h {
+				t.Fatalf("折行 %v：第 %d 行不在视图里（%v）", wrap, m.line, y)
+			}
+			if x1 > box.X && x0 < box.X+box.W && y < box.Y+box.H && y+g.lh > box.Y {
+				t.Fatalf("折行 %v：第 %d 行（y %v，x %v–%v）压在查找条 %+v 底下", wrap, m.line, y, x0, x1, box)
+			}
+			moved = moved || box.Y != findTop
+			d.search.Step(-1)
+			d.Refresh()
+		}
+		if !moved {
+			t.Errorf("折行 %v：最顶上的那处没让查找条挪开", wrap)
 		}
 	}
 }

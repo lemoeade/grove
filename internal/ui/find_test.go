@@ -64,7 +64,7 @@ func TestFindReplace(t *testing.T) {
 	mustClick(t, tt, "替换为")
 	tt.Type("（替换了）")
 	tt.Frame()
-	mustClick(t, tt, "全部替换（⌥⌘↩）")
+	mustClick(t, tt, "全部替换")
 	tt.Frame()
 	if s := uitest.Text(d); !strings.Contains(s, "第 20 行（替换了）\n") || !d.Modified() {
 		t.Fatalf("全部替换没改到：modified=%v", d.Modified())
@@ -75,6 +75,46 @@ func TestFindReplace(t *testing.T) {
 	if d.Modified() {
 		t.Fatal("撤销后应回到没改的样子")
 	}
+
+	// 框里的三个开关和搜索页一样：点了键盘还在框里，接着打字；正则写错了说一声，替换能用 $1
+	tt.Key(wui.Cmd|wui.Alt, wui.KeyF)
+	tt.Frame()
+	mustClick(t, tt, "在文件里查找")
+	mustClick(t, tt, "正则表达式")
+	tt.Frame()
+	if !tt.Focused("在文件里查找") || !edViewOf(d).ed.Find.Regexp {
+		t.Fatal("点了“正则表达式”，键盘离开了查找框或者没开")
+	}
+	tt.Key(wui.Cmd, wui.KeyA)
+	tt.Type("第 (3")
+	tt.Frame()
+	tt.Frame()
+	mustText(t, tt, "正则有误")
+	tt.Type(`\d) 行`)
+	tt.Frame()
+	tt.Frame()
+	mustText(t, tt, "1 / 10")
+	mustClick(t, tt, "替换为")
+	tt.Key(wui.Cmd, wui.KeyA)
+	tt.Type("$1 号")
+	tt.Frame()
+	mustClick(t, tt, "替换")
+	tt.Frame()
+	if s := uitest.Text(d); !strings.Contains(s, "\n30 号\n第 31 行") {
+		t.Fatalf("替换没展开 $1：%q", s)
+	}
+	d.Run(text.Undo)
+	mustClick(t, tt, "正则表达式")
+	mustClick(t, tt, "全字匹配")
+	mustClick(t, tt, "在文件里查找")
+	tt.Key(wui.Cmd, wui.KeyA)
+	tt.Type("3")
+	tt.Frame()
+	tt.Frame()
+	mustText(t, tt, "1 / 1")
+	mustClick(t, tt, "全字匹配")
+	tt.Key(0, wui.KeyEscape)
+	tt.Frame()
 
 	// ⌥⌘F 在 Diff 标签里是全文 diff（同一个键按当前标签分派）
 	a.Ed().OpenDiff(r, uitest.Status(r).Changes[0], false)

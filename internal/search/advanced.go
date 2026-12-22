@@ -78,15 +78,15 @@ func (m *Matcher) compileAdvanced(q Query) error {
 	return nil
 }
 
-// eachAdv 把 adv 在 data 里的每一处按顺序交给 emit，emit 返回假就停；超时报错。
-func (m *Matcher) eachAdv(data []byte, emit func(s, e int) bool) error {
-	hit, err := m.adv.FindStringMatch(bytesString(data))
+// eachAdv 把 re（adv 或 quick）在 data 里的每一处按顺序交给 emit，emit 返回假就停；超时报错。
+func eachAdv(re *regexp2.Regexp, data []byte, emit func(s, e int) bool) error {
+	hit, err := re.FindStringMatch(bytesString(data))
 	for hit != nil && err == nil {
 		at, n := hit.ByteRange()
 		if !emit(at, at+n) {
 			return nil
 		}
-		hit, err = m.adv.FindNextMatch(hit)
+		hit, err = re.FindNextMatch(hit)
 	}
 	return err
 }

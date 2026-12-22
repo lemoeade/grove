@@ -97,6 +97,7 @@ func gedStyleBase(t *wui.Theme, ct *ged.Theme, font wui.Font) ged.Style {
 		Filler:       ct.Text.Alpha(0.2),
 		FoldBack:     sideBg(t),
 		PlainNumbers: true,
+		Finder:       compileFind,
 		Brackets:     bracketColors(t),
 		MatchEdge:    accentTint(t).Alpha(pick[float32](t, 0xa0, 0xc0) / 255),
 		FoldHover:    gray(t, grayOn),

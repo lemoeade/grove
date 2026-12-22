@@ -244,8 +244,7 @@ func TestFindInSelection(t *testing.T) {
 	if d.search.scope == nil {
 		t.Fatal("没开在选中的字里查找")
 	}
-	d.search.q = "ab"
-	d.search.run()
+	d.search.Set("ab")
 	if n := len(d.search.matches); n != 2 {
 		t.Fatalf("找到 %d 处，应为 2", n)
 	}

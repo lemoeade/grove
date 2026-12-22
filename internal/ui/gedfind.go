@@ -1,12 +1,15 @@
 package ui
 
 import (
+	"errors"
+
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/search"
 )
 
 // 编辑器、Diff、终端右上角的查找条。
@@ -19,20 +22,42 @@ type findBarSpec struct {
 	prev, next, end func()
 	status          func() findStatus
 	upTip, downTip  string
+	toggles         func() // 输入框里右边的开关（matchToggles）；nil 没有
 }
 
 // findStatus 是找到第几处（从 1 起）、一共几处；more 是多到没记全，searching 是还在找。
+// bad 是没找成（正则写错了、太慢）：写在计数那里的几个字，why 是停在上面看到的原因。
 type findStatus struct {
 	cur, total      int
 	more, searching bool
+	bad, why        string
 }
 
-// findBarRow 在 row 里画查找条的控件：放大镜、输入框、计数、上下按钮和关闭按钮。返回输入框（给焦点、全选用）。
+// findBoxW 是查找框、替换框的宽：两个一样宽，上下对齐。窄得摆不下时缩到 findBoxMin。
+const (
+	findBoxW   = 250
+	findBoxMin = 120
+)
+
+// findBox 是查找条里的输入框（查找、替换）：和侧栏的搜索框一样有底有边，tools（nil 没有）画在框里右边。
+func findBox(text *wui.Signal[string], label, placeholder string, tools func()) *wui.TextInputElement {
+	if tools == nil {
+		tools = func() {}
+	}
+	var in *wui.TextInputElement
+	boxedField(func() {
+		in = textField(text).Placeholder(placeholder)
+		in.Label(label).Style(inBox(), style.Height(boxedLineH), style.FontSize(noteFont), style.Grow(1), style.MinWidth(0))
+	}, tools).Style(style.Width(findBoxW), style.MinWidth(findBoxMin), style.Shrink(1))
+	return in
+}
+
+// findBarRow 在 row 里画查找条的控件：输入框、计数、上下按钮和关闭按钮。返回输入框（给焦点、全选用）。
 func findBarRow(row wui.Element, o findBarSpec) *wui.TextInputElement {
 	var in *wui.TextInputElement
 	row.Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-		wui.Icon(iconSearch).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
-		in = wui.TextInputBase(o.text).Placeholder(i18n.T("查找")).OnSubmit(o.next).OnTextKey(func(k wui.TextKey) bool {
+		in = findBox(o.text, o.label, i18n.T("查找"), o.toggles)
+		in.OnSubmit(o.next).OnTextKey(func(k wui.TextKey) bool {
 			switch {
 			case k.Key == wui.KeyEscape && k.Mods == 0:
 				o.end()
@@ -45,7 +70,6 @@ func findBarRow(row wui.Element, o findBarSpec) *wui.TextInputElement {
 			}
 			return true
 		})
-		in.Label(o.label).Style(style.FontSize(bodyFont), style.Width(170), style.PlaceholderColor(faintInk(theme())))
 		findCount(read(o.status), o.text)
 		onUp, onDown := o.prev, o.next
 		if o.reverse {
@@ -58,11 +82,13 @@ func findBarRow(row wui.Element, o findBarSpec) *wui.TextInputElement {
 	return in
 }
 
-// findCount 是输入框后面的“3 / 12”或“没有结果”；没输字时空着。
+// findCount 是输入框后面的“3 / 12”“没有结果”，或者没找成（findStatus.bad）；没输字时空着。
 func findCount(status *wui.Memo[findStatus], text *wui.Signal[string]) {
 	none := func() bool { st := status.Get(); return text.Get() != "" && st.total == 0 && !st.searching }
 	wui.Text(func() string {
 		switch st := status.Get(); {
+		case none() && st.bad != "":
+			return st.bad
 		case none():
 			return i18n.T("没有结果")
 		case text.Get() == "" || st.total == 0:
@@ -77,18 +103,40 @@ func findCount(status *wui.Memo[findStatus], text *wui.Signal[string]) {
 			return style.TextColor(style.Palette.Danger)
 		}
 		return style.TextColor(style.Palette.TextMuted)
-	}))
+	})).Tooltip(func() string { return status.Get().why })
 }
 
-// gedFindBar 是 ged 的 Diff、文件编辑器右上角的查找条（label 是输入框的无障碍名字）：敲字就找（不分大小写），↩ / ⌘G 下一处，
-// ⇧↩ 上一处，Esc 关掉、键盘回到 Diff。能改的左边多一个箭头，展开替换（VS Code 的查找条那样）。
+// compileFind 是编辑器查找条的 ged.Style.Finder：和搜索页同一套规则（search.Compile）。
+func compileFind(text string, by ged.FindOptions) (ged.Finder, error) {
+	m, err := search.Compile(search.Query{Text: text, CaseSensitive: by.Case, WholeWord: by.Word, Regexp: by.Regexp})
+	if err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// gedFindStatus 是 find 现在找到第几处、几处，或者为什么没找成。
+func gedFindStatus(find *ged.Search) findStatus {
+	cur, n, more := find.Status()
+	st := findStatus{cur: cur, total: n, more: more}
+	switch err := find.Err(); {
+	case errors.Is(err, ged.ErrFindSlow):
+		st.bad, st.why = i18n.T("太慢了"), i18n.T("这个正则在这个文件上太慢，没找完")
+	case err != nil:
+		st.bad, st.why = i18n.T("正则有误"), err.Error()
+	}
+	return st
+}
+
+// gedFindBar 是 ged 的 Diff、文件编辑器右上角的查找条（label 是输入框的无障碍名字）：敲字就找，框里三个开关和搜索页的一样，
+// ↩ / ⌘G 下一处，⇧↩ 上一处，Esc 关掉、键盘回到 Diff。能改的左边多一个箭头，展开替换（VS Code 的查找条那样）。
 func gedFindBar(bar wui.Element, g *ged.Diff, label string) {
 	f, find := &g.Find, g.Search()
 	do := func(fn func()) func() { // 查找的每一步都改了 ged：让它重来一遍
 		return func() { fn(); g.Refresh() }
 	}
 	replacing := func() bool { return f.Replace && g.CanEdit() }
-	floatLook(bar.Style(style.Padding(2, 4), style.Gap(2), style.Align(style.Start)), floatPanel).Children(func() {
+	floatLook(bar.Style(style.Padding(4), style.Gap(4), style.Align(style.Start)), floatPanel).Children(func() {
 		when(g.CanEdit, func() {
 			remake(replacing, func(on bool) {
 				ic, tip := iconChevronRight, i18n.T("展开替换")
@@ -98,18 +146,18 @@ func gedFindBar(bar wui.Element, g *ged.Diff, label string) {
 				iconButton(ic, app.Tip(tip, "edit.replace"), func() { f.Replace = !f.Replace; f.FocusWith = f.Replace })
 			})
 		})
-		wui.Column().Style(style.Gap(2)).Children(func() {
+		wui.Column().Style(style.Gap(4), style.MinWidth(0), style.Shrink(1)).Children(func() {
 			text := bound(func() *string { return &f.Text }, nil)
-			in := findBarRow(wui.Row().Style(style.Height(stripHeight), style.Padding(0, 0, 0, 6)), findBarSpec{
+			in := findBarRow(wui.Row(), findBarSpec{
 				text: text, label: label,
 				prev: do(func() { find.Step(-1) }), next: do(func() { find.Step(1) }), end: do(find.Close),
-				status: func() findStatus {
-					cur, n, more := find.Status()
-					return findStatus{cur: cur, total: n, more: more}
+				status: func() findStatus { return gedFindStatus(find) },
+				toggles: func() {
+					matchToggles(func() *bool { return &f.Case }, func() *bool { return &f.Word }, func() *bool { return &f.Regexp }, nil)
 				},
 				upTip: i18n.T("查找上一个（⇧↩）"), downTip: app.Tip(i18n.T("查找下一个"), "edit.findNext"),
 			})
-			onBeat(func() { // 打了字，或者 ⌘F 又来了一次（选中的字换成要找的）
+			onBeat(func() { // 打了字、按了开关，或者 ⌘F 又来了一次（选中的字换成要找的）
 				if find.Set(f.Text) {
 					g.Refresh()
 					hook().changed() // 计数跟上
@@ -136,9 +184,9 @@ func takeFind(in *wui.TextInputElement, want *bool, text *string) {
 func replaceRow(g *ged.Diff, do func(func()) func()) {
 	f, find := &g.Find, g.Search()
 	one, all := do(func() { find.ReplaceOne() }), do(func() { find.ReplaceAll() })
-	wui.Row().Style(style.Height(stripHeight), style.Gap(4), style.Align(style.Center), style.Padding(0, 0, 0, 6)).Children(func() {
-		wui.Icon(iconReplace).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
-		in := wui.TextInputBase(bound(func() *string { return &f.With }, nil)).Placeholder(i18n.T("替换")).OnSubmit(one).OnTextKey(func(k wui.TextKey) bool {
+	wui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+		in := findBox(bound(func() *string { return &f.With }, nil), i18n.T("替换为"), i18n.T("替换"), nil)
+		in.OnSubmit(one).OnTextKey(func(k wui.TextKey) bool {
 			switch {
 			case k.Key == wui.KeyEscape && k.Mods == 0:
 				do(find.Close)()
@@ -149,9 +197,8 @@ func replaceRow(g *ged.Diff, do func(func()) func()) {
 			}
 			return true
 		})
-		in.Label(i18n.T("替换为")).Style(style.FontSize(bodyFont), style.Width(170), style.PlaceholderColor(faintInk(theme())))
 		takeFind(in, &f.FocusWith, &f.With)
-		iconButton(iconReplace, i18n.T("替换（↩）"), one)
-		iconButton(iconCheck, i18n.T("全部替换（⌥⌘↩）"), all)
+		linkButton(i18n.T("替换"), i18n.T("替换（↩）")).OnClick(one)
+		linkButton(i18n.T("全部替换"), i18n.T("全部替换（⌥⌘↩）")).OnClick(all)
 	})
 }

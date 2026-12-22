@@ -235,10 +235,10 @@ func action[L wui.StringValue](label L, tip string, why func() string, fg style.
 
 // filterToggle 是搜索框里的筛选开关（Aa ab .*）：rowToolSize 见方、没有边，
 // 开着是强调色的浅底和强调色（面板开关 toggleButton 是浅底 + 字色，不动），关着是次级色、悬停一层淡底。
-// 还是切换按钮（读屏念"开 / 关"）；fn 画里面（图标，或几个等宽字，颜色照这里的，不用自己设）。on 一般是 bound 的。
+// 还是切换按钮（读屏念"开 / 关"）；点它键盘留在框里，接着打字（Tab 照样停得到）。fn 画里面（图标，或几个等宽字，颜色照这里的，不用自己设）。on 一般是 bound 的。
 func filterToggle(on *wui.Signal[bool], label, tip string, fn func()) wui.Element {
 	t := theme()
-	b := wui.ToggleBase(on).Label(label).Style(style.Width(rowToolSize), style.Height(rowToolSize), style.Align(style.Center), style.Justify(style.Center),
+	b := wui.ToggleBase(on).KeepFocus().Label(label).Style(style.Width(rowToolSize), style.Height(rowToolSize), style.Align(style.Center), style.Justify(style.Center),
 		style.Radius(ctlRadius), style.NoShrink(true), style.Cursor(style.CursorPointer), style.TextColor(t.TextMuted),
 		style.Hover(style.Background(gray(t, grayHover)), style.TextColor(t.Text)), style.Pressed(style.Background(gray(t, grayPress)), style.TextColor(t.Text)),
 		style.Checked(style.Background(accentWash(t)), style.TextColor(accentInk(t))))

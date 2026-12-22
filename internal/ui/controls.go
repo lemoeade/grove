@@ -226,9 +226,12 @@ func searchBox(text *wui.Signal[string], label, placeholder string) *wui.TextInp
 
 // boxedField 是右边带几个小按钮的输入框（搜索页的搜索框、替换框）：底和边画在外面这一层，键盘在里面时边是强调色。
 // field 建里面的输入框（样子加上 inBox：自己没有底和边），tools 建右边的按钮（rowToolSize 高），框长成几行时它们留在第一行。
+// mygo 里悬停压过 FocusWithin，所以键盘在里面时悬停的边也写成强调色。
 func boxedField(field, tools func()) wui.Element {
-	return wui.Row().Style(fieldBox(), style.Align(style.Start), style.Hover(style.BorderColor(style.Palette.BorderStrong)),
-		style.FocusWithin(style.BorderColor(style.Palette.Accent))).Children(func() {
+	on := style.BorderColor(style.Palette.Accent)
+	box := wui.Row()
+	return box.Style(fieldBox(), style.Align(style.Start), style.Hover(style.BorderColor(style.Palette.BorderStrong)), style.FocusWithin(on),
+		style.When(box.FocusWithin, style.Hover(on))).Children(func() {
 		field()
 		wui.Row().Style(style.Height(boxedLineH), style.Padding(0, 4, 0, 0), style.Align(style.Center), style.NoShrink(true)).Children(tools)
 	})

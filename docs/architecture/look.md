@@ -156,7 +156,7 @@ Sizes and controls come from a short list; a number or a second copy in a view f
   `pillRadius` for capsules. `TestVisualConsts` fails on a literal in `FontSize(…)` or `Radius(…)`.
 - **Text buttons, inputs, dropdowns** (`ui/controls.go`): `pushButton(label, kind)` (plain, primary, danger) and its two uses
   `dlgButton` and `bannerButton`; `linkButton` and the quieter `textButton`; `textField`, `textArea`, `searchBox`, `selectBox`,
-  `boxedField` for an input with small buttons inside its right end (the search box and its three toggles, the replacement and
+  `boxedField` for an input with small buttons inside its right end (the search box and the find bar with their three toggles, the replacement and
   "Replace All"), and `rowField` for renaming in a row. In a line of controls they are all `ctlHeight` 28 high, 22 in a bar, and an input shows
   its border without focus too (`fieldLine`). A disabled button of any kind is `buttonOff`: a 4% fill, a thin line, faint text.
 - **Chips** (`chip`, `chipLook`): counts and branch names, 18 high, `grayOn`, `capFont`. Anything else is plain text; only what

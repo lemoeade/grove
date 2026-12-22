@@ -260,11 +260,17 @@ func (m *mount) Place(w, h float32) {
 	if d.lh > 0 {
 		d.settle(g, st)
 	}
+	had := d.search.box.W > 0
 	d.barBox, d.search.box = wui.Rect{}, wui.Rect{}
 	if m.hasFind {
-		bw, bh := m.findBar.MeasureWithin(w, h)
-		d.search.box = wui.Rect{X: w - rulerW - 10 - bw, Y: findTop, W: bw, H: bh}
+		bw, bh := m.findBar.MeasureWithin(max(0, w-rulerW-2*findSide), h)
+		x := w - rulerW - findSide - bw
+		d.search.box = wui.Rect{X: x, Y: d.search.barY(x, bh, g, st), W: bw, H: bh}
 		place(m.findBar, d.search.box)
+		if !had && d.search.cur >= 0 { // 刚开：滚到当前那处时还不知道查找条盖着哪
+			d.search.want = true
+			m.c.Post(d.Refresh)
+		}
 	}
 	if k := m.hunk.Peek(); m.hasHunk && k.i < len(d.nav.list) {
 		_, bh := m.hunkBar.MeasureWithin(g.act, h)
@@ -278,7 +284,7 @@ func (m *mount) hunkBarY(i int, g geom, bh float32) float32 {
 	d := m.d
 	y := d.nav.top(i) + (g.lh-bh)/2
 	if m.hasFind && g.paneX[1] > d.search.box.X {
-		y = max(y, findTop+d.search.box.H+4)
+		y = max(y, d.search.box.Y+d.search.box.H+barGap)
 	}
 	return y
 }

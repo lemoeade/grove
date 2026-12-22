@@ -386,17 +386,23 @@ func replaceField(actSearch app.SearchMod, actWin app.WinMod, narrow *wui.Memo[b
 	})
 }
 
-// searchToggles 是三个开关：区分大小写、全字匹配、正则。
+// searchToggles 是搜索页的三个开关。
 func searchToggles(actSearch app.SearchMod) {
+	matchToggles(func() *bool { return actSearch.SearchInputs().Case }, func() *bool { return actSearch.SearchInputs().Word },
+		func() *bool { return actSearch.SearchInputs().Regexp }, actSearch.SearchNow)
+}
+
+// matchToggles 是搜索框里怎么找的三个开关：区分大小写、全字匹配、正则（搜索页、编辑器的查找条）；改了以后调 edited（nil 不调）。
+func matchToggles(byCase, word, regexp func() *bool, edited func()) {
 	for _, o := range []struct {
 		on          func() *bool
 		text, label string
 	}{
-		{func() *bool { return actSearch.SearchInputs().Case }, "Aa", i18n.T("区分大小写")},
-		{func() *bool { return actSearch.SearchInputs().Word }, "ab", i18n.T("全字匹配")},
-		{func() *bool { return actSearch.SearchInputs().Regexp }, ".*", i18n.T("正则表达式")},
+		{byCase, "Aa", i18n.T("区分大小写")},
+		{word, "ab", i18n.T("全字匹配")},
+		{regexp, ".*", i18n.T("正则表达式")},
 	} {
-		filterToggle(bound(o.on, actSearch.SearchNow), o.label, o.label, func() {
+		filterToggle(bound(o.on, edited), o.label, o.label, func() {
 			wui.Text(o.text).Style(s.Font(mono()), s.FontSize(capFont), s.SingleLine(true))
 		})
 	}

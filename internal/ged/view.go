@@ -68,6 +68,9 @@ type Style struct {
 	// FindBar 往查找条（Diff.Find.Open 时在视图右上角）里放东西：输入框绑 Diff.Find.Text，变了就 Search().Set；
 	// ↩ / ⇧↩ 调 Search().Step，Esc 调 Search().Close。nil 不画（也不涂找到的字）。
 	FindBar func(bar wui.Element)
+	// Finder 编译查找条件，Search 开了区分大小写、全字、正则或者要找的字不全是 ASCII 时用；写错了的正则报错（Search.Err）。
+	// nil 是都由 ged 自己找，不管开关。
+	Finder func(text string, by FindOptions) (Finder, error)
 	// Wrap 是长行折到下一行显示（自动换行）：一行占几行高按两边折出来多的那边算，不横着滚。
 	Wrap bool
 	// Bindings 是就地编辑时改过的键（叠在 text.DefaultBindings 上，先查它；绑到 NoCommand 的键算拿走）。
@@ -278,6 +281,9 @@ type editLayer struct {
 	keys         keymap   // 按了一半的和弦（keys.go）
 }
 
+// findSide 是查找条离两边（右边从概览条算）至少多远。
+const findSide = 10
+
 // findTop 是查找条离视图顶多远。
 const findTop = 6
 
@@ -383,7 +389,7 @@ func (d *Diff) update(old, new []string) bool {
 		d.fold.shift([]lineEdit{diffSpan(before, new)})
 	}
 	d.refold()
-	d.search.run()
+	d.search.again()
 	return true
 }
 
@@ -431,7 +437,7 @@ func (d *Diff) SetIgnoreTrim(on bool) {
 	d.coll.reset()
 	d.nav.clamp()
 	d.refold()
-	d.search.run()
+	d.search.again()
 }
 
 // IgnoreTrim 是现在忽不忽略行首行尾空白。

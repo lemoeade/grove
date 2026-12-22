@@ -1,9 +1,13 @@
 package ged
 
 import (
+	"errors"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -11,7 +15,8 @@ import (
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
-// 查找：在 Diff 里找字（不分大小写，只折 ASCII 的大小写：中日韩没有大小写，别的折了字节数会变）。找的是看得见的字各一遍：
+// 查找：在 Diff 里找字，一行一行地找。平时不分大小写、一个字一个字地比（ASCII 的字 ged 自己找）；开了区分大小写、全字、正则，
+// 或者要找的字不全是 ASCII 时交给 Style.Finder。找的是看得见的字各一遍：
 // 新的一边的每一行，加上旧的一边删掉、改掉的行（没改的行两边一样，算新的一边的；并排时左边也一样涂）。
 // 按对齐的顺序排，同一行旧的在前。查找条由调用方画（Style.FindBar），输入框绑在 Diff.Find.Text 上。
 
@@ -24,7 +29,26 @@ type Find struct {
 	Replace   bool
 	With      string
 	FocusWith bool
+	// FindOptions 是三个开关，改了以后下一次 Set 重找。
+	FindOptions
 }
+
+// FindOptions 是怎么找：区分大小写、全字匹配、正则。
+type FindOptions struct{ Case, Word, Regexp bool }
+
+// Finder 是编译好的查找条件，在一行里找（字节位置）。ged 不认识搜索页的那套规则，由外面给（Style.Finder）。
+type Finder interface {
+	// FindLine 把 line 里的每一处按顺序交给 emit；太慢、没找完时报错。
+	FindLine(line string, emit func(start, end int)) error
+	// ExpandLine 是 line 里从 start 起的那一处换成 with 之后的文字（正则的 $1 在这里展开）。
+	ExpandLine(line string, start int, with string) string
+}
+
+// ErrFindSlow 是正则太慢、没找完：这时当什么都没找到（只找到一半的数字、替换是错的）。
+var ErrFindSlow = errors.New("ged: find took too long")
+
+// findBudget 是整篇最多找多久：找是在界面线程上的。ged 自己找和字面的都快得多，只有写得很绕的正则会到；测试里调短。
+var findBudget = time.Second
 
 type match struct {
 	side, line int
@@ -37,6 +61,12 @@ type match struct {
 type Search struct {
 	d       *Diff
 	q       string // matches 是按它找的；"\x00" 是下一次 Set 时一定重找
+	by      FindOptions
+	low     string // ged 自己找时要找的字（小写）；"" 是不找，或者交给 finder
+	finder  Finder
+	bad     error     // q 编不了（正则写错了）
+	slow    error     // 找到一半太慢（ErrFindSlow）
+	began   time.Time // 这一遍从什么时候开始找的
 	matches []match
 	at      [2][]int // 每边的几处（matches 的下标），行号从小到大
 	cur     int      // 当前那处（matches 的下标），-1 没有
@@ -55,10 +85,19 @@ const findMax = 20000
 func (sr *Search) Open() {
 	d := sr.d
 	if t := d.Selected(); t != "" && !strings.Contains(t, "\n") {
-		d.Find.Text = t
+		sr.seed(t)
 	}
 	d.Find.Open, d.Find.Focus, d.Find.Replace = true, true, false
 	sr.q = "\x00" // 下一次 Set 重新找、跳到视口往下的第一处
+}
+
+// seed 拿 t（选中的字）当要找的：要找的是这几个字，开着正则时先转义；选着的正好是框里的照旧。下一次 Set 重找。
+func (sr *Search) seed(t string) {
+	find := &sr.d.Find
+	if find.Regexp && t != find.Text {
+		t = regexp.QuoteMeta(t)
+	}
+	find.Text, sr.q = t, "\x00"
 }
 
 // OpenReplace 开查找条和下面的替换（不在就地编辑时只开查找）。查找框里已经有字时键盘给替换框。
@@ -93,7 +132,7 @@ func (sr *Search) ReplaceOne() bool {
 	}
 	m := sr.matches[sr.cur]
 	d.collapse()
-	d.replace(&Style{Buf: d.buf}, pos{m.line, m.start}, pos{m.line, m.end}, d.Find.With, editOther)
+	d.replace(&Style{Buf: d.buf}, pos{m.line, m.start}, pos{m.line, m.end}, sr.with(m), editOther)
 	// replace 重新对齐时已经重找过：从换进去的字后面（光标在那里）找下一处新的一边的
 	at := d.sel.b
 	sr.cur = -1
@@ -130,24 +169,24 @@ func (sr *Search) ReplaceAll() int {
 	if !sr.CanReplace() {
 		return 0
 	}
-	with := textenc.LF(d.Find.With)
-	q, n := sr.needle(), 0
+	n := 0
 	var from, at pos // 第一处从哪起、换到哪了
 	var b strings.Builder
+	sr.start()
 	for i := range d.lines[1] {
-		for _, m := range sr.scan(nil, q, 1, i, i) {
+		for _, m := range sr.scan(nil, 1, i, i) {
 			start := pos{i, m.start}
 			if n == 0 {
 				from = start
 			} else {
 				b.WriteString(d.textOf(selection{side: 1, a: at, b: start}))
 			}
-			b.WriteString(with)
+			b.WriteString(sr.with(m))
 			at = pos{i, m.end}
 			n++
 		}
 	}
-	if n == 0 {
+	if n == 0 || sr.slow != nil { // 没找完：一处都不换
 		return 0
 	}
 	d.collapse()
@@ -158,12 +197,22 @@ func (sr *Search) ReplaceAll() int {
 	return n
 }
 
+// with 是 m 换成的字：Find.With，正则时展开 $1。
+func (sr *Search) with(m match) string {
+	with := textenc.LF(sr.d.Find.With)
+	if sr.finder == nil {
+		return with
+	}
+	return sr.finder.ExpandLine(clean(sr.d.lines[m.side][m.line]), m.start, with)
+}
+
 // Close 关查找条，键盘还给视图。找到的也清掉：关着时内容一变就重找（view.go）是白做，大文件每敲一个字都卡；
 // 再开时 Open 会重找。
 func (sr *Search) Close() {
 	d := sr.d
 	d.Find.Open, sr.scope = false, nil
-	sr.q, sr.matches, sr.at, sr.cur = "", nil, [2][]int{}, -1
+	sr.q, sr.low, sr.finder, sr.bad, sr.slow = "", "", nil, nil, nil
+	sr.matches, sr.at, sr.cur = nil, [2][]int{}, -1
 	d.focus = true
 }
 
@@ -204,12 +253,14 @@ func (sr *Search) follow(move func(pos) pos) {
 	}
 }
 
-// Set 按 q 找（和上次一样不重找，返回 false）；q 变了时当前那处换成视口顶上往下的第一处，滚过去。
+// Set 按 q 和 Find 的三个开关找（和上次一样不重找，返回 false）；变了时当前那处换成视口顶上往下的第一处，滚过去。
 func (sr *Search) Set(q string) bool {
-	if q == sr.q {
+	by := sr.d.Find.FindOptions
+	if q == sr.q && by == sr.by {
 		return false
 	}
-	sr.q = q
+	sr.q, sr.by = q, by
+	sr.compile()
 	sr.run()
 	sr.cur = -1
 	if len(sr.matches) == 0 {
@@ -250,26 +301,52 @@ func (sr *Search) Status() (cur, total int, more bool) {
 	return sr.cur + 1, len(sr.matches), len(sr.matches) >= findMax
 }
 
-// needle 是要找的字（小写），没有要找的是 ""。
-func (sr *Search) needle() string {
-	if sr.q == "\x00" {
-		return ""
+// Err 是没找成的原因：正则写错了（Style.Finder 报的）或者 ErrFindSlow；找成了是 nil。
+func (sr *Search) Err() error {
+	if sr.bad != nil {
+		return sr.bad
 	}
-	return foldASCII(sr.q)
+	return sr.slow
 }
 
-// scan 找 side 那边第 line 行里的 q（小写），接在 ms 后面；开着在选区里查找时只要选区里的。
-func (sr *Search) scan(ms []match, q string, side, line, nl int) []match {
+// compile 按 q 和开关定怎么找：ged 自己找，还是交给 Style.Finder。
+func (sr *Search) compile() {
+	sr.low, sr.finder, sr.bad = "", nil, nil
+	compile := sr.d.style.Finder
+	switch {
+	case sr.q == "" || sr.q == "\x00":
+	case compile == nil || sr.by == (FindOptions{}) && isASCII(sr.q):
+		sr.low = foldASCII(sr.q)
+	default:
+		sr.finder, sr.bad = compile(sr.q, sr.by)
+	}
+}
+
+// start 开始找一遍：重新计时。
+func (sr *Search) start() { sr.slow, sr.began = nil, time.Now() }
+
+// scan 找 side 那边第 line 行，接在 ms 后面；开着在选区里查找时只要选区里的。
+func (sr *Search) scan(ms []match, side, line, nl int) []match {
 	src, sc := clean(sr.d.lines[side][line]), sr.scope
-	for at := 0; q != ""; {
-		k := indexFoldASCII(src[at:], q)
-		if k < 0 {
-			break
+	add := func(a, b int) {
+		if sc == nil || side == 1 && !(pos{line, a}).less(sc[0]) && !sc[1].less(pos{line, b}) {
+			ms = append(ms, match{side: side, line: line, start: a, end: b, nl: nl})
 		}
-		m := match{side: side, line: line, start: at + k, end: at + k + len(q), nl: nl}
-		at = m.end
-		if sc == nil || side == 1 && !(pos{line, m.start}).less(sc[0]) && !sc[1].less(pos{line, m.end}) {
-			ms = append(ms, m)
+	}
+	switch {
+	case sr.q == "\x00" || sr.slow != nil:
+	case sr.finder != nil && sr.bad == nil:
+		if sr.finder.FindLine(src, add) != nil || line%64 == 0 && time.Since(sr.began) > findBudget {
+			sr.slow = ErrFindSlow
+		}
+	default:
+		for at := 0; sr.low != ""; at += len(sr.low) {
+			k := indexFoldASCII(src[at:], sr.low)
+			if k < 0 {
+				break
+			}
+			at += k
+			add(at, at+len(sr.low))
 		}
 	}
 	return ms
@@ -277,11 +354,12 @@ func (sr *Search) scan(ms []match, q string, side, line, nl int) []match {
 
 // run 重新找一遍。
 func (sr *Search) run() {
-	d, q := sr.d, sr.needle()
+	d := sr.d
+	sr.start()
 	var ms []match
 	if d.plain { // 单栏只有一份行
 		for i := 0; i < len(d.lines[1]) && len(ms) < findMax; i++ {
-			ms = sr.scan(ms, q, 1, i, i)
+			ms = sr.scan(ms, 1, i, i)
 		}
 		sr.set(ms)
 		return
@@ -292,18 +370,28 @@ func (sr *Search) run() {
 			break
 		}
 		if r.Old >= 0 && (r.Kind != Same || !d.sameText(r)) {
-			ms = sr.scan(ms, q, 0, r.Old, next)
+			ms = sr.scan(ms, 0, r.Old, next)
 		}
 		if r.New >= 0 {
-			ms = sr.scan(ms, q, 1, r.New, r.New)
+			ms = sr.scan(ms, 1, r.New, r.New)
 			next = r.New + 1
 		}
 	}
 	sr.set(ms)
 }
 
-// set 换上找到的几处（最多 findMax 处）；当前那处还是第几处，夹到新的个数里。
+// again 在内容变了以后重找。上一遍太慢的不再试（不然每敲一个字卡 findBudget），改了要找的字、开关再说。
+func (sr *Search) again() {
+	if sr.slow == nil {
+		sr.run()
+	}
+}
+
+// set 换上找到的几处（最多 findMax 处；没找完时一处都没有）；当前那处还是第几处，夹到新的个数里。
 func (sr *Search) set(ms []match) {
+	if sr.slow != nil {
+		ms = nil
+	}
 	sr.matches = ms[:min(len(ms), findMax)]
 	sr.at = [2][]int{}
 	for i, m := range sr.matches {
@@ -315,11 +403,12 @@ func (sr *Search) set(ms []match) {
 // edited 在新的一边改了 e 以后重找：单栏只找改了的那几行，后面的挪行号（大文件开着查找条打字时每个字都整篇找一遍
 // 要好几毫秒）。
 func (sr *Search) edited(e lineEdit) {
-	if !sr.d.plain || sr.scope != nil || len(sr.matches) >= findMax {
-		sr.run()
+	if !sr.d.plain || sr.scope != nil || sr.slow != nil || len(sr.matches) >= findMax {
+		sr.again()
 		return
 	}
-	q, ms := sr.needle(), sr.matches
+	sr.start()
+	ms := sr.matches
 	from := sort.Search(len(ms), func(i int) bool { return ms[i].line >= e.at })
 	to := sort.Search(len(ms), func(i int) bool { return ms[i].line >= e.at+e.del })
 	for i := to; i < len(ms); i++ {
@@ -328,7 +417,7 @@ func (sr *Search) edited(e lineEdit) {
 	}
 	var hits []match
 	for line := e.at; line < e.at+e.add; line++ {
-		hits = sr.scan(hits, q, 1, line, line)
+		hits = sr.scan(hits, 1, line, line)
 	}
 	sr.set(slices.Replace(ms, from, to, hits...))
 }
@@ -354,6 +443,10 @@ next:
 		return i
 	}
 	return -1
+}
+
+func isASCII(s string) bool {
+	return strings.IndexFunc(s, func(r rune) bool { return r >= utf8.RuneSelf }) < 0
 }
 
 // foldASCII 把 ASCII 的大写字母换成小写（字节数不变）。
@@ -413,20 +506,61 @@ func (sr *Search) scroll(g geom, s *Style) {
 	if y < d.ScrollY || y+g.lh > d.ScrollY+g.h {
 		d.ScrollY = max(0, y-Context*g.lh)
 	}
-	if d.wrap.on {
-		return
-	}
-	side := m.side
 	if d.unified {
-		side, d.side = 0, m.side
+		d.side = m.side
 	}
-	x0 := l.l.Caret(l.runeAt(m.start)).X
-	x1 := l.l.Caret(l.runeAt(m.end)).X
-	room := g.paneW[m.side] - g.textX - g.right
-	if x0 < d.scrollX[side] || x1 > d.scrollX[side]+room {
-		x := max(0, x0-room/3)
-		d.scrollX = [2]float32{x, x} // 两边横着一起滚
+	if !d.wrap.on {
+		x0 := l.l.Caret(l.runeAt(m.start)).X
+		x1 := l.l.Caret(l.runeAt(m.end)).X
+		room := g.paneW[m.side] - g.textX - g.right
+		if at := d.scrollX[m.side]; x0 < at || x1 > at+room {
+			x := max(0, x0-room/3)
+			d.scrollX = [2]float32{x, x} // 两边横着一起滚
+		}
 	}
+	// 上边让开吸着的行，右上角让开查找条。吸几行跟着滚到哪变，算几遍到不再变。
+	g.content = float32(d.wrap.top(d.nrows())) * g.lh
+	for range stickyMax + 1 {
+		cover := float32(len(d.sticky.want(m.side, g, s))) * g.lh
+		if _, right := sr.curX(g, s); right > sr.box.X && sr.box.W > 0 {
+			cover = max(cover, sr.box.Y+sr.box.H+barGap)
+		}
+		if y >= d.ScrollY+cover || d.ScrollY <= 0 {
+			break
+		}
+		d.ScrollY = max(0, y-cover)
+	}
+}
+
+// barGap 是查找条和让开它的东西（当前那处、改动上的按钮）之间留多少。
+const barGap = 4
+
+// curX 是当前那处在视图里从哪到哪（本地坐标；折行时是末尾那一段）。
+func (sr *Search) curX(g geom, s *Style) (left, right float32) {
+	d, m := sr.d, sr.matches[sr.cur]
+	sx := g.paneX[m.side] + g.textX - d.scrollX[m.side]
+	for _, r := range d.cache.line(m.side, m.line, s).rects(m.start, m.end, sx, 0, g.lh) {
+		left, right = r.X, r.X+r.W
+	}
+	return left, right
+}
+
+// barY 是查找条（宽高 w、h，左边在 x）放在多高：平时在 findTop；已经滚到顶了，当前那处还在它底下时放到那处下面。
+func (sr *Search) barY(x, h float32, g geom, s *Style) float32 {
+	d := sr.d
+	if d.ScrollY > 0 || g.lh <= 0 || !d.Find.Open || sr.cur < 0 || sr.cur >= len(sr.matches) {
+		return findTop
+	}
+	m := sr.matches[sr.cur]
+	i := d.rowShown(m.side, m.line)
+	if i < 0 {
+		return findTop
+	}
+	y := float32(d.wrap.top(i)+d.cache.line(m.side, m.line, s).caretRow(m.start)) * g.lh
+	if _, right := sr.curX(g, s); right <= x || y >= findTop+h {
+		return findTop
+	}
+	return y + g.lh + barGap
 }
 
 // spans 是 side 那边第 line 行里找到的几处（matches 的下标）；没改的行旧的一边借新的一边的。

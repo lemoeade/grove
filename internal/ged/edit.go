@@ -413,6 +413,20 @@ func (d *Diff) rowOfLine(side, line int) int {
 	}
 }
 
+// rowShown 同 rowOfLine，只是折起来的不展开：在折起来的段里也是 -1。
+func (d *Diff) rowShown(side, line int) int {
+	if d.plain {
+		if _, hidden := d.fold.hiddenBy(line); hidden {
+			return -1
+		}
+		return d.plainRow(line)
+	}
+	if i := d.diffSearch(side, line); i < len(d.rows) && d.rows[i].Kind != Fold && lineOf(d.rows[i], side) == line {
+		return i
+	}
+	return -1
+}
+
 // sameLines 是两份行一样不一样：同一份切片不用一行行比。
 func sameLines(a, b []string) bool {
 	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0] || slices.Equal(a, b))

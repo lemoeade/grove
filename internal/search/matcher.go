@@ -163,7 +163,7 @@ func (m *Matcher) file(data []byte, limit int) ([]Match, error) {
 	switch {
 	case m.adv != nil:
 		t := m.lf(c.data)
-		if err := m.eachAdv(t.text, func(s, e int) bool { return c.add(t.raw(s), t.raw(e)) }); err != nil {
+		if err := eachAdv(m.adv, t.text, func(s, e int) bool { return c.add(t.raw(s), t.raw(e)) }); err != nil {
 			return nil, err
 		}
 	case m.re != nil:

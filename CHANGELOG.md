@@ -68,6 +68,11 @@ What changed in each version, newest first.
   - The code starts at the same place in every file up to 9,999 lines, and the minimap has no slider when the whole file is
     visible. The horizontal scrollbar shows only while the pointer is in the editor.
   - The suggestion list closes when you click somewhere else.
+- Find in a file (`⌘F`, `⌥⌘F`) works like Search in the sidebar:
+  - Match case, whole word and regular expression are inside the box, and a replacement can use `$1`. A mistake in
+    a regular expression is said next to the box.
+  - "Replace" and "Replace All" are written out, and the two boxes are the same size.
+  - The match you jump to is never under the find bar or the lines that stick to the top.
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.

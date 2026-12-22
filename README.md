@@ -46,7 +46,8 @@ about 79 MiB of memory when idle.
 - One box for everything: `⌘P` finds files, commands and repositories by name, in English or Chinese. Git commands say
   which repo and branch they act on, and a command that changes something is never preselected, so Return can't push by
   accident. `⇧⌘P` lists commands only.
-- Search and replace across all repos (`⇧⌘F` / `⇧⌘H`). Use `⌘T` for workspace symbols, `⇧⌘[` / `⇧⌘]` for adjacent tabs,
+- Search and replace across all repos (`⇧⌘F` / `⇧⌘H`) or in one file (`⌘F` / `⌥⌘F`), with match case, whole word and
+  regular expressions. Use `⌘T` for workspace symbols, `⇧⌘[` / `⇧⌘]` for adjacent tabs,
   and `⌃Tab` for the previously used tab.
 - Includes an outline, sticky scroll, snippets, automatic indentation matching ("Match the file"), legacy encodings
   (GB18030, Big5, Shift-JIS, EUC-KR, UTF-16…), a filterable language switcher in the status bar, and formatters (`gofmt`,

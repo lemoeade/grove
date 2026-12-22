@@ -1072,7 +1072,7 @@ func (r command) sel() bool {
 		if t == "" || strings.Contains(t, "\n") {
 			return true
 		}
-		d.Find.Text, d.search.q = t, "\x00"
+		d.search.seed(t)
 	case editor.FindInSelection:
 		d.search.toggleScope()
 	case editor.NextHunk, editor.PreviousHunk:
