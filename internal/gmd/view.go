@@ -52,7 +52,10 @@ func (st *viewState) view(src func() string) wui.Element {
 			st.blocks(st.root)
 			wui.Show(func() bool { return len(st.footnotes.kids.Get()) > 0 }, func() {
 				th := &st.th
-				wui.Box().Style(s.Height(1), s.Background(th.Rule), s.Margin(em(th, 1.2), 0, em(th, 0.6), 0))
+				rule := wui.Box().Style(s.Height(1), s.Background(th.Rule), s.Margin(em(th, 1.2), 0, em(th, 0.6), 0))
+				if st.o.TextWidth > 0 {
+					rule.Style(s.MaxWidth(st.o.TextWidth))
+				}
 				wui.For(st.footnotes.kids, rowKey, st.footnote)
 			})
 		})
@@ -601,7 +604,7 @@ func (st *viewState) blocks(r *blockRow) { wui.For(r.kids, rowKey, st.block) }
 
 // block 画一块：先问 Options.Block。
 func (st *viewState) block(r *blockRow) {
-	r.el = wui.Column().Style(s.MarginTop(r.top))
+	r.el = wui.Column().Style(s.MarginTop(r.top), st.column(r))
 	r.el.Children(func() {
 		if st.o.Block == nil {
 			st.making(r, func() { st.content(r) })
@@ -617,6 +620,25 @@ func (st *viewState) block(r *blockRow) {
 		// 钩子在前面放的东西有时有有时没有（跳转记号）；它没接手的时候视图自己的只建一次
 		wui.Show(func() bool { return !claimed.Get() }, func() { st.making(r, func() { st.content(r) }) })
 	})
+}
+
+// column 把 r 限在 Options.TextWidth 里。引用、列表自己不限，限的是里面的字：它们里面也有表格、代码块。
+func (st *viewState) column(r *blockRow) s.Attr {
+	w := st.o.TextWidth
+	if w <= 0 {
+		return s.Attr{}
+	}
+	switch r.key.kind {
+	case parser.Quote, parser.List, parser.Table, parser.CodeBlock:
+		return s.Attr{}
+	case parser.Paragraph:
+		if r.key.images != 0 {
+			return s.Attr{}
+		}
+	case parser.HTMLBlock:
+		return htmlColumn(r, w)
+	}
+	return s.MaxWidth(w)
 }
 
 // content 画块里的东西。

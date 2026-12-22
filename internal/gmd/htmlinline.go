@@ -269,7 +269,7 @@ func (b *inliner) background(h *hnode, x inlineLook) inlineLook {
 			x.bg, x.padX, x.padY = th.CodeBackground, pad[3], pad[0]
 			x.radius = max(3, r.fontSize(s)/4)
 			if x.padX == 0 {
-				x.padX = em(th, 0.2)
+				x.padX = codePad(th)
 			}
 		}
 	}

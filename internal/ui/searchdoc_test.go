@@ -53,6 +53,10 @@ func TestSearchEditorUI(t *testing.T) {
 	if marks != 1 {
 		t.Errorf("涂了 %d 处", marks)
 	}
+	at, ok := edViewOf(d).ed.CharBox(0, 0)
+	if !ok {
+		t.Fatal("第 1 行没画")
+	}
 	accessCheck(t, tt, "搜索编辑器")
 
 	// 光标放到匹配行上回车：打开 a.txt、选中那一处
@@ -71,6 +75,11 @@ func TestSearchEditorUI(t *testing.T) {
 	tt.Frame()
 	if f := a.Ed().CurrentDoc(); uitest.Rel(f) != "a.txt" || uitest.Selected(f) != "改过" || f.CaretPos().Line != 19 {
 		t.Fatalf("回车打开了 %s，选中 %q", uitest.Rel(f), uitest.Selected(f))
+	}
+
+	// 搜索编辑器每行开头写着文件里的行号，左边不再写一列：字比普通文件靠左一个行号的宽
+	if box, ok := edViewOf(a.Ed().CurrentDoc()).ed.CharBox(19, 0); !ok || box.X-at.X < 2*box.W {
+		t.Errorf("搜索编辑器的字从 %v 起，a.txt 的从 %v 起（%v），应少掉行号那一列", at.X, box.X, ok)
 	}
 
 	// 摘要行的图标：开回同一个标签

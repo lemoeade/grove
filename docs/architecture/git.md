@@ -620,7 +620,9 @@ when `BlameKey` (the tab's reload count, the buffer version, HEAD) changes. A co
 height. There is also an inline blame for the cursor line only. Clicking a block finds that commit in the right-panel
 history (`ShowInHistory`). While a new blame is being read (after a save, commit or branch switch) the column keeps the
 previous one, drawn faded (`BlameDim`, like an unsaved edit), since its lines may be off; the inline blame hides
-instead.
+instead. While the column is open neither the inline blame nor the status bar names the caret line's author: the column
+does (the status bar has the number of commits then). A block's fill goes from light (oldest) to dark (newest,
+`blameShade`); a file with a single commit gets the lightest.
 
 The status bar shows the caret line's author and time (`StatusBlame`, `blameStatus` in `ui/blame.go`), like VS Code's
 `git.blame.statusBarItem`: on by default (`noBlameStatus`), click to find the commit in the history. It is drawn left of

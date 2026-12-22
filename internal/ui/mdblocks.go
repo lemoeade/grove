@@ -33,7 +33,7 @@ type mdEnv struct {
 func (m *mdPane) env(prep func() *mdprep.Doc, depth int, align style.Alignment) *mdEnv {
 	e := &mdEnv{mdPane: m, prep: prep, depth: depth, align: align}
 	o := &gmd.Options{
-		Theme: m.th, Strings: m.strings, ShareSelection: true,
+		Theme: m.th, Strings: m.strings, ShareSelection: true, TextWidth: mdTextW,
 		Image: m.md.ImageSource(m.d), ImageVer: m.h.pulse.Follow, ImageError: mdImageError,
 		OnLink:   m.openLink,
 		LinkMenu: m.linkMenu,
@@ -282,7 +282,7 @@ func (e *mdEnv) details(summary string, open *wui.Signal[bool], panel func(body 
 func (e *mdEnv) containerBody(el wui.Element, b mdBoxOf, body func() string) {
 	a := mdAlignName(b.align)
 	if a != "" {
-		el.Style(style.TextAlign(b.align), style.Align(b.align))
+		el.Style(style.TextAlign(b.align), style.Align(b.align), style.MaxWidth(mdTextW)) // 居中是在字的那一栏里居中，图片也是
 	}
 	el.Children(func() {
 		if b.head != "" {

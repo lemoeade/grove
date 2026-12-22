@@ -83,7 +83,9 @@ func (st *sticky) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 			if d.unified {
 				right = g.numR2
 			}
-			paintNumber(p, line, x0+right, g.baseline(y), s.Font, s.Code.LineNumber)
+			if !s.NoNumbers {
+				paintNumber(p, line, x0+right, g.baseline(y), s.Font, s.Code.LineNumber)
+			}
 			tx := x0 + g.textX
 			l := d.cache.line(side, line, s)
 			p.Clip(wui.Rect{X: tx, Y: y, W: max(0, x0+pw-tx), H: g.lh}, 0, func() {

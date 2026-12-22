@@ -274,6 +274,7 @@ func (w *edWire) style() func() ged.Style {
 			s.NoGutter, s.Minimap, s.Guides = true, false, false
 		}
 		s.NoWordOccur = st.hex || st.search // 搜索编辑器的底色是搜到的那几处；十六进制没有词
+		s.NoNumbers = st.search             // 每行开头写着文件里的行号
 		s.NoOccur = st.snippet
 		if !st.sticky {
 			s.Sticky = nil

@@ -785,3 +785,63 @@ func TestPreAuthorBox(t *testing.T) {
 		}
 	}
 }
+
+// 字最宽排到 Options.TextWidth，靠左；表格、图片、代码块、排了版的 HTML 照旧用满一栏。引用、列表里的也一样。
+func TestTextWidth(t *testing.T) {
+	long := strings.Repeat("word ", 60)
+	src := "# " + long + "\n\n" + long + "\n\n> quoted " + long + "\n\n- item " + long + "\n\n  ```\n  in list\n  ```\n\n<p>html " + long + "</p>\n\n" +
+		"<table width=\"100%\"><tr><td>cell " + long + "</td></tr></table>\n\n```\ncode " + long + "\n```\n"
+	heads := []string{"word word", "quoted", "item", "html", "cell", "code", "in list"}
+	boxes := func(limit float32) map[string]wui.Rect {
+		tt := show(t, src, &Options{TextWidth: limit}, testW, 1600, false)
+		out := map[string]wui.Rect{}
+		for _, s := range tt.Texts() {
+			for _, h := range heads {
+				if _, ok := out[h]; !ok && strings.HasPrefix(strings.TrimSpace(s), h) {
+					out[h] = find(t, tt, s)
+				}
+			}
+		}
+		if len(out) != len(heads) {
+			t.Fatalf("只找到 %v", out)
+		}
+		return out
+	}
+	const limit = 400
+	free, capped := boxes(0), boxes(limit)
+	for i, h := range heads {
+		if f, c := free[h], capped[h]; i < 4 && (c.W > limit || f.W < limit*1.5 || c.X != f.X) {
+			t.Errorf("%q 不限时 %v，限了是 %v，应靠左、最宽 %v", h, f, c, limit)
+		} else if i >= 4 && (c.W != f.W || c.X != f.X) {
+			t.Errorf("%q 不限时 %v，限了是 %v，应一样宽", h, f, c)
+		}
+	}
+}
+
+// 行内代码的底比字左右各多出一点，Markdown 的和 HTML 的 <code> 一样多。
+func TestCodePad(t *testing.T) {
+	st := newState()
+	st.o = &Options{}
+	st.th = *markdown.DefaultTheme(&wui.Theme{})
+	st.doc = parser.New(parser.Default)
+	st.doc.Set("a `code` b")
+	st.sb.d, st.sb.th, st.sb.block = st.doc, &st.th, 1
+	var p para
+	st.sb.build(&p, spanStyle{})
+	hs := st.layoutHTML("<p>a <code>code</code> b</p>", nil)
+	n := 0
+	for _, pc := range append(p.pieces, st.newHTML(hs, nil).pieces(hs.body.kids[0].kids)...) {
+		for _, sp := range pc.spans {
+			want := float32(0)
+			if sp.text == "code" {
+				n, want = n+1, codePad(&st.th)
+			}
+			if sp.padX != want {
+				t.Errorf("%q 左右多出 %v，要 %v", sp.text, sp.padX, want)
+			}
+		}
+	}
+	if n != 2 || codePad(&st.th) <= 0 {
+		t.Errorf("有 %d 截代码，要 2 截；多出 %v", n, codePad(&st.th))
+	}
+}

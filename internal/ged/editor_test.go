@@ -406,6 +406,19 @@ func TestEditorNoGutter(t *testing.T) {
 	}
 }
 
+// NoNumbers（搜索编辑器）：没有行号，折叠箭头那一格还在，也能折。
+func TestEditorNoNumbers(t *testing.T) {
+	d := plainEd(t, goSrc)
+	s := &Style{NoNumbers: true}
+	g := d.geom(s, 400, 300, 1)
+	if full := d.geom(&Style{}, 400, 300, 1); g.numR != 0 || g.textX != full.textX-full.numR {
+		t.Errorf("没有行号时行号右边在 %v、字从 %v 起，应少掉行号那一格 %v", g.numR, g.textX, full.numR)
+	}
+	if !d.fold.inGutter(10, g) || !d.fold.fold(7) {
+		t.Error("没有行号时折不了")
+	}
+}
+
 // 键盘挪的光标滚进视图时上下各留 min(5 行, 视图高的 1/5)，点的、外面放的不留；上边让开吸着的行（不盖住光标那行）。
 func TestEditorCaretMargin(t *testing.T) {
 	lines := []string{"func f() {"}

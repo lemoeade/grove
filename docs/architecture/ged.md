@@ -116,8 +116,8 @@ so unrelated beats skip refreshing:
 - `gedEditorStyle` (`ui/gedfile.go`): single-pane styling (minimap & bracket colors).
   `edWire.baseStyle` and `edWire.style` add `Intercept` (completion keys), `Changed`, `Fallback` (`edFallback`), `Hover`,
   `Definition` (`⌘`-click), `Changes` (gutter change bars), `GutterClick` (peek card), `Squiggles` (diagnostics),
-  `Notes` / `NoteHover` (inline blame), `LineFill` (conflicts), `LineMarks` (search editor), `NoGutter` (hex view),
-  `ReadOnly` and `Placed`.
+  `Notes` / `NoteHover` (inline blame), `LineFill` (conflicts), `LineMarks` (search editor), `NoGutter` (hex view), `NoNumbers`
+  (search editor: every line starts with its number in the file; the fold arrows stay), `ReadOnly` and `Placed`.
 
 ### Syncing with `docs.Doc`'s edit model
 

@@ -203,7 +203,9 @@ func (c *cell) paintGutter() {
 	switch {
 	case d.bare:
 	case d.plain:
-		number(c.line, g.numR)
+		if !s.NoNumbers {
+			number(c.line, g.numR)
+		}
 		d.fold.paintMark(c)
 	case d.unified: // 两列：旧的行号、新的行号（删掉的行只有旧的，加的只有新的）
 		number(c.row.Old, g.numR)

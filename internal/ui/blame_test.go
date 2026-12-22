@@ -180,6 +180,25 @@ func TestBlameVisible(t *testing.T) {
 
 // ⌃⌘B 开 blame：每段一块，按行对齐；未提交的一段标出来；底栏写几次提交；单击一段在右栏历史里选中那次提交，
 // 右键打开那次提交里这个文件的 diff；改了没保存时淡下去、顶上说一声，保存后重算；再按一次关掉。
+// 底色按新旧分深浅：最早的最浅，最新的最深；只有一次提交时没有新旧，用最浅的，不把整栏涂深。
+func TestBlameShade(t *testing.T) {
+	at := func(day int) *git.BlameCommit {
+		return &git.BlameCommit{Time: time.Date(2026, 1, day, 0, 0, 0, 0, time.UTC)}
+	}
+	oldest, newest := at(1).Time, at(11).Time
+	for _, c := range []struct {
+		day  int
+		want grayStep
+	}{{1, grayRow / 2}, {6, (grayRow/2 + grayOn) / 2}, {11, grayOn}} {
+		if got := blameShade(at(c.day), oldest, newest); abs32(float32(got-c.want)) > 1e-4 {
+			t.Errorf("第 %d 天的底色 %v，要 %v", c.day, got, c.want)
+		}
+	}
+	if got := blameShade(at(1), oldest, oldest); got != grayRow/2 {
+		t.Errorf("只有一次提交的底色 %v，要最浅的 %v", got, grayRow/2)
+	}
+}
+
 func TestBlameGutter(t *testing.T) {
 	r0, h := blameRepo(t)
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
@@ -206,6 +225,10 @@ func TestBlameGutter(t *testing.T) {
 		if !tt.HasText(s) {
 			t.Errorf("装订线上没有 %q：%q", s, tt.Texts())
 		}
+	}
+	// 左边每行都写着是谁：行尾和状态栏不再写一遍
+	if in := uitest.BlameInlay(d); in.Text != "" || a.Hist().StatusBlame(d) != nil {
+		t.Errorf("开着装订线，行尾还写着 %q，状态栏 %v", in.Text, a.Hist().StatusBlame(d))
 	}
 	// 段按行对齐：Bob 那段从第 3 行起，比第一段低两行
 	first, ok1 := tt.Find("blame：" + git.Short(h[0]) + " Alice · 1 个月前 先写六行")
@@ -264,6 +287,10 @@ func TestBlameGutter(t *testing.T) {
 	if _, ok := tt.Find("blame 装订线"); ok {
 		t.Fatal("关了还有装订线")
 	}
+	wait("关了装订线，行尾和状态栏又写", func() bool {
+		tt.Frame()
+		return uitest.BlameInlay(d).Text != "" && a.Hist().StatusBlame(d) != nil
+	})
 }
 
 // 行内 blame（设置 Git 页 / view.inlineBlame）：键盘所在的文件标签光标行行尾一条"作者，多久前 · 摘要"
@@ -357,6 +384,9 @@ func TestInlineBlame(t *testing.T) {
 	choose("显示 blame 装订线")
 	if !uitest.BlameShown(b) || !tt.HasText("blame · 1 次提交") {
 		t.Fatal("没开 b.txt 的装订线")
+	}
+	if cursor(b, 0); uitest.BlameInlay(b).Text != "" {
+		t.Fatalf("开着装订线，行尾还写着 %q", uitest.BlameInlay(b).Text)
 	}
 
 	// 关掉行内的：没开装订线的 a.txt 扔掉 blame，b.txt 的留着；行尾都拿掉

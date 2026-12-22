@@ -77,6 +77,9 @@ type startView struct {
 	focus                 *wui.Signal[startItem]
 }
 
+// many 是工作区里不止一个仓库：只有一个时不写它的名字（标题栏上有）。
+func (p *startView) many() bool { return len(p.wsp.Repos) > 1 }
+
 func (p *startView) page() {
 	muted := theme().TextMuted
 	page := wui.ScrollView().Style(s.Grow(1), s.MinHeight(0))
@@ -111,7 +114,7 @@ func startSection(title string, items *wui.Memo[[]startItem], body func()) {
 	wui.Show(func() bool { return len(items.Get()) > 0 }, func() {
 		t := theme()
 		wui.Column().Style(s.Gap(6)).Children(func() {
-			wui.Text(title).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(t.TextMuted), s.Padding(0, 4))
+			wui.Text(title).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(t.TextMuted))
 			groupCard().Style(s.Padding(4)).Children(body)
 		})
 	})
@@ -169,7 +172,7 @@ func (p *startView) changesOfRepos() {
 		return out
 	}, slices.Equal)
 	wui.For(repos, func(r *app.Repo) *app.Repo { return r }, func(r *app.Repo) {
-		when(func() bool { return len(p.wsp.Repos) > 1 }, func() {
+		when(p.many, func() {
 			wui.Row().Style(s.Height(sideHeadH), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
 				wui.Text(read(func() string { return r.Name })).Style(s.FontSize(bodyFont), s.FontWeight(600), s.SingleLine(true))
 				wui.Icon(iconBranch).Style(s.FontSize(iconInline), s.TextColor(t.TextMuted))
@@ -261,10 +264,12 @@ func (p *startView) row(it startItem) {
 		wui.Text(read(func() string { return p.label(it) })).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted))
 	case startFileRow:
 		startFile(p.set(), it.rel)
-		wui.Text(it.r.Name).Style(small, s.NoShrink(true))
+		when(p.many, func() { wui.Text(it.r.Name).Style(small, s.NoShrink(true)) })
 	case startCommand:
 		i := slices.IndexFunc(startCommands, func(c startCmd) bool { return c.id == it.rel })
-		wui.Icon(startCommands[i].ic).Style(s.FontSize(iconRow), s.TextColor(t.TextMuted), s.NoShrink(true))
+		wui.Row().Style(s.Width(iconTool), s.NoShrink(true), s.Justify(s.Center)).Children(func() { // 和文件图标一样宽，字对齐
+			wui.Icon(startCommands[i].ic).Style(s.FontSize(iconRow), s.TextColor(t.TextMuted))
+		})
 		wui.Text(p.label(it)).Style(s.FontSize(bodyFont), s.SingleLine(true), s.NoShrink(true))
 		wui.Spacer()
 		wui.Text(read(func() string { return app.KeyText(it.rel) })).Style(small)
@@ -273,7 +278,7 @@ func (p *startView) row(it startItem) {
 
 // indent 是有改动的文件前面空的那一格：写着仓库标题时，文件比标题缩进一点。
 func (p *startView) indent() {
-	when(func() bool { return len(p.wsp.Repos) > 1 }, func() { wui.Box().Style(s.Width(14), s.NoShrink(true)) })
+	when(p.many, func() { wui.Box().Style(s.Width(14), s.NoShrink(true)) })
 }
 
 // startFile 是"最近的文件"里的一行：图标、文件名，后面灰的目录。

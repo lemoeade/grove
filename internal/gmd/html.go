@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	ui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 	"golang.org/x/net/html"
@@ -34,6 +35,7 @@ type htmlState struct {
 	rootCol Color
 	details int    // 有几个 <details>
 	thRev   uint64 // 照哪一版样子排的
+	laid    bool   // 里面有表格、grid、flex：作者排的版，不限在字的宽度里
 }
 
 // sheetCache 是全文的样式表：key 是 Options.CSS 加上文档里 HTML 块的 <style>。
@@ -279,6 +281,16 @@ func (st *viewState) htmlContent(r *blockRow) {
 	})
 }
 
+// htmlColumn 把 r 的 HTML 限在 w 宽里，里面排了版的（htmlState.laid）不限。
+func htmlColumn(r *blockRow, w float32) style.Attr {
+	return style.Dynamic(func() style.Attr {
+		if hs := r.html.Get(); hs == nil || hs.laid {
+			return style.Attr{}
+		}
+		return style.MaxWidth(w)
+	})
+}
+
 // HTMLView 画一段 HTML（按 Options.CSS 和它自己的 <style>）：src、选项、主题没变就不重新解析、排版。
 func (o *Options) HTMLView[V ui.StringValue](src V) ui.Element {
 	return newStateWith(o).htmlView(stringReader(src))
@@ -289,6 +301,9 @@ func (st *viewState) htmlView(src func() string) ui.Element {
 	r := st.root
 	r.html = ui.NewSignal[*htmlState](nil)
 	box := ui.Column().Style(st.rootLook())
+	if w := st.o.TextWidth; w > 0 {
+		box.Style(htmlColumn(r, w))
+	}
 	box.Children(func() {
 		ui.DynamicOn(r.html.Get, func(hs *htmlState) {
 			if hs != nil {
@@ -348,6 +363,10 @@ func (st *viewState) styleKids(hs *htmlState, p *hnode) {
 		case h.disp == dispListItem:
 			h.ord = items
 			items++
+		}
+		switch h.disp {
+		case dispTable, dispInlineTable, dispGrid, dispInlineGrid, dispFlex, dispInlineFlex:
+			hs.laid = true
 		}
 		st.styleKids(hs, h)
 		if hs.sheet.HasPseudo() {

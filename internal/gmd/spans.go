@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
@@ -99,6 +100,9 @@ func (sb *spanBuilder) linkOf(id int) linkTo {
 	return linkTo{dest: n.Dest, title: n.Title, auto: n.Auto}
 }
 
+// codePad 是行内代码的底左右比字多出来多少（Markdown 的和 HTML 的 <code> 一样）。
+func codePad(th *markdown.Theme) float32 { return em(th, 0.2) }
+
 // add adds text, which comes from the source's [src, end) (exact when it
 // is those bytes), in style s.
 func (sb *spanBuilder) add(text string, src, end int, exact bool, s spanStyle, link int) {
@@ -119,7 +123,7 @@ func (sb *spanBuilder) add(text string, src, end int, exact bool, s spanStyle, l
 		if s.size != 0 {
 			sp.size = s.size * th.CodeSize
 		}
-		sp.bg = th.CodeBackground
+		sp.bg, sp.padX = th.CodeBackground, codePad(th)
 		sp.radius = max(3, sp.size/4)
 		if !s.inLink {
 			sp.color = th.Code

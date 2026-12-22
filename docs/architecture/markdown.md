@@ -112,7 +112,10 @@ Only what the preview can actually draw is supported. Unrecognized rules, select
 
 ## Tables and tables with images
 
-The preview spans the full width of the tab (as in VS Code; no column-width cap).
+Text is at most `mdTextW` (900) wide and starts at the left edge (`gmd.Options.TextWidth`, applied to each block by
+`viewState.column`): paragraphs, headings, rules, math and plain HTML with the images in it, also inside quotes and lists. Tables, images, code
+blocks and HTML with a table, grid or flex layout (`htmlState.laid`) use the full width of the tab. A centered container
+(`<div align="center">`) is centered within the text width.
 
 Tables follow the browser's automatic table layout (`gmd/table.go`):
 

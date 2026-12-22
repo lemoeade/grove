@@ -16,6 +16,16 @@ import (
 
 // 起始页：编辑区什么都没开时出来，从上到下是打开 / 搜索 / 新建这几个命令、最近打开的文件、有改动的文件；↑↓ 在行间走
 // （到头停住），⏎ 打开；点命令就执行，点一行有改动的文件开它的 Diff，起始页就让给它。只有一个仓库时不写仓库标题。
+// recentTexts 是起始页"最近打开"那一块里写的字。
+func recentTexts(tt *uitest.Tester) []string {
+	texts := tt.Texts()
+	i, j := slices.Index(texts, "最近打开"), slices.Index(texts, "有改动的文件")
+	if i < 0 || j < i {
+		return nil
+	}
+	return texts[i+1 : j]
+}
+
 func TestStartPage(t *testing.T) {
 	alpha := testutil.NewRepo(t, "alpha")
 	alpha.Write("a.txt", "a\n")
@@ -37,6 +47,9 @@ func TestStartPage(t *testing.T) {
 	}
 	if texts := tt.Texts(); slices.Index(texts, "开始") > slices.Index(texts, "最近打开") || slices.Index(texts, "最近打开") > slices.Index(texts, "有改动的文件") {
 		t.Fatalf("三块的顺序：%q", texts)
+	}
+	if got := recentTexts(tt); slices.Contains(got, "alpha") {
+		t.Errorf("只有一个仓库，最近的文件后面不写它的名字：%q", got)
 	}
 	chs := uitest.Status(uitest.Repos(a)[0]).Changes
 	if len(chs) != 2 {
@@ -168,6 +181,12 @@ func TestStartPageThreeRepos(t *testing.T) {
 	}
 	if cur := a.Ws.Current(); cur == nil || uitest.RepoRoot(cur) != beta.Root {
 		t.Errorf("开了 beta 的改动，当前仓库应跟到 beta：%+v", cur)
+	}
+	uitest.Shared(a).Recent = []string{filepath.Join(beta.Root, "beta.go")}
+	a.Exec("file.closeAll")
+	tt.Frame()
+	if got := recentTexts(tt); !slices.Contains(got, "beta") {
+		t.Errorf("有几个仓库时，最近的文件后面写着是哪个仓库的：%q", got)
 	}
 }
 

@@ -134,10 +134,10 @@ func blameVisible(segs []git.BlameSeg, n int, h float32, top func(line int) floa
 }
 
 // blameShade 是一段的底色有多深：最新的提交最深、最早的最浅，按时间插值。
-// 从悬停那档的一半到开着的那档，不比选中行深。
+// 从悬停那档的一半到开着的那档，不比选中行深。全文只有一次提交时没有新旧可比，用最浅的。
 func blameShade(cm *git.BlameCommit, oldest, newest time.Time) grayStep {
 	if !newest.After(oldest) {
-		return grayOn
+		return grayRow / 2
 	}
 	f := grayStep(cm.Time.Sub(oldest)) / grayStep(newest.Sub(oldest))
 	return grayRow/2 + (grayOn-grayRow/2)*max(0, min(1, f))

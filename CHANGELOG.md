@@ -10,7 +10,7 @@ What changed in each version, newest first.
     be open too. Workspaces you already have keep their layout.
   - The start page begins with what you do next: Quick Open, Search, New File, Open File, Open Folder and the bottom panel,
     with their shortcuts. Recently opened files come second and changed files third; other worktrees are no longer listed.
-    With a single repository its name isn't repeated above its files.
+    With a single repository its name isn't repeated above or next to its files.
   - Grove no longer tells you that an agent is waiting for you. The "Needs you" bar at the top of the sidebar, the waiting
     mark on terminal tabs and worktrees, and what the bell did to them are gone. Terminal tabs still say "Running" while an
     agent works, and worktrees (off by default) still show their state.
@@ -86,6 +86,12 @@ What changed in each version, newest first.
     a regular expression is said next to the box.
   - "Replace" and "Replace All" are written out, and the two boxes are the same size.
   - The match you jump to is never under the find bar or the lines that stick to the top.
+- Markdown preview, blame and search results:
+  - Text in the Markdown preview is at most 900 points wide, so long lines stay readable in a wide window. Tables, images and
+    code blocks still use the whole tab. Inline code has a little room on both sides.
+  - While the blame column is open, the end of the line and the status bar don't repeat what it says. In a file with a single
+    commit the column is light instead of dark.
+  - Search results opened in the editor show the line numbers of the files only, not a second column of their own.
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.

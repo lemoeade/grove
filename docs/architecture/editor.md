@@ -243,7 +243,8 @@ When an editor group has no tabs, the start page is drawn (`ui/startpage.go`):
   (`startCommands`: names, shortcuts and whether they can run come from the registry, and the Bottom Panel row goes away
   while that panel is open); recently opened files (`Shared.Recent`, process-wide) that are still in the workspace
   (`RepoOfPath`), at most 8; and changed files, up to 5 per repository, where clicking runs `OpenDiff`. The last two are left
-  out when empty. With a single repository, changed files have no repository header and no indent.
+  out when empty. With a single repository, changed files have no repository header and no indent,
+  and recent files don't say which repository they are in.
 - Rows are `ButtonBase`s whose focus is bound to one signal (`startView.focus`); the page's `OnShortcut` moves through
   them with ↑↓ by setting it (`startView.step`). A row's key is its whole `startItem`: what identifies the row, not what
   it shows (the same file can be both staged and unstaged, so names can repeat). Status letters, counts and shortcuts are

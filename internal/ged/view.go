@@ -89,6 +89,8 @@ type Style struct {
 	Guides bool
 	// NoGutter 是单栏编辑器不要行号、折叠箭头那一列，也不能折（十六进制：偏移写在每行开头的字里）。
 	NoGutter bool
+	// NoNumbers 是单栏编辑器不写行号，折叠箭头那一格留着（搜索编辑器：每行开头写着文件里的行号，再来一列就有两个数）。
+	NoNumbers bool
 
 	// 下面这些是单栏编辑器（editor.go）给界面那边留的口子。
 	// Intercept 先拿到视图的每个输入（界面那边接多光标、补全列表这些），接了返回 true，视图就不管了。
@@ -777,7 +779,9 @@ func (d *Diff) geom(s *Style, w, h, scale float32) geom {
 	if d.bare { // 没有行号那一列：字前面留一点空
 		g.numR, g.numR2, g.markX, g.textX = 0, 0, 0, 8
 	} else if d.plain { // 一列行号，后面是折叠箭头那一格
-		g.numR = plainNumbersW(len(d.lines[1]), cw)
+		if g.numR = 0; !s.NoNumbers {
+			g.numR = plainNumbersW(len(d.lines[1]), cw)
+		}
 		g.numR2, g.markX = g.numR, g.numR
 		g.textX = g.numR + 4 + foldGutterW + 6
 	}

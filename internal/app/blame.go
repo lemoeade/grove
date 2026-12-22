@@ -83,14 +83,14 @@ func (hm HistMod) dropInlineBlames() {
 const inlineBlameMax = 60
 
 // SyncInlineBlame 每帧画编辑器前调：键盘所在（current）的文件标签、开着行内或状态栏 blame 时按需读 blame
-// （状态栏那一条是 LineBlame）。开着行内的在光标所在行（多光标是最新的那个，和状态栏的行列一样）的行尾放一条"作者，多久前 · 摘要"。别的标签、关掉了、
-// 改了没存或正在重读（行号可能对不上，免得说错人）、读不了、太大都不放（装订线那边有说明）。
+// （状态栏那一条是 StatusBlame）。开着行内的在光标所在行（多光标是最新的那个，和状态栏的行列一样）的行尾放一条"作者，多久前 · 摘要"。别的标签、关掉了、
+// 改了没存或正在重读（行号可能对不上，免得说错人）、读不了、太大都不放（装订线那边有说明）；开着装订线的也不放，那一行左边写着。
 // 界面（ui/gedfile.go）照 d.BlameInlay 画。
 func (hm HistMod) SyncInlineBlame(d *docs.Doc, current bool) {
 	var in text.Inlay
 	if current && hm.lineBlameOn() && d.IsFile() && hm.CanBlame(d) {
 		hm.EnsureBlame(d)
-		if !hm.a.W.Shared.Settings.NoInlineBlame {
+		if !hm.a.W.Shared.Settings.NoInlineBlame && !BlameOf(d).Show {
 			in = inlineBlame(d)
 		}
 	}
@@ -110,9 +110,9 @@ func LineBlame(d *docs.Doc) *git.BlameCommit {
 	return st.Blame.Commits[st.Blame.Lines[line].Hash]
 }
 
-// StatusBlame 是状态栏给 d 写的那次提交（设置"状态栏 blame"，默认开）；关着、是预览、没有时为 nil。
+// StatusBlame 是状态栏给 d 写的那次提交（设置"状态栏 blame"，默认开）；关着、开着装订线（那里每行都写着）、是预览、没有时为 nil。
 func (hm HistMod) StatusBlame(d *docs.Doc) *git.BlameCommit {
-	if hm.a.W.Shared.Settings.NoBlameStatus || d.Preview || !hm.CanBlame(d) {
+	if hm.a.W.Shared.Settings.NoBlameStatus || BlameOf(d).Show || d.Preview || !hm.CanBlame(d) {
 		return nil
 	}
 	return LineBlame(d)

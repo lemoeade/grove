@@ -34,6 +34,7 @@ const (
 	mdBottom      = 48                     // 一屏放得下时内容底下留的空白
 	mdTop         = 24                     // 内容顶上的空白
 	mdSide        = 24                     // 内容左右的空白
+	mdTextW       = 900                    // 字最宽排到多少（gmd.Options.TextWidth）：一行太长，换行时找不到下一行
 	mdSeekTries   = 8                      // 跳转等目标那一段排出来，最多等几帧
 	mdIdleTrimAge = 2 * time.Minute        // 没有预览开着这么久以后，清一次图片和渲染结果的缓存
 )
@@ -135,7 +136,7 @@ type mdPane struct {
 	quiet  func() // 排着的"编辑器跟过来以后再看一眼"
 }
 
-// markdownPreview 是 Markdown 的预览：铺满标签的一栏，照 VS Code 不限宽（大文件是虚拟列表），点链接见 App.MarkdownLink。
+// markdownPreview 是 Markdown 的预览：靠左的一栏，字最宽 mdTextW，表格、图片、代码块用满标签（大文件是虚拟列表），点链接见 App.MarkdownLink。
 func markdownPreview(win *app.Window, actApp failSayActs, actEd app.EdMod, actMD app.MDMod, actPrefs app.PrefsMod, d *docs.Doc) {
 	mdShown(win, actMD)
 	if !app.IsSidePreview(d) {
