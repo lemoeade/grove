@@ -166,9 +166,9 @@ func Recordable(k ui.Key) bool { return keyWord(k) != "" }
 // editorOwn 是键由编辑器自己接的命令（editor.* 里 mygo 自带的那些）。
 func editorOwn(c *Command) bool { return c.Local && c.ed != text.NoCommand }
 
-// keyDomain 是命令的键由谁分派：全局、Diff 标签、编辑器的都在窗口上（同一张表），别的各自一张。
+// keyDomain 是命令的键由谁分派：全局、Diff 标签、编辑器、历史的都在窗口上（同一张表），别的各自一张。
 func keyDomain(ctx Context) Context {
-	if ctx == DiffTab || ctx == Editor {
+	if ctx == DiffTab || ctx == Editor || ctx == HistoryList {
 		return Global
 	}
 	return ctx
@@ -705,7 +705,7 @@ func KeyGroups() []KeyGroup {
 			add(i18n.T(cmp.Or(c.Group, "其他")), c)
 		}
 	}
-	for ctx := Editor; ctx <= GitList; ctx++ {
+	for ctx := Editor; ctx <= HistoryList; ctx++ {
 		for _, c := range Commands {
 			if c.Context == ctx && c.Section == "" {
 				add(i18n.T(ctx.String()), c)

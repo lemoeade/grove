@@ -612,6 +612,12 @@ dates in `ui/histwhen.go` and local history in `ui/localhist.go`. There is one r
   there are several, "All branches"), then search, "Display" (`histShow`: a menu with the graph, all branches and agent
   commits only), All Repositories, and Close after a line. Only what can be taken away is a pill, in a row under the
   header (`histPills`): a worktree, a tag, a file, agent commits only. Nothing in it is written in the title as well.
+- The search box (`histSearch`) is there while `HistMod.HistFinding` says so: opened (`HistPanel.Finding`) or with text in it.
+  The magnifier, "Search History" in the View menu (`history.search`) and `⌘F` all open it with `OpenHistSearch`, which
+  opens the panel when it is closed and leaves the local history of a file outside the repositories, where there are no
+  commits to search. `⌘F` is a command of its own (`history.find`) in the `HistoryList` context: like the terminal's keys it
+  comes before the editor's Find in the registry, and it counts only while the keyboard is in the panel (`NoteHistFocus`,
+  reported on every beat and cleared by `beginFrame`). Closing the box hands the keyboard to the list (`FocusHistList`).
 - Changed files of the expanded commit (`histPage.fileLabel`) show the status letter only when it isn't M. Their folder
   (as in the Git panel, `pathLabel`) drops the middle when it doesn't fit (`midDir`: `.agents/…/app-foo`, then
   `…/app-foo`), keeping the last folder, which is what tells two files of the same name apart.

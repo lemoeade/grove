@@ -152,6 +152,10 @@ Sizes and controls come from a short list; a number or a second copy in a view f
   the title bar shows through and meets the line beside the panel.
 - **The history panel** uses the sidebar's lines: text starts at `sideTextX` without a graph and at `sideRowX` beside a graph of
   one lane, whose dots are where the sidebar's arrows are; everything ends `sidePadR` from the right. `TestHistLines` measures it.
+  Four more rules hold for it. The title says where you are looking ("History", the repository when there are several) and
+  doesn't change with the filters. A pill is something you can take away, and what a pill says is written nowhere else. An
+  entry is one `treeRowH` line, a commit, a saved version or a file alike; the rest is on the card that opens on hover, or
+  under the row once it is expanded. Nothing stays put under the list: what there is to say about it is its last row.
 - **Spacing** is 2, 4, 6, 8, 12, 16 or 24, and **weights** are 400, 500 and 600. Something else (a point to line up the ink, a
   margin computed from the window) gets a named constant that says why, next to where it's used. `TestSpaceSteps` fails on
   any other number, and on a row height written as one.

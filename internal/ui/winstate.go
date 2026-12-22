@@ -33,8 +33,7 @@ type wsView struct {
 	repos   map[*app.Repo]*repoView         // 按仓库的（prune 去掉没了的）
 	groups  map[*app.Group]*groupView       // 按编辑器组的（prune 去掉没了的）
 
-	histFind bool      // 右栏历史的搜索框展开着
-	tree     *fileTree // 建着的文件树，没有是 nil
+	tree *fileTree // 建着的文件树，没有是 nil
 }
 
 // winOf 是窗口 w 的 winState，第一次用时建。

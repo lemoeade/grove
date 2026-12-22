@@ -105,8 +105,10 @@ about 79 MiB of memory when idle.
 - The right panel shows a commit graph for the current repo or an **All Repositories** timeline merged by time, grouped
   into sticky date sections (Today, Yesterday, This week, Last week, This month, earlier months).
 - Click a commit to expand it inline (several can stay open at once) for its full message, metadata and changed files.
-  Commits co-authored by coding agents via `Co-Authored-By` show the agent name and can be filtered with **Agent commits
-  only** alongside **All branches**.
+  Commits co-authored by coding agents via `Co-Authored-By` show the agent name. The **Display** menu in the header has
+  **Agent commits only**, **All branches** and the graph.
+- Rest the pointer on a commit for its full title, author, time and branches. `⌘F` in the panel, or **Search History** in the
+  View menu, finds commits by message, author or hash. Older commits load as you scroll.
 - **Blame**: the end of the caret line and the status bar show the line's author and time (hover for the commit card,
   click to locate it in history), and `⌃⌘B` opens the full blame column.
 - **Local history**: every save keeps a snapshot. **View File History** interleaves a file's Git commits and saved

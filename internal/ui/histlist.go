@@ -244,7 +244,7 @@ func (p *histPage) noRows(list *wui.ListElement[histKey, histKey], r *app.Repo, 
 		switch v {
 		case search:
 			emptyNote(iconSearch, i18n.T("没有对得上的提交"), "", faintIcon(theme()), func() {
-				pushButton(i18n.T("清除搜索"), btnPlain).OnClick(p.closeHistSearch)
+				pushButton(i18n.T("清除搜索"), btnPlain).OnClick(p.hist.CloseHistSearch)
 			})
 		case filter:
 			emptyNote(iconHistory, i18n.T("没有对得上的提交"), "", faintIcon(theme()), func() {
@@ -340,6 +340,7 @@ func (p *histPage) list(id app.ListID, r *app.Repo, scroll *wui.ScrollState, pic
 		}
 		chosen.Set(k)
 	})
+	takeFocus(list.Element, func() bool { return p.focus.TakeFocus(app.FocusHistList) })
 	listReqs(p.focus.TakeListReq, id, list)
 	return list
 }

@@ -237,8 +237,9 @@ output) don't make one.
 
 The UI reports what `app` needs to know about the widgets through methods, never by writing fields: `HoverGitRow` (the
 Git panel row a click chose, -1 when the keyboard moved the selection), `NoteTreeFocus` (the file tree has the keyboard:
-⌘N creates there, `FileTree` commands dispatch), `NoteTreeDrag` (a row is being dragged: the tree doesn't follow the
-current file). Commands ask `TreeHasFocus` and `TermHasFocus` (set by `FocusPane`, which the UI calls for the terminal
+⌘N creates there, `FileTree` commands dispatch), `NoteHistFocus` (the history panel has it: ⌘F searches there),
+`NoteTreeDrag` (a row is being dragged: the tree doesn't follow the
+current file). Commands ask `TreeHasFocus`, `HistHasFocus` and `TermHasFocus` (set by `FocusPane`, which the UI calls for the terminal
 pane that has the keyboard). The focus reports are repeated on every beat, because `BeginFrame` clears them. What only
 the UI reads (scroll positions, folded groups, room left for the panels) stays in ui's own view state
 (`ui/winstate.go`).
@@ -481,7 +482,7 @@ Interactive Rebase, which goes by the commit selected in the history) and "Run G
   command's `Mods` / `Key` are its effective keys, and menus, shortcuts and tooltips keep reading them from the
   registry. The command table is shared by the whole process.
 
-**Conflicts** are computed per dispatch domain (`keyDomain` / `clash`): keys of the editor and the Diff tab both belong to the
+**Conflicts** are computed per dispatch domain (`keyDomain` / `clash`): keys of the editor, the Diff tab and the history all belong to the
 global domain, and two commands conflict only if they are in the same domain, in the same context (or one of them is global), and
 on the same key. On a conflict the user's configuration wins: the original command loses its key and `Shadowed` records what
 displaced it. When the key of an editor built-in command (`editor.*`) is changed, `editorKeys` generates a `text.Binding` for

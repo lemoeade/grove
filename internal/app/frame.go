@@ -47,6 +47,7 @@ func (a *App) BeginFrame() {
 	a.Ed().syncTabPick()
 	a.Ws.Tree.beginFrame()
 	a.Ws.Term.beginFrame()
+	a.Ws.Hist.beginFrame()
 	a.Git().beginWtFrame() // 这一帧里各工作树上的 agent 只算一遍
 	if !a.W.Lay.BottomBar {
 		a.Ws.BottomMax = false // 底栏不管怎么关的（换工作区之类），下次打开都是普通高度

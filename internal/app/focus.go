@@ -28,6 +28,7 @@ const (
 	FocusTerminal             // 终端：Term 指名的标签（编辑器区的、或底栏的），nil 为底栏当前的
 	FocusTermFind             // 一格终端的查找框（Pane）
 	FocusHistory              // 右栏历史的搜索框
+	FocusHistList             // 右栏历史的提交列表（搜索框收起之后）
 	FocusSearch               // 侧栏搜索框
 	FocusReplace              // 侧栏搜索的替换框
 	FocusCommit               // 一个仓库的提交信息框（Repo）

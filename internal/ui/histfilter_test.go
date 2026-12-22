@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	wui "github.com/egoist/mygo/ui"
 
@@ -192,8 +194,8 @@ func TestHistoryAgentFilter(t *testing.T) {
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
 	waitHist("收起搜索", "改样式", "修登录")
-	if wsOf(a.W, a.Ws).histFind || uitest.HistQuery(a) != "" {
-		t.Errorf("Esc 没收起搜索框：find=%v q=%q", wsOf(a.W, a.Ws).histFind, uitest.HistQuery(a))
+	if a.Hist().HistFinding() {
+		t.Errorf("Esc 没收起搜索框：q=%q", uitest.HistQuery(a))
 	}
 
 	// 所有仓库里也只看 agent 的
@@ -209,6 +211,84 @@ func TestHistoryAgentFilter(t *testing.T) {
 	waitHist("关掉只看 agent", all...)
 	if !a.Hist().HistGraph(r) {
 		t.Error("关掉只看 agent 后提交图没回来")
+	}
+}
+
+// 命令"在历史里搜索"：右栏关着就打开、展开搜索框、键盘给它；键盘在历史里时 ⌘F 也是它，在编辑器里还是查找。
+// 正看着仓库外文件的本地历史时回到提交。放大镜开着时提示是"关闭搜索"。
+func TestHistSearchCommand(t *testing.T) {
+	repo := testutil.NewRepo(t, "find")
+	repo.Write("a.txt", "a\n")
+	repo.Commit("初始提交")
+	a, tt, wait, r := histUI(t, repo, 1)
+	a.Exec("view.right")
+	tt.Frame()
+	typed := func(what string) {
+		t.Helper()
+		tt.Frame()
+		tt.Type("初")
+		tt.Frame()
+		if got := uitest.HistQuery(a); got != "初" || !tt.HasText("搜索提交") {
+			t.Fatalf("%s：搜索框 %v，里面是 %q", what, tt.HasText("搜索提交"), got)
+		}
+		tt.Key(0, wui.KeyEscape)
+		tt.Frame()
+		tt.Key(0, wui.KeyEscape)
+		tt.Frame()
+		if a.Hist().HistFinding() || !a.Hist().HistHasFocus() {
+			t.Fatalf("%s：Esc 之后搜索框 %v，键盘在历史里 %v", what, a.Hist().HistFinding(), a.Hist().HistHasFocus())
+		}
+		wait("不筛的历史", func() bool { tt.Frame(); return uitest.HistReady(app.HistOf(r)) && tt.HasText("初始提交") })
+	}
+	a.Exec("history.search")
+	if !uitest.RightBar(a) {
+		t.Fatal("命令没打开右栏")
+	}
+	typed("命令")
+
+	mustClickRow(t, tt, "初始提交")
+	tt.Key(wui.Cmd, wui.KeyF)
+	typed("键盘在历史里按 ⌘F")
+
+	d := a.Ed().OpenFile(r, "a.txt", true)
+	wait("打开 a.txt", func() bool { tt.Frame(); return uitest.Buf(d) != nil })
+	a.Win().RequestFocus(app.FocusEditor)
+	tt.Frame()
+	tt.Frame()
+	tt.Key(wui.Cmd, wui.KeyF)
+	tt.Frame()
+	tt.Frame()
+	if a.Hist().HistFinding() || !tt.Focused("在文件里查找") {
+		t.Errorf("键盘在编辑器里按 ⌘F：历史的搜索框 %v，查找条 %v", a.Hist().HistFinding(), tt.Focused("在文件里查找"))
+	}
+
+	a.Hist().ShowLocalHistory(filepath.Join(t.TempDir(), "notes.txt"))
+	tt.Frame()
+	mustClickRow(t, tt, "搜索历史")
+	typed("看着本地历史时点放大镜")
+
+	mustClickRow(t, tt, "搜索历史")
+	x, y, err := rowCenter(tt, "搜索历史")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range [][2]float32{{5, 5}, {x, y}} {
+		tt.Move(p[0], p[1])
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
+	mustText(t, tt, "关闭搜索")
+
+	// 一条也没有时收起搜索框，键盘也还在历史里
+	tt.Type("没有这个")
+	wait("搜不到", func() bool { tt.Frame(); return tt.HasText("没有对得上的提交") })
+	tt.Key(0, wui.KeyEscape)
+	tt.Frame()
+	tt.Key(0, wui.KeyEscape)
+	wait("回到不筛的历史", func() bool { tt.Frame(); return uitest.HistReady(app.HistOf(r)) && tt.HasText("初始提交") })
+	if a.Hist().HistFinding() || !a.Hist().HistHasFocus() {
+		t.Errorf("搜不到时 Esc 之后：搜索框 %v，键盘在历史里 %v", a.Hist().HistFinding(), a.Hist().HistHasFocus())
 	}
 }
 

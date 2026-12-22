@@ -25,14 +25,16 @@ const (
 // rightBar 是右栏：提交历史。头部一行是"历史"和灰字的范围（哪个仓库），右边是图标按钮：搜索（点开在下面展开搜索框）、
 // "显示"菜单、所有仓库（记进 state.json），竖线后是关闭；能去掉的条件（工作树、标签、文件、只看 agent 写的）是头部下面的胶囊。"当前仓库"工作区有改动时第一行是"未提交的改动"，然后一个提交一行、
 // 按日期分段，段头滚动时钉在顶上；"所有仓库"先是有改动的仓库各一行，再是各仓库的提交按时间合并、每行右边写着仓库名。
-// 选中的提交展开成一张卡片：标题读全、作者 / agent / 时间、分支、正文、短哈希、几个按钮，和它改的文件（点文件在主区开 Diff 标签）。
+// 点提交在它下面展开：标题读全、作者 / agent / 时间、分支、正文、短哈希、几个按钮，和它改的文件（点文件在主区开 Diff 标签）。
 func rightBar(a *app.App, mn *ctxMenus) {
 	size := panelSize(a, app.PanelRight, defaultRightW)
 	width := read(func() float32 { return size.Get() + grabW }) // 左边多出来的 grabW 上面盖着拖条（center），和侧栏一样
 	p := histPage{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), hist: a.Hist(), focus: a.Win(), menus: mn, width: width}
 	local := func() string { return a.Ws.Hist.LocalPath }
-	// 自己不铺底，直接画在窗口底上：标题栏底下那道线从上面接着画过去。主题的底色还是要换成侧栏的：钉着的段头、展开的卡片拿它铺底
-	wui.Themed(themeWithBg(theme(), sideBg(theme()))).Style(style.Width(width), style.MarginLeft(-grabW), style.NoShrink(true), style.MinHeight(0), style.Background(style.Transparent), style.Overflow(style.Clip)).Children(func() {
+	// 自己不铺底，直接画在窗口底上：标题栏底下那道线从上面接着画过去。主题的底色还是要换成侧栏的：钉着的段头拿它铺底
+	panel := wui.Themed(themeWithBg(theme(), sideBg(theme())))
+	onBeat(func() { p.hist.NoteHistFocus(panel.FocusWithin()) })
+	panel.Style(style.Width(width), style.MarginLeft(-grabW), style.NoShrink(true), style.MinHeight(0), style.Background(style.Transparent), style.Overflow(style.Clip)).Children(func() {
 		p.histHeader()
 		when(func() bool { return local() == "" }, func() {
 			p.histSearch()
@@ -94,14 +96,19 @@ func (p histPage) histHeader() {
 			r := p.wsp.Current()
 			return r != nil && app.HistOf(r).Loading
 		}, func() { spinner(iconRow) })
-		ws := wsOf(p.win, p.wsp)
-		histToggle(iconSearch, i18n.T("搜索历史"), i18n.T("在历史里找提交信息、作者或哈希"), func() bool { return ws.histFind || p.wsp.Hist.Query != "" }, func(on bool) {
-			if !on {
-				p.closeHistSearch()
-				return
+		finding := func() bool { return p.wsp.Hist.LocalPath == "" && p.hist.HistFinding() } // 看仓库外文件的本地历史时没有搜索框
+		searchTip := read(func() string {                                                    // 开着时说得短：按完指针还在按钮上，提示别盖住下面框里的字
+			if finding() {
+				return i18n.T("关闭搜索")
 			}
-			ws.histFind = true
-			p.focus.RequestFocus(app.FocusHistory)
+			return i18n.T("在历史里找提交信息、作者或哈希")
+		})
+		histToggle(iconSearch, i18n.T("搜索历史"), searchTip, finding, func(on bool) {
+			if on {
+				p.hist.OpenHistSearch()
+			} else {
+				p.hist.CloseHistSearch()
+			}
 		})
 		p.histShow()
 		when(func() bool { return p.wsp.OneRepo() == nil }, func() {
@@ -154,7 +161,7 @@ func headTool(on func() bool) style.Attr {
 }
 
 // histToggle 是头部的一个图标开关；读屏念"开 / 关"。on 说现在开着没有，用户按了调 set。
-func histToggle(ic *wui.SVG, label, tip string, on func() bool, set func(on bool)) {
+func histToggle[V wui.StringValue](ic *wui.SVG, label string, tip V, on func() bool, set func(on bool)) {
 	now, sig := read(on), wui.NewSignal(false)
 	wui.Watch(now.Get, func(v, _ bool) { sig.Set(v) })
 	b := wui.ToggleBase(sig).Style(headTool(sig.Get)).Label(label).OnChange(func() { set(sig.Peek()) })
@@ -173,21 +180,20 @@ func (p histPage) histShow() {
 	})
 }
 
-// closeHistSearch 收起历史的搜索框；里面有字就清掉、按不筛重读。
-func (p histPage) closeHistSearch() {
-	wsOf(p.win, p.wsp).histFind = false
-	p.hist.ClearHistQuery()
-}
-
-// histSearch 是头部下面展开的搜索框（点放大镜才有，有字时一直在）：Esc 收起（有字先清掉），右边的 ? 是查询语法。
+// histSearch 是头部下面展开的搜索框（点放大镜才有，有字时一直在）：Esc 收起（有字先清掉），框里右边的 ? 是查询语法。
 func (p histPage) histSearch() {
-	when(func() bool { return wsOf(p.win, p.wsp).histFind || p.wsp.HistState().Query != "" }, func() {
-		wui.Row().Style(style.Padding(6, 8, 2, 8), style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-			f := searchBox(bound(p.app.HistQueryInput, p.hist.HistQueryChanged), i18n.T("搜索提交"), i18n.T("提交信息、作者或哈希")).OnSubmit(p.hist.ReloadHistories)
-			f.Tooltip(i18n.T("在历史里找提交信息或作者里有这些字的提交，或哈希以它开头的提交"))
-			takeFocus(f.Element, func() bool { return p.focus.TakeFocus(app.FocusHistory) })
-			wui.Icon(iconQuestion).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true)).Tooltip(histSyntaxTip())
-		}).OnShortcut(0, wui.KeyEscape, func() { p.closeHistSearch() })
+	when(p.hist.HistFinding, func() {
+		wui.Column().Style(style.Padding(6, sidePadR, 2, sidePadR), style.NoShrink(true)).Children(func() {
+			boxedField(func() {
+				f := searchBox(bound(p.app.HistQueryInput, p.hist.HistQueryChanged), i18n.T("搜索提交"), i18n.T("提交信息、作者或哈希")).OnSubmit(p.hist.ReloadHistories)
+				f.Style(inBox(), style.Height(boxedLineH))
+				takeFocus(f.Element, func() bool { return p.focus.TakeFocus(app.FocusHistory) })
+			}, func() {
+				wui.Box().Style(style.Width(rowToolSize), style.Height(rowToolSize), style.Align(style.Center), style.Justify(style.Center)).Label(i18n.T("查询语法")).Tooltip(histSyntaxTip()).Children(func() {
+					wui.Icon(iconQuestion).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted))
+				})
+			})
+		}).OnShortcut(0, wui.KeyEscape, p.hist.CloseHistSearch)
 		bad := read(p.hist.HistQueryErr)
 		wui.Show(func() bool { return bad.Get() != "" }, func() {
 			wui.Text(bad).Style(style.FontSize(capFont), style.TextColor(style.Palette.Danger), style.Padding(0, 8, 2, sideTextX), style.NoShrink(true), style.SingleLine(true), style.Ellipsis("…")).Tooltip(bad)

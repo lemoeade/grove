@@ -24,14 +24,15 @@ import (
 type Context int
 
 const (
-	Global     Context = iota // 整个窗口
-	Editor                    // 编辑器有焦点
-	DiffTab                   // 当前标签是 Diff 标签
-	FileTree                  // 侧栏文件树有焦点
-	Terminal                  // 终端有焦点
-	CommitBox                 // Git 栏的提交信息框有焦点
-	SearchList                // 侧栏搜索页的结果列表有焦点
-	GitList                   // 侧栏 Git 栏的变更列表有焦点
+	Global      Context = iota // 整个窗口
+	Editor                     // 编辑器有焦点
+	DiffTab                    // 当前标签是 Diff 标签
+	FileTree                   // 侧栏文件树有焦点
+	Terminal                   // 终端有焦点
+	CommitBox                  // Git 栏的提交信息框有焦点
+	SearchList                 // 侧栏搜索页的结果列表有焦点
+	GitList                    // 侧栏 Git 栏的变更列表有焦点
+	HistoryList                // 右栏历史里有焦点（列表、搜索框）
 )
 
 func (c Context) String() string {
@@ -52,6 +53,8 @@ func (c Context) String() string {
 		return "搜索结果"
 	case GitList:
 		return "Git 栏"
+	case HistoryList:
+		return "历史"
 	}
 	return ""
 }
@@ -299,7 +302,7 @@ func init() {
 func buildCommands() []*Command {
 	cmd, shift, alt, ctrl := ui.Cmd, ui.Shift, ui.Alt, ui.Ctrl
 	// 终端的键排最前（termcommands.go）：键盘在终端里时它们先于同键的全局、编辑器命令
-	cs := termKeyCommands()
+	cs := append(termKeyCommands(), histKeyCommands()...)
 	cs = append(cs, []*Command{
 		// 文件
 		{ID: "file.new", Title: "新建文件…", Group: "文件", Mods: cmd, Key: ui.KeyN, Enabled: hasRepo, Run: func(a *App) { a.Tree().NewHere(false) }},
@@ -350,6 +353,9 @@ func buildCommands() []*Command {
 	cs = append(cs, []*Command{
 		{ID: "view.right", Title: "右栏（历史）", Group: "视图", Mods: alt | cmd, Key: ui.KeyB,
 			Checked: func(a *App) bool { return a.W.Lay.RightBar }, Run: func(a *App) { a.Win().ToggleArea(&a.W.Lay.RightBar) }},
+	}...)
+	cs = append(cs, histMenuCommands()...)
+	cs = append(cs, []*Command{
 		{ID: "view.zen", Title: "禅模式", Group: "视图", Mods: ctrl | cmd, Key: ui.KeyZ,
 			Checked: func(a *App) bool { return a.Win().ZenOn() }, Run: func(a *App) { a.Win().ToggleZen() }},
 		{ID: "view.zoomIn", Title: "放大", Group: "视图", Sep: true, Mods: cmd, Key: ui.KeyEqual, Run: func(a *App) { a.Prefs().ZoomIn() }},
@@ -766,7 +772,8 @@ func (a *App) run(c *Command) {
 
 // CanRun 是命令现在能不能用：上下文对、Enabled 为真。
 func (a *App) CanRun(c *Command) bool {
-	if c.Context == DiffTab && !onDiffTab(a) || c.Context == Terminal && !a.Term().TermHasFocus() || c.Context == FileTree && !a.Tree().TreeHasFocus() {
+	if c.Context == DiffTab && !onDiffTab(a) || c.Context == Terminal && !a.Term().TermHasFocus() || c.Context == FileTree && !a.Tree().TreeHasFocus() ||
+		c.Context == HistoryList && !a.Hist().HistHasFocus() {
 		return false
 	}
 	return (c.Enabled == nil || c.Enabled(a)) && a.WhyNot(c) == ""
@@ -780,9 +787,9 @@ func (a *App) WhyNot(c *Command) string {
 	return c.Why(a)
 }
 
-// windowKey 是快捷键由窗口（菜单栏或窗口根）分派的命令：全局、Diff 标签和编辑器的。
+// windowKey 是快捷键由窗口（菜单栏或窗口根）分派的命令：全局、Diff 标签、编辑器和历史的。
 func windowKey(c *Command) bool {
-	return c.Key != 0 && c.Run != nil && !c.Local && (c.Context == Global || c.Context == DiffTab || c.Context == Editor)
+	return c.Key != 0 && c.Run != nil && !c.Local && keyDomain(c.Context) == Global
 }
 
 // RunKey 执行 mods+key 对应的、现在能用的第一个命令（如 ⌥⌘F：Diff 标签里是全文 diff，文件标签里是替换；
@@ -803,7 +810,7 @@ func (a *App) RunKey(mods ui.Modifiers, key ui.Key) bool {
 	return false
 }
 
-// WindowKeys 是要在窗口根上登记的快捷键：全局、Diff 标签和编辑器的（同一个键只出现一次，按了调 RunKey 分派）。
+// WindowKeys 是要在窗口根上登记的快捷键：全局、Diff 标签、编辑器和历史的（同一个键只出现一次，按了调 RunKey 分派）。
 // 界面在 View 的根上登记；焦点里的元素先接键（编辑器有焦点时它自己处理查找、跳行）。
 // 有菜单栏时菜单的快捷键先接到按键，这里是没有菜单（测试、WORKBENCH_PLAIN）时的同一套。
 func WindowKeys() []keys.Combo {

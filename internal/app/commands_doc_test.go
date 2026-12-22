@@ -39,7 +39,7 @@ func ShortcutDoc() string {
 		"100%). This also holds in the terminal: its own font-size keys (⌘= ⇧⌘= ⌘- ⌘0) are given up for interface zoom; change " +
 		"the terminal font size on the Terminal page of Settings. In the Settings window ⌘F focuses the search field, and Esc " +
 		"clears it when it has text.\n")
-	for ctx := Global; ctx <= GitList; ctx++ {
+	for ctx := Global; ctx <= HistoryList; ctx++ {
 		var rows []string
 		for _, c := range Commands {
 			if c.Context == ctx && c.Key != 0 {

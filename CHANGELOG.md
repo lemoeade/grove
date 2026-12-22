@@ -92,6 +92,21 @@ What changed in each version, newest first.
   - While the blame column is open, the end of the line and the status bar don't repeat what it says. In a file with a single
     commit the column is light instead of dark.
   - Search results opened in the editor show the line numbers of the files only, not a second column of their own.
+- The history panel shows more commits and says things once:
+  - It has the lines of the sidebar: rows reach both edges, and titles, dates and files start where they do in the file tree.
+  - The title is always "History", with the repository after it when there are several. It used to turn into a branch, a tag
+    or a worktree. What you can take away again is a pill with an ×, now "Agent commits only" too.
+  - The filter button is called "Display" and also has the commit graph, which was hidden in a right-click menu.
+  - Rest the pointer on a commit for a card with its full title, author, time, branches, tags and hash. Blame shows the same
+    card in its column, at the end of the line and in the status bar.
+  - Older commits load as you scroll. The "Load 200 More" strip under the list is gone.
+  - Expanding a commit leaves its branches where they were, and there is a gap after its last file.
+  - "Agent commits only" looks through the whole history instead of the commits loaded so far.
+  - "Uncommitted changes" is only listed when you look at the whole history, not in a search or the history of a file.
+  - A saved version of a file is one row like a commit, under the same dates, with a clock and its time.
+  - `⌘F` searches the history when the keyboard is in it, and "Search History" in the View menu opens the panel too. The help on
+    what you can type is inside the box.
+  - When nothing matches, a button clears the search or the filters, and a history that couldn't be read has "Try Again".
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.

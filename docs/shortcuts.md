@@ -169,6 +169,12 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 | Space | Stage / Unstage Selected Changes |
 | ⌘⌫ | Discard Selected Changes… |
 
+## History
+
+| Shortcut | Command |
+| --- | --- |
+| ⌘F | Search History |
+
 ## Built into the editor (default keys)
 
 The editor's built-in commands (following mygo's default key table) are all in the ⇧⌘P Command Palette, searchable by their display name or their English id (such as `foldAll`), grouped like "Editor · Folding". While the editor has focus you can also press the keys in the table below (the editor handles them itself; they are not in the menu bar). Rows marked "—" are default keys whose first stroke is taken by the menu bar, so they can only be run from the Command Palette: ⇧⌘U (redo after undoing a selection change) is Pull, ⌥⌘L (find in selection) is the unified diff, and ⇧⌘G (Find Previous) is the Git sidebar.

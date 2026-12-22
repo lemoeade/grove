@@ -82,6 +82,38 @@ func (hm HistMod) ToggleHistAgent() {
 	hm.ReloadHistories()
 }
 
+// HistFinding 是历史的搜索框展开着：点开的，或里面有字。
+func (hm HistMod) HistFinding() bool { return hm.st().Finding || hm.st().Query != "" }
+
+// OpenHistSearch 展开历史的搜索框、把键盘给它（命令"在历史里搜索"、放大镜、键盘在历史里时的 ⌘F），右栏关着就打开。
+// 正看着仓库外文件的本地历史时回到提交：那里没有可搜的。
+func (hm HistMod) OpenHistSearch() {
+	if hm.st().LocalPath != "" {
+		hm.ClearLocalPath()
+	}
+	hm.st().Finding = true
+	if !hm.a.W.Lay.RightBar {
+		hm.a.Win().ToggleArea(&hm.a.W.Lay.RightBar)
+	}
+	hm.a.Win().RequestFocus(FocusHistory)
+}
+
+// CloseHistSearch 收起历史的搜索框；里面有字就清掉、按不筛重读。键盘原来在历史里就给列表：跟着搜索框没了的话，
+// 再按 ⌘F 会成了编辑器的查找。
+func (hm HistMod) CloseHistSearch() {
+	if hm.HistHasFocus() {
+		hm.a.Win().RequestFocus(FocusHistList)
+	}
+	hm.st().Finding = false
+	hm.ClearHistQuery()
+}
+
+// NoteHistFocus 报这一帧右栏历史里（列表、搜索框、按钮）有没有键盘。
+func (hm HistMod) NoteHistFocus(on bool) { hm.st().focused = on }
+
+// HistHasFocus 是这一帧键盘在右栏历史里。
+func (hm HistMod) HistHasFocus() bool { return hm.st().focused }
+
 // ClearHistFilters 去掉搜索之外的筛选（没有对得上的提交时的"清除筛选"）：只看 agent 写的，和仓库 r 只看的那个文件；
 // r 是 nil（"所有仓库"）没有文件。
 func (hm HistMod) ClearHistFilters(r *Repo) {

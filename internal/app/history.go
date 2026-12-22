@@ -30,14 +30,16 @@ func (hm HistMod) st() *HistPanel { return &hm.a.Ws.Hist }
 // 点文件在主区开 Diff 标签。"当前仓库"视图工作区有改动时第一行是"未提交的改动"；"所有仓库"视图把
 // 各仓库读到的提交按时间合并成一列，上面是有改动的仓库各一行。
 
-// HistPanel 是右栏历史在窗口一级的状态（各仓库自己的在 HistOf(r)）：搜索框（不记；所有分支的开关在设置里）、
+// HistPanel 是右栏历史在窗口一级的状态（各仓库自己的在 HistOf(r)）：搜索框（开没开、里面的字都不记；所有分支的开关在设置里）、
 // "所有仓库"视图的选中，和本地历史的路径模式（localhist.go：仓库外、普通文件夹里、未跟踪的文件"查看本地历史"时，
 // 窗口级，不按仓库）。
 type HistPanel struct {
-	Query  string
-	Agent  bool     // 只看 agent 写的提交（头部“显示”菜单里勾），见 ToggleHistAgent
-	typing debounce // 搜索框停手之后重读
-	AllSel int      // "所有仓库"视图里选中的行，-1 为无
+	Query   string
+	Finding bool     // 搜索框点开着；有字时不管它也在（HistFinding）
+	focused bool     // 这一帧键盘在右栏历史里（界面每帧写），⌘F 看它
+	Agent   bool     // 只看 agent 写的提交（头部“显示”菜单里勾），见 ToggleHistAgent
+	typing  debounce // 搜索框停手之后重读
+	AllSel  int      // "所有仓库"视图里选中的行，-1 为无
 
 	LocalPath  string
 	LocalRows  []history.Entry      // LocalPath 的条目（旧的在前，界面倒着列）
@@ -50,6 +52,9 @@ type HistPanel struct {
 
 func (h *HistPanel) init()  { h.AllSel, h.LocalSel = -1, -1 }
 func (h *HistPanel) close() { h.typing.stop() }
+
+// beginFrame 在一帧开头清掉焦点（右栏在的时候再报）。
+func (h *HistPanel) beginFrame() { h.focused = false }
 
 // allSelRef、localSelRef、queryRef 是给界面绑定的（ListSel、HistQueryInput）。
 func (h *HistPanel) allSelRef() *int   { return &h.AllSel }
