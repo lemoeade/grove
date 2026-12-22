@@ -188,7 +188,7 @@ func TestConflictRowOpensEditor(t *testing.T) {
 	}
 	tt.Frame()
 	s := a.Ed().CurrentDoc()
-	if uitest.Kind(s) != docs.Diff || uitest.Change(s).Code != 'S' || uitest.Title(s) != "c.txt（两边）" {
+	if uitest.Kind(s) != docs.Diff || uitest.Change(s).Code != 'S' || uitest.FullTitle(s) != "c.txt · 两边" {
 		t.Fatalf("应开两边的 diff: %v %q", uitest.Kind(s), uitest.Title(s))
 	}
 	wait("读两边", func() bool { return !uitest.Loading(s) })

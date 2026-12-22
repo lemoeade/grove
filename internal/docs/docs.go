@@ -300,17 +300,14 @@ func NewPath(abs string) *Doc {
 	return &Doc{Kind: File, Document: &Document{Abs: abs, Title: filepath.Base(abs)}}
 }
 
-// NewVersion 是历史里某次提交的一个文件的标签，标题如 a.txt @ 3818438。
+// NewVersion 是历史里某次提交的一个文件的标签，后面淡写哪次提交（Note）。
 func NewVersion(root string, ch git.Change) *Doc {
-	return &Doc{Kind: Version, Change: ch, Document: &Document{Root: root, Rel: ch.Path, Commit: ch.Commit, Title: path.Base(ch.Path) + " @ " + git.Short(ch.Commit)}}
+	return &Doc{Kind: Version, Change: ch, Document: &Document{Root: root, Rel: ch.Path, Commit: ch.Commit, Title: path.Base(ch.Path)}}
 }
 
-// NewDiff 是一项变更的 diff 标签，标题如 diff: a.txt。
+// NewDiff 是一项变更的 diff 标签，后面淡写是哪种（未暂存、已暂存、哪次提交，Note）。
 func NewDiff(root string, ch git.Change) *Doc {
-	d := &Doc{Kind: Diff, Change: ch, Document: &Document{Root: root, Rel: ch.Path, Commit: ch.Commit, Title: "diff: " + path.Base(ch.Path)}}
-	if ch.Kind == git.Conflict && ch.Code == 'S' {
-		d.Title = i18n.Tf("%s（两边）", path.Base(ch.Path))
-	}
+	d := &Doc{Kind: Diff, Change: ch, Document: &Document{Root: root, Rel: ch.Path, Commit: ch.Commit, Title: path.Base(ch.Path)}}
 	if ch.Kind != git.InCommit {
 		d.Abs = filepath.Join(root, filepath.FromSlash(ch.Path))
 	}
@@ -363,7 +360,7 @@ func (d *Doc) FromPane(pane int) bool { return d.Kind == TermText && d.TermText.
 
 // NewReplacePreview 是仓库 root 里 rel 的替换预览标签（两边由 SetReplacePreview 放进来）。
 func NewReplacePreview(root, rel string) *Doc {
-	return &Doc{Kind: ReplacePreview, Pinned: true, Document: &Document{Root: root, Rel: rel, Title: i18n.Tf("替换预览: %s", path.Base(rel))}}
+	return &Doc{Kind: ReplacePreview, Pinned: true, Document: &Document{Root: root, Rel: rel, Title: path.Base(rel)}}
 }
 
 // SetReplacePreview 放进替换预览的两边：old 是现在的文字，nw 是换好的；ver、repl 是按哪一版结果、哪个替换词生成的。
@@ -889,11 +886,46 @@ func (d *Doc) Rev() string {
 	return git.Short(d.Commit)
 }
 
+// Note 是标签的名字后面淡写的那一小段：同一个文件的几种标签、不是文件的标签靠它说清是什么。文件自己的、名字已经说清的
+// （比较、终端、变基、设置）没有。
+func (d *Doc) Note() string {
+	switch d.Kind {
+	case Version:
+		return d.Rev()
+	case Diff:
+		switch {
+		case d.Change.Kind == git.InCommit:
+			return d.Rev()
+		case d.Change.Kind == git.Conflict && d.Change.Code == 'S':
+			return i18n.T("两边")
+		}
+		return d.Change.Kind.String()
+	case MDPreview:
+		if d.Side.Locked {
+			return i18n.T("锁定的预览")
+		}
+		return i18n.T("预览")
+	case SearchDoc:
+		return i18n.T("搜索结果")
+	case ReplacePreview:
+		return i18n.T("替换预览")
+	}
+	return ""
+}
+
+// FullTitle 是只有一行字的地方（提示、菜单、读屏、确认框）写的标签名：名字，后面接 Note。
+func (d *Doc) FullTitle() string {
+	if n := d.Note(); n != "" {
+		return d.Title + " · " + n
+	}
+	return d.Title
+}
+
 // Where 是状态栏和提示里显示的路径。
 func (d *Doc) Where() string {
 	switch {
 	case d.Kind.Titled():
-		return d.Title
+		return d.FullTitle()
 	case d.Kind == Version:
 		return d.Rel + " @ " + git.Short(d.Commit)
 	case d.Kind == Diff && d.Change.Work != "":

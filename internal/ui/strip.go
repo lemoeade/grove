@@ -7,7 +7,9 @@ import (
 
 // scrollStrip 是卡片头里横向滚动的一排标签（编辑器、底栏的终端）。mygo 的横向滚动条 6 pt 宽、盖在标签的字上：滚动区关掉
 // 它（Scrollbars(false)，滚轮、ScrollIntoView 照常），自己在底边画一条 2 pt 的细条，指针在标签条上才有（VS Code 那样），
-// 不接点击。grow：占满剩下的地方；不然只有标签那么宽（标签少时后面的东西紧跟着最后一个标签），挤不下了再缩、滚。
+// 不接点击。哪一边还有没露出来的标签，那一边就淡下去（edgeFade），
+// 不悬停也看得出能滚。grow：占满剩下的地方；不然只有标签那么宽（标签少时后面的东西紧跟着最后一个标签），
+// 挤不下了再缩、滚。
 func scrollStrip(st *wui.ScrollState, grow bool, fn func()) {
 	hover := wui.NewSignal(false)
 	box := wui.Box().Style(s.MinWidth(0), s.Shrink(1), s.Height(headerHeight)).OnHover(hover.Set)
@@ -16,6 +18,18 @@ func scrollStrip(st *wui.ScrollState, grow bool, fn func()) {
 	}
 	box.Children(func() {
 		wui.Row().TrackScroll(st).Scrollbars(false).Style(s.Overflow(s.ScrollX), s.Height(headerHeight), s.NoShrink(true), s.Align(s.Center)).Children(fn)
+		type hidden struct{ left, right float32 } // 两边各还有多少没露出来（最多算 stripFade）
+		more := wui.NewMemo(func() hidden { return hidden{min(st.X(), stripFade), min(st.MaxX()-st.X(), stripFade)} })
+		fade := wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Bottom(1), s.Left(0), s.Right(0)) // 底下那条线照画
+		fade.Draw(func(p *wui.Painter, r wui.Rect) {
+			if w := more.Peek().left; w > 0 {
+				edgeFade(p, wui.Rect{X: r.X, Y: r.Y, W: w, H: r.H}, sideBg(p.Theme()), false)
+			}
+			if w := more.Peek().right; w > 0 {
+				edgeFade(p, wui.Rect{X: r.X + r.W - w, Y: r.Y, W: w, H: r.H}, sideBg(p.Theme()), true)
+			}
+		})
+		wui.Watch(more.Get, func(_, _ hidden) { fade.Repaint() })
 		width := box.Size()
 		thumb := func() float32 {
 			w := width.Get().Width
@@ -28,6 +42,9 @@ func scrollStrip(st *wui.ScrollState, grow bool, fn func()) {
 		})
 	})
 }
+
+// stripFade 是标签条淡下去的那一段最宽多少。
+const stripFade = 24
 
 // stripTab 给标签条里的一个标签 el（tab）加上它们都有的：
 //   - 点了调 click，twice 是双击的第二下（× 上的点不到这里，拖走了的也不算）；
@@ -43,11 +60,17 @@ func stripTab[T comparable](el wui.Element, tab T, active *wui.Memo[bool], index
 		}
 	})
 	el.OnClick(func() { click(twice) })
-	wui.Watch(active.Get, func(on, _ bool) {
-		if on {
-			el.ScrollIntoView(wui.ScrollIntoViewOptions{NearestContainer: true})
-		}
+	var around wui.Element // 比标签两边各宽 stripFade：滚到看得见时旁边的标签也露一点，当前标签不在淡下去的那一段里
+	el.Children(func() {
+		around = wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(-stripFade), s.Right(-stripFade))
 	})
+	show := func(on, _ bool) {
+		if on {
+			around.ScrollIntoView(wui.ScrollIntoViewOptions{NearestContainer: true})
+		}
+	}
+	show(active.Peek(), false)
+	wui.Watch(active.Get, show)
 	at, dragging := wui.NewSignal(dropNone), wui.NewSignal(false)
 	dragFrom(el, func() any { return tab }, dragging.Set).Style(s.Opacity(func() float32 {
 		if dragging.Get() {

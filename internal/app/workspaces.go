@@ -300,7 +300,7 @@ func (sp SpaceMod) LeaveQuestion() (title, msg string, buttons []string) {
 		var names []string
 		for _, d := range sp.a.Ed().LiveDocs() {
 			if d.Modified() && d.Copy == 0 && len(names) < 3 {
-				names = append(names, d.Title)
+				names = append(names, d.FullTitle())
 			}
 		}
 		list := i18n.List(names)

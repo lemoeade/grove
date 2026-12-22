@@ -96,14 +96,15 @@ func TestGitOps(t *testing.T) {
 	if uitest.Change(d).Kind != git.InCommit || uitest.Pinned(d) {
 		t.Errorf("应是提交里的预览 Diff 标签: %+v pinned=%v", uitest.Change(d), uitest.Pinned(d))
 	}
-	mustText(t, tt, "diff: a.txt")
+	mustText(t, tt, git.Short(second))            // 标签上的名字后面
 	mustText(t, tt, "a.txt @ "+git.Short(second)) // 面包屑
 
 	// 最新那个提交只改了一行：局部 diff 折叠大部分，全文展开整个文件；预览标签被顶掉
 	mustClickRow(t, tt, "改第 20 行")
 	first := uitest.Commits(h)[0].Hash
 	wait("最新提交的文件", func() bool { return uitest.FilesFor(h) == first && !uitest.FilesLoading(h) })
-	mustClickRow(t, tt, "a.txt")
+	bar, _ := tt.Find("调整右栏宽度")
+	mustClickIn(t, tt, "a.txt", bar.X, 1e5) // 右栏里的，不是标签
 	wait("最新提交的 diff", func() bool { return diffDoc(a, first) != nil })
 	d = diffDoc(a, first)
 	if len(uitest.Docs(a)) != 1 {

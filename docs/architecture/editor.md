@@ -201,11 +201,15 @@ The workspace symbol index is built on first use: a few background workers read 
 
 - The tab strip (`tabStrip` in `ui/tabstrip.go`) and the bottom panel's terminal tabs (`ui/bottom.go`) share
   `scrollStrip` (`ui/strip.go`): horizontal scrolling, with its own 2 pt thin bar along the bottom edge while the
-  pointer is over the strip.
+  pointer is over the strip. On a side that has more tabs, the last `stripFade` points fade into the strip (`edgeFade`).
+- While the tabs of a group don't fit, an "All Tabs" button after them lists the group (`allTabs`).
 - Scroll positions are ui view state, one per group / repository (`wsOf(win, wsp).group(g).strip` /
   `wsOf(win, wsp).repo(r).strip`, dropped when the group or repository goes away); when the current tab changes it is
-  scrolled into view.
-- Each tab is a `panelTab` (`ui/widgets.go`): full-bleed tiles of equal height `headerHeight`, no rounded corners, a `lineColor` on the right; the current tab covers the line under the tab strip with the color of the editor, and has a 1 px line on top (`activeLine`). The first tab sits flush with the left edge of its group.
+  scrolled into view, with `stripFade` of the next tab beside it, so it is never in the part that fades.
+- Each tab is a `panelTab` (`ui/widgets.go`): full-bleed tiles of equal height `headerHeight`, no rounded corners, a `lineColor` on the right; the current tab covers the line under the tab strip with the color of the editor, and has a 1 px line on top: `activeLine` in the focused group, gray (`offInk`) in the others. The first tab sits flush with the left edge of its group.
+- A tab says a file's name (`Doc.Title`) and, muted after it, what kind of view it is when it isn't the file itself (`Doc.Note`:
+  Unstaged, a commit's hash, Preview…). Where there is one line of plain text (tooltips, menus, accessibility labels,
+  confirmations) it is `Doc.FullTitle`.
 
 #### The current group and other groups
 

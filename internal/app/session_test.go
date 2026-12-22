@@ -71,9 +71,9 @@ func TestSessionRestore(t *testing.T) {
 	t.Cleanup(b.Close)
 	var titles []string
 	for _, d := range b.Ws.Editor.Docs {
-		titles = append(titles, d.Title)
+		titles = append(titles, d.FullTitle())
 	}
-	if !slices.Equal(titles, []string{"a.txt", "README.md", "diff: a.txt", "out.txt"}) {
+	if !slices.Equal(titles, []string{"a.txt", "README.md", "a.txt · 未暂存", "out.txt"}) {
 		t.Fatalf("标签 %v（u.txt 没了要跳过）", titles)
 	}
 	ba := b.Ws.Editor.Docs[0]

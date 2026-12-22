@@ -261,14 +261,9 @@ func (m *mdPane) show() {
 	}
 }
 
-// label 是预览给读屏的名字；旁边的预览标题已经是“预览 guide.md”。
+// label 是预览给读屏的名字：就地的和旁边的一个写法。
 func (m *mdPane) label() *wui.Memo[string] {
-	return read(func() string {
-		if app.IsSidePreview(m.d) {
-			return m.d.Title
-		}
-		return i18n.Tf("预览 %s", m.d.Title)
-	})
+	return read(func() string { return i18n.Tf("预览 %s", m.d.Title) })
 }
 
 // page 是不分段的整篇。

@@ -92,7 +92,7 @@ func TestTitleBarAlign(t *testing.T) {
 		if icon == nil || name == nil {
 			t.Fatalf("面包屑里找不到类型图标和文件名（线形 %v）", uitest.Settings(a).TreeIconsPlain)
 		}
-		if gap := float32(name.x0-icon.x1-1) / scale; gap < 3 || gap > 4 {
+		if gap := float32(name.x0-icon.x1-1) / scale; gap < 5 || gap > 6.5 {
 			t.Errorf("类型图标离文件名 %.2f pt（线形 %v）", gap, uitest.Settings(a).TreeIconsPlain)
 		}
 	}

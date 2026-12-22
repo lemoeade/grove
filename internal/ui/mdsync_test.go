@@ -70,7 +70,7 @@ func mdShownOf(pv *docs.Doc) (*mdView, []mdBlock) {
 
 // previewTop 是预览顶上对着源码的哪一行。
 func previewTop(tt *uitest.Tester, pv *docs.Doc) (float64, bool) {
-	box, ok := tt.Find(uitest.Title(pv))
+	box, ok := tt.Find("预览 " + uitest.Title(pv))
 	if !ok {
 		return 0, false
 	}
@@ -192,11 +192,11 @@ func TestMarkdownPreviewSync(t *testing.T) {
 	a.Ed().FocusGroup(a.Ed().GroupOf(guide)) // 点过预览：键盘在预览那组，新文件要开在源文件那一组
 	other := a.Ed().OpenFile(uitest.Repos(a)[0], "other.md", true)
 	wait("预览跟到 other.md", func() bool { return uitest.PreviewSource(pv) == other && tt.HasText("另一篇") })
-	if uitest.Title(pv) != "预览 other.md" {
+	if uitest.Title(pv) != "other.md" {
 		t.Fatalf("标题 %q", uitest.Title(pv))
 	}
 	a.Exec("view.markdownLockPreview")
-	if !uitest.PreviewLocked(pv) || uitest.Title(pv) != "[预览] other.md" || !uitest.CmdChecked(a, "view.markdownLockPreview") {
+	if !uitest.PreviewLocked(pv) || uitest.FullTitle(pv) != "other.md · 锁定的预览" || !uitest.CmdChecked(a, "view.markdownLockPreview") {
 		t.Fatalf("没锁上：%v %q", uitest.PreviewLocked(pv), uitest.Title(pv))
 	}
 	a.Ed().OpenFile(uitest.Repos(a)[0], "guide.md", true)

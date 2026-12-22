@@ -71,7 +71,7 @@ func (em EdMod) ToggleSidePreview() {
 		em.a.SayNot(i18n.T("这一组太小，分不开了"))
 		return
 	}
-	pv := &docs.Doc{Kind: docs.MDPreview, Document: &docs.Document{Root: d.Root, Rel: d.Rel, Abs: d.Abs, Title: sidePreviewTitle(d, false)}, Side: docs.SidePreview{Source: d}}
+	pv := &docs.Doc{Kind: docs.MDPreview, Document: &docs.Document{Root: d.Root, Rel: d.Rel, Abs: d.Abs, Title: d.Title}, Side: docs.SidePreview{Source: d}}
 	if first, last := d.VisibleLines(); last > 0 && first > 0 {
 		pv.AnchorLine = first + 1 // 一开就是编辑器正看着的那一节
 	}
@@ -115,7 +115,7 @@ func (em EdMod) closeSidePreviews(d *docs.Doc) {
 		}
 		if other != nil {
 			pv.Side.Source = other
-			pv.Title = sidePreviewTitle(other, pv.Side.Locked)
+			pv.Title = other.Title
 		} else {
 			em.RemoveDoc(pv)
 		}
@@ -128,17 +128,9 @@ func (em EdMod) sidePreviewsMoved() {
 	for _, pv := range em.AllDocs() {
 		if src := pv.Side.Source; pv.Kind == docs.MDPreview && src != nil && (pv.Root != src.Root || pv.Rel != src.Rel || pv.Abs != src.Abs) {
 			pv.Root, pv.Rel, pv.Abs = src.Root, src.Rel, src.Abs
-			pv.Title = sidePreviewTitle(src, pv.Side.Locked)
+			pv.Title = src.Title
 		}
 	}
-}
-
-// sidePreviewTitle 是并排预览标签的标题：锁定的写成“[预览] guide.md”（VS Code 的写法），跟着走的是“预览 guide.md”。
-func sidePreviewTitle(src *docs.Doc, locked bool) string {
-	if locked {
-		return i18n.Tf("[预览] %s", src.Title)
-	}
-	return i18n.Tf("预览 %s", src.Title)
 }
 
 // FollowSidePreview 让没锁定的并排预览 pv 跟着换到当前的 Markdown 标签（照 VS Code：预览显示最近用的那个 Markdown 编辑器）。
@@ -157,7 +149,7 @@ func (em EdMod) FollowSidePreview(pv *docs.Doc) bool {
 	em.rekey(func() { // 还是同一个标签：‹ › 和 ⌃Tab 的顺序里留着位置
 		pv.Side.Source, pv.Root, pv.Rel, pv.Abs = cur, cur.Root, cur.Rel, cur.Abs
 	})
-	pv.Title = sidePreviewTitle(cur, false)
+	pv.Title = cur.Title
 	pv.Anchor = ""
 	pv.AnchorLine = 1 // 滚到新文件的开头，或者编辑器正停着的那一行（不然留着上一个文件滚过的位置）
 	if first, last := cur.VisibleLines(); last > 0 && first > 0 {
@@ -198,7 +190,6 @@ func (em EdMod) LockPreview(pv *docs.Doc) {
 		return
 	}
 	pv.Side.Locked = !pv.Side.Locked
-	pv.Title = sidePreviewTitle(pv.Side.Source, pv.Side.Locked)
 }
 
 // RevealSource 是在预览里双击（VS Code 的 markdown.preview.doubleClickToSwitchToEditor）：回到源码的第 line 行（从 0 起）。

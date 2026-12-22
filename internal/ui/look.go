@@ -36,6 +36,15 @@ func activeLine(t *wui.Theme) style.Color {
 	return pick(t, style.Hex("#000000"), t.Text)
 }
 
+// edgeFade 在 r 里画底色 c 从透明到实的过渡，right 为真时右边实：横着滚的一排在这一边还有，露出来的半个标签淡下去。
+func edgeFade(p *wui.Painter, r wui.Rect, c style.Color, right bool) {
+	g := wui.LinearGradient{From: c, To: c.Alpha(0), Angle: 90}
+	if right {
+		g.From, g.To = g.To, g.From
+	}
+	p.FillGradient(r, g, 0)
+}
+
 // overlayBg 是浮层的底：menu.background（菜单）、quickInput.background（命令面板）、editorWidget / editorHoverWidget /
 // editorSuggestWidget.background（对话框、悬停提示、补全）在 2026 主题里是同一个颜色。磨砂时盖的也是它（frost.go）。
 func overlayBg(t *wui.Theme) style.Color { return pick(t, style.Hex("#fafafd"), style.Hex("#202122")) }

@@ -143,9 +143,9 @@ func (sm SearchMod) openSearchEditor() {
 	sm.a.Win().RequestFocus(FocusEditor)
 }
 
-// searchDocTitle 是搜索编辑器标签的名字：搜索: foo（换行画成 ⏎，太长截到 40 个字）。
+// searchDocTitle 是搜索编辑器标签的名字：搜的那个词（换行画成 ⏎，太长截到 40 个字）。
 func searchDocTitle(q search.Query) string {
-	return i18n.Tf("搜索: %s", shortQuery(q.Text, 40))
+	return shortQuery(q.Text, 40)
 }
 
 // shortQuery 是表头、标签名里显示的搜索词：换行画成 ⏎，超过 n 个字截掉、加 …。

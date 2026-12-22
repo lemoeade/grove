@@ -79,7 +79,7 @@ func (t *fileTree) openEditorRow(r app.OpenEditorRow, split func() bool) {
 			return style.Padding(0, closePad, 0, sideRowX+treeStep)
 		}
 		return style.Padding(0, closePad, 0, sideRowX)
-	})).Label(read(func() string { return i18n.Tf("打开的编辑器 %s", d.Title) }))
+	})).Label(read(func() string { return i18n.Tf("打开的编辑器 %s", d.FullTitle()) }))
 	ctxMenu(el, func(m menu) { t.menus.tabMenu(m, d) })
 	tooltip(el, read(d.Where))
 	el.OnHover(hover.Set)
@@ -94,6 +94,7 @@ func (t *fileTree) openEditorRow(r app.OpenEditorRow, split func() bool) {
 		pinned := read(func() bool { return d.Pinned })
 		wui.Text(read(func() string { return d.Title })).Style(style.FontSize(bodyFont), oneLine(), style.Shrink(1), onAccentText(on, th.Text),
 			style.Italic(func() bool { return !pinned.Get() }))
+		tabNote(d.Note, on)
 		detail := read(func() string { return t.ed.OpenEditorDetail(d) })
 		dirLabel(func(w float32) string { return midDir(detail.Get(), w) }, on)
 		tabClose(t.ed.CloseDoc, d, func() bool { return false }, hover.Get)

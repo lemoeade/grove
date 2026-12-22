@@ -148,7 +148,7 @@ func TestVersionAndDiff(t *testing.T) {
 	}
 	files, _ := git.CommitFiles(context.Background(), root, cs[0])
 	d := NewVersion(root, files[0])
-	if d.Title != "a.txt @ "+git.Short(cs[0].Hash) || d.Where() != d.Title {
+	if d.Title != "a.txt" || d.Note() != git.Short(cs[0].Hash) || d.Where() != "a.txt @ "+d.Note() {
 		t.Errorf("版本标题 %q / %q", d.Title, d.Where())
 	}
 	gen := d.Start()
@@ -159,8 +159,8 @@ func TestVersionAndDiff(t *testing.T) {
 	st, _ := git.ReadStatus(context.Background(), root)
 	ch := st.Changes[0] // 未暂存的 a.txt
 	d = NewDiff(root, ch)
-	if d.Title != "diff: a.txt" || d.Abs == "" {
-		t.Errorf("diff 标题 %q", d.Title)
+	if d.FullTitle() != "a.txt · 未暂存" || d.Abs == "" {
+		t.Errorf("diff 标题 %q", d.FullTitle())
 	}
 	gen = d.Start()
 	dc, err := git.LoadDiffContent(context.Background(), root, ch, git.MaxDiffBytes)

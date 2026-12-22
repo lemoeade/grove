@@ -102,7 +102,7 @@ func TestStashFileRows(t *testing.T) {
 
 	// 再点贮藏这一行：收起，选中回到它上面；它已经选中了再点也是展开 / 收起
 	mustClickRow(t, tt, "改了两个")
-	if len(uitest.StashOpen(r)) != 0 || shows(tt, "新文件.txt") {
+	if _, still := showsIn(tt, "新文件.txt", 0, 200); len(uitest.StashOpen(r)) != 0 || still { // 标签也叫这个，只看侧栏
 		t.Fatalf("再点应收起: %v", uitest.StashOpen(r))
 	}
 	if rows := a.Git().GitRows(); uitest.GitSel(a) < 0 || uitest.GitRowKind(rows[uitest.GitSel(a)]) != app.RowStash {
@@ -189,7 +189,8 @@ func TestCompareRows(t *testing.T) {
 
 	tt.Advance(time.Second)
 	mustClickRow(t, tt, title)
-	if uitest.CompareOpen(h) || shows(tt, "c.txt") {
+	bar, _ := tt.Find("调整右栏宽度")
+	if _, still := showsIn(tt, "c.txt", bar.X, 1e5); uitest.CompareOpen(h) || still { // 标签也叫这个，只看右栏
 		t.Fatalf("点标题应收起: open %v", uitest.CompareOpen(h))
 	}
 	tt.Advance(time.Second)

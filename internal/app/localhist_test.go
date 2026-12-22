@@ -540,7 +540,7 @@ func TestLocalHistoryFollowsRename(t *testing.T) {
 	if cmp.Compare.Right != newAbs || cmp.Title != localCompareTitle(newAbs, e.T) {
 		t.Errorf("比较标签的右边 %q，标题 %q", cmp.Compare.Right, cmp.Title)
 	}
-	if pv.Abs != newAbs || pv.Rel != "notes/guide.md" || a.Ed().SidePreviewOf(md) != pv || pv.Title != "预览 guide.md" {
+	if pv.Abs != newAbs || pv.Rel != "notes/guide.md" || a.Ed().SidePreviewOf(md) != pv || pv.FullTitle() != "guide.md · 预览" {
 		t.Errorf("并排预览 %q %q %q", pv.Abs, pv.Rel, pv.Title)
 	}
 	if _, err := block(); err != nil {

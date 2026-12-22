@@ -29,6 +29,9 @@ func Pinned(d *docs.Doc) bool { return d.Pinned }
 // Title 是标签上的名字。
 func Title(d *docs.Doc) string { return d.Title }
 
+// FullTitle 是标签的名字连同后面淡写的那一小段（未暂存、哪次提交、预览……）。
+func FullTitle(d *docs.Doc) string { return d.FullTitle() }
+
 // Rel 是标签的仓库内路径；仓库外的文件为空。
 func Rel(d *docs.Doc) string { return d.Rel }
 

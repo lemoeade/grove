@@ -251,9 +251,6 @@ func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, on func() bool) {
 	label := read(func() string { return b.term.Label(r, tt) })
 	el := panelTitle(active.Get).Label(label).Tooltip(i18n.T("双击改名")).OnHover(hover.Set)
 	ctxMenu(el, func(m menu) { termTabMenu(b.term, m, r, tt) })
-	if active.Peek() {
-		el.ScrollIntoView(wui.ScrollIntoViewOptions{NearestContainer: true})
-	}
 	drop := stripTab(el, tt, active, at, func(twice bool) {
 		if twice {
 			b.term.StartRenameTerm(r, tt)

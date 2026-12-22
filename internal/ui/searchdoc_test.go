@@ -32,7 +32,7 @@ func TestSearchEditorUI(t *testing.T) {
 	})
 	tt.Frame()
 	d := a.Ed().CurrentDoc()
-	if uitest.Title(d) != "搜索: 改过" || !strings.Contains(uitest.Text(d), "\n\na.txt:\n") || !strings.Contains(uitest.Text(d), "20: 第 20 行（改过）") {
+	if uitest.FullTitle(d) != "改过 · 搜索结果" || !strings.Contains(uitest.Text(d), "\n\na.txt:\n") || !strings.Contains(uitest.Text(d), "20: 第 20 行（改过）") {
 		t.Fatalf("%s：%q", uitest.Title(d), uitest.Text(d))
 	}
 	mustText(t, tt, "双击、回车或 ⌘点一行，打开那个文件到那一行")

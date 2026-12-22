@@ -225,7 +225,7 @@ func TestConflictKey(t *testing.T) {
 	if u == s || u.Key() == s.Key() {
 		t.Fatalf("'U' 和 'S' 应是两个标签: %+v %+v", u.Key(), s.Key())
 	}
-	if s.Title != "c.txt（两边）" || u.Title != "diff: c.txt" {
+	if s.FullTitle() != "c.txt · 两边" || u.FullTitle() != "c.txt · 冲突" {
 		t.Errorf("标题 %q %q", u.Title, s.Title)
 	}
 	if again := a.Ops().OpenStagesDiff(r, "c.txt"); again != s {

@@ -146,7 +146,7 @@ func TestSearchEditor(t *testing.T) {
 	}
 	a.Search().OpenSearchEditor()
 	d := a.Ed().CurrentDoc()
-	if d == nil || d.Kind != docs.SearchDoc || d.Title != "搜索: foo" || !d.Pinned || !a.Win().WantsFocus(FocusEditor) {
+	if d == nil || d.Kind != docs.SearchDoc || d.FullTitle() != "foo · 搜索结果" || !d.Pinned || !a.Win().WantsFocus(FocusEditor) {
 		t.Fatalf("标签 %+v", d)
 	}
 	wait("生成", func() bool { return d.Buf != nil && !d.Loading })
@@ -229,7 +229,7 @@ func TestSearchToEditor(t *testing.T) {
 	a.Search().SearchEdited()
 	a.Search().SearchToEditor()
 	wait("开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Kind == docs.SearchDoc && d.Buf != nil })
-	if d := a.Ed().CurrentDoc(); d.Title != "搜索: beta" || !strings.Contains(d.Buf.String(), "  2: beta") {
+	if d := a.Ed().CurrentDoc(); d.Title != "beta" || !strings.Contains(d.Buf.String(), "  2: beta") {
 		t.Fatalf("%s：%q", d.Title, d.Buf.String())
 	}
 	if len(a.W.Shared.SearchHistory) == 0 || a.W.Shared.SearchHistory[0].Text != "beta" {
@@ -240,7 +240,7 @@ func TestSearchToEditor(t *testing.T) {
 	wait("搜完", func() bool {
 		return a.Ws.Search.Done && !a.Ws.Search.Running && a.Ws.Search.resQ.Text == "nothing-here"
 	})
-	if a.Ws.saying.Text == "" || a.Ed().CurrentDoc().Title != "搜索: beta" {
+	if a.Ws.saying.Text == "" || a.Ed().CurrentDoc().Title != "beta" {
 		t.Errorf("没有结果还开了：%q %s", a.Ws.saying.Text, a.Ed().CurrentDoc().Title)
 	}
 }

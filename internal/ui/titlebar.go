@@ -167,7 +167,7 @@ func crumbFit(avail float32, repo string, dirs []string, file string, withSym bo
 	w := func(s string) float32 { return wui.ShapeText(s, style.FontSize(noteFont), 0).Width + 8 } // 左右各 4 的内边距
 	sep := w("›") - 8 + 2                                                                          // 分隔符和它两边各 1 的间隔
 	more := sep + w("…")
-	room := avail - 14 - sep // 文件段前面的类型图标（彩色的 14，连边距和间隔）和分隔符
+	room := avail - (iconRow + 2 + hairline) - sep // 文件段前面的类型图标（连左边距和间隔）和分隔符
 	repoW, fileW := min(w(repo), crumbRepoMax), min(w(file), crumbFileMax)
 	if repo == "" { // 没有仓库段，它后面的分隔符也没有
 		repoW = -sep
@@ -423,20 +423,18 @@ func (at crumbAt) parts() (dirs []string, file string) {
 	return dirs[:len(dirs)-1], file
 }
 
-// kindPull 把线形的类型图标往文件名那边拉近：图标的格子两边各空着一截，墨迹离文件名留 3.5。
-const kindPull = -3.5
-
 // crumbs 画一个位置 at 的面包屑，fit 是各段怎么摆。
 func (tb *titleItems) crumbs(at crumbAt, fit crumbLayout) {
-	// 标签的类型（文件、Diff、历史版本）的图标挨着最后的文件名那段；墨迹（彩色底块是块的边）离文件名 3.5
+	// 标签的类型（文件、Diff、历史版本）的图标在最后的文件名那段前面。文件名那段自己左边有 4 的留白，加上这里的 2 就和标签上差不多远；
+	// 线形的文件图标比格子窄，往回拉 2，三种图标的墨迹离文件名一样远
 	kind := func() {
 		if at.icon != nil {
-			wui.Icon(at.icon).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true), style.Margin(0, kindPull, 0, 2))
+			wui.Icon(at.icon).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true), style.Margin(0, 0, 0, 2))
 			return
 		}
-		gap := float32(-2)
+		gap := float32(0)
 		if tb.win.Settings().TreeIconsPlain {
-			gap = kindPull
+			gap = -2
 		}
 		fileTile(tb.win.Settings(), at.abs).Style(style.Margin(0, gap, 0, 2))
 	}

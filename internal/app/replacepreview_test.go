@@ -24,7 +24,7 @@ func TestReplacePreviewText(t *testing.T) {
 	// 没开着的：读盘解码，CRLF 原样留在 Raw 里；磁盘不动
 	a.Search().PreviewReplace(matchAt(t, s, "disk.txt", 2, 2), false)
 	d := a.Ed().CurrentDoc()
-	if d.Kind != docs.ReplacePreview || d.Title != "替换预览: disk.txt" || d.DiffModel == nil || d.DiffModel.Editable {
+	if d.Kind != docs.ReplacePreview || d.FullTitle() != "disk.txt · 替换预览" || d.DiffModel == nil || d.DiffModel.Editable {
 		t.Fatalf("标签 kind=%v title=%q diff=%v", d.Kind, d.Title, d.DiffModel)
 	}
 	if string(d.Raw[0]) != "x foo\r\ny foo\r\n" || string(d.Raw[1]) != "x bar\r\ny bar\r\n" {

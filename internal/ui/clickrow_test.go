@@ -99,3 +99,24 @@ func rightClickBlank(t *testing.T, tt *uitest.Tester, item ...string) {
 
 // 侧栏最底下的一点（newUI 的窗口高 880）：行没有长到那里时是列表空着的地方。
 const blankX, blankY = 150, 840
+
+// showsIn 是名字是 s、横着落在 [x0, x1) 里的第一个元素：标签的名字就是文件名，和侧栏、右栏列表里的行同名，这时按在哪一栏找。
+func showsIn(tt *uitest.Tester, s string, x0, x1 float32) (wui.Rect, bool) {
+	for _, n := range tt.AccessAll() {
+		if n.Name == s && n.Bounds.W > 0 && n.Bounds.X >= x0 && n.Bounds.X < x1 {
+			return n.Bounds, true
+		}
+	}
+	return wui.Rect{}, false
+}
+
+// mustClickIn 点 showsIn 找到的那个的中间。
+func mustClickIn(t *testing.T, tt *uitest.Tester, s string, x0, x1 float32) {
+	t.Helper()
+	r, ok := showsIn(tt, s, x0, x1)
+	if !ok {
+		t.Fatalf("横着 %v–%v 里没有 %q；texts=%q", x0, x1, s, tt.Texts())
+	}
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+}

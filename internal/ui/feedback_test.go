@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -130,6 +131,64 @@ func TestTabStripScroll(t *testing.T) {
 	if uitest.DocSel(a) != 0 || tabBox("file-00.go").Empty() || wsOf(a.W, a.Ws).group(a.Ed().FocusedGroup()).strip.X() != 0 {
 		t.Errorf("换到第一个标签后它应滚进视图: 当前 %d 框 %v X %.0f", uitest.DocSel(a), tabBox("file-00.go"), wsOf(a.W, a.Ws).group(a.Ed().FocusedGroup()).strip.X())
 	}
+
+	// 换到右边露不出来的一个：滚到看得见时右边让出淡下去的那一段，它自己不淡
+	a.Ed().SelectDoc(12)
+	tt.Frame()
+	if box, next := tabBox("file-12.go"), tabBox("file-13.go"); box.Empty() || next.Dx() < stripFade-1 {
+		t.Errorf("file-12 %v 右边该留出 %d，后面的标签只露出 %v", box, stripFade, next)
+	}
+
+	// 挤不下时标签条后面有“全部标签”：选哪个就换到哪个；放得下就没有这个按钮
+	mustClick(t, tt, "全部标签")
+	if err := chooseMenu(t, tt, "file-03.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if uitest.DocSel(a) != 3 || tabBox("file-03.go").Empty() {
+		t.Errorf("从“全部标签”选了 file-03.go，当前是 %d、框 %v", uitest.DocSel(a), tabBox("file-03.go"))
+	}
+	for len(uitest.Docs(a)) > 2 {
+		a.Ed().CloseDoc(uitest.Docs(a)[2])
+	}
+	tt.Frame()
+	tt.Frame()
+	if rc, ok := tt.Find("全部标签"); ok {
+		t.Errorf("两个标签放得下，不该有“全部标签”：%v", rc)
+	}
+}
+
+// 分了屏时一眼看得出键盘在哪组：那组的当前标签顶上是 activeLine，别的组的是灰的（offInk）；换一组跟着换。
+func TestTabTopLine(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := newUI(t, ws, "")
+	r := uitest.Repos(a)[0]
+	d := a.Ed().OpenFile(r, "a.txt", true)
+	d2 := a.Ed().OpenFile(r, "README.md", true)
+	wait("读两个文件", func() bool { return !uitest.Loading(d) && !uitest.Loading(d2) })
+	a.Exec("view.splitRight")
+	tt.Frame()
+	tt.Frame()
+	check := func(front, back string) {
+		t.Helper()
+		img := tt.Image()
+		at := func(name string) style.Color {
+			rc, ok := tt.Visible(i18n.Tf("标签 %s", name))
+			if !ok {
+				t.Fatalf("没有标签 %s", name)
+			}
+			c := img.RGBAAt(int(rc.X+rc.W/2), int(rc.Y))
+			return style.RGB(c.R, c.G, c.B)
+		}
+		th := lightTheme()
+		if f, b := at(front), at(back); f != activeLine(th) || b != offInk(th) {
+			t.Errorf("键盘在 %s：它顶上 %v（应 %v），%s 顶上 %v（应 %v）", front, f, activeLine(th), back, b, offInk(th))
+		}
+	}
+	check("README.md", "a.txt")
+	a.Ed().FocusGroup(a.Ed().GroupOf(d))
+	tt.Frame()
+	check("a.txt", "README.md")
 }
 
 // 提示出着的时候移到旁边的元素上，新的提示马上出来，第一帧就在它该在的地方：以前先盖在侧栏的页签上、下一帧才跳到下面。

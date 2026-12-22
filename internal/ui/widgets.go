@@ -322,8 +322,8 @@ func drawTopLine(p *wui.Painter, r wui.Rect) {
 	p.Fill(wui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, lineColor(p.Theme()), 0)
 }
 
-func drawActiveTop(p *wui.Painter, r wui.Rect) {
-	p.Fill(wui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, activeLine(p.Theme()), 0)
+func drawActiveTop(p *wui.Painter, r wui.Rect, c style.Color) {
+	p.Fill(wui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, c, 0)
 }
 
 func drawActiveBottom(p *wui.Painter, r wui.Rect) {
@@ -336,10 +336,11 @@ func drawBottomLine(p *wui.Painter, rc wui.Rect) {
 
 // panelTab 是面板头里的一个标签（编辑器标签、终端标签）：通栏平铺，所有标签一样高（headerHeight）、
 // 没有圆角，相邻的靠右边一条 1 px 的 lineColor 分开。当前标签是编辑器的底色，盖住面板头底下那条线（标签"长"在内容上），
-// 顶上一道线（tab.activeBorderTop，activeLine）；别的没有底色，悬停一层淡底。
+// 顶上一道线（tab.activeBorderTop，activeLine；分屏时键盘不在的那组 focused 为假，线是灰的，tab.unfocusedActiveBorderTop）；
+// 别的没有底色，悬停一层淡底。
 // 两种标签的内边距一样，字在同一条线上。字和图标的颜色跟着标签（当前的和悬停的字深，别的 TextMuted），里面别自己设。
 // 返回整个标签，调用的人接着加内容、Label、右键菜单、点击。
-func panelTab(active func() bool) wui.Element {
+func panelTab(active, focused func() bool) wui.Element {
 	t := theme()
 	b := wui.Row().Style(tabBox, style.BorderWidth(0, 1, 0, 0), style.BorderColor(lineColor(t)), look(func() style.Attr {
 		if active() {
@@ -347,7 +348,26 @@ func panelTab(active func() bool) wui.Element {
 		}
 		return style.Of(style.TextColor(t.TextMuted), style.Hover(style.Background(gray(t, grayHover)), style.TextColor(t.Text)))
 	}))
-	return drawWhen(b, active, drawActiveTop)
+	type line uint8
+	top := read(func() line {
+		switch {
+		case !active():
+			return 0
+		case focused():
+			return 2
+		}
+		return 1
+	})
+	b.Draw(func(p *wui.Painter, r wui.Rect) {
+		switch top.Peek() {
+		case 1:
+			drawActiveTop(p, r, offInk(p.Theme()))
+		case 2:
+			drawActiveTop(p, r, activeLine(p.Theme()))
+		}
+	})
+	wui.Watch(top.Get, func(_, _ line) { b.Repaint() })
+	return b
 }
 
 // panelTitle 是底栏标题行里的标签（终端、输出、问题），照 VS Code 面板的标题：不分格、不垫底色，

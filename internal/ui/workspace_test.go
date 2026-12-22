@@ -94,7 +94,8 @@ func TestWorkbenchView(t *testing.T) {
 	if added == 0 && deleted == 0 {
 		t.Errorf("diff 没有统计到任何改动")
 	}
-	mustText(t, tt, "diff: "+base)
+	mustText(t, tt, base)
+	mustText(t, tt, uitest.Change(d).Kind.String())
 	// 在标签条上：图标是现在的样子，点了换；"只看改动附近"是开关
 	scope := app.Tip(i18n.T("只看改动附近"), "diff.full")
 	mustClick(t, tt, app.Tip(i18n.T("并排，点了换成统一"), "diff.unified"))

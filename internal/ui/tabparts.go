@@ -45,6 +45,14 @@ func docMark(actTerm app.TermMod, d *docs.Doc, on func() bool, size float32, fil
 	})
 }
 
+// tabNote 是标签的名字后面那一小段淡字（docs.Doc.Note）：未暂存、哪次提交、预览……没有的不占地方。on 为画在实心的强调色底上。
+func tabNote(note func() string, on func() bool) {
+	n := read(note)
+	wui.Show(func() bool { return n.Get() != "" }, func() {
+		wui.Text(n).Style(style.FontSize(capFont), mutedText(on), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 0, textNudge, 0))
+	})
+}
+
 // tabClose 是标签右边 18×18 的一格（位置总占着，免得标签宽度跟着鼠标跳）：
 //   - 有没保存的改动、没悬停：一个点（当前标签也是点，正在改的那个最要看出没存）；
 //   - 悬停（hover，鼠标在整个标签上），或没改动的当前标签（active）：×，点了关掉（有改动会问要不要保存）；
@@ -79,7 +87,7 @@ func tabClose(closeDoc func(d *docs.Doc), d *docs.Doc, active, hover func() bool
 				wui.Box().Style(style.Width(8), style.Height(8), style.Radius(pillRadius), style.Background(t.TextMuted)).Label(tip)
 			})
 		case cross:
-			label := read(func() string { return i18n.Tf("关闭 %s", d.Title) })
+			label := read(func() string { return i18n.Tf("关闭 %s", d.FullTitle()) })
 			tooltip(x.Label(label), label).Style(style.Cursor(style.CursorPointer), style.TextColor(t.TextMuted),
 				style.Hover(style.Background(gray(t, grayHover)), style.TextColor(t.Text))).
 				KeepFocus().OnClick(func() { closeDoc(d) }). // 关的是别的标签时键盘留在正在写的地方

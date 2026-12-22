@@ -192,7 +192,7 @@ func TestFilesAndEditor(t *testing.T) {
 	}
 	tt.Frame()
 	short := git.Short(commits[ci].Hash)
-	if !tt.HasText("只读 · 提交 "+short) || !tt.HasText("标签 a.txt @ "+short) {
+	if !tt.HasText("只读 · 提交 "+short) || !tt.HasText("标签 a.txt · "+short) {
 		t.Errorf("旧版本的标签和状态栏: %q", tt.Texts())
 	}
 

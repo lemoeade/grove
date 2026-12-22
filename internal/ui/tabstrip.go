@@ -17,6 +17,7 @@ import (
 // tabBar 是一组的卡片头：横向滚动的标签，右端是当前标签的动作。rows：文件树的行拖着停在这组上、松手会开。
 func (m *area) tabBar(g *app.Group, rows func() bool) {
 	t := theme()
+	strip := wsOf(m.win, m.wsp).group(g).strip
 	// 左边 0：第一个标签贴着卡片左边
 	cardHeader().Style(style.Padding(0, 6, 0, 0), style.Gap(4), style.Dynamic(func() style.Attr {
 		if rows() { // 同文件树里能放的目录行
@@ -24,7 +25,11 @@ func (m *area) tabBar(g *app.Group, rows func() bool) {
 		}
 		return style.Of()
 	})).Children(func() {
-		m.tabStrip(g)
+		m.tabStrip(g, strip)
+		// 挤不下了才有：一个按钮，点开是这一组的全部标签
+		wui.Show(func() bool { return strip.MaxX() > 0 }, func() {
+			menuButton(iconButton(iconAllTabs, i18n.T("全部标签"), func() {}), func(mn menu) { m.allTabs(mn, g) })
+		})
 		remake(func() barKey { return m.barOf(m.current(g)) }, func(k barKey) {
 			if k.d != nil {
 				m.barTools(g, k)
@@ -33,10 +38,26 @@ func (m *area) tabBar(g *app.Group, rows func() bool) {
 	})
 }
 
+// allTabs 是“全部标签”的菜单：组 g 的每个标签一项，照标签条的次序，当前的打着勾，点了换过去。
+func (m *area) allTabs(mn menu, g *app.Group) {
+	ds, sel := m.ed.GroupDocs(g)
+	for i, d := range ds {
+		name := d.FullTitle()
+		if dir := m.ed.OpenEditorDetail(d); dir != "" {
+			name += "    " + dir
+		}
+		mn.Item(name).Checked(i == sel).Do(func() {
+			if ds, _ := m.ed.GroupDocs(g); slices.Contains(ds, d) { // 菜单开着时关掉了的不管
+				m.ed.SelectIn(g, slices.Index(ds, d))
+			}
+		})
+	}
+}
+
 // tabStrip 是一组横向滚动的编辑器标签，占满标签条除了右端按钮以外的地方。
-func (m *area) tabStrip(g *app.Group) {
+func (m *area) tabStrip(g *app.Group, strip *wui.ScrollState) {
 	tabs := readList(func() []*docs.Doc { ds, _ := m.ed.GroupDocs(g); return ds })
-	scrollStrip(wsOf(m.win, m.wsp).group(g).strip, true, func() {
+	scrollStrip(strip, true, func() {
 		wui.For(tabs, func(d *docs.Doc) *docs.Doc { return d }, func(d *docs.Doc) {
 			when(func() bool { _, tt := m.term.TermTabOf(d); return tt != nil && m.term.TermRenaming(tt) != nil }, func() {
 				r, tt := m.term.TermTabOf(d)
@@ -51,7 +72,7 @@ func (m *area) tab(g *app.Group, d *docs.Doc) {
 	t := theme()
 	active := read(func() bool { return m.current(g) == d })
 	// 当前标签和卡身同色、盖住卡片头底下那条线；别的标签是头上的一个圆角块，悬停才有底色
-	el := tooltip(panelTab(active.Get).Label(read(func() string { return i18n.Tf("标签 %s", d.Title) })), func() string { return tabTip(d) })
+	el := tooltip(panelTab(active.Get, func() bool { return g == m.ed.FocusedGroup() }).Label(read(func() string { return i18n.Tf("标签 %s", d.FullTitle()) })), func() string { return tabTip(d) })
 	ctxMenu(el, func(mn menu) { m.menus.tabMenu(mn, d) })
 	hover := wui.NewSignal(false)
 	el.OnHover(hover.Set)
@@ -85,6 +106,7 @@ func (m *area) tab(g *app.Group, d *docs.Doc) {
 			}
 			return a
 		}))
+		tabNote(d.Note, nil)
 		remake(func() int { return d.Copy }, func(n int) {
 			if n > 0 { // 镜像：和正本共用改动
 				tip := i18n.Tf("同一个文件的第 %d 份，改动是同一份", n+1)

@@ -97,6 +97,7 @@ var (
 	iconRightbar    = icon("sidebar-right")
 	iconBottombar   = icon("sidebar-bottom")
 	iconChevronLeft = icon("caret-left")
+	iconAllTabs     = icon("list") // 标签条挤不下时的“全部标签”
 	iconOutput      = icon("text-align-left")
 	iconDiff        = icon("git-diff") // ±：Diff 标签，和文件标签区分开
 )

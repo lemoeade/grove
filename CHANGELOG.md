@@ -56,6 +56,11 @@ What changed in each version, newest first.
 - Moving the pointer along the sidebar's tabs and buttons, the editor tabs or the rows of the file tree no longer makes the
   tooltip flash in the wrong place: over the icons you were pointing at, or far below the row. The tooltip of a file tab is
   right under the tab.
+- Editor tabs:
+  - Every tab starts with the file's name. What used to be a prefix ("diff: ", "Preview") is a gray word after it: "cart.go
+    Unstaged", "README.md Preview", "main.go 3f2a91c".
+  - When the tabs don't fit, they fade out on the side where there are more, and a button after them lists them all.
+  - With the editor split, only the group that has the keyboard has the dark line on its current tab; it is gray in the others.
 - The code area:
   - Diffs have the font size and line height of the editor.
   - The current match has an outline, so it stands out from the other matches. Selecting a word highlights it only where it is
