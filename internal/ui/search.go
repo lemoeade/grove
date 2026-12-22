@@ -104,7 +104,7 @@ func (p *searchPage) view() {
 				case none:
 					nothingFound(p.act)
 				case list:
-					p.results = p.list()
+					p.list()
 				}
 			})
 		})
@@ -491,13 +491,15 @@ func (sr searchRow) label(it searchItem) string {
 }
 
 // list 是按文件分组的结果列表。键盘在列表上时 ⌘↩ 替换选中的一处 / 文件（替换框开着时），⌫ 排除它。
-func (p *searchPage) list() wui.Element {
+func (p *searchPage) list() {
 	actSearch, st := p.act, p.act.State()
 	// 结果可以有几万处：版本变了才重读，不是每次跳都读一遍
 	rev, one := read(st.Rev), read(func() bool { return p.wsp.OneRepo() != nil })
+	var starts []int // 文件行都在第几行
 	items := wui.NewMemoFunc(func() []searchItem {
 		rev.Get()
 		out := make([]searchItem, len(st.Rows))
+		starts = starts[:0]
 		digits := 0
 		for i := len(st.Rows) - 1; i >= 0; i-- { // 从后往前：一个文件里最后一处的行号最大
 			r := st.Rows[i]
@@ -507,14 +509,20 @@ func (p *searchPage) list() wui.Element {
 			}
 			out[i] = searchItem{r, m, one.Get(), digits}
 			if r.File {
-				digits = 0
+				starts, digits = append(starts, i), 0
 			}
 		}
+		slices.Reverse(starts)
 		return out
 	}, func(a, b []searchItem) bool { return false })
-	row := searchRow{wsp: p.wsp, set: p.win.Settings(), proc: p.win.Proc, st: st, act: actSearch, repos: p.app, width: p.width,
+	row := searchRow{wsp: p.wsp, set: p.win.Settings(), proc: p.win.Proc, st: st, act: actSearch, repos: p.app, width: p.width, rows: map[searchRowKey]wui.ListRow{},
 		replacing: read(func() bool { return st.Replacing }), can: read(func() bool { return st.Replacing && st.CanReplace() })}
-	_, list := sideList(p.win.Settings(), wsOf(p.win, p.wsp).scroll(app.ListSearch), items, searchItem.key, row.build)
+	pin := &searchPin{row: row, items: items, starts: &starts, rows: row.rows}
+	box := wui.Column().Style(s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip)) // 钉着的那一行叠在列表上面
+	box.Children(func() {
+		_, pin.list = sideList(p.win.Settings(), wsOf(p.win, p.wsp).scroll(app.ListSearch), items, searchItem.key, row.build)
+	})
+	list := pin.list
 	clearGrab(list.Element)
 
 	// 应用记的是行号，列表记的是键
@@ -537,6 +545,8 @@ func (p *searchPage) list() wui.Element {
 	})
 	list.Select(sel).RowLabel(row.label).OnActivate(func(searchItem) { actSearch.OnSearchRow(false, true) })
 	listReqs(p.focus.TakeListReq, app.ListSearch, list)
+	pin.sel = sel
+	box.Children(pin.attach)
 
 	list.OnShortcut(0, wui.KeyLeft, func() { actSearch.FoldSearchFile(false) })
 	list.OnShortcut(0, wui.KeyRight, func() { actSearch.FoldSearchFile(true) })
@@ -557,7 +567,7 @@ func (p *searchPage) list() wui.Element {
 		replaceOne()
 		return true
 	})
-	return list.Element
+	p.results = list.Element
 }
 
 // searchRow 建结果列表的行，也是行上的动作。
@@ -568,8 +578,9 @@ type searchRow struct {
 	st             *app.SearchState
 	act            app.SearchMod
 	repos          repoForActs
-	replacing, can *wui.Memo[bool]    // 替换框开着；开着而且能换（搜完了）
-	width          *wui.Memo[float32] // 侧栏多宽
+	replacing, can *wui.Memo[bool]              // 替换框开着；开着而且能换（搜完了）
+	width          *wui.Memo[float32]           // 侧栏多宽
+	rows           map[searchRowKey]wui.ListRow // 建着的行，钉文件行时看它们在哪（searchPin）
 }
 
 // replace 替换一行：文件行是这个文件里没排除的全部，一处就是那一处。
@@ -593,6 +604,13 @@ func (sr searchRow) dismiss(r app.SearchRow) {
 // build 建一行：文件（箭头、名字、目录和仓库、处数），或一处（行号和那一行，命中的字高亮；替换框开着时命中的字划掉、
 // 后面跟着换成的字）。指针在上面时右边是替换 / 排除按钮。
 func (sr searchRow) build(lk *listLook, it searchItem, r wui.ListRow) {
+	k := it.key()
+	sr.rows[k] = r
+	wui.OnCleanup(func() {
+		if sr.rows[k] == r {
+			delete(sr.rows, k)
+		}
+	})
 	hover, double := wui.NewSignal(false), false
 	el := r.Element().OnHover(hover.Set)
 	el.OnPointer(func(ev wui.PointerEvent) {
@@ -609,18 +627,23 @@ func (sr searchRow) build(lk *listLook, it searchItem, r wui.ListRow) {
 	if it.File {
 		el.Style(s.Cursor(s.CursorPointer)).Tooltip(repo.Path(sr.wsp.Repos, it.m.Repo, it.m.Path))
 		ctxMenu(el, func(m menu) { sr.fileMenu(m, it) })
-		lk.row(r, func() { sr.file(it, on, hover) })
+		lk.row(r, func() { sr.file(it, on, hover, nil) })
 		return
 	}
 	ctxMenu(el, func(m menu) { sr.matchMenu(m, it) })
 	lk.row(r, func() { sr.match(it, on, hover) })
 }
 
-func (sr searchRow) file(it searchItem, on func() bool, hover *wui.Signal[bool]) {
+// file 画文件行。fold 不是 nil 时三角自己是按钮（钉在顶上的，点整行是滚回去）。
+func (sr searchRow) file(it searchItem, on func() bool, hover *wui.Signal[bool], fold func()) wui.Element {
 	t, m := theme(), it.m
-	muted := mutedText(on)
-	wui.Row().Style(s.Height(treeRowH), s.Padding(0, sidePadR, 0, sideArrowX), s.Gap(treeGap), s.Align(s.Center)).Children(func() {
-		arrowBox(iconRow, func() bool { return it.Open }, muted)
+	muted, open := mutedText(on), func() bool { return it.Open }
+	return wui.Row().Style(s.Height(treeRowH), s.Padding(0, sidePadR, 0, sideArrowX), s.Gap(treeGap), s.Align(s.Center)).Children(func() {
+		if fold != nil {
+			chevron(iconRow, open, path.Base(m.Path), muted, fold)
+		} else {
+			arrowBox(iconRow, open, muted)
+		}
 		fileGlyphSize(sr.set, m.Path, on, false, iconTool)
 		wui.Text(path.Base(m.Path)).Style(s.FontSize(bodyFont), s.FontWeight(600), onAccentText(on, t.Text), oneLine(), s.Shrink(1))
 		where := make([]string, 0, 2)
