@@ -13,7 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 侧栏多窄，页签那一行的按钮都在侧栏里面、不压着页签；摆不开的收进"更多"，一个不少。文件、Git 两页，一个和几个仓库都看。
+// 侧栏多窄，页签那一行的按钮都在侧栏里面、和页签隔开至少 8（挨着就像又一个页签）；摆不开的收进"更多"，一个不少。文件、Git 两页，一个和几个仓库都看。
 func TestPageToolsNarrow(t *testing.T) {
 	i18n.Set("en") // 英文的字长
 	defer i18n.Set("")
@@ -43,7 +43,7 @@ func TestPageToolsNarrow(t *testing.T) {
 			}
 			a.Git().SetAllGitOpen(true) // 没有改动的仓库本来收着，第一个按钮是"展开"
 			tt.Move(700, 400)           // 不用指针进来
-			for _, w := range []float32{160, 180, 200, 220, 240, 260, 280, 360, 500} {
+			for _, w := range []float32{160, 180, 200, 210, 220, 230, 240, 260, 280, 360, 500} {
 				uitest.Layout(a).SidebarW = w
 				for range 3 {
 					tt.Frame()
@@ -53,7 +53,7 @@ func TestPageToolsNarrow(t *testing.T) {
 				if len(shown) > slots || len(menu) > 0 && len(shown) == slots {
 					shown, menu = c.row[:slots-1], append(slices.Clone(c.row[slots-1:]), c.rare...)
 				}
-				left := float32(pageRowPad + pageTabsW)
+				left := float32(pageRowPad + pageTabsW + 8)
 				names := slices.Clone(shown)
 				if len(menu) > 0 {
 					names = append(names, "更多")

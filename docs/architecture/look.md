@@ -168,9 +168,9 @@ Sizes and controls come from a short list; a number or a second copy in a view f
   stopped halfway, conflicts to resolve) and `barBad` (red: an error, can't be applied). Text is body-colored on the
   last two and secondary on `barNote`. `noticeBar(tone, icon, message, actions)` is the usual one.
 - **Buttons in the sidebar** (`ui/pagetools.go`): what acts on a whole page is a `pageTool` in the row of the four tabs, always
-  drawn, `midToolSize` 24. The ones that don't fit move into a "More" menu from the right (`pageToolSlots`); a `rare` one is
-  always there. What acts on a row, a group or a repository shows at the end of that row while the pointer is on it
-  (`hotActions`), `rowToolSize` 20, in place of the count.
+  drawn, `midToolSize` 24, at least `pageTabsGap` 8 after the last tab. The ones that don't fit move into a "More" menu from
+  the right (`pageToolSlots`); a `rare` one is always there. What acts on a row, a group or a repository shows at the end of
+  that row while the pointer is on it (`hotActions`), `rowToolSize` 20, in place of the count.
 - **Rows** (`ui/accent.go`): lists get their hover and selection from `listLook`, rows outside a list from `plainRow`; both use
   `rowFills`.
 - **Waiting** (`ui/widgets.go`): `spinner(size)` with an icon size, `spinnerIn` in the place of an icon button (its neighbors stay

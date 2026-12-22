@@ -27,16 +27,17 @@ type pageTool struct {
 	rare bool        // 不常用，一直在"更多"里
 }
 
-// 页签那一行：四个页签占 pageTabsW，剩下的给按钮，一个 midToolSize 见方，隔 pageToolGap。
+// 页签那一行：四个页签占 pageTabsW，至少空 pageTabsGap，剩下的给按钮，一个 midToolSize 见方，隔 pageToolGap。
 const (
 	pageRowPad  = 4
 	pageToolGap = 2
 	pageTabsW   = 4*segIconW + 3*2
+	pageTabsGap = 8 // 再近，第一个按钮就像又一个页签
 )
 
 // pageToolSlots 是侧栏宽 w 时放得下几个按钮，至少一个（"更多"）。
 func pageToolSlots(w float32) int {
-	return max(1, int((w-2*pageRowPad-pageTabsW+pageToolGap)/(midToolSize+pageToolGap)))
+	return max(1, int((w-2*pageRowPad-pageTabsW-pageTabsGap+pageToolGap)/(midToolSize+pageToolGap)))
 }
 
 // pageToolBar 建当前那一页（mode）的按钮，w 是侧栏现在多宽。哪几个在、放得下几个变了才重做。
