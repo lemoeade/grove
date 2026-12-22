@@ -34,10 +34,7 @@ func TestOngoingBanner(t *testing.T) {
 		t.Error("有冲突时 Git 菜单：继续、跳过应是灰的，中止能点")
 	}
 	accessCheck(t, tt, "合并停在冲突上的横幅")
-	if err := tt.RightClick("变更"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	rightClickBlank(t, tt)
 	if err := chooseMenu(t, tt, "继续合并"); err == nil || !strings.Contains(err.Error(), "disabled") {
 		t.Errorf("有冲突时右键里的继续合并应是灰的: %v；菜单=%q", err, shownMenu(t, tt))
 	}
@@ -107,10 +104,7 @@ func TestOngoingBanner(t *testing.T) {
 		t.Error("变基时 Git 菜单里的跳过应能点")
 	}
 	accessCheck(t, tt, "变基停在冲突上的横幅")
-	if err := tt.RightClick("变更"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	rightClickBlank(t, tt)
 	if menu := strings.Join(shownMenu(t, tt), "|"); !strings.Contains(menu, "继续变基") || !strings.Contains(menu, "跳过这个提交…") || !strings.Contains(menu, "中止变基…") {
 		t.Errorf("右键菜单: %s", menu)
 	}

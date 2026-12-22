@@ -202,7 +202,10 @@ func (rm ReposMod) removeRepo(r *Repo) {
 func (rm ReposMod) reposChanged() {
 	rm.wtReposChanged()
 	rm.a.Term().syncTermTitles()
-	rm.a.Tree().rowsChanged()
+	rm.a.Tree().reposChanged()
+	if r := rm.a.Ws.OneRepo(); r != nil {
+		rm.a.Tree().EnsureFiles(r) // 收着的仓库剩下它一个时才展开，还没读过
+	}
 	rm.a.Git().syncChangeSel()
 }
 

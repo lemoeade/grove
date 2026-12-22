@@ -53,18 +53,15 @@ func TestTreeStickyShadow(t *testing.T) {
 	for range 4 {
 		tt.Frame()
 	}
-	repoPin, internal := "grove（仓库，钉在顶上）", "internal / ui（钉在顶上）"
+	const internal = "internal / ui（钉在顶上）" // 只有一个仓库：没有仓库行，栈里就这一层
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
 		for range 3 {
 			tt.Frame()
 		}
-		if _, ok := tt.Find(repoPin); !ok {
-			t.Fatalf("（深色 %v）仓库行没钉着：%q", dark, tt.Texts())
-		}
 		b, ok := tt.Find(internal)
 		if !ok {
-			t.Fatalf("（深色 %v）internal / ui 没钉着", dark)
+			t.Fatalf("（深色 %v）internal / ui 没钉着：%q", dark, tt.Texts())
 		}
 		img := tt.Image()
 		s := float32(img.Bounds().Dx()) / 1440

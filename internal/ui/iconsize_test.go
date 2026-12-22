@@ -18,6 +18,8 @@ var sizedIcons = map[string]struct {
 }{
 	"squareButton":  {4, 7},  // squareButton(ic, label, tip, size, iconSize, disabled, fn)
 	"fileGlyphSize": {4, 5},  // fileGlyphSize(set, name, on, dim, size)
+	"docGlyph":      {4, 5},  // docGlyph(set, term, d, on, size)
+	"docMark":       {3, 5},  // docMark(term, d, on, size, file)
 	"chevron":       {0, 5},  // chevron(size, open, name, color, toggle)
 	"arrowBox":      {0, 3},  // arrowBox(size, open, color)
 	"foldArrow":     {0, 2},  // foldArrow(size, open)

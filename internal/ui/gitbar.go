@@ -29,79 +29,73 @@ type gitPanel struct {
 
 	lk    *listLook
 	press gitPress
+	one   *wui.Memo[bool] // 工作区只有一个仓库：没有段头，各行往左一层
 }
+
+// from 是一行离 Git 栏的左线 x 远。几个仓库时一段的内容在段头下面，往里一层；只有一个时没有段头，从最外面开始。
+func (p *gitPanel) from(x float32) s.Attr {
+	return s.Dynamic(func() s.Attr {
+		if p.one.Get() {
+			return s.PaddingLeft(treeIndent(0) + x)
+		}
+		return s.PaddingLeft(treeIndent(1) + x)
+	})
+}
+
+// 分组标题的三角在 0；下面一行的图标（变更、贮藏的三角、工作树的状态）对着标题的字，再往里一层的文件对着这一行的字。
+const (
+	gitRowX  = sideCell
+	gitNestX = 2 * sideCell
+)
 
 // view 是侧栏的 Git 模式：工作区里所有仓库同时列出，一个仓库一段。段头是仓库名、分支、
 // 收起时的改动数，滚动时贴在顶上；段头下面是横幅、工作树组头（设置里开了"在 Git 栏显示工作树"才有，
 // 默认收着），接着是这个仓库的提交框，再按冲突 / 已暂存 / 改动（含未跟踪）分组，最后是贮藏组头（设置里开了
 // "在 Git 栏显示贮藏"才有，默认收着）；每组点标题收起。点一项在主区的预览 Diff 标签里看（当前仓库切到它），双击 / 回车固定。
 func (p *gitPanel) view() {
+	p.one = read(func() bool { return p.wsp.OneRepo() != nil })
 	when(func() bool { return len(p.wsp.Repos) == 0 }, func() {
 		noRepos(p.wsp.WsPath, p.wsp.Hidden, p.repos, p.ops)
 	}, func() {
 		wui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-			p.gitHead()
+			oneRepoBad(p.wsp)
 			onBeat(p.git.SyncWtAuto)
 			p.gitList()
 		})
 	})
 }
 
-// gitHead 是 Git 栏顶上的一行。几个仓库时是"变更"和总数，收起 / 展开所有仓库、全部拉取（有东西可拉才有）、全部抓取、刷新；
-// 只有一个仓库时整栏就是它（headOne）。
-func (p *gitPanel) gitHead() {
-	remake(p.wsp.OneRepo, func(r *app.Repo) {
-		if r != nil {
-			p.headOne(r)
-		} else {
-			p.headAll()
+// oneRepoBad 是只有一个仓库时它的状态读不出来的那一条，文件页、Git 页都在列表上面：几个仓库时写在它自己那一行、段头上。
+func oneRepoBad(wsp *app.Workspace) {
+	remake(func() string {
+		if r := wsp.OneRepo(); r != nil && r.Err != nil && !showReading(r) {
+			return r.Err.Error()
+		}
+		return ""
+	}, func(why string) {
+		if why != "" {
+			noticeBar(barBad, iconAlert, why, nil)
 		}
 	})
 }
 
-// headOne 是只有一个仓库时栏顶的一行，替它的段头：仓库名、分支、拉取和推送标题栏上有，几个改动各组标题上有，跑着、排着的 git 命令也在
-// 标题栏上，这里只剩读不出来时的说明和刷新。右键是仓库菜单。
-func (p *gitPanel) headOne(r *app.Repo) {
-	row := sideHead().Children(func() {
-		sideTitle(i18n.T("变更"))
-		wui.Spacer()
-		headStatus(r, func() bool { return true })
-		p.refreshButton()
-	})
-	ctxMenu(row, func(m menu) { p.menus.repoMenu(m, r, false) })
-}
-
-// refreshButton 是重新读所有仓库的状态，在读时转圈。
-func (p *gitPanel) refreshButton() {
-	when(func() bool { return anyReading(p.wsp) }, func() { spinnerIn(toolSize, iconTool) }, func() {
-		iconButton(iconRefresh, app.Tip(i18n.T("重新读取所有仓库的 git 状态"), "git.refresh"), func() { p.app.Exec("git.refresh") })
-	})
-}
-
-func (p *gitPanel) headAll() {
-	t := theme()
-	sideHead().Children(func() {
-		sideTitle(i18n.T("变更"))
-		total := read(p.wsp.TotalChanges)
-		wui.Show(func() bool { return total.Get() > 0 }, func() {
-			wui.Text(func() string { return strconv.Itoa(total.Get()) }).Style(s.FontSize(capFont), s.TextColor(faintInk(t)), s.Margin(0, 0, 0, 4))
-		})
-		wui.Spacer()
-		when(p.git.AllGitOpen, func() {
-			iconButton(iconCollapseAll, i18n.T("收起所有仓库"), func() { p.git.SetAllGitOpen(false) })
-		}, func() {
-			iconButton(iconExpandAll, i18n.T("展开所有仓库"), func() { p.git.SetAllGitOpen(true) })
-		})
-		behind := read(p.wsp.TotalBehind)
-		wui.Show(func() bool { return behind.Get() > 0 }, func() {
-			syncButton(iconPull, toolSize, func() string { return i18n.T("全部拉取") }, read(func() string {
-				return app.Tip(i18n.Tf("全部拉取：每个有上游的仓库 git %s，一个跑完再下一个", strings.Join(app.PullArgs(p.win.Settings().PullMode), " ")), "git.pullAll")
-			}).Get, behind.Get, func() bool { return false }, func() bool { return false }, func() { p.app.Exec("git.pullAll") })
-		})
-		squareButton(iconFetch, i18n.T("全部抓取"), app.Tip(i18n.T("全部抓取：每个仓库 git fetch --prune，一个跑完再下一个"), "git.fetchAll"),
-			toolSize, iconTool, nil, func() { p.app.Exec("git.fetchAll") })
-		p.refreshButton()
-	})
+// pageTools 是 Git 页的按钮：几个仓库时有收起 / 展开所有仓库、全部拉取（有东西可拉才有）、全部抓取；刷新一直有。
+// 只有一个仓库时拉取和推送标题栏上有。
+func (p *gitPanel) pageTools() []pageTool {
+	has := func() bool { return len(p.wsp.Repos) > 0 }
+	many := func() bool { return has() && p.wsp.OneRepo() == nil }
+	return []pageTool{
+		{icon: iconCollapseAll, name: i18n.T("收起所有仓库"), show: func() bool { return many() && p.git.AllGitOpen() }, run: func() { p.git.SetAllGitOpen(false) }},
+		{icon: iconExpandAll, name: i18n.T("展开所有仓库"), show: func() bool { return many() && !p.git.AllGitOpen() }, run: func() { p.git.SetAllGitOpen(true) }},
+		{icon: iconPull, name: i18n.T("全部拉取"), id: "git.pullAll", show: func() bool { return many() && p.wsp.TotalBehind() > 0 }, tip: func() string {
+			return i18n.Tf("全部拉取：每个有上游的仓库 git %s，一个跑完再下一个", strings.Join(app.PullArgs(p.win.Settings().PullMode), " "))
+		}, run: func() { p.app.Exec("git.pullAll") }},
+		{icon: iconFetch, name: i18n.T("全部抓取"), id: "git.fetchAll", show: many, tip: func() string {
+			return i18n.T("全部抓取：每个仓库 git fetch --prune，一个跑完再下一个")
+		}, run: func() { p.app.Exec("git.fetchAll") }},
+		{icon: iconRefresh, name: i18n.T("重新读取所有仓库的 git 状态"), id: "git.refresh", show: has, spin: func() bool { return anyReading(p.wsp) },
+			run: func() { p.app.Exec("git.refresh") }},
+	}
 }
 
 // anyReading 是有没有仓库要显示"在读"（showReading）。在绑定里调。
@@ -179,6 +173,18 @@ func (p *gitPanel) gitList() {
 	onBeat(func() {
 		if k := chosenKey(); k != sel.Peek() {
 			sel.Set(k)
+		}
+	})
+	clearGrab(list.Element)
+	list.Style(s.Dynamic(func() s.Attr {
+		if p.one.Get() { // 提交框离页签那一行 8，和文件树的筛选框一样
+			return s.Of(s.PaddingTop(6), s.PaddingBottom(blankTail))
+		}
+		return s.Of(s.PaddingTop(0), s.PaddingBottom(2), s.MarginTop(-hairline)) // 段头顶上有线：贴在最上面的那个和页签那一行的线重在一起
+	}))
+	ctxMenu(list.Element, func(m menu) { // 只有一个仓库时没有段头，它的菜单在列表空着的地方
+		if r := p.wsp.OneRepo(); r != nil {
+			p.menus.repoMenu(m, r, false)
 		}
 	})
 	listReqs(p.focus.TakeListReq, app.ListChanges, list)
@@ -281,7 +287,7 @@ func (p *gitPanel) gitRow(row wui.ListRow, cr app.ChangeRow) {
 				p.changeRow(row, cr)
 			}
 		case app.RowNote:
-			noteRow(cr, p.lk.on(row))
+			p.noteRow(cr, p.lk.on(row))
 		case app.RowCommit:
 			p.commitRow(r)
 		case app.RowStashes:
@@ -291,7 +297,7 @@ func (p *gitPanel) gitRow(row wui.ListRow, cr app.ChangeRow) {
 		case app.RowStashFile:
 			p.stashFileRow(row.Element(), cr, p.lk.on(row))
 		case app.RowWorktrees:
-			p.worktreesHeader(row.Element(), r)
+			p.worktreesHeader(row, r)
 		case app.RowWorktree:
 			p.worktreeRow(row, r, cr.Wt)
 		case app.RowWtSummary:
@@ -316,8 +322,10 @@ func (p *gitPanel) groupRow(row wui.ListRow, cr app.ChangeRow) {
 		p.groupHeader(el, cr, func() int { return r.Status.Conflicts }, func() {
 			remake(func() git.Ongoing { return r.Extra.Ongoing }, func(op git.Ongoing) {
 				if op != git.NoOp {
-					rowButton(iconCircleX, op.AbortLabel(), i18n.Tf("%s（git %s，会先问）", op.AbortLabel(), strings.Join(op.AbortArgs(), " ")),
-						func() { p.ops.AbortOngoing(r) })
+					rowTools(func() {
+						rowButton(iconCircleX, op.AbortLabel(), i18n.Tf("%s（git %s，会先问）", op.AbortLabel(), strings.Join(op.AbortArgs(), " ")),
+							func() { p.ops.AbortOngoing(r) })
+					})
 				}
 			})
 		})
@@ -325,19 +333,19 @@ func (p *gitPanel) groupRow(row wui.ListRow, cr app.ChangeRow) {
 	case git.Staged:
 		hot := rowHot(p.lk, row)
 		p.groupHeader(el, cr, func() int { return r.Status.Staged }, func() {
-			wui.Show(hot, func() {
+			hotActions(hot, func() {
 				rowButton(iconMinus, i18n.T("全部取消暂存"), i18n.T("全部取消暂存（git reset）"), func() { p.ops.UnstageAll(r) })
-			})
+			}, nil)
 		})
 	default: // 这一组含未跟踪的文件
 		hot := rowHot(p.lk, row)
 		p.groupHeader(el, cr, func() int { return r.Status.Unstaged + r.Status.Untracked }, func() {
-			wui.Show(hot, func() {
+			hotActions(hot, func() {
 				when(func() bool { return r.Status.Unstaged > 0 }, func() { // 全是未跟踪的时没有可丢弃的（git restore . 不动未跟踪的）
 					rowButton(iconUndo, i18n.T("丢弃所有未暂存的改动…"), i18n.T("丢弃所有未暂存的改动…（git restore .，未跟踪的文件不动，会先问）"), func() { p.ops.DiscardAll(r) })
 				})
 				rowButton(iconPlus, i18n.T("暂存所有未暂存的改动"), i18n.T("暂存所有未暂存的改动，含未跟踪的文件（git add -A；有冲突时只暂存这些文件，冲突的不动）"), func() { p.ops.StageUnstaged(r) })
-			})
+			}, nil)
 		})
 	}
 	ctxMenu(el, func(m menu) { p.groupMenu(m, r, kind) })
@@ -353,18 +361,18 @@ func (p *gitPanel) groupMenu(m menu, r *app.Repo, kind git.Kind) {
 	whyItem(m, i18n.T("丢弃所有未暂存的改动…"), app.DiscardAllWhy(r)).Danger().Do(func() { p.ops.DiscardAll(r) })
 }
 
-// groupHeader 是分组标题的一行：箭头、mark（颜色点，没有就是空的）、组名、条数，actions 画在右边。点整行收起 / 展开。
+// groupHeader 是分组标题的一行（foldHeader），展开与否按 cr.Group 记。
 func (p *gitPanel) groupHeader(el wui.Element, cr app.ChangeRow, count func() int, actions func()) {
 	r := cr.Repo
-	foldHeader(el, cr.Title, count, func() bool { return app.PanelOf(r).GroupOpen(cr.Group) }, func() { p.git.ToggleGitGroup(r, cr.Group) }, actions)
+	p.foldHeader(el, cr.Title, count, func() bool { return app.PanelOf(r).GroupOpen(cr.Group) }, func() { p.git.ToggleGitGroup(r, cr.Group) }, actions)
 }
 
-// foldHeader 是能收起的标题行（分组标题、工作树块头，高 sideHeadH）：箭头、标题、条数，actions 画在右边（可以没有）。
+// foldHeader 是能收起的标题行（分组标题、工作树组头，高 sideHeadH）：箭头、标题、条数，actions 画在右边（可以没有）。
 // 点整行（列表的行 el）收起 / 展开。
-func foldHeader(el wui.Element, title string, count func() int, open func() bool, toggle, actions func()) {
+func (p *gitPanel) foldHeader(el wui.Element, title string, count func() int, open func() bool, toggle, actions func()) {
 	t := theme()
 	el.OnClick(toggle)
-	wui.Row().Style(s.Height(sideHeadH), s.Padding(0, 4, 0, sideSubX), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer)).Children(func() {
+	wui.Row().Style(s.Height(sideHeadH), s.Padding(0, sidePadR, 0, 0), p.from(0), s.Gap(treeGap), s.Align(s.Center), s.Cursor(s.CursorPointer)).Children(func() {
 		chevron(iconRow, open, title, s.TextColor(faintIcon(t)), toggle)
 		wui.Text(title).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(t.TextMuted), s.SingleLine(true), s.NoShrink(true))
 		wui.Text(read(func() string { return strconv.Itoa(count()) })).Style(s.FontSize(noteFont), s.TextColor(faintInk(t)), oneLine(), s.Shrink(1))
@@ -375,17 +383,22 @@ func foldHeader(el wui.Element, title string, count func() int, open func() bool
 	})
 }
 
-// hotActions 是行尾：hot 时是按钮 actions，平时是 idle。行高是定的（treeRowH），按钮出来行不跳。
-func hotActions(hot func() bool, actions, idle func()) { wui.Show(hot, actions, idle) }
+// hotActions 是行尾：hot 时是一排按钮 actions，平时是 idle（可以没有）。行高是定的（treeRowH），按钮出来行不跳。
+func hotActions(hot func() bool, actions, idle func()) {
+	if idle == nil {
+		idle = func() {}
+	}
+	wui.Show(hot, func() { rowTools(actions) }, idle)
+}
 
 // changeRow 画一项变更：状态字母、文件名、目录；右键是暂存 / 取消暂存 / 丢弃之类。展开的未跟踪目录里的文件多缩进一级，
 // 目录写相对那个目录的（harness/sub/b.md 写成 b.md 和灰的 sub）。指针在上面（或列表有键盘时选中它）右边出行内按钮
 // （changeActions），名字先省略号截断、按钮贴在最右边。
 func (p *gitPanel) changeRow(row wui.ListRow, cr app.ChangeRow) {
 	ch, on := cr.Change, p.lk.on(row)
-	left, shown := float32(sideRowX), ch
+	left, shown := float32(gitRowX), ch
 	if cr.InDir != "" {
-		left, shown.Path = sideNestX, strings.TrimPrefix(ch.Path, cr.InDir)
+		left, shown.Path = gitNestX, strings.TrimPrefix(ch.Path, cr.InDir)
 	}
 	hot := rowHot(p.lk, row)
 	ctxMenu(row.Element(), func(m menu) {
@@ -395,7 +408,7 @@ func (p *gitPanel) changeRow(row wui.ListRow, cr app.ChangeRow) {
 		}
 		p.menus.changeMenu(m, cr.Repo, ch)
 	})
-	wui.Row().Style(s.Height(treeRowH), s.Padding(0, 8, 0, left), s.Gap(8), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Height(treeRowH), s.Padding(0, sidePadR, 0, 0), p.from(left), s.Gap(treeGap), s.Align(s.Center)).Children(func() {
 		changeLabel(p.win.Settings(), shown, on, bodyFont, changeName(p.win.Settings, ch.Code, on))
 		hotActions(hot, func() { p.changeActions(cr) }, func() { codeLetter(ch.Code, on) })
 	})
@@ -456,7 +469,7 @@ func (p *gitPanel) stageActions(cr app.ChangeRow) {
 	}
 }
 
-// dirRow 是一个整个未跟踪的目录（git status 折叠成的一项）：箭头、文件夹、“harness/”和上级目录，右边灰字是
+// dirRow 是一个整个未跟踪的目录（git status 折叠成的一项）：箭头（占着图标那一格）、“harness/”和上级目录，右边灰字是
 // 里面几个文件（还没列到是“…”，超了上限是“2000+ 个文件”）。点它展开 / 收起（不开 Diff）；右键是未跟踪的那套
 // （暂存、删除都是整个目录）再加展开 / 收起；指针在上面（或列表有键盘时选中它）右边的个数换成删除 · 暂存两个按钮。
 func (p *gitPanel) dirRow(row wui.ListRow, cr app.ChangeRow) {
@@ -474,13 +487,11 @@ func (p *gitPanel) dirRow(row wui.ListRow, cr app.ChangeRow) {
 		m.Separator()
 		p.menus.changeMenu(m, r, ch)
 	})
-	wui.Row().Style(s.Height(treeRowH), s.Padding(0, 8, 0, 12), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Height(treeRowH), s.Padding(0, sidePadR, 0, 0), p.from(gitRowX), s.Gap(treeGap), s.Align(s.Center)).Children(func() {
 		chevron(iconRow, open, ch.Path, mutedText(on), toggle)
-		wui.Row().Style(s.Padding(0, 0, 0, 4), s.Gap(8), s.Align(s.Center), s.Grow(1), s.MinWidth(0)).Children(func() {
-			changeLabel(p.win.Settings(), ch, on, bodyFont, changeName(p.win.Settings, ch.Code, on))
-			hotActions(hot, func() { p.stageActions(cr) }, func() { // 删除 · 暂存，都是整个目录
-				wui.Text(read(func() string { return dirCount(r, ch.Path) })).Style(s.FontSize(noteFont), mutedText(on), s.SingleLine(true), s.NoShrink(true))
-			})
+		pathLabel(ch, on, bodyFont, changeName(p.win.Settings, ch.Code, on))
+		hotActions(hot, func() { p.stageActions(cr) }, func() { // 删除 · 暂存，都是整个目录
+			wui.Text(read(func() string { return dirCount(r, ch.Path) })).Style(s.FontSize(noteFont), mutedText(on), s.SingleLine(true), s.NoShrink(true))
 		})
 	})
 }
@@ -498,16 +509,16 @@ func dirCount(r *app.Repo, dir string) string {
 }
 
 // noteRow 是段里的一行说明：git status 失败时、展开的贮藏在读或是空的。
-func noteRow(cr app.ChangeRow, on func() bool) {
+func (p *gitPanel) noteRow(cr app.ChangeRow, on func() bool) {
 	color := s.Palette.TextMuted
 	if cr.Repo.Err != nil {
 		color = s.Palette.Danger
 	}
-	left := float32(sideRowX)
+	left := float32(gitRowX)
 	if cr.Stash.Hash != "" || cr.InDir != "" { // 展开的贮藏、未跟踪目录下面：和里面的文件一样缩进
-		left = sideNestX
+		left = gitNestX
 	}
-	wui.Row().Style(s.Padding(4, 8, 6, left)).Children(func() {
+	wui.Row().Style(s.Padding(4, sidePadR, 6, 0), p.from(left)).Children(func() {
 		wui.Text(cr.Title).Style(s.FontSize(noteFont), onAccentText(on, color), s.MinWidth(0))
 	})
 }

@@ -247,6 +247,11 @@ func DropInside(d TreeDrag, r *Repo, dir string) bool {
 	})
 }
 
+// DropStays 是 d 里的本来就都在它仓库的目录 dir 里：移过去什么也不会变。
+func DropStays(d TreeDrag, dir string) bool {
+	return !slices.ContainsFunc(d.Paths, func(p string) bool { return files.DirOf(p) != dir })
+}
+
 // CopyTree 把 d 复制到 r 的目录 dir 下，同名的换个名字（"副本"，见 freeName），复制好的选中第一个。
 // 别的仓库来的先问（说清楚是复制、原来的不动），同一个仓库里（⌥ 拖）不问。拖进它自己或它里面的整个不动。
 func (tr TreeMod) CopyTree(d TreeDrag, r *Repo, dir string) {

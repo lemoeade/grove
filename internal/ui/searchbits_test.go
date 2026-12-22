@@ -289,14 +289,14 @@ func TestSearchInMenu(t *testing.T) {
 		t.Fatalf("只在这个目录里搜：%+v %d", uitest.SearchScope(a), len(uitest.SearchResult(a).Matches))
 	}
 
-	// 仓库行右键：在此搜索
+	// 文件树空着的地方右键（只有一个仓库，没有仓库行）：在此搜索
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	tt.Frame()
-	mustRightClickRow(t, tt, "demo（仓库）", "在此搜索")
+	rightClickBlank(t, tt, "在此搜索")
 	wait("搜索", func() bool {
 		return uitest.SearchDone(a) && len(uitest.SearchResult(a).Matches) == 4
 	})
 	if uitest.SearchScope(a) == nil || uitest.SearchScope(a).Label(uitest.Repos(a)) != "demo" {
-		t.Fatalf("仓库行在此搜索：%+v", uitest.SearchScope(a))
+		t.Fatalf("在此搜索：%+v", uitest.SearchScope(a))
 	}
 }

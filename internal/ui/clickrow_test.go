@@ -85,3 +85,17 @@ func mustClickTitle(t *testing.T, tt *uitest.Tester, s string) {
 	tt.ClickAt(r.X+r.W/2, r.Y+min(r.H, histRowH)/2)
 	tt.Frame()
 }
+
+// rightClickBlank 右键侧栏列表下面空着的地方，再选 item（没给就让菜单开着）。只有一个仓库时它的菜单在那里：文件树没有仓库行，
+// Git 栏没有段头。
+func rightClickBlank(t *testing.T, tt *uitest.Tester, item ...string) {
+	t.Helper()
+	tt.RightClickAt(blankX, blankY)
+	tt.Frame()
+	if len(item) > 0 {
+		choose(t, tt, item...)
+	}
+}
+
+// 侧栏最底下的一点（newUI 的窗口高 880）：行没有长到那里时是列表空着的地方。
+const blankX, blankY = 150, 840

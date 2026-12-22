@@ -156,8 +156,8 @@ func TestGitRefsMenus(t *testing.T) {
 		t.Errorf("v0 打在 %s，不是 %s", got, base.Hash)
 	}
 
-	// 栏顶右键"远程"：添加（接着抓取）→ 删除
-	mustRightClickRow(t, tt, "变更", "更多", "远程", "添加远程…")
+	// 列表空着的地方右键"远程"：添加（接着抓取）→ 删除
+	rightClickBlank(t, tt, "更多", "远程", "添加远程…")
 	if !tt.Focused("远程名") {
 		t.Fatalf("添加远程的焦点不在名字框：%q", tt.Texts())
 	}
@@ -168,7 +168,7 @@ func TestGitRefsMenus(t *testing.T) {
 	wait("添加并抓取", func() bool {
 		return uitest.Idle(r)() && app.HasRemote(r, "up") && slices.ContainsFunc(uitest.Branches(r), func(b git.Branch) bool { return b.Name == "up/x" })
 	})
-	mustRightClickRow(t, tt, "变更", "更多", "远程", "删除 up…")
+	rightClickBlank(t, tt, "更多", "远程", "删除 up…")
 	wait("删远程的问话", func() bool { return a.Win().Confirming() != nil })
 	if uitest.ConfirmTitle(a) != "删除远程 up？" || !strings.Contains(uitest.ConfirmMsg(a), "本地的 1 个远程分支引用（up/…）会一起删") {
 		t.Fatalf("删远程的问话: %+v", a.Win().Confirming())

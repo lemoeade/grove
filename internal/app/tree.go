@@ -143,7 +143,7 @@ func (tr TreeMod) TreeHasFocus() bool { return tr.st().focused }
 func (tr TreeMod) NoteTreeDrag(on bool) { tr.st().dragging = on }
 
 // 这个文件是侧栏"文件"模式的那棵树：每个仓库是一个根节点，下面是它的文件树
-// （git ls-files，展开时才读）。底部的筛选框筛所有仓库。
+// （git ls-files，展开时才读）；只有一个仓库时没有仓库行（rooted），直接从它的文件开始。顶上的筛选框筛所有仓库。
 
 // TreeRow 是侧栏文件树的一行：仓库根、仓库里的目录 / 文件，或一行说明（如读失败）。
 type TreeRow struct {
@@ -151,7 +151,7 @@ type TreeRow struct {
 	Root   bool   // 仓库根
 	Note   string // 说明行的文字
 	Edit   bool   // 输入框：新建时插进来的一行（Path 是目标目录），或正在重命名的那行（见 App.Edit）
-	Parent int    // 上一级目录 / 仓库行在 TreeRows 里的下标；仓库根为 -1
+	Parent int    // 上一级目录 / 仓库行在 TreeRows 里的下标；最外一级为 -1
 	files.Row
 }
 
@@ -210,12 +210,16 @@ func (tr TreeMod) TreeRows() []TreeRow {
 	}
 	var tmp []files.Row
 	for _, r := range tr.a.Ws.Repos {
-		from := len(rows)
-		rows = append(rows, TreeRow{Repo: r, Root: true, Parent: -1, Row: files.Row{Name: r.Name, Dir: true, Open: TreeOf(r).Expanded}})
+		from := len(rows) - 1 // 仓库行的下标；没有仓库行时是它要在的那一行的前面
+		if tr.rooted() {
+			from++
+			rows = append(rows, TreeRow{Repo: r, Root: true, Parent: -1, Row: files.Row{Name: r.Name, Dir: true, Open: TreeOf(r).Expanded}})
+		}
 		if !TreeOf(r).Expanded {
 			continue
 		}
 		switch {
+		case FilesOf(r).Err != nil && !tr.rooted(): // 列表上面那一条说（TreeError）
 		case FilesOf(r).Err != nil:
 			rows = append(rows, TreeRow{Repo: r, Note: i18n.Tf("读文件列表失败：%s", FilesOf(r).Err.Error()), Row: files.Row{Depth: 1}})
 		case FilesOf(r).Loaded && FilesOf(r).Root != nil && len(FilesOf(r).Root.Dirs)+len(FilesOf(r).Root.Files) == 0:
@@ -244,13 +248,27 @@ func (tr TreeMod) TreeRows() []TreeRow {
 	return rows
 }
 
-// fillTreeParents 用 O(深度) 的栈填好单个仓库一段行（rows[from] 是仓库根）的 Parent 下标：
-// 仓库根为 -1，其他行是包裹它的父目录 / 仓库行在 rows 里的下标。
+// rooted 是文件树里画不画仓库行。只有一个仓库时不画：它叫什么、在哪个分支标题栏上写着，它的文件一直展开着，
+// 右键菜单和放下东西的地方是列表的空白处（ui 的 blankMenu、dropOnRepo），读不出来的由列表上面那一条说（TreeError）。
+func (tr TreeMod) rooted() bool { return tr.a.Ws.OneRepo() == nil }
+
+// TreeError 是只有一个仓库时它的文件列表读不出来的原因，读得出来、或有仓库行（那里有一行说明）是空的。
+func (tr TreeMod) TreeError() string {
+	if r := tr.a.Ws.OneRepo(); r != nil && FilesOf(r).Err != nil {
+		return FilesOf(r).Err.Error()
+	}
+	return ""
+}
+
+// fillTreeParents 用 O(深度) 的栈填好单个仓库一段行的 Parent 下标：最外一级为 -1，其他行是包裹它的父目录 / 仓库行在 rows 里的下标。
+// rows[from] 是仓库行；没有仓库行时 from 是 -1，第一级的上面什么都没有。
 func fillTreeParents(rows []TreeRow, from int) {
 	if from >= len(rows) {
 		return
 	}
-	rows[from].Parent = -1
+	if from >= 0 {
+		rows[from].Parent = -1
+	}
 	var buf [32]int
 	stack := append(buf[:0], from) // stack[d] 是深度 d 最近展开着的目录 / 仓库行下标
 	for i := from + 1; i < len(rows); i++ {
@@ -281,7 +299,7 @@ func fillTreeParents(rows []TreeRow, from int) {
 }
 
 // filterRows 是筛选时的行：所有仓库里模糊匹配 pat 的文件放在一起比分，取最好的 files.FilterCap 个
-// （分一样时路径短的在前，再按仓库的顺序、树的顺序），然后照仓库的顺序分组（各组前面是仓库行），组里按分。
+// （分一样时路径短的在前，再按仓库的顺序、树的顺序），然后照仓库的顺序分组（各组前面是仓库行，见 rooted），组里按分。
 // 一边匹配一边只留着最好的那些（topHits），不把几万个匹配都存下来排（5 万个文件敲一个字母时要几 MB）。
 func (tr TreeMod) filterRows(pat fuzzy.Pattern, rows []TreeRow) []TreeRow {
 	var top topHits
@@ -301,8 +319,10 @@ func (tr TreeMod) filterRows(pat fuzzy.Pattern, rows []TreeRow) []TreeRow {
 	for i, h := range all {
 		r := tr.a.Ws.Repos[h.repo]
 		if i == 0 || all[i-1].repo != h.repo {
-			repoIdx = len(rows)
-			rows = append(rows, TreeRow{Repo: r, Root: true, Parent: -1, Row: files.Row{Name: r.Name, Dir: true, Open: true}})
+			if tr.rooted() {
+				repoIdx = len(rows)
+				rows = append(rows, TreeRow{Repo: r, Root: true, Parent: -1, Row: files.Row{Name: r.Name, Dir: true, Open: true}})
+			}
 			codes, _ = files.Marks(r.Status.Changes)
 		}
 		rows = append(rows, TreeRow{Repo: r, Parent: repoIdx, Row: FilesOf(r).HitRow(pat, h.Scored, 1, codes)})
@@ -378,7 +398,7 @@ func rowOf(rows []TreeRow, r *Repo, rel string, dir bool) int {
 	})
 }
 
-// withEdit 把输入框放进仓库 e.Repo 的那段行（rows[from] 是仓库行）：新建时插在目标目录那行下面第一行，
+// withEdit 把输入框放进仓库 e.Repo 的那段行（rows[from] 是仓库行，没有仓库行时 from 是 -1）：新建时插在目标目录那行下面第一行，
 // 重命名时标出那一行。目标还没读到（文件列表在读）就先不放，读到后行会重算。
 func withEdit(rows []TreeRow, from int, e *TreeEdit) []TreeRow {
 	if e.Kind == EditRename {
@@ -472,6 +492,14 @@ func (tr TreeMod) EnsureFiles(r *Repo) {
 
 // repoExpanded 是仓库 r 在文件树里展开着。
 func (tr TreeMod) repoExpanded(r *Repo) bool { return TreeOf(r).Expanded }
+
+// reposChanged 是工作区打开了、仓库加了或移除了以后。只剩一个仓库时没有仓库行可以点开（rooted）：让它展开着，再加一个进来时也还开着。
+func (tr TreeMod) reposChanged() {
+	if r := tr.a.Ws.OneRepo(); r != nil {
+		TreeOf(r).Expanded = true
+	}
+	tr.st().rowsChanged()
+}
 
 // expandRepo 在文件树里展开仓库 r；已经展开着就不动，返回假。不读文件列表（要读的调 EnsureFiles）。
 func (tr TreeMod) expandRepo(r *Repo) bool {
@@ -660,7 +688,7 @@ func (tr TreeMod) OpenFirstMatch() {
 }
 
 // Reveal 在文件树里展开到某个文件或目录并选中它（标签菜单和面包屑的"在文件树里显示"）；
-// 目录也展开，空 rel 是仓库那一行。清掉筛选、侧栏切到文件模式。
+// 目录也展开，空 rel 是仓库那一行（没有仓库行时滚到最上面）。清掉筛选、侧栏切到文件模式。
 func (tr TreeMod) Reveal(r *Repo, rel string) {
 	if tr.st().Filter != "" {
 		tr.SetFilter("")
@@ -684,8 +712,11 @@ func (tr TreeMod) revealIn(r *Repo, rel string, follow bool) {
 		FilesOf(r).SetOpen(rel, true)
 	}
 	tr.setTreeSel(rowOf(tr.TreeRows(), r, rel, dir)) // 合并行里的一段选中那一行
-	if tr.st().Sel >= 0 {
+	switch {
+	case tr.st().Sel >= 0:
 		tr.a.Win().ListDo(ListFiles, ScrollIntoView, tr.st().Sel)
+	case rel == "" && !tr.rooted():
+		tr.a.Win().ListDo(ListFiles, ScrollStart, 0)
 	}
 	if tr.st().Sel < 0 && !FilesOf(r).Loaded {
 		tr.st().revealLater = &revealReq{r, rel, follow} // 文件列表读到之后再选中

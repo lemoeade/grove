@@ -60,7 +60,7 @@ func (em EdMod) PickOpenEditor(r OpenEditorRow) {
 	em.a.Win().RequestFocus(FocusEditor)
 }
 
-// OpenEditorDetail 是一行右边的灰字：仓库名 / 所在目录（仓库根下的只有仓库名；提交里的带上短哈希），
+// OpenEditorDetail 是一行右边的灰字：仓库名 / 所在目录（仓库根下的只有仓库名；只有一个仓库时不写它的名字；提交里的带上短哈希），
 // 仓库外的文件是 ~ 开头的目录；终端、搜索、设置这类没有。
 func (em EdMod) OpenEditorDetail(d *docs.Doc) string {
 	if !listsLocation(d) {
@@ -73,7 +73,7 @@ func (em EdMod) OpenEditorDetail(d *docs.Doc) string {
 		return files.Tilde(filepath.Dir(d.Abs))
 	}
 	s := ""
-	if r := em.RepoOf(d); r != nil {
+	if r := em.RepoOf(d); r != nil && em.a.Ws.OneRepo() != r {
 		s = r.Name
 	}
 	if dir := path.Dir(d.Rel); dir != "." {

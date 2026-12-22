@@ -315,6 +315,7 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 	} else if r := a.Ws.Current(); r != nil {
 		a.Tree().expandRepo(r)
 	}
+	a.Tree().reposChanged()
 	return a
 }
 
@@ -534,7 +535,7 @@ func (a *App) JumpRepo(i int) {
 	if row := a.Git().GitRowOf(r); row >= 0 {
 		a.Win().ListDo(ListChanges, ScrollStart, row)
 	}
-	if row := slices.IndexFunc(a.Tree().TreeRows(), func(tr TreeRow) bool { return tr.Root && tr.Repo == r }); row >= 0 {
+	if row := slices.IndexFunc(a.Tree().TreeRows(), func(tr TreeRow) bool { return tr.Repo == r }); row >= 0 { // 仓库行；没有仓库行时是它的第一行
 		a.Win().ListDo(ListFiles, ScrollStart, row)
 	}
 }

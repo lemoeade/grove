@@ -18,17 +18,25 @@ const (
 	commitPadY = 6
 	commitPadX = 10
 	commitBtnH = ctlHeight
+
+	commitBtnPad = 12 // 提交按钮左右的留白，和勾到字的空
+	commitBtnGap = 6
 )
 
 // commitRow 是仓库段里的提交框（工作树组头下面、改动分组上面），照 VS Code 的源代码管理视图：上面一个白底细边的输入框
 // （input.background / input.border，和标题栏的快速打开一样的框；平时一行，写了信息长到四行），下面一个满宽的“✓ 提交”主按钮
 // （button.background 是强调色），右边分出 ▾：提交并推送、修改上一次提交、撤销上次提交（commitBoxMenu）。
 // 按钮一直在：不能提交时画灰，没写信息时点它把键盘给输入框（VS Code 是弹框要信息）。按钮上的字写着点了会怎样（commitLabel），
-// 和平常不一样的地方（修改提交、合并、在跑）写在按钮下面一行（commitHint）。
+// 和平常不一样的地方（修改提交、合并，只有一个仓库时还有在跑的命令）写在按钮下面一行（commitHint）。
 // ⌘↩ 和按钮一样；信息空着按 Esc 收起来，空着按 ↑ 翻以前写过的。
 func (p *gitPanel) commitRow(r *app.Repo) {
 	t := theme()
-	wui.Column().Style(s.Padding(2, 8, 6, sideSubX+8), s.Gap(6)).Children(func() { // 左边对着下面分组标题的箭头
+	wui.Column().Style(s.Padding(2, sidePadR, 6, 0), s.Dynamic(func() s.Attr { // 只有一个仓库时两边一样宽，几个时对着段头上的仓库名
+		if p.one.Get() {
+			return s.PaddingLeft(sidePadR)
+		}
+		return s.PaddingLeft(sideRowX)
+	}), s.Gap(6)).Children(func() {
 		box := wui.Column()
 		box.Style(s.Radius(ctlRadius), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(func() s.Color {
 			if box.FocusWithin() {
@@ -48,7 +56,12 @@ func (p *gitPanel) commitRow(r *app.Repo) {
 			wui.Show(shown, func() { text = p.commitInput(r) }, func() { idle = p.commitIdle(r) })
 		})
 		p.commitSplitButton(r)
-		hint := read(func() string { return commitHint(r) })
+		hint := read(func() string {
+			if r.Ops.Busy != "" && p.one.Get() { // 几个仓库时写在段头上（queueButton）
+				return r.Ops.Busy + "…"
+			}
+			return commitHint(r)
+		})
 		wui.Show(func() bool { return hint.Get() != "" }, func() {
 			wui.Text(hint).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), oneLine())
 		})
@@ -66,7 +79,7 @@ func (p *gitPanel) commitSplitButton(r *app.Repo) {
 		}
 		return s.Attr{}
 	})).Children(func() {
-		p.commitButton(r, why).Style(half, s.Height(commitBtnH), s.Padding(0, 12), s.Radius(ctlRadius, 0, 0, ctlRadius))
+		p.commitButton(r, why).Style(half, s.Height(commitBtnH), s.Padding(0, commitBtnPad), s.Radius(ctlRadius, 0, 0, ctlRadius))
 		more := i18n.T("更多提交操作")
 		m := wui.ButtonBase().Style(half, s.Width(commitBtnH), s.Height(commitBtnH), s.NoShrink(true), s.Radius(0, ctlRadius, ctlRadius, 0), s.Dynamic(func() s.Attr {
 			if off() { // ▾ 一直能开：字色不淡，悬停有底
@@ -84,7 +97,15 @@ func (p *gitPanel) commitSplitButton(r *app.Repo) {
 // commitButton 是分裂按钮的左半：名字写清楚点了会提交什么，提示里是 git 命令和快捷键，不能提交时（why）写原因。
 func (p *gitPanel) commitButton(r *app.Repo, why *wui.Memo[string]) wui.Element {
 	label := read(func() string { return commitLabel(r) })
-	b := wui.ButtonBase().Label(label).Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).OnClick(func() {
+	b := wui.ButtonBase()
+	shown := read(func() string { // 放不下时写短的；按钮的宽和字没有关系（Grow）
+		long, room := label.Get(), b.Size().Get().Width-2*commitBtnPad-iconRow-commitBtnGap
+		if room <= 0 || wui.ShapeText(long, s.FontSize(bodyFont), 0).Width <= room {
+			return long
+		}
+		return commitShort(r)
+	})
+	b.Label(label).Style(s.Grow(1), s.MinWidth(0), s.Gap(commitBtnGap)).OnClick(func() {
 		switch {
 		case app.CommitWhy(r) == "":
 			p.app.UseRepo(r)
@@ -94,7 +115,7 @@ func (p *gitPanel) commitButton(r *app.Repo, why *wui.Memo[string]) wui.Element 
 		}
 	}).Children(func() {
 		wui.Icon(iconTick).Style(s.FontSize(iconRow))
-		wui.Text(label).Style(s.FontSize(bodyFont), oneLine(), s.Margin(0, 0, textNudge, 0))
+		wui.Text(shown).Style(s.FontSize(bodyFont), oneLine(), s.Margin(0, 0, textNudge, 0))
 	})
 	return tooltip(b, read(func() string {
 		tip := "git commit"
@@ -192,11 +213,23 @@ func commitLabel(r *app.Repo) string {
 	return i18n.Tf("提交全部 %s 个文件", strconv.Itoa(st.Count))
 }
 
+// commitShort 是窄侧栏里的 commitLabel：有个数的只留个数，整句在提示里。
+func commitShort(r *app.Repo) string {
+	st := r.Status
+	switch {
+	case app.PanelOf(r).Amend:
+		return i18n.T("修改提交")
+	case st.Staged > 0:
+		return i18n.Tf("提交 %d 个", st.Staged)
+	case app.MergeReady(r) || !app.CommitsAll(r):
+		return i18n.T("提交")
+	}
+	return i18n.Tf("提交 %d 个", st.Count)
+}
+
 // commitHint 是按钮下面的一句话：这次提交和平常不一样的地方；平常是空的（现在为什么点不了写在按钮的提示里）。
 func commitHint(r *app.Repo) string {
 	switch {
-	case r.Ops.Busy != "":
-		return r.Ops.Busy + "…"
 	case app.PanelOf(r).Amend && r.Status.Staged == 0:
 		return i18n.T("只改上一次提交的信息")
 	case app.PanelOf(r).Amend:

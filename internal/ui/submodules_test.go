@@ -70,9 +70,7 @@ func TestSubmodules(t *testing.T) {
 	open := func() {
 		t.Helper()
 		tt.Frame()
-		if err := rightClickRow(tt, uitest.RepoName(r)+"（仓库）"); err != nil {
-			t.Fatal(err)
-		}
+		rightClickBlank(t, tt)
 		if !slices.Contains(shownMenu(t, tt), "更多") {
 			t.Fatalf("仓库菜单：%v", shownMenu(t, tt))
 		}

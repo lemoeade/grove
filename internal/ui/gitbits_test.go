@@ -421,12 +421,9 @@ func TestRemotesMenu(t *testing.T) {
 	wait("git status", func() bool { return uitest.Idle(r)() && len(uitest.Extra(r).Remotes) == 1 })
 	a.Ed().ShowSidebar(workspace.ModeGit)
 	tt.Frame()
-	row := "变更" // 只有一个仓库：没有段头，仓库菜单在栏顶那一行上
 	open := func() {
 		t.Helper()
-		if err := rightClickRow(tt, row); err != nil {
-			t.Fatal(err)
-		}
+		rightClickBlank(t, tt)
 		if !slices.Contains(shownMenu(t, tt), "更多") {
 			t.Fatalf("仓库菜单：%v", shownMenu(t, tt))
 		}

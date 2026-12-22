@@ -130,8 +130,8 @@ func TestGitDailyMenus(t *testing.T) {
 		return uitest.Idle(r)() && len(uitest.Commits(h)) == 6 && uitest.Commits(h)[0].Subject == `Revert "main three"`
 	})
 
-	// 撤销上次提交（只有一个仓库，在栏顶那一行右键）：没推送，不问；改动回到暂存区、信息回到提交框，框里也有这个按钮
-	mustRightClickRow(t, tt, "变更", "撤销上次提交")
+	// 撤销上次提交（只有一个仓库，在列表空着的地方右键）：没推送，不问；改动回到暂存区、信息回到提交框，框里也有这个按钮
+	rightClickBlank(t, tt, "撤销上次提交")
 	wait("撤销", func() bool { return uitest.Idle(r)() && uitest.Status(r).Ahead == 0 && uitest.Status(r).Staged == 1 })
 	if a.Win().Confirming() != nil || !strings.HasPrefix(uitest.CommitMsg(r), `Revert "main three"`) {
 		t.Fatalf("撤销后问了 %v，框里 %q", a.Win().Confirming() != nil, uitest.CommitMsg(r))

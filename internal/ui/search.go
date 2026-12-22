@@ -574,9 +574,9 @@ func (sr searchRow) build(lk *listLook, it searchItem, r wui.ListRow) {
 func (sr searchRow) file(it searchItem, on func() bool, hover *wui.Signal[bool]) {
 	t, m := theme(), it.m
 	muted := mutedText(on)
-	wui.Row().Style(s.Height(treeRowH), s.Padding(0, 4, 0, sideArrowX), s.Gap(6), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Height(treeRowH), s.Padding(0, sidePadR, 0, sideArrowX), s.Gap(treeGap), s.Align(s.Center)).Children(func() {
 		arrowBox(iconRow, func() bool { return it.Open }, muted)
-		fileGlyph(sr.set, m.Path, on)
+		fileGlyphSize(sr.set, m.Path, on, false, iconTool)
 		wui.Text(path.Base(m.Path)).Style(s.FontSize(bodyFont), s.FontWeight(600), onAccentText(on, t.Text), oneLine(), s.Shrink(1))
 		where := make([]string, 0, 2)
 		if dir := repo.Dir(sr.wsp.Repos, m.Repo, m.Path); dir != "" {
@@ -585,8 +585,7 @@ func (sr searchRow) file(it searchItem, on func() bool, hover *wui.Signal[bool])
 		if m.Enc != "" && m.Enc != textenc.UTF8BOM { // 不是 UTF-8、按认出的编码解了再搜的
 			where = append(where, m.Enc.Label())
 		}
-		wui.Text(strings.Join(where, " · ")).Style(s.FontSize(noteFont), muted, oneLine(), s.Shrink(2))
-		wui.Spacer()
+		dirLabel(func(w float32) string { return midDir(strings.Join(where, " · "), w) }, on)
 		wui.Show(hover, func() {
 			wui.Show(sr.can, func() {
 				label := i18n.Tn("替换这个文件里的 %d 处", it.Count)

@@ -15,13 +15,21 @@ import (
 // dragTo 按住 from 这个元素的中间，分几步挪到 to 的中间（左边 frac 处）再松开，像手拖一样。
 func dragTo(t *testing.T, tt *uitest.Tester, from, to string, frac float32) {
 	t.Helper()
+	g, ok := tt.Find(to)
+	if !ok {
+		t.Fatalf("找不到 %q；texts=%q", to, tt.Texts())
+	}
+	dragAt(t, tt, from, g.X+g.W*frac, g.Y+g.H/2)
+}
+
+// dragAt 把 from 拖到 x1, y1 放下。
+func dragAt(t *testing.T, tt *uitest.Tester, from string, x1, y1 float32) {
+	t.Helper()
 	f, ok := tt.Find(from)
-	g, ok2 := tt.Find(to)
-	if !ok || !ok2 {
-		t.Fatalf("找不到 %q 或 %q；texts=%q", from, to, tt.Texts())
+	if !ok {
+		t.Fatalf("找不到 %q；texts=%q", from, tt.Texts())
 	}
 	x0, y0 := f.X+f.W/2, f.Y+f.H/2
-	x1, y1 := g.X+g.W*frac, g.Y+g.H/2
 	tt.Press(x0, y0)
 	for k := 1; k <= 4; k++ {
 		s := float32(k) / 4

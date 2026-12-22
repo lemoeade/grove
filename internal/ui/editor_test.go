@@ -51,10 +51,9 @@ func TestFilesAndEditor(t *testing.T) {
 		t.Fatalf("文件树的行不对: %v", got)
 	}
 	rows := a.Tree().TreeRows()
-	if !uitest.TreeRowIsRepo(rows[0]) || uitest.TreeRowRepo(rows[0]) != r || rows[2].Code != 'M' || rows[4].Code != '?' || !rows[1].Mark {
-		t.Errorf("仓库根或状态标记不对: %+v", rows)
+	if len(rows) != 4 || rows[1].Code != 'M' || rows[3].Code != '?' || !rows[0].Mark {
+		t.Errorf("状态标记不对，或者只有一个仓库时还有仓库行: %+v", rows)
 	}
-	mustText(t, tt, "demo（仓库）")
 	mustText(t, tt, "README.md")
 
 	// 点目录展开，← 收起

@@ -40,20 +40,58 @@ func (t *fileTree) dragSource(el wui.Element, now func() app.TreeRow) style.Attr
 // 复制过来（DropTree），访达拖进来的复制 / 移过来（DropFiles）。返回拖在上面时的样子：淡淡的强调色，
 // 松手会复制时是复制的光标。停在收起的行上半秒展开它。
 func (t *fileTree) dropTarget(el wui.Element, now func() app.TreeRow) style.Attr {
-	c := wui.Current()
-	takes := func() bool { // 不往链接指的地方放
-		tr := now()
-		return !t.tree.Filtering() && (tr.Root || tr.Dir && !tr.Linked && !tr.DirLink())
-	}
 	if tr := now(); !tr.Root && !tr.Dir {
 		return style.Attr{}
 	}
-	dir := func() (*app.Repo, string) {
-		if tr := now(); !tr.Root {
-			return tr.Repo, tr.Path
+	return t.dropInto(el, dropPlace{
+		takes: func(wui.Point) bool { // 不往链接指的地方放
+			tr := now()
+			return !t.tree.Filtering() && (tr.Root || tr.Dir && !tr.Linked && !tr.DirLink())
+		},
+		dir: func() (*app.Repo, string) {
+			if tr := now(); !tr.Root {
+				return tr.Repo, tr.Path
+			}
+			return now().Repo, ""
+		},
+		dwell: func() { t.tree.OpenDropRow(now()) },
+	})
+}
+
+// dropOnRepo 让列表空着的地方（box）也接：只有一个仓库时没有仓库行，放在这里是放到仓库根目录。指针在里面几层的行上时不接
+// （看不出放到哪），访达拖来的照窗口的规矩开（OpenArgs）；几个仓库时一直这样。返回拖在上面时的样子。
+func (t *fileTree) dropOnRepo(box wui.Element) style.Attr {
+	return t.dropInto(box, dropPlace{
+		takes: func(at wui.Point) bool { return t.wsp.OneRepo() != nil && !t.tree.Filtering() && t.atRoot(at) },
+		dir:   func() (*app.Repo, string) { return t.wsp.OneRepo(), "" },
+		other: func(paths []string) { t.menus.space.OpenArgs(paths, "") },
+	})
+}
+
+// atRoot 是窗口里的 at 在最外一层的行上，或者在所有的行下面。
+func (t *fileTree) atRoot(at wui.Point) bool {
+	first, end := t.list.Visible()
+	for i := max(first, 0); i < min(end, len(t.rows)); i++ {
+		if r, ok := t.mounted[t.rows[i].Key()]; ok {
+			if b := r.Element().Bounds(); at.Y >= b.Y && at.Y < b.Y+b.H {
+				return t.rows[i].Parent < 0
+			}
 		}
-		return now().Repo, ""
 	}
+	return true
+}
+
+// dropPlace 是一处放下的地方。
+type dropPlace struct {
+	takes func(at wui.Point) bool    // 指针在 at 时接不接
+	dir   func() (*app.Repo, string) // 放到哪个仓库的哪个目录
+	dwell func()                     // 停在上面半秒做什么，可以没有
+	other func(paths []string)       // 不接时访达拖来的怎么办，可以没有
+}
+
+// dropInto 让 el 接拖过来的，放到 p 说的地方。
+func (t *fileTree) dropInto(el wui.Element, p dropPlace) style.Attr {
+	c, dir := wui.Current(), p.dir
 	alt := func() bool { return c.Modifiers()&wui.Alt != 0 }
 
 	type state struct{ over, copies bool }
@@ -66,34 +104,55 @@ func (t *fileTree) dropTarget(el wui.Element, now func() app.TreeRow) style.Attr
 		}
 		r, to := dir()
 		copies := app.DropCopies(*d, r, alt())
-		// 不是拖进它自己里面；链接目录里面的只能复制出来
-		if app.DropInside(*d, r, to) || d.Linked() && !copies {
+		// 不是拖进它自己里面、本来就在这里；链接目录里面的只能复制出来
+		if r == nil || app.DropInside(*d, r, to) || !copies && (d.Linked() || app.DropStays(*d, to)) {
 			return state{}
 		}
 		return state{over: true, copies: copies}
 	})
-	el.OnDragOver(scoped2(func(d app.TreeDrag, over bool) {
-		if over && d.Repo != nil && takes() {
+	el.OnDragMove(scoped2(func(d app.TreeDrag, at wui.Point) {
+		switch {
+		case d.Repo == nil || !p.takes(at):
+			drag.Set(nil)
+		case drag.Peek() == nil:
 			drag.Set(&d)
-		} else {
+		}
+	}))
+	el.OnDragOver(scoped2(func(_ app.TreeDrag, over bool) {
+		if !over {
 			drag.Set(nil)
 		}
 	}))
-	el.OnFileDragOver(scoped1(func(over bool) { outside.Set(over && takes()) }))
-	el.OnDrop(scoped2(act2(func(d app.TreeDrag, _ wui.Point) {
-		if takes() {
+	var last wui.Point // 访达拖着的最后在哪：放下时只说有哪些文件
+	el.OnFileDragMove(scoped1(func(at wui.Point) {
+		last = at
+		outside.Set(p.takes(at))
+	}))
+	el.OnFileDragOver(scoped1(func(over bool) {
+		if !over {
+			outside.Set(false)
+		}
+	}))
+	el.OnDrop(scoped2(act2(func(d app.TreeDrag, at wui.Point) {
+		if p.takes(at) {
 			r, to := dir()
 			t.tree.DropTree(d, r, to, alt())
 		}
 	})))
 	el.OnFileDrop(scoped1(act1(func(paths []string) {
-		if takes() {
+		if p.takes(last) {
 			r, to := dir()
 			t.tree.DropFiles(paths, r, to)
+		} else if p.other != nil {
+			p.other(paths)
 		}
 	})))
 
-	open := act(func() { t.tree.OpenDropRow(now()) })
+	open := act(func() {
+		if p.dwell != nil {
+			p.dwell()
+		}
+	})
 	stop := func() {}
 	wui.Watch(st.Get, func(v, was state) {
 		if v.over == was.over {

@@ -69,7 +69,7 @@ func TestTreeCompactGuides(t *testing.T) {
 		t.Fatalf("展开合并行：%v", uitest.Files(r).Open)
 	}
 
-	// 参考线：view.go 那行在上一级（合并行）箭头的正中、仓库行箭头的正中各有一条竖线
+	// 参考线：view.go 那行在上一级（合并行）箭头的正中有一条竖线
 	tt.Move(700, 400) // 指针挪开，不悬停在行上
 	tt.Frame()
 	px := func(x, y float32) color.RGBA { return tt.Image().RGBAAt(int(x), int(y)) }
@@ -80,15 +80,12 @@ func TestTreeCompactGuides(t *testing.T) {
 		t.Fatal("找不到 view.go")
 	}
 	y := view.Y + view.H/2
-	for _, chev := range []string{"收起 internal / ui", "收起 proj"} {
-		b, ok := tt.Find(chev)
-		if !ok {
-			t.Fatalf("找不到 %s", chev)
-		}
-		x := b.X + b.W/2
-		if !line(x, y) {
-			t.Errorf("%s 正下方 view.go 那行没有参考线：%v / 旁边 %v", chev, px(x, y), px(x+4, y))
-		}
+	chev, ok := tt.Find("收起 internal / ui")
+	if !ok {
+		t.Fatal("找不到 internal / ui 的箭头")
+	}
+	if x := chev.X + chev.W/2; !line(x, y) {
+		t.Errorf("internal / ui 的箭头正下方 view.go 那行没有参考线：%v / 旁边 %v", px(x, y), px(x+4, y))
 	}
 	uitest.Settings(a).TreeNoGuides = true
 	a.Prefs().SettingsChanged()

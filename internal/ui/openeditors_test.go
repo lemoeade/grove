@@ -19,7 +19,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 打开的编辑器：默认没有；视图菜单打开后两组三个文档各一行、按组分开、灰字是仓库 / 目录；点行换组和标签，
+// 打开的编辑器：默认没有；视图菜单打开后两组三个文档各一行、按组分开、灰字是目录（好几个仓库时前面有仓库名）；点行换组和标签，
 // 悬停行上的 × 关掉它（那一格和标签条是同一个 tabClose：有改动没悬停是一个点），全部保存、收起、关闭全部（两组都关）；
 // 再关掉开关就没了。
 func TestOpenEditors(t *testing.T) {
@@ -53,7 +53,7 @@ func TestOpenEditors(t *testing.T) {
 	if !uitest.Settings(a).ShowOpenEditors || !shows(tt, "打开的编辑器") {
 		t.Fatalf("视图菜单打开以后该有：%q", tt.Texts())
 	}
-	for _, s := range []string{"第 1 组", "第 2 组", row("a.txt"), row("b.go"), row("c.md"), uitest.RepoName(r) + "/sub"} {
+	for _, s := range []string{"第 1 组", "第 2 组", row("a.txt"), row("b.go"), row("c.md"), "sub"} {
 		if !shows(tt, s) {
 			t.Errorf("没有 %q；texts=%q", s, tt.Texts())
 		}
@@ -61,7 +61,11 @@ func TestOpenEditors(t *testing.T) {
 	above(t, tt, "第 1 组", row("a.txt"))
 	above(t, tt, row("b.go"), "第 2 组")
 	above(t, tt, "第 2 组", row("c.md"))
-	above(t, tt, row("c.md"), uitest.RepoName(r)+"（仓库）")
+	last, _ := tt.Find(row("c.md"))
+	wait("文件树画出行", func() bool { tt.Frame(); _, ok := treeBox(a, 0); return ok })
+	if tree, _ := treeBox(a, 0); tree.Y < last.Y+last.H {
+		t.Errorf("文件树（%v）应在打开的编辑器（到 %.0f）下面", tree, last.Y+last.H)
+	}
 
 	// 键盘在第二组（c.md）；点 a.txt 那一行回到第一组的 a.txt，键盘给编辑器
 	gs := a.Ed().Groups()
@@ -86,7 +90,15 @@ func TestOpenEditors(t *testing.T) {
 		t.Error("关掉以后行还在")
 	}
 
-	mustClick(t, tt, app.Tip(i18n.T("全部保存"), "file.saveAll"))
+	save, all := "全部保存", "关闭全部标签（所有组）"
+	tt.Move(700, 400)
+	tt.Frame()
+	tt.Frame()
+	if shows(tt, save) || shows(tt, all) {
+		t.Error("指针不在这一段的头上，按钮还画着")
+	}
+	hoverOn(t, tt, "打开的编辑器")
+	mustClick(t, tt, save)
 	if got, _ := os.ReadFile(filepath.Join(r0.Root, "a.txt")); !strings.Contains(string(got), "x") || a.Ed().DirtyDocs() != 0 {
 		t.Fatalf("全部保存没写盘：%q，还有 %d 个没保存", got, a.Ed().DirtyDocs())
 	}
@@ -100,7 +112,8 @@ func TestOpenEditors(t *testing.T) {
 		t.Fatal("展开以后没有行")
 	}
 
-	mustClick(t, tt, "关闭全部标签（所有组）") // 两组都关（⇧⌘W 只关有键盘的那组）
+	hoverOn(t, tt, "打开的编辑器")
+	mustClick(t, tt, all) // 两组都关（⇧⌘W 只关有键盘的那组）
 	if n := len(a.Ed().AllDocs()); n != 0 {
 		t.Fatalf("关闭全部以后还有 %d 个标签", n)
 	}
@@ -115,7 +128,7 @@ func TestOpenEditors(t *testing.T) {
 	}
 }
 
-// 打开的编辑器最多露 9 行，再多在段里滚，下面的“仓库”头不被挤走。
+// 打开的编辑器最多露 9 行，再多在段里滚，下面的文件树不被挤走。
 func TestOpenEditorsCap(t *testing.T) {
 	r0 := testutil.NewRepo(t, "oecap")
 	for i := range 12 {
@@ -131,12 +144,12 @@ func TestOpenEditorsCap(t *testing.T) {
 		a.Ed().OpenFile(r, fmt.Sprintf("f%02d.txt", i), true)
 	}
 	uitest.Settings(a).ShowOpenEditors = true
-	wait("文件树画出行", func() bool { tt.Frame(); return tt.HasText("f00.txt") })
+	wait("文件树画出行", func() bool { tt.Frame(); _, ok := treeBox(a, 0); return ok })
 	tt.Frame()
 	first, ok1 := tt.Find(i18n.Tf("打开的编辑器 %s", "f00.txt"))
-	head, ok2 := tt.Find("oecap（仓库）")
+	head, ok2 := treeBox(a, 0) // 文件树的第一行
 	if !ok1 || !ok2 || treeOf(a).rowHeight() <= 0 {
-		t.Fatalf("没找到第一行或仓库行（行高 %v）：%q", treeOf(a).rowHeight(), tt.Texts())
+		t.Fatalf("没找到第一行或文件树的第一行（行高 %v）：%q", treeOf(a).rowHeight(), tt.Texts())
 	}
 	if h := head.Y - first.Y; h > treeOf(a).rowHeight()*app.OpenEditorsMax+16 {
 		t.Errorf("12 个标签把这一段撑到了 %.0f（行高 %.0f，最多 9 行）", h, treeOf(a).rowHeight())

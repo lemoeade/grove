@@ -18,10 +18,11 @@ import (
 // 右键是锁定 / 移除 / 清理之类。
 
 // worktreesHeader 是工作树组头（高 26）：箭头、"工作树"、个数，和已暂存 / 改动两组一样；收起时右边写组里
-// 最靠前的那一档（运行中 / 待审查 / 可合并，没有就不写），右边是新建和更多。
-func (p *gitPanel) worktreesHeader(el wui.Element, r *app.Repo) {
+// 最靠前的那一档（运行中 / 待审查 / 可合并，没有就不写）。新建和更多两个按钮指针在这一行上才出来，和别的组一样。
+func (p *gitPanel) worktreesHeader(row wui.ListRow, r *app.Repo) {
 	open := func() bool { return p.git.WtShown(r) }
-	foldHeader(el, i18n.T("工作树"), func() int { return len(r.Wt.List) }, open, func() { p.git.ToggleWorktrees(r) }, func() {
+	hot := rowHot(p.lk, row)
+	p.foldHeader(row.Element(), i18n.T("工作树"), func() int { return len(r.Wt.List) }, open, func() { p.git.ToggleWorktrees(r) }, func() {
 		type top struct {
 			st app.WtState
 			ok bool
@@ -37,14 +38,16 @@ func (p *gitPanel) worktreesHeader(el wui.Element, r *app.Repo) {
 			}
 		})
 		when(func() bool { return r.Wt.Loading }, func() { spinner(iconRow) })
-		squareButton(iconPlus, i18n.T("新建工作树…"), app.Tip(i18n.T("新建工作树…（git worktree add）"), "git.newWorktree"),
-			toolSize, iconRow, func() bool { return r.Err != nil || !r.Loaded }, func() { p.wt.NewWorktree(r) })
-		more := wui.ButtonBase().Style(toolStyle(false), s.Width(toolSize), s.Height(toolSize)).Label(i18n.T("工作树操作")).Tooltip(i18n.T("更多工作树操作")).Children(func() {
-			wui.Icon(iconMore).Style(s.FontSize(iconRow))
-		})
-		menuButton(more, func(m menu) {
-			p.worktreesMenu(m, r)
-		})
+		hotActions(hot, func() {
+			squareButton(iconPlus, i18n.T("新建工作树…"), app.Tip(i18n.T("新建工作树…（git worktree add）"), "git.newWorktree"),
+				rowToolSize, iconRow, func() bool { return r.Err != nil || !r.Loaded }, func() { p.wt.NewWorktree(r) })
+			more := wui.ButtonBase().Style(toolStyle(false), s.Width(rowToolSize), s.Height(rowToolSize)).Label(i18n.T("工作树操作")).Tooltip(i18n.T("更多工作树操作")).Children(func() {
+				wui.Icon(iconMore).Style(s.FontSize(iconRow))
+			})
+			menuButton(more, func(m menu) {
+				p.worktreesMenu(m, r)
+			})
+		}, nil)
 	})
 }
 
@@ -81,7 +84,7 @@ func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 	ctxMenu(row.Element(), func(m menu) { p.menus.worktreeMenu(m, r, w) })
 	expanded := read(func() bool { return p.git.WtExpanded(r, w) && !w.Main })
 	viewed := read(func() bool { return app.HistOf(r).At.Path == w.Path }) // 右栏在看它的分支历史
-	wui.Row().Style(s.Height(sideHeadH), s.Padding(0, 6, 0, sideNestX-16-8), s.Gap(8), s.Align(s.Center), s.Dynamic(func() s.Attr {
+	wui.Row().Style(s.Height(sideHeadH), s.Padding(0, sidePadR, 0, 0), p.from(gitRowX), s.Gap(treeGap), s.Align(s.Center), s.Dynamic(func() s.Attr {
 		var a s.Attr
 		switch {
 		case on != nil && on():
@@ -98,7 +101,7 @@ func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 		p.wtBadges(w, on)
 		wui.Spacer()
 		acts := read(func() wtActs { return wtActsOf(p.git.WtAgent(r, w), w, st.Get()) })
-		wui.Show(func() bool { return hot() && acts.Get() != wtActs{} }, func() {
+		hotActions(func() bool { return hot() && acts.Get() != wtActs{} }, func() {
 			p.wtButtons(r, w, acts)
 		}, func() { p.wtTrailing(r, w, st, on) })
 	})

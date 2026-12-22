@@ -14,21 +14,16 @@ import (
 // 文件树每级缩进、图标到名字的间距（照 VS Code 8 / 6，缩进取 10，参考线不挤）；
 // 目录 / 文件行的高见 look.go 的 treeRowH。
 const (
-	treeStep       = 10
-	treeGap        = 6
-	treeFlatIndent = 22 // 筛选时没有层级，一律缩进这么多
+	treeStep = 10
+	treeGap  = 6
 )
 
-// treeIndent 是第 depth 级（1 是仓库下面第一级）的行左边的缩进，箭头（16 宽）从这里开始。
-func treeIndent(depth int) float32 { return float32(sideArrowX + (depth+1)*treeStep) }
+// treeIndent 是第 level 级的行左边的缩进，箭头（16 宽）从这里开始。最外一级是 0：几个仓库时是仓库行，
+// 只有一个时没有仓库行，是它的第一级文件（treeRowVM.level）。大纲、Git 栏往里一层也是它。
+func treeIndent(level int) float32 { return float32(sideArrowX + level*treeStep) }
 
-// guideX 是第 k 级（0 是仓库行）的缩进参考线离行左边多远：那一级的箭头正中。
-func guideX(k int) float32 {
-	if k == 0 {
-		return sideArrowX + 8
-	}
-	return treeIndent(k) + 8
-}
+// guideX 是第 k 级的缩进参考线离行左边多远：那一级的箭头正中。
+func guideX(k int) float32 { return treeIndent(k) + 8 }
 
 // row 建文件树的一行：仓库根、目录、文件，说明或输入框。键定了就不换的（点击、拖放、菜单、提示）装在行上，
 // 画的东西跟着 rowVM 重做。
@@ -45,11 +40,13 @@ func (t *fileTree) row(it treeItem, r wui.ListRow) {
 	on := t.lk.on(r)
 	switch tr := wui.Untrack(vm.Get); {
 	case tr.Edit:
-		t.lk.row(r, func() { t.editRow(tr.Depth, on) })
+		t.lk.row(r, func() { t.editRow(wui.Untrack(vm.Get).level(), on) })
 		return
 	case tr.Note != "":
 		t.lk.row(r, func() {
-			wui.Row().Style(style.MinHeight(treeRowH), style.Padding(2, 8, 2, treeIndent(1)+4), style.Align(style.Center)).Children(func() {
+			wui.Row().Style(style.MinHeight(treeRowH), style.Align(style.Center), style.Dynamic(func() style.Attr { // 和它那一级的图标齐
+				return style.Padding(2, sidePadR, 2, treeIndent(vm.Get().level())+sideCell)
+			})).Children(func() {
 				wui.Text(tr.Note).Style(style.FontSize(noteFont), mutedText(on), oneLine())
 			})
 		})
@@ -82,8 +79,8 @@ func (t *fileTree) row(it treeItem, r wui.ListRow) {
 						t.repoLine(v.TreeRow, v.filtering, on)
 						return
 					}
-					line := wui.Row().Style(style.MinHeight(treeRowH), style.Padding(2, 8, 2, rowIndent(v)), style.Gap(treeGap), style.Align(style.Center))
-					t.drawGuides(line, v.TreeRow)
+					line := wui.Row().Style(style.MinHeight(treeRowH), style.Padding(2, sidePadR, 2, rowIndent(v)), style.Gap(treeGap), style.Align(style.Center))
+					t.drawGuides(line, v)
 					line.Children(func() {
 						if v.Dir {
 							name = t.dirLine(v, on, func(m menu, seg files.Row) { t.rowMenu(m, now(), seg, false) })
@@ -99,15 +96,12 @@ func (t *fileTree) row(it treeItem, r wui.ListRow) {
 	treeTip(el, rowIndent(first), func() treeTipText { return t.rowTip(vm.Get(), name) })
 }
 
-// rowIndent 是一行左边的缩进。
+// rowIndent 是一行左边的缩进。筛选时没有层级，也不画箭头：图标都对着仓库行的字。
 func rowIndent(v *treeRowVM) float32 {
-	switch {
-	case v.Root:
-		return treeIndent(0)
-	case v.filtering:
-		return treeFlatIndent
+	if v.filtering && !v.Root {
+		return sideRowX
 	}
-	return treeIndent(v.Depth)
+	return treeIndent(v.level())
 }
 
 // clicks 是点在行 el 上做什么（选中归列表管，按下就选）：松开时文件预览、目录 / 仓库展开收起，⌥ 在侧边打开；
@@ -132,9 +126,10 @@ func (t *fileTree) clicks(el wui.Element, k app.FileKey, now func() app.TreeRow)
 	})
 }
 
-// drawGuides 在 el（tr 那一行）上画它上面各级的竖线，1 px，照 VS Code 的 tree.indentGuidesStroke（guideColor）：选中行的上一级那条是它，别的是它的 40%
+// drawGuides 在 el（v 那一行）上画它上面各级的竖线，1 px，照 VS Code 的 tree.indentGuidesStroke（guideColor）：选中行的上一级那条是它，别的是它的 40%
 // （tree.inactiveIndentGuidesStroke）。半透明的线压在选中、悬停的灰底上是深一点，不会像不透的浅色线那样把底切成一条一条的。
-func (t *fileTree) drawGuides(el wui.Element, tr app.TreeRow) {
+func (t *fileTree) drawGuides(el wui.Element, v *treeRowVM) {
+	tr, level := v.TreeRow, v.level()
 	type look struct {
 		on  bool
 		lit int
@@ -147,7 +142,7 @@ func (t *fileTree) drawGuides(el wui.Element, tr app.TreeRow) {
 		}
 		lit := guideColor(p.Theme())
 		line := guideFaint(p.Theme())
-		for k := range tr.Depth {
+		for k := range level {
 			col := line
 			if k == v.lit {
 				col = lit
@@ -161,7 +156,7 @@ func (t *fileTree) drawGuides(el wui.Element, tr app.TreeRow) {
 // dirLine 画一个目录行的内容（列表里的和钉在顶上的共用）：箭头、图标、名字、里面有改动的圆点、链接。
 // 返回名字，合并行的是零值；segMenu 是合并行里每一段自己的右键菜单。
 func (t *fileTree) dirLine(v *treeRowVM, on func() bool, segMenu func(menu, files.Row)) (name wui.Element) {
-	chevron(iconTool, func() bool { return v.Open }, v.Label(), mutedText(on), func() { t.tree.ToggleDir(v.Repo, v.Path) })
+	chevron(iconRow, func() bool { return v.Open }, v.Label(), mutedText(on), func() { t.tree.ToggleDir(v.Repo, v.Path) })
 	dirs := v.Chain
 	if len(dirs) == 0 {
 		dirs = []string{v.Path}
@@ -296,39 +291,28 @@ func (t *fileTree) rowTip(v *treeRowVM, name wui.Element) treeTipText {
 	return tip
 }
 
-// repoLine 画仓库行（列表里的和钉在顶上的共用）：箭头、名字、分支、变更数（或 ! / 转圈，干净的什么都不画）。
-// 只有一个仓库时不写分支（标题栏上有），指针进了侧栏时右边换成那排按钮（headTools）：上面没有"仓库列表"那一行。
-//
-// 行窄时先保名字：按钮收进"更多"（treeToolsW），"工作树"的标签和出错的字不画（treeNoteW；"!" 还在）。
+// repoLine 画仓库行（列表里的和钉在顶上的共用；只有一个仓库时没有）：箭头、名字、分支、变更数（或 ! / 转圈，干净的什么都不画）。
+// 行窄（treeNoteW）时先保名字："工作树"的标签和出错的字不画，"!" 还在。
 func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.Element {
 	r := tr.Repo
 	type lineVM struct {
 		name, branch, err          string
 		cur, plain, linked, loaded bool
-		busy, one                  bool
+		busy                       bool
 		count                      int
 	}
-	el := wui.Row().Style(style.Height(stripHeight), style.Padding(0, 8, 0, sideArrowX), style.Gap(6), style.Align(style.Center)) // 按钮出来、收回去时行高不变
-	noted := read(func() bool { return r.Wt.Linked || r.Plain || r.Err != nil })                                                  // 名字后面还有字
-	narrow := narrower(el, func() float32 {
-		if noted.Get() {
-			return treeToolsW + treeNote
-		}
-		return treeToolsW
-	})
-	tight := narrower(el, func() float32 { return treeNoteW })
+	el := wui.Row().Style(style.Height(stripHeight), style.Padding(0, sidePadR, 0, sideArrowX), style.Gap(treeGap), style.Align(style.Center))
+	size := el.Size()
+	tight := wui.NewMemo(func() bool { w := size.Get().Width; return w > 0 && w < treeNoteW }) // 还没排过不算
 	el.Children(func() {
 		if filtering {
 			wui.Box().Style(style.Width(16), style.NoShrink(true))
 		} else {
-			chevron(iconTool, func() bool { return tr.Open }, r.Name, mutedText(on), func() { t.tree.ToggleRepo(r) })
+			chevron(iconRow, func() bool { return tr.Open }, r.Name, mutedText(on), func() { t.tree.ToggleRepo(r) })
 		}
 		remake(func() lineVM {
 			v := lineVM{name: r.Name, cur: r == t.wsp.Current(), plain: r.Plain, linked: r.Wt.Linked,
-				loaded: r.Loaded, busy: r.Ops.Busy != "" || r.Loading && !r.Loaded, count: r.Status.Count, one: t.wsp.OneRepo() != nil}
-			if v.one { // 刷新按钮就在这一行上，读着也在这里转
-				v.busy = v.busy || showReading(r)
-			}
+				loaded: r.Loaded, busy: r.Ops.Busy != "" || r.Loading && !r.Loaded, count: r.Status.Count}
 			if r.Err != nil {
 				v.err = r.Err.Error()
 			} else if r.Loaded {
@@ -351,7 +335,7 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 				wui.Show(roomy, func() { wui.Text(i18n.T("git status 失败")).Style(sub) })
 			case v.plain:
 				wui.Text(i18n.T("不是 Git 仓库")).Style(sub)
-			case v.loaded && !v.one:
+			case v.loaded:
 				wui.Row().Style(style.Gap(4), style.Align(style.Center), style.MinWidth(0), style.Shrink(2)).Children(func() {
 					wui.Icon(iconBranch).Style(style.FontSize(iconInline), mutedText(on))
 					wui.Text(v.branch).Style(sub)
@@ -361,19 +345,14 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 				wui.Show(roomy, func() { linkedTag(r, on) })
 			}
 			wui.Spacer()
-			if v.err != "" && !v.busy { // 挪到标记上才看得到为什么：按钮出来时也留着
+			switch {
+			case v.busy:
+				spinner(iconRow)
+			case v.err != "": // 挪到标记上才看得到为什么
 				pill("!", th.Danger, on).Tooltip(v.err)
+			case v.count > 0:
+				pill(strconv.Itoa(v.count), th.TextMuted, on).Tooltip(i18n.T("与 git status --porcelain 的行数一致"))
 			}
-			wui.Show(func() bool { return v.one && t.tools() }, func() {
-				wui.Row().Style(style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() { t.headTools(true, narrow) })
-			}, func() {
-				switch {
-				case v.busy:
-					spinner(iconRow)
-				case v.err == "" && v.count > 0:
-					pill(strconv.Itoa(v.count), th.TextMuted, on).Tooltip(i18n.T("与 git status --porcelain 的行数一致"))
-				}
-			})
 		})
 	})
 	return el
@@ -382,13 +361,13 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 // editRow 是文件树里的输入框那一行：新建文件 / 文件夹的名字，或重命名。回车提交，Esc 取消
 // （焦点回到文件树），焦点离开也取消；名字不行就在下面用红字说为什么。这一行可能是选中行（重命名），
 // 输入框的字明确用正文色，不跟着选中行变白。图标跟着敲的名字换。
-func (t *fileTree) editRow(depth int, on func() bool) {
+func (t *fileTree) editRow(level int, on func() bool) {
 	e, set, th := t.wsp.Tree.Edit, t.win.Settings(), theme()
 	if e == nil {
 		return
 	}
 	failed := read(func() string { return e.Err })
-	wui.Column().Style(style.Padding(2, 8, 2, treeIndent(depth)), style.Gap(2)).Children(func() {
+	wui.Column().Style(style.Padding(2, sidePadR, 2, treeIndent(level)), style.Gap(2)).Children(func() {
 		wui.Row().Style(style.Gap(treeGap), style.Align(style.Center)).Children(func() {
 			wui.Box().Style(style.Width(16), style.NoShrink(true))
 			remake(func() string { return e.Name }, func(name string) {

@@ -26,12 +26,13 @@ const (
 	grabW    = 6 // 拖条的宽：看得见的只有两块之间那道线，抓得住要宽一点
 	splitGap = 4 // 同一个标签里分出来的格（终端分屏）之间的缝
 
-	// 侧栏的几条左线，各页的段头和行都从这上面开始（离侧栏左边多远）。
-	sideTextX  = 12 // 没有三角的段头的字："仓库列表""变更""大纲"、搜索的结果数；右栏和底栏的头也是它
-	sideArrowX = 6  // 段头的三角那一格（16 宽）：画出来的三角和上面的字左边齐
-	sideSubX   = 16 // 段里的小标题（Git 栏的分组、工作树）的三角
-	sideRowX   = 32 // 小标题下面一行的图标：让开那个三角
-	sideNestX  = 48 // 再往里一级
+	// 侧栏四页只有一套左线（离侧栏左边多远，TestSideLines 量画出来的）。一行是：三角那一格（16 见方）、空 6、字；
+	// 它下面一层的图标对着它的字，没有三角的行让出那一格。往里一层是 treeStep（文件树、大纲、几个仓库时的 Git 栏）。
+	sideArrowX = 6                     // 最外一层的三角
+	sideCell   = 16 + 6                // 三角那一格和它后面的空
+	sideRowX   = sideArrowX + sideCell // 最外一层三角后面的字，和它下面一行的图标
+	sideTextX  = 12                    // 没有三角的一句话：搜索的结果数、说明（和三角画出来的左边齐）；右栏和底栏的头也是它
+	sidePadR   = 8                     // 右边：看得见的东西（字、个数、按钮里的图标）到这里为止
 
 	defaultSidebarW = 280
 	defaultRightW   = 320
@@ -529,7 +530,7 @@ func divider() {
 // resizer 是两块之间可以拖的一条（grabW 宽，窗口底色）：侧栏和主区之间、右栏 / 底栏和主区之间。
 // size 是那一栏的宽（vertical）或高，hi 是现在最多能到多大；before 为那一栏在缝的左边（侧栏），往右拖变大，否则往主区拖变大。
 // 平时不画线，悬停 / 拖着时正中一条强调色的线；松手时调 done（存 state.json）。
-func resizer(label string, vertical, before bool, size *float32, lo float32, hi func() float32, done func()) {
+func resizer(label string, vertical, before bool, size *float32, lo float32, hi func() float32, done func()) wui.Element {
 	var b wui.Element
 	if vertical {
 		b = wui.Row().Style(style.Width(grabW), style.Justify(style.Center), style.Cursor(style.CursorResizeColumn))
@@ -567,7 +568,11 @@ func resizer(label string, vertical, before bool, size *float32, lo float32, hi 
 		}
 	}))
 	gapLine(b, vertical)
+	return b
 }
+
+// clearGrab 让侧栏里的列表 list 的滚动条让开盖在侧栏右边的拖条（见 root）。
+func clearGrab(list wui.Element) { list.ScrollbarInsets(style.Pad(0, grabW, 0, 0)) }
 
 func abs32(x float32) float32 {
 	if x < 0 {

@@ -16,16 +16,18 @@ import (
 // 侧栏的文件树分几个文件：这里是整页、列表、键盘和选中；行在 treerow.go，行的提示在 treetip.go，拖放在 treedrop.go，
 // 顶上的吸顶栈在 treesticky.go，上面那段"打开的编辑器"在 openeditors.go。
 
-// filesView 是侧栏的文件模式：一棵树，每个仓库是根节点，下面是它的文件；顶上的筛选框筛所有仓库（和搜索页的框在一个位置）。
-// 单击预览、双击 / 回车固定打开，改过的文件带状态字母，含改动的目录带个点。
-// 头部那排按钮指针进了侧栏才画（tools，VS Code 也是）；不画时留一样高的空，行不跳；读着状态的转圈一直画。
+// filesView 是侧栏的文件模式：一棵树，每个仓库是根节点，下面是它的文件；只有一个仓库时没有根节点，它的文件就是第一级。
+// 顶上的筛选框筛所有仓库（和搜索页的框在一个位置）。单击预览、双击 / 回车固定打开，改过的文件带状态字母，含改动的目录带个点。
+// 这一页的按钮在页签那一行的右边（pageTools）。
 func (t *fileTree) filesView() {
 	wui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
 		when(func() bool { return len(t.wsp.Repos) > 0 }, t.treeFilter)
 		when(func() bool { return t.win.Settings().ShowOpenEditors }, t.openEditors)
-		when(func() bool { return t.wsp.OneRepo() == nil && t.wsp.WsPath != "" }, t.filesHeader) // 只有一个仓库时按钮在它那一行上（repoLine）
 		cloneRows(t.wsp.NetView(), t.ops.CancelClone)
 		when(func() bool { return len(t.wsp.Repos) > 0 }, func() {
+			bad := read(t.tree.TreeError) // 几个仓库时写在它那一行下面
+			wui.Show(func() bool { return bad.Get() != "" }, func() { noticeBar(barBad, iconAlert, bad, nil) })
+			oneRepoBad(t.wsp)
 			t.view()
 		}, func() {
 			remake(func() bool { return len(t.wsp.Hidden) > 0 }, func(bool) { noRepos(t.wsp.WsPath, t.wsp.Hidden, t.repos, t.ops) })
@@ -33,97 +35,24 @@ func (t *fileTree) filesView() {
 	})
 }
 
-// filesHeader 是"仓库列表"那一行：标题和右边的按钮。
-func (t *fileTree) filesHeader() {
-	row := sideHead()
-	narrow := narrower(row, func() float32 { return treeToolsW })
-	row.Children(func() {
-		sideTitle(i18n.T("仓库列表")).Style(style.Grow(1))
-		wui.Show(t.tools, func() { t.headTools(false, narrow) }, func() {
-			wui.Box().Style(style.Width(0), style.Height(toolSize), style.NoShrink(true))
-			when(func() bool { return anyReading(t.wsp) }, func() { spinnerIn(toolSize, iconTool) })
-		})
-	})
-}
-
-// 文件树头上那一行（"仓库列表"，或只有一个仓库时它那一行）窄到多少让出地方，先保名字。侧栏默认 280 宽，最窄 160。
-const (
-	treeToolsW = 268 // 比这窄：那排按钮只留新建文件，别的收进"更多"
-	treeNoteW  = 230 // 比这窄：名字后面的标签和出错的字也不画（悬停提示里有）；画着时按钮要多让出 treeNote 才摆得开
-	treeNote   = 70
-)
-
-// narrower 是 el 现在比 w 窄；还没排过不算。
-func narrower(el wui.Element, w func() float32) *wui.Memo[bool] {
-	size := el.Size()
-	return wui.NewMemo(func() bool { got := size.Get().Width; return got > 0 && got < w() })
-}
-
-// headTools 是文件树的那排按钮：在"仓库列表"那一行上；只有一个仓库时在它那一行上（inRow），小一号。
-// narrow 时只画新建文件和"更多"，别的在菜单里。读着状态时刷新那里转圈，narrow 时转圈在"更多"左边。
-func (t *fileTree) headTools(inRow bool, narrow *wui.Memo[bool]) {
-	place := func(ic *wui.SVG, tip string, off func() bool, fn func()) wui.Element {
-		if inRow {
-			return squareButton(ic, tip, tip, rowToolSize, iconRow, off, fn)
-		}
-		return toolButton(ic, tip, off, fn)
-	}
-	spin := func() {
-		if inRow {
-			spinnerIn(rowToolSize, iconRow)
-		} else {
-			spinnerIn(toolSize, iconTool)
-		}
-	}
-	type tool struct {
-		icon     *wui.SVG
-		name, id string // id 是它的命令：快捷键照它写；没有命令的为空
-		off      func() bool
-		run      func()
-	}
-	exec := func(ic *wui.SVG, name, id string) tool { return tool{ic, name, id, nil, func() { t.app.Exec(id) }} }
-	button := func(v tool) {
-		tip := v.name
-		if v.id != "" {
-			tip = app.Tip(v.name, v.id)
-		}
-		place(v.icon, tip, v.off, v.run)
-	}
-	newFile := exec(iconFilePlus, i18n.T("新建文件…"), "file.new")
-	refresh := exec(iconRefresh, i18n.T("重新读取所有仓库的 git 状态"), "git.refresh")
-	rest := func() (ts []tool) { // 新建文件和刷新中间的几个
-		if len(t.wsp.Repos) > 0 {
-			ts = append(ts, exec(iconFolderPlus, i18n.T("新建文件夹…"), "file.newFolder"))
-		}
-		if t.wsp.WsPath != "" { // 空工作区没有可以加进去的工作区文件
-			ts = append(ts, tool{iconPlus, i18n.T("添加仓库…"), "repo.add", nil, t.repos.ChooseRepoDir})
-		}
-		return append(ts, tool{iconLocate, i18n.T("定位当前文件"), "file.revealCurrent", func() bool { return !t.tree.CanRevealCurrent() }, t.tree.RevealCurrent},
-			tool{iconCollapseAll, i18n.T("收起所有目录"), "", nil, t.tree.CollapseAll})
-	}
+// pageTools 是文件页的按钮：在当前仓库里新建，显示当前文件在哪，收起所有目录；管仓库列表的几个在"更多"里。
+func (t *fileTree) pageTools() []pageTool {
 	has := func() bool { return len(t.wsp.Repos) > 0 }
-	reading := func() bool { return anyReading(t.wsp) }
-	when(has, func() { button(newFile) })
-	wui.Show(narrow.Get, func() {
-		when(reading, spin)
-		menuButton(place(iconMore, i18n.T("更多"), nil, func() {}), func(m menu) {
-			for _, v := range append(rest(), refresh) {
-				it := m.Item(v.name)
-				if v.id != "" {
-					it = shortcut(it, v.id)
-				}
-				it.Disabled(v.off != nil && v.off()).Do(v.run)
-			}
-		})
-	}, func() {
-		remake(has, func(bool) {
-			for _, v := range rest() {
-				button(v)
-			}
-		})
-		when(reading, spin, func() { button(refresh) })
-	})
+	ws := func() bool { return t.wsp.WsPath != "" } // 空工作区没有可以加进去的工作区文件
+	return []pageTool{
+		{icon: iconFilePlus, name: i18n.T("新建文件…"), id: "file.new", show: has, run: func() { t.app.Exec("file.new") }},
+		{icon: iconFolderPlus, name: i18n.T("新建文件夹…"), id: "file.newFolder", show: has, run: func() { t.app.Exec("file.newFolder") }},
+		{icon: iconLocate, name: i18n.T("定位当前文件"), id: "file.revealCurrent", show: has, off: func() bool { return !t.tree.CanRevealCurrent() }, run: t.tree.RevealCurrent},
+		{icon: iconCollapseAll, name: i18n.T("收起所有目录"), show: has, run: t.tree.CollapseAll},
+		{icon: iconPlus, name: i18n.T("添加仓库…"), id: "repo.add", rare: true, show: ws, run: t.repos.ChooseRepoDir},
+		{icon: iconRefresh, name: i18n.T("重新读取所有仓库的 git 状态"), id: "git.refresh", rare: true, show: has, spin: func() bool { return anyReading(t.wsp) },
+			run: func() { t.app.Exec("git.refresh") }},
+		{icon: iconEye, name: i18n.T("显示被忽略的文件"), rare: true, show: has, on: func() bool { return t.win.Settings().ShowIgnored }, run: t.tree.ToggleShowIgnored},
+	}
 }
+
+// treeNoteW：仓库那一行比这窄时名字后面的标签和出错的字不画（悬停提示里有），先保名字。
+const treeNoteW = 230
 
 // treeFilter 是顶上的筛选框。
 func (t *fileTree) treeFilter() {
@@ -146,7 +75,6 @@ type fileTree struct {
 	tree  app.TreeMod
 	focus app.WinMod
 	menus *ctxMenus
-	tools func() bool // 画不画头部那排按钮：指针进了侧栏才出来
 
 	list     *wui.ListElement[treeItem, app.FileKey]
 	lk       *listLook
@@ -169,9 +97,10 @@ type treeItem struct {
 	label string
 }
 
-// treeWhat 是整棵树画成什么样由什么定：第几版的行，在不在筛选，按不按状态给名字上色。没变，哪一行都不用重看。
+// treeWhat 是整棵树画成什么样由什么定：第几版的行，有没有仓库行，在不在筛选，按不按状态给名字上色。没变，哪一行都不用重看。
 type treeWhat struct {
 	rows      int
+	rooted    bool
 	filtering bool
 	plain     bool
 }
@@ -188,7 +117,7 @@ type treePress struct {
 func (t *fileTree) view() {
 	t.mounted = map[app.FileKey]wui.ListRow{}
 	t.what = read(func() treeWhat {
-		return treeWhat{rows: t.tree.TreeRowsVersion(), filtering: t.tree.Filtering(), plain: t.win.Settings().TreeNoStatusColors}
+		return treeWhat{rows: t.tree.TreeRowsVersion(), rooted: t.wsp.OneRepo() == nil, filtering: t.tree.Filtering(), plain: t.win.Settings().TreeNoStatusColors}
 	})
 	items := wui.NewMemoFunc(func() []treeItem {
 		t.what.Get()
@@ -247,9 +176,17 @@ func (t *fileTree) listView(items *wui.Memo[[]treeItem]) {
 		t.list = wui.List(items, func(it treeItem) app.FileKey { return it.key }, t.row)
 		// 右键不改选中：没选中的那行的菜单只对它（MenuRows），原来的多选留着
 		t.list.SelectMany(chosen).Select(t.sel).DragSelect().MenuKeepsSelection().RowLabel(func(it treeItem) string { return it.label })
-		lookList(t.lk, t.list, true).Style(style.Grow(1), style.MinHeight(0), style.PaddingY(treeListPad))
+		lookList(t.lk, t.list, true).Style(style.Grow(1), style.MinHeight(0), style.PaddingTop(treeListPad), style.PaddingBottom(func() float32 {
+			if t.wsp.OneRepo() != nil {
+				return blankTail
+			}
+			return treeListPad
+		}))
 		t.pins = t.stickyStack()
 	})
+	clearGrab(t.list.Element)
+	t.list.Label(i18n.T("文件树"))
+	box.Style(t.dropOnRepo(box))
 	t.scroll.Attach(box, t.list.Element, t.rowHeight)
 	ctxMenu(t.list.Element, t.blankMenu)
 	t.list.OnClick(t.tree.ClearTreeSel) // 点在行下面的空白处
@@ -273,6 +210,9 @@ func (t *fileTree) listView(items *wui.Memo[[]treeItem]) {
 
 // treeListPad 是列表上下的留白。
 const treeListPad = 2
+
+// blankTail 是只有一个仓库时列表末尾空着的一行：仓库的右键菜单、放到仓库根上都在空的地方（没有仓库行），列表再长也留得出来。
+const blankTail = treeRowH
 
 // keyAt 是第 i 行的键，没有那一行是零值（哪一行也不是）。
 func (t *fileTree) keyAt(i int) app.FileKey {
@@ -362,12 +302,17 @@ func (t *fileTree) onKey(mods wui.Modifiers, key wui.Key, fn func()) {
 	})
 }
 
-// blankMenu 是文件树空白处的右键菜单。
+// blankMenu 是文件树空白处的右键菜单。只有一个仓库时没有仓库行，这里就是它的菜单。
 func (t *fileTree) blankMenu(m menu) {
 	act := t.tree
-	m.Item(i18n.T("显示被忽略的文件")).Checked(t.win.Settings().ShowIgnored).Do(act.ToggleShowIgnored)
+	if r := t.wsp.OneRepo(); r != nil {
+		t.menus.repoMenu(m, r, true)
+		m.Separator()
+	} else {
+		m.Item(i18n.T("显示被忽略的文件")).Checked(t.win.Settings().ShowIgnored).Do(act.ToggleShowIgnored)
+		m.Item(i18n.T("展开所有仓库有改动的目录")).Disabled(!slices.ContainsFunc(t.wsp.Repos, app.HasChanges)).Do(act.ExpandAllChanged)
+	}
 	m.Item(i18n.T("收起所有目录")).Do(act.CollapseAll)
-	m.Item(i18n.T("展开所有仓库有改动的目录")).Disabled(!slices.ContainsFunc(t.wsp.Repos, app.HasChanges)).Do(act.ExpandAllChanged)
 	m.Separator()
 	undo := i18n.T("撤销上次文件操作")
 	if l := act.FileUndoLabel(); l != "" {
@@ -396,8 +341,17 @@ func (t *fileTree) rowMenu(m menu, tr app.TreeRow, seg files.Row, pinned bool) {
 type treeRowVM struct {
 	app.TreeRow
 	link      string // 符号链接指到哪（悬停说），不是链接是空的
+	rooted    bool   // 树里有仓库行（几个仓库）
 	filtering bool
 	plain     bool // 不按 git 状态给名字上色
+}
+
+// level 是这一行往里几层：有仓库行时仓库行是 0，没有时第一级文件是 0。
+func (v *treeRowVM) level() int {
+	if v.rooted {
+		return v.Depth
+	}
+	return v.Depth - 1
 }
 
 func (v *treeRowVM) same(w *treeRowVM) bool {
@@ -417,7 +371,7 @@ func (t *fileTree) rowVM(k app.FileKey, index func() int) *wui.Memo[*treeRowVM] 
 		if i < 0 || i >= len(t.rows) || t.rows[i].Key() != k {
 			return last
 		}
-		v := &treeRowVM{TreeRow: t.rows[i], filtering: w.filtering, plain: w.plain}
+		v := &treeRowVM{TreeRow: t.rows[i], rooted: w.rooted, filtering: w.filtering, plain: w.plain}
 		if !v.Root && v.Note == "" && !v.Edit {
 			if l, ok := app.FilesOf(v.Repo).Link(v.Path); ok {
 				v.link = app.LinkTip(l)
@@ -433,7 +387,7 @@ type treeGuides struct {
 	on     bool
 	repo   *app.Repo
 	parent string // 选中行的上一级目录（仓库内路径，"" 是仓库根）
-	level  int    // 上一级的深度（0 是仓库行），-1 为没有选中行
+	level  int    // 上一级是第几层（treeRowVM.level），-1 为没有选中行，或它就在最外一层
 }
 
 func (t *fileTree) guidesNow() treeGuides {
@@ -444,6 +398,9 @@ func (t *fileTree) guidesNow() treeGuides {
 			top = tr.Chain[0]
 		}
 		g.repo, g.parent, g.level = tr.Repo, files.DirOf(top), tr.Depth-1
+		if t.wsp.OneRepo() != nil {
+			g.level--
+		}
 	}
 	return g
 }

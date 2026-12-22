@@ -1,11 +1,10 @@
 package ui
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
+
+	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -14,99 +13,80 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 侧栏多窄，指针进来时头上那一行的名字都还看得见，按钮都在侧栏里面；摆不开的收进"更多"，一个不少。
-func TestTreeHeadNarrow(t *testing.T) {
+// 侧栏多窄，页签那一行的按钮都在侧栏里面、不压着页签；摆不开的收进"更多"，一个不少。文件、Git 两页，一个和几个仓库都看。
+func TestPageToolsNarrow(t *testing.T) {
 	i18n.Set("en") // 英文的字长
 	defer i18n.Set("")
-	const name = "workbench-project"
-	repo := testutil.NewRepo(t, name)
+	repo := testutil.NewRepo(t, "workbench-project")
 	repo.Write("a.txt", "a\n")
 	repo.Commit("base")
-	wt := filepath.Join(t.TempDir(), "workbench-side-tree")
-	repo.Git("worktree", "add", "-q", "-b", "side", wt)
-	broken := testutil.NewRepo(t, "workbench-broken")
-	broken.Write("a.txt", "a\n")
-	broken.Commit("base")
-	if err := os.WriteFile(filepath.Join(broken.Root, ".git", "index"), []byte(strings.Repeat("garbage ", 5)), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
+	other := testutil.NewRepo(t, "workbench-second")
+	other.Write("b.txt", "b\n")
+	other.Commit("base")
+	files := []string{"新建文件…", "新建文件夹…", "定位当前文件", "收起所有目录"}
+	rare := []string{"添加仓库…", "重新读取所有仓库的 git 状态", "显示被忽略的文件"}
 	for _, c := range []struct {
-		what, ws, name string
-		full           float32 // 从多宽起按钮全摆出来
-		least          float32 // 名字最少留多宽
+		what, ws, mode string
+		row, rare      []string // 从左到右；rare 一直在"更多"里
 	}{
-		{"一个仓库", testutil.Workspace(t, repo.Root), name, 280, 60},
-		{"链接的工作树", testutil.Workspace(t, wt), "workbench-side-tree", 360, 60},
-		{"读不出来", testutil.Workspace(t, broken.Root), "workbench-broken", 360, 45},
-		{"几个仓库", testutil.Workspace(t, repo.Root, wt), i18n.T("仓库列表"), 280, 60},
+		{"文件，一个仓库", testutil.Workspace(t, repo.Root), workspace.ModeFiles, files, rare},
+		{"文件，几个仓库", testutil.Workspace(t, repo.Root, other.Root), workspace.ModeFiles, files, rare},
+		{"Git，一个仓库", testutil.Workspace(t, repo.Root), workspace.ModeGit, []string{"重新读取所有仓库的 git 状态"}, nil},
+		{"Git，几个仓库", testutil.Workspace(t, repo.Root, other.Root), workspace.ModeGit, []string{"收起所有仓库", "全部抓取", "重新读取所有仓库的 git 状态"}, nil},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			a, tt, wait := newUI(t, c.ws, "")
-			a.Ed().ShowSidebar(workspace.ModeFiles)
+			a.Ed().ShowSidebar(c.mode)
 			for _, r := range uitest.Repos(a) {
 				a.Repos().RefreshRepo(r, app.WhyManual)
 				wait("状态", uitest.Idle(r))
 			}
-			newFile, more := app.Tip(i18n.T("新建文件…"), "file.new"), i18n.T("更多")
-			rest := []string{app.Tip(i18n.T("新建文件夹…"), "file.newFolder"), app.Tip(i18n.T("添加仓库…"), "repo.add"),
-				app.Tip(i18n.T("定位当前文件"), "file.revealCurrent"), i18n.T("收起所有目录"),
-				app.Tip(i18n.T("重新读取所有仓库的 git 状态"), "git.refresh")}
-			for _, w := range []float32{160, 180, 200, 230, 240, 260, 268, 280, 360, 500} {
+			a.Git().SetAllGitOpen(true) // 没有改动的仓库本来收着，第一个按钮是"展开"
+			tt.Move(700, 400)           // 不用指针进来
+			for _, w := range []float32{160, 180, 200, 220, 240, 260, 280, 360, 500} {
 				uitest.Layout(a).SidebarW = w
-				tt.Move(700, 400)
 				for range 3 {
 					tt.Frame()
 				}
-				tt.Move(100, 300)
-				for range 3 {
-					tt.Frame()
+				slots := pageToolSlots(w + grabW)
+				shown, menu := c.row, c.rare
+				if len(shown) > slots || len(menu) > 0 && len(shown) == slots {
+					shown, menu = c.row[:slots-1], append(slices.Clone(c.row[slots-1:]), c.rare...)
 				}
-				got, ok := tt.Find(c.name)
-				if !ok || got.W < c.least {
-					t.Errorf("%.0f 宽：名字只剩 %.1f，至少要 %.0f", w, got.W, c.least)
+				left := float32(pageRowPad + pageTabsW)
+				names := slices.Clone(shown)
+				if len(menu) > 0 {
+					names = append(names, "更多")
 				}
-				shown := []string{newFile, more}
-				if w >= c.full {
-					shown = append([]string{newFile}, rest...)
-				}
-				if row, ok := tt.Find("workbench-side-tree"); ok && row.W < 60 { // 几个仓库时工作树那一行
-					t.Errorf("%.0f 宽：工作树的名字只剩 %.1f", w, row.W)
-				}
-				for _, label := range append([]string{newFile, more}, rest...) {
-					b, ok := tt.Find(label)
-					want := slices.Contains(shown, label)
-					if !want && !ok {
-						continue
+				for _, name := range names {
+					b, ok := tt.Find(i18n.T(name))
+					if !ok {
+						t.Fatalf("%.0f 宽：没有 %q", w, name)
 					}
-					if ok != want {
-						if w >= c.full || w < treeToolsW { // 两头之间哪种都行，下面照样要摆得开
-							t.Errorf("%.0f 宽：%q 画了没有：%v", w, label, ok)
-						}
-						continue
+					if b.X < left-0.5 || b.X+b.W > w+grabW-pageRowPad+0.5 || b.W != midToolSize {
+						t.Errorf("%.0f 宽：%q 在 %.1f–%.1f，左边的到 %.1f", w, name, b.X, b.X+b.W, left)
 					}
-					if b.X < got.X+got.W-0.5 || b.X+b.W > w-4 {
-						t.Errorf("%.0f 宽：%q 在 %.1f–%.1f，名字到 %.1f 为止", w, label, b.X, b.X+b.W, got.X+got.W)
-					}
+					left = b.X + b.W
 				}
-				if t.Failed() {
-					return
+				if left != w+grabW-pageRowPad {
+					t.Errorf("%.0f 宽：最后一个按钮到 %.1f，应该到 %.1f", w, left, w+grabW-pageRowPad)
 				}
-			}
-
-			uitest.Layout(a).SidebarW = 160
-			for range 3 {
+				if len(menu) == 0 {
+					continue
+				}
+				if err := tt.Click(i18n.T("更多")); err != nil {
+					t.Fatal(err)
+				}
 				tt.Frame()
-			}
-			if err := tt.Click(more); err != nil {
-				t.Fatal(err)
-			}
-			tt.Frame()
-			menu := shownMenu(t, tt)
-			for _, id := range []string{"新建文件夹…", "添加仓库…", "定位当前文件", "收起所有目录", "重新读取所有仓库的 git 状态"} {
-				if !slices.Contains(menu, i18n.T(id)) {
-					t.Errorf("更多里没有 %q：%q", i18n.T(id), menu)
+				var want []string
+				for _, name := range menu {
+					want = append(want, i18n.T(name))
 				}
+				if got := shownMenu(t, tt); !slices.Equal(got, want) {
+					t.Errorf("%.0f 宽：更多里是 %q，应该是 %q", w, got, want)
+				}
+				tt.Key(0, wui.KeyEscape)
+				tt.Frame()
 			}
 		})
 	}

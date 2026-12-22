@@ -124,6 +124,8 @@ func TestHistoryFilter(t *testing.T) {
 	if _, ok := tt.Find("复制提交哈希"); !ok {
 		t.Error("短哈希胶囊没有标签")
 	}
+	a.Ed().ShowSidebar(workspace.ModeGit) // 文件页上也有一个"更多"
+	tt.Frame()
 	mustClickRow(t, tt, "更多")
 	tt.Frame()
 	menu := shownMenu(t, tt)

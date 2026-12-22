@@ -13,21 +13,27 @@ import (
 
 var sidebarModes = []string{workspace.ModeFiles, workspace.ModeSearch, workspace.ModeGit, workspace.ModeOutline}
 
-// sidebar 是左侧栏：顶部 文件 | 搜索 | Git | 大纲 四段切换，下面是对应的内容。
+// sidebar 是左侧栏：顶上左边是 文件 | 搜索 | Git | 大纲 四个页签，右边是这一页的按钮（pageToolBar），下面是这一页。
 func sidebar(a *app.App, mn *ctxMenus) {
-	// 侧栏自己不铺底：直接画在窗口底上
-	col := wui.Column().Style(style.Width(panelSize(a, app.PanelSidebar, defaultSidebarW)), style.NoShrink(true), style.MinHeight(0))
-	inside := wui.NewSignal(false)
-	col.OnHover(inside.Set)
-	tools := func() bool { return inside.Get() || col.FocusWithin() } // 列表头部的按钮只在指针在侧栏里、或侧栏里有键盘焦点时画
+	w := panelSize(a, app.PanelSidebar, defaultSidebarW)
+	files := &fileTree{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), ops: a.Ops(), repos: a.Repos(),
+		term: a.Term(), tree: a.Tree(), focus: a.Win(), menus: mn}
+	git := &gitPanel{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), ops: a.Ops(),
+		repos: a.Repos(), term: a.Term(), focus: a.Win(), wt: a.Wt(), menus: mn}
+	outline := newOutlinePage(a.W.Settings(), a.Ed(), a.Win())
+	tools := map[string][]pageTool{workspace.ModeFiles: files.pageTools(), workspace.ModeGit: git.pageTools(), workspace.ModeOutline: outline.pageTools()}
 	mode := func() string { return a.W.Lay.SidebarMode }
-	col.Children(func() {
+	wide := func() float32 { return w.Get() + grabW } // 右边多出来的 grabW 上面盖着拖条（root）
+	// 侧栏自己不铺底：直接画在窗口底上
+	wui.Column().Style(style.Width(wide), style.NoShrink(true), style.MinHeight(0)).Children(func() {
 		sel := wui.NewSignal(0)
 		wui.Watch(read(mode).Get, func(m, _ string) { sel.Set(max(0, slices.Index(sidebarModes, m))) })
-		wui.Row().Style(style.Height(headerHeight), style.Padding(0, 4), style.Align(style.Center), style.NoShrink(true)).Draw(drawBottomLine).Children(func() {
+		wui.Row().Style(style.Height(headerHeight), style.Padding(0, pageRowPad), style.Align(style.Center), style.NoShrink(true)).Draw(drawBottomLine).Children(func() {
 			segIconTabs(sel, seg{iconFiles, i18n.T("文件"), app.Tip(i18n.T("文件"), "view.files")},
 				seg{iconSearch, i18n.T("搜索"), app.Tip(i18n.T("搜索"), "view.search")}, seg{iconBranch, "Git", app.Tip("Git", "view.git")},
-				seg{iconOutline, i18n.T("大纲"), i18n.T("当前文件的大纲")}) // 靠左一组，不铺满
+				seg{iconOutline, i18n.T("大纲"), app.Tip(i18n.T("大纲"), "view.outline")}) // 靠左一组，不铺满
+			wui.Spacer()
+			pageToolBar(mode, wide, tools)
 		})
 		wui.Watch(sel.Get, act2(func(i, _ int) {
 			if m := sidebarModes[i]; m != mode() {
@@ -39,15 +45,11 @@ func sidebar(a *app.App, mn *ctxMenus) {
 			case workspace.ModeSearch:
 				searchView(a.W, a.Ws, a, a.Ops(), a.Repos(), a.Search(), a.Win())
 			case workspace.ModeGit:
-				p := &gitPanel{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), ops: a.Ops(),
-					repos: a.Repos(), term: a.Term(), focus: a.Win(), wt: a.Wt(), menus: mn}
-				p.view()
+				git.view()
 			case workspace.ModeOutline:
-				outlineView(a.W.Settings(), a.Ed(), a.Win())
+				outline.view()
 			default:
-				t := &fileTree{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), ops: a.Ops(), repos: a.Repos(),
-					term: a.Term(), tree: a.Tree(), focus: a.Win(), menus: mn, tools: tools}
-				t.filesView()
+				files.filesView()
 			}
 		})
 	})

@@ -167,50 +167,50 @@ func TestSearchRowsFollowRepos(t *testing.T) {
 	}
 }
 
-// 只有一个仓库时文件树最上面那一行：读着就转圈、读完换回改动数，和指针进没进侧栏无关；读不出来的那个标记一直在，
-// 指上去看得到为什么。
-func TestOneRepoRowState(t *testing.T) {
+// 读着就转圈（页签那一行的刷新按钮换成圈），读完换回来，和指针进没进侧栏无关；读不出来时文件树里仓库那一行、Git 页的
+// 段头上一直有个标记，指上去看得到为什么。只有一个仓库时没有这一行，写在列表上面，文件页、Git 页都有。
+func TestRepoReadState(t *testing.T) {
 	repo := testutil.NewRepo(t, "solo")
 	repo.Write("a.txt", "a\n")
 	repo.Commit("base")
-	repo.Write("a.txt", "b\n")
-	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	a.Ed().ShowSidebar(workspace.ModeFiles)
+	other := testutil.NewRepo(t, "other")
+	other.Write("b.txt", "b\n")
+	other.Commit("base")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root, other.Root), "")
+	a.Ed().ShowSidebar(workspace.ModeGit)
 	r := uitest.Repos(a)[0]
-	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("状态", uitest.Idle(r))
+	for _, r := range uitest.Repos(a) {
+		a.Repos().RefreshRepo(r, app.WhyManual)
+		wait("状态", uitest.Idle(r))
+	}
 	in, out := wui.Point{X: 100, Y: 300}, wui.Point{X: 900, Y: 300}
 	move := func(p wui.Point) {
 		tt.Move(p.X, p.Y)
 		tt.Frame()
 		tt.Frame()
 	}
-	count := func() (n int) { // 状态栏、活动栏上也可能有一个
-		for _, s := range tt.Texts() {
-			if s == "1" {
-				n++
-			}
-		}
-		return n
-	}
+	const refresh = "重新读取所有仓库的 git 状态"
 	move(out)
-	idle := count()
+	fetch, ok := tt.Find("全部抓取")
+	if !ok || !shows(tt, refresh) {
+		t.Fatalf("没有刷新、抓取按钮：%q", tt.Texts())
+	}
 	done := uitest.FakeLoading(r, app.WhyManual, time.Second)
-	move(out)
-	if got := count(); got != idle-1 {
-		t.Errorf("读着、指针没进来过：改动数有 %d 个，应是 %d 个", got, idle-1)
-	}
-	move(in)
-	move(out)
-	if got := count(); got != idle-1 {
-		t.Errorf("读着、指针进来又出去：改动数有 %d 个，应是 %d 个", got, idle-1)
+	for _, p := range []wui.Point{out, in, out} {
+		move(p)
+		if shows(tt, refresh) {
+			t.Errorf("读着，指针在 %v：还是按钮，没有转圈", p)
+		}
+		if b, _ := tt.Find("全部抓取"); b != fetch {
+			t.Errorf("转圈时旁边的按钮挪了：%v → %v", fetch, b)
+		}
 	}
 	done()
-	tt.Frame()
-	tt.Frame()
-	if got := count(); got != idle {
-		t.Errorf("读完了：改动数有 %d 个，应是 %d 个", got, idle)
+	move(out)
+	if !shows(tt, refresh) {
+		t.Error("读完了还在转圈")
 	}
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 
 	if err := os.WriteFile(filepath.Join(repo.Root, ".git", "index"), []byte(strings.Repeat("garbage ", 5)), 0o644); err != nil {
 		t.Fatal(err)
@@ -231,5 +231,19 @@ func TestOneRepoRowState(t *testing.T) {
 	tt.Frame()
 	if why := strings.SplitN(uitest.RepoErr(r).Error(), "\n", 2)[0]; !strings.Contains(strings.Join(tt.Texts(), "\n"), why) {
 		t.Errorf("指着标记没有说为什么（%s）：%q", why, tt.Texts())
+	}
+
+	a.Repos().RemoveRepo(uitest.Repos(a)[1])
+	move(out)
+	if _, ok := tt.Find("!"); ok {
+		t.Error("只剩一个仓库，还有它那一行")
+	}
+	why := strings.SplitN(uitest.RepoErr(r).Error(), "\n", 2)[0]
+	for _, mode := range []string{workspace.ModeFiles, workspace.ModeGit} {
+		a.Ed().ShowSidebar(mode)
+		tt.Frame()
+		if !strings.Contains(strings.Join(tt.Texts(), "\n"), why) {
+			t.Errorf("%s 页的列表上面没有写为什么读不出来（%s）：%q", mode, why, tt.Texts())
+		}
 	}
 }

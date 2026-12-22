@@ -55,8 +55,8 @@ func TestNewFileAndFolder(t *testing.T) {
 		t.Fatalf("没开输入框：%+v", a.Ws.Tree.Edit)
 	}
 	rows := a.Tree().TreeRows()
-	if a.Ws.Tree.Sel < 0 || !rows[a.Ws.Tree.Sel].Edit || rows[a.Ws.Tree.Sel-1].Repo != r || !rows[a.Ws.Tree.Sel-1].Root {
-		t.Fatalf("输入框不在仓库行下面：sel=%d", a.Ws.Tree.Sel)
+	if a.Ws.Tree.Sel != 0 || !rows[0].Edit || rows[0].Repo != r || rows[0].Depth != 1 {
+		t.Fatalf("只有一个仓库、没有仓库行：输入框应在最上面：sel=%d", a.Ws.Tree.Sel)
 	}
 	for name, want := range map[string]string{
 		"":          "要有名字",
@@ -77,8 +77,8 @@ func TestNewFileAndFolder(t *testing.T) {
 	if a.Ws.Tree.Edit != nil || slicesHasEdit(a.Tree().TreeRows()) {
 		t.Fatal("取消后输入框还在")
 	}
-	if a.Ws.Tree.Sel < 0 || !a.Tree().TreeRows()[a.Ws.Tree.Sel].Root {
-		t.Fatalf("取消后没选回仓库行：%d", a.Ws.Tree.Sel)
+	if a.Ws.Tree.Sel != -1 {
+		t.Fatalf("取消后没有仓库行可选回，应什么都没选：%d", a.Ws.Tree.Sel)
 	}
 
 	// 新建文件，带子目录：上级目录一起建，文件打开在标签里，树里选中它

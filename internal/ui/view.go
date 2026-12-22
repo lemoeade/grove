@@ -113,7 +113,8 @@ func root(a *app.App) {
 		mid.Children(func() {
 			when(func() bool { return a.W.Lay.Sidebar }, func() {
 				sidebar(a, mn)
-				resizer(i18n.T("调整侧栏宽度"), true, true, a.PanelSize(app.PanelSidebar, defaultSidebarW), workspace.SidebarMinW, func() float32 { return winOf(a.W).room.Side }, a.MarkDirty)
+				resizer(i18n.T("调整侧栏宽度"), true, true, a.PanelSize(app.PanelSidebar, defaultSidebarW), workspace.SidebarMinW, func() float32 { return winOf(a.W).room.Side }, a.MarkDirty).
+					Style(s.MarginLeft(-grabW)) // 盖在侧栏的边上：行的底一直铺到编辑器
 			})
 			center(a, mn)
 		})

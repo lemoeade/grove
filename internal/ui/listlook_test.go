@@ -181,7 +181,7 @@ func TestTreeHoverGuides(t *testing.T) {
 	deep, third := find("deep.txt"), find("third.txt")
 	act := s.Hex("#e4e4e8")
 	mid := deep.Y + deep.H/2
-	for k := 0; k < 3; k++ {
+	for k := range 2 { // 只有一个仓库：dir、sub 两级
 		c := px(deep.X+guideX(k), mid)
 		if int(c.R)+int(c.G)+int(c.B) > int(act.R)+int(act.G)+int(act.B)+3 {
 			t.Errorf("选中行第 %d 级参考线那里是 %v，比选中的底 %v 浅：底被切开了", k, c, act)
@@ -189,7 +189,7 @@ func TestTreeHoverGuides(t *testing.T) {
 	}
 	guide := s.Hex("#a9a9a9")
 	tm := third.Y + third.H/2
-	if c := px(third.X+guideX(2), tm); !near(c, guide, 6) {
+	if c := px(third.X+guideX(1), tm); !near(c, guide, 6) {
 		t.Errorf("选中行上一级的参考线是 %v，应是 %v", c, guide)
 	}
 	if c := px(third.X+guideX(0), tm); !near(c, sideLight.Mix(guide, 0.4), 6) {

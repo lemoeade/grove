@@ -77,7 +77,7 @@ func tabPickList(set *workspace.Settings, ed app.EdMod, term app.TermMod) wui.El
 // tabPickRow 是一行：图标、名字、没保存的点，右边灰着写在哪（和“打开的编辑器”一样）。
 func tabPickRow(set *workspace.Settings, ed app.EdMod, term app.TermMod, d *docs.Doc, on func() bool) {
 	wui.Row().Style(s.Height(paletteRowH), s.Padding(0, palettePadX), s.Gap(8), s.Align(s.Center)).Children(func() {
-		docGlyph(set, term, d, on)
+		docGlyph(set, term, d, on, iconRow)
 		wui.Text(d.Title).Style(s.FontSize(bodyFont), onAccentText(on, theme().Text), keepW(300), oneLine())
 		if d.Modified() || app.DiffDirty(d) {
 			wui.Box().Style(s.Width(6), s.Height(6), s.Radius(pillRadius), s.NoShrink(true), s.Dynamic(func() s.Attr {

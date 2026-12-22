@@ -126,7 +126,7 @@ func TestTitleBarAlign(t *testing.T) {
 	crumbGap(tt.Image(), 90)
 }
 
-// 状态栏两头和上面那一列的内容齐：左边第一个字和 Git 栏头部的"变更"一条竖线，右边最后一个字的右缘和右栏里
+// 状态栏两头和上面那一列的内容齐：左边第一个字在侧栏里说明文字的左边（sideTextX），右边最后一个字的右缘和右栏里
 // 关闭按钮的图标的右缘一条竖线；侧栏、右栏关掉也不跳；字在状态栏正中。
 func TestStatusBarEdges(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
@@ -153,10 +153,8 @@ func TestStatusBarEdges(t *testing.T) {
 	if mid := left.Y + left.H/2; mid > (bottom+h)/2+0.5 || mid < (bottom+h)/2-0.5 {
 		t.Errorf("状态栏的字中线在 %.1f，状态栏的中线是 %.1f", mid, (bottom+h)/2)
 	}
-	a.Ed().ShowSidebar(workspace.ModeGit)
-	tt.Frame()
-	if head := find("变更"); left.X != head.X {
-		t.Errorf("状态栏左边从 %.1f 起，侧栏头部的字从 %.1f 起", left.X, head.X)
+	if left.X != sideTextX {
+		t.Errorf("状态栏左边从 %.1f 起，应是 %v", left.X, sideTextX)
 	}
 	shut := find(app.Tip("关闭右栏", "view.right"))
 	if icon := shut.X + shut.W - (toolSize-iconTool)/2; math.Abs(float64(right.X+right.W-icon)) > 0.1 || icon != w-statusPadR {

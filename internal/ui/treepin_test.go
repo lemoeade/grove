@@ -26,7 +26,7 @@ func (u *appUI) frames(n int) {
 	}
 }
 
-// pinTree 是一个 90 个文件的仓库，文件树读好了。
+// pinTree 是一个 90 个文件的仓库 big（后面还有一个小的：有好几个仓库才有仓库行可钉），文件树读好了。
 func pinTree(t *testing.T) (*appUI, func(int)) {
 	t.Helper()
 	big := testutil.NewRepo(t, "big")
@@ -34,7 +34,10 @@ func pinTree(t *testing.T) (*appUI, func(int)) {
 		big.Write(fmt.Sprintf("f%02d.txt", i), "x\n")
 	}
 	big.Commit("init")
-	a, tt, wait := newUI(t, testutil.Workspace(t, big.Root), "")
+	last := testutil.NewRepo(t, "last")
+	last.Write("z.txt", "z\n")
+	last.Commit("init")
+	a, tt, wait := newUI(t, testutil.Workspace(t, big.Root, last.Root), "")
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := uitest.Repos(a)[0]
 	if !uitest.RepoExpanded(r) {

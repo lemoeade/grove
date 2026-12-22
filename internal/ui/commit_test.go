@@ -54,8 +54,8 @@ func TestCommitAmend(t *testing.T) {
 		t.Errorf("历史里应有 1 个未推送标记，有 %d 个", n)
 	}
 
-	// 工作区干净、没暂存也能修改上一次提交（栏顶右键）：框里换成上一次的信息，改了提交，提交数不变
-	mustRightClickRow(t, tt, "变更", "修改上一次提交…")
+	// 工作区干净、没暂存也能修改上一次提交（列表空着的地方右键）：框里换成上一次的信息，改了提交，提交数不变
+	rightClickBlank(t, tt, "修改上一次提交…")
 	if !uitest.Amend(r) {
 		t.Fatal("右键菜单没勾上修改上一次提交")
 	}

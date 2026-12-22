@@ -66,7 +66,8 @@ func chooseRow(t *testing.T, a *app.App, tt *uitest.Tester, name string) {
 	tt.Frame()
 }
 
-// 拖选中的文件到目录行上：拖在上面时那行高亮，松手移过去；拖到仓库行是移到仓库根；拖目录先问；
+// 拖选中的文件到目录行上：拖在上面时那行高亮，松手移过去；拖到列表空着的地方是移到仓库根（只有一个仓库，
+// 没有仓库行；好几个仓库时拖到仓库行，见 TestTreeDragToRepoRow）；拖目录先问；
 // 从访达拖到目录行上先问再复制；筛选时不能拖（按住拖是拖着选）。
 func TestTreeDragMove(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
@@ -107,11 +108,11 @@ func TestTreeDragMove(t *testing.T) {
 		return uitest.Idle(r)() && ok && row.Path == "lib/u.txt" && tt.HasText("x.txt")
 	})
 
-	// 拖到仓库行：回到仓库根（它已经选中了）
+	// 拖到空着的地方：回到仓库根（它已经选中了）
 	tt.Frame()
-	dragTo(t, tt, "u.txt", "demo（仓库）", 0.5)
+	dragAt(t, tt, "u.txt", blankX, blankY)
 	if !testutil.Exists(filepath.Join(root, "u.txt")) {
-		t.Fatal("拖到仓库行没移到仓库根")
+		t.Fatal("拖到空着的地方没移到仓库根")
 	}
 	wait("树里", func() bool { return uitest.Idle(r)() && uitest.Files(r).Has("u.txt") })
 
@@ -150,6 +151,25 @@ func TestTreeDragMove(t *testing.T) {
 	dragTo(t, tt, "a.txt", "z.txt", 0.5)
 	if a.Win().Confirming() != nil || !testutil.Exists(filepath.Join(root, "a.txt")) || uitest.TreeChosen(a).Len() < 2 {
 		t.Fatalf("筛选时拖了：confirm=%v 选中 %d", a.Win().Confirming() != nil, uitest.TreeChosen(a).Len())
+	}
+}
+
+// 好几个仓库时把文件拖到仓库行上是移到那个仓库的根。
+func TestTreeDragToRepoRow(t *testing.T) {
+	repo := testutil.NewRepo(t, "first")
+	repo.Write("lib/x.txt", "x\n")
+	repo.Commit("base")
+	other := testutil.NewRepo(t, "second")
+	other.Write("b.txt", "b\n")
+	other.Commit("base")
+	a, tt, wait := filesUI(t, testutil.Workspace(t, repo.Root, other.Root), "lib")
+	r := uitest.Repos(a)[0]
+	a.Tree().Reveal(r, "lib/x.txt")
+	wait("lib 展开", func() bool { tt.Frame(); return tt.HasText("x.txt") })
+	chooseRow(t, a, tt, "x.txt")
+	dragTo(t, tt, "x.txt", "first（仓库）", 0.5)
+	if !testutil.Exists(filepath.Join(repo.Root, "x.txt")) || testutil.Exists(filepath.Join(repo.Root, "lib", "x.txt")) {
+		t.Fatal("拖到仓库行没移到仓库根")
 	}
 }
 

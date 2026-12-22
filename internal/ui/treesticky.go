@@ -11,7 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// maxSticky 是吸顶栈最多几层：仓库 + 两级目录，再深只留最近的两级。
+// maxSticky 是吸顶栈最多几层：仓库 + 两级目录，再深只留最近的两级；只有一个仓库时没有仓库行，是最近的三级目录。
 const maxSticky = 3
 
 // stickyPins 是列表顶上叠着的吸顶栈：最上面那行看得见的行的祖先（仓库行、展开的目录行，合并行算一层），
@@ -107,7 +107,7 @@ func (p *stickyPins) pin(k int, v *treeRowVM) {
 	if v.Root {
 		el = t.repoLine(v.TreeRow, false, nil).Label(i18n.Tf("%s（仓库，钉在顶上）", v.Repo.Name))
 	} else {
-		el = wui.Row().Style(style.MinHeight(treeRowH), style.Padding(2, 8, 2, treeIndent(v.Depth)), style.Gap(treeGap), style.Align(style.Center)).
+		el = wui.Row().Style(style.MinHeight(treeRowH), style.Padding(2, sidePadR, 2, rowIndent(v)), style.Gap(treeGap), style.Align(style.Center)).
 			Label(i18n.Tf("%s（钉在顶上）", v.Label()))
 		el.Children(func() {
 			t.dirLine(v, nil, func(m menu, seg files.Row) { t.rowMenu(m, v.TreeRow, seg, true) })
@@ -270,7 +270,7 @@ func (p *stickyPins) target(l stickyLayer) int {
 	return i
 }
 
-// stickyLayers 算吸顶栈。栈满（仓库 + 两级目录）时见 stickyFull；没满时和 VS Code 的一样：列表顶往下、栈底下那条线上的那行，
+// stickyLayers 算吸顶栈。栈满（仓库 + 两级目录，没有仓库行时三级目录）时见 stickyFull；没满时和 VS Code 的一样：列表顶往下、栈底下那条线上的那行，
 // 它的祖先里比栈的最后一层深一级的那个叠上去，再看新的栈底下那行，直到那行不在栈的最后一层里面；那一行本身是展开的目录、
 // 顶已经滑到线上面了也叠上去（它停在那儿）。每层被它那棵子树后面的第一行往上顶；整层被顶进列表上面的留白、或滑到上一层底下了就到此为止。
 func stickyLayers(g stickyGeom) []stickyLayer {
@@ -345,12 +345,21 @@ func (g stickyGeom) firstBelow(line float32) int {
 // 退出来时整列往下、退回来的祖先从仓库那层后面滑出来）；退出去的几层收到"两边都有的最深那层"底下（还在最深那格的原地被盖住，
 // 别的和 VS Code 一样被 r 顶上去）；r 是展开的目录时先不钉，真的那行看得见，滑到位了它就是 p、钉在那儿。
 // 一行接一行都是这样接上的，所以哪一帧都不跳；过渡时被盖着的那层、从仓库那层后面露出来的一截加起来可能有四层，但整个栈不过三行高。
+//
+// 没有仓库行（只有一个仓库）时照样算，仓库那层当它在、高是 0（下标 -1，不画），留最近的三级目录。
 func stickyFull(g stickyGeom) []stickyLayer {
-	rows, rowH, top := g.rows, g.rowH, g.rootH
-	L := top + 2*rowH
+	rows, rowH, top, near := g.rows, g.rowH, g.rootH, maxSticky-1
+	rooted := len(rows) > 0 && rows[0].Root
+	if !rooted {
+		top, near = 0, maxSticky
+	}
+	L := top + float32(near)*rowH
 	// ctx 是第 i 行的上下文：它的祖先；它自己是展开的、有子行的目录（仓库）而且顶过了 line 也算上
 	ctx := func(i int, line float32) []int {
 		c := ancestors(rows, i)
+		if !rooted {
+			c = append([]int{-1}, c...)
+		}
 		if y, _, _ := g.at(i); opened(rows[i]) && hasChild(rows, i) && y < line+0.5 {
 			c = append(c, i)
 		}
@@ -361,15 +370,15 @@ func stickyFull(g stickyGeom) []stickyLayer {
 		return nil
 	}
 	f := ctx(p, L-rowH)
-	if len(f) < maxSticky || !rows[f[0]].Root {
+	if len(f) < near+1 || rooted && !rows[f[0]].Root {
 		return nil
 	}
 	if y, _, ok := g.at(f[0]); ok && y >= -0.5 {
 		return nil // 仓库行还没滚上去：一层都不钉
 	}
-	// 停稳的栈里第 k 层（k >= 1）的 y：仓库在 0，最近的两级目录在仓库底下两格，再往外的接着往上排（被仓库那层盖着）
+	// 停稳的栈里第 k 层（k >= 1）的 y：仓库在 0，最近的 near 级目录在仓库底下，再往外的接着往上排（被仓库那层盖着）
 	slotY := func(n, k int) float32 {
-		return top + float32(k-max(1, n-2))*rowH
+		return top + float32(k-max(1, n-near))*rowH
 	}
 	to, t := f, float32(0)
 	if r := g.firstBelow(L); r >= 0 && r != p {
@@ -385,8 +394,10 @@ func stickyFull(g stickyGeom) []stickyLayer {
 		to, common = f[:2], 2
 	}
 	floor := max(slotY(len(to), common-1), top)
-	out := make([]stickyLayer, 1, maxSticky+1)
-	out[0] = stickyLayer{i: f[0], y: 0, h: top}
+	out := make([]stickyLayer, 0, maxSticky+1)
+	if rooted {
+		out = append(out, stickyLayer{i: f[0], y: 0, h: top})
+	}
 	for k := 1; k < len(f); k++ {
 		from := slotY(len(f), k)
 		end := min(from, floor) // 退出去的收到两边都有的最深那层底下

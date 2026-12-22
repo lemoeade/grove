@@ -278,7 +278,7 @@ func (p *startView) indent() {
 
 // startFile 是"最近的文件"里的一行：图标、文件名，后面灰的目录。
 func startFile(set *workspace.Settings, rel string) {
-	fileGlyph(set, rel, nil).Style(s.NoShrink(true))
+	fileGlyphSize(set, rel, nil, false, iconTool).Style(s.NoShrink(true))
 	wui.Text(path.Base(rel)).Style(s.FontSize(bodyFont), s.SingleLine(true), s.NoShrink(true))
 	if dir := path.Dir(rel); dir != "." {
 		wui.Text(dir).Style(s.FontSize(noteFont), s.TextColor(theme().TextMuted), oneLine())

@@ -68,7 +68,7 @@ func (m *area) tab(g *app.Group, d *docs.Doc) {
 	}, func(v *docs.Doc) { m.ed.DropOnTab(v, d) })
 	el.Children(func() {
 		dropMark(drop)
-		docGlyph(m.win.Settings(), m.term, d, nil)
+		docTile(m.win.Settings(), m.term, d)
 		repo := read(func() string { // 不是当前仓库的，前面写仓库名
 			if r := m.ed.RepoOf(d); r != nil && r != m.wsp.Current() {
 				return r.Name + " /"

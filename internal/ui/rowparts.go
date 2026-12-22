@@ -20,7 +20,13 @@ func mutedText(on func() bool) s.Attr {
 	return onColor(on, theme().TextMuted, onAccentFaint(theme()))
 }
 
-// chevron 是目录 / 仓库行前面可以点的箭头，16 见方，图标 size（文件树 iconTool，别处 iconRow），字色 color；
+// rowTools 是行尾的一排小按钮（rowButton）。行的右边留 sidePadR，按钮自己的留白算在外面：最后一个图标和别的行的字右边齐。
+func rowTools(fn func()) {
+	const out = (rowToolSize - iconRow + 1) / 2
+	wui.Row().Style(s.Margin(0, -out, 0, 0), s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(fn)
+}
+
+// chevron 是目录 / 仓库行前面可以点的箭头，16 见方，图标 size（侧栏都是 iconRow），字色 color；
 // name 是目录或仓库的名字，读屏念"展开 name" / "收起 name"。点在它上面不算点了这一行。
 func chevron(size float32, open func() bool, name string, color s.Attr, toggle func()) wui.Element {
 	on := read(open)
@@ -61,21 +67,20 @@ func codeLetter(code byte, on func() bool) {
 	wui.Text(string(code)).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(600), onAccentText(on, codeColor(theme(), code)), s.NoShrink(true))
 }
 
-// changeLabel 是一项变更的文件图标（和文件树同一个）、文件名和目录（或重命名前的路径）。它撑满这一行：
+// changeLabel 是一项变更的文件图标（和文件树同一个，一样大）、文件名和目录（或重命名前的路径）。它撑满这一行：
 // 接着画的东西靠右。状态字母 codeLetter 在行尾，由调用的人画，变更行悬停时让给按钮。name 是文件名另外的样子（没提交的改动是 changeName）。
 // 整个未跟踪的目录是一个文件夹图标，和它的字母（?）同色。
 func changeLabel(set *workspace.Settings, ch git.Change, on func() bool, size float32, name ...s.Attr) {
 	if ch.Dir {
-		wui.Icon(iconFolder).Style(s.FontSize(iconRow), s.NoShrink(true), onAccentText(on, codeColor(theme(), ch.Code)))
+		wui.Icon(iconFolder).Style(s.FontSize(iconTool), s.NoShrink(true), onAccentText(on, codeColor(theme(), ch.Code)))
 	} else {
-		fileGlyph(set, ch.Path, on).Style(s.NoShrink(true))
+		fileGlyphSize(set, ch.Path, on, false, iconTool).Style(s.NoShrink(true))
 	}
 	pathLabel(ch, on, size, name...)
 }
 
 // pathLabel 是 changeLabel 去掉图标：文件名、子模块标记、目录（或重命名前的路径）。整个未跟踪的目录
 // （git status 给的是 "scripts/"）名字写成 "scripts/"，后面是它的上级目录。
-// 文件名优先：路径的基准宽是 0，只分文件名剩下的地方，放不下先缩路径；文件名比整行还长时才自己截断。
 func pathLabel(ch git.Change, on func() bool, size float32, name ...s.Attr) {
 	dir, base := path.Split(strings.TrimSuffix(ch.Path, "/"))
 	if strings.HasSuffix(ch.Path, "/") {
@@ -89,24 +94,22 @@ func pathLabel(ch git.Change, on func() bool, size float32, name ...s.Attr) {
 		}
 		pill(i18n.T("子模块"), theme().TextMuted, on).Tooltip(tip)
 	}
-	rest := strings.TrimSuffix(dir, "/")
-	if ch.Orig != "" {
-		rest = "← " + ch.Orig
-	}
-	if rest == "" {
-		wui.Spacer()
-		return
-	}
+	dirLabel(func(w float32) string {
+		if ch.Orig != "" {
+			return "← " + ch.Orig
+		}
+		return midDir(strings.TrimSuffix(dir, "/"), w)
+	}, on)
+}
+
+// dirLabel 是一行里文件名后面灰的目录，占满文件名剩下的地方（接着画的靠右）。文件名优先：它的基准宽是 0，放不下先缩它，
+// 文件名比整行还长时才自己截断。text 按剩下的宽给字（midDir）。
+func dirLabel(text func(w float32) string, on func() bool) {
 	// 裁在一个盒子里：一点地方都不剩时 Text 还会画出一个"…"，跟在截断的文件名后面成了两个
 	box := wui.Box().Style(s.Basis(0), s.Grow(1), s.MinWidth(0), s.Overflow(s.Clip))
 	room := box.Size() // Basis(0) Grow(1)：宽度是文件名剩下的地方，和写了什么无关
 	box.Children(func() {
-		wui.Text(func() string {
-			if ch.Orig != "" {
-				return rest
-			}
-			return midDir(rest, room.Get().Width)
-		}).Style(s.FontSize(noteFont), mutedText(on), oneLine(), s.Shrink(1))
+		wui.Text(func() string { return text(room.Get().Width) }).Style(s.FontSize(noteFont), mutedText(on), oneLine(), s.Shrink(1))
 	})
 }
 

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -9,7 +10,6 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/files"
-	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -178,8 +178,8 @@ func TestTreeSizes(t *testing.T) {
 	_, _, n1 := ink("n1.cs")
 	r2, _, n2 := ink("n2.cs")
 	r3, b3, n3 := ink("n3.cs")
-	if n3[0] < 100 || n3[0] > 101.5 {
-		t.Errorf("深 4 级的文件名从 %.1f 起，应该是 100（加上字形左边那一点）", n3[0])
+	if n3[0] < 80 || n3[0] > 81.5 { // 只有一个仓库：没有仓库行，第一级从最左边起
+		t.Errorf("深 4 级的文件名从 %.1f 起，应该是 80（加上字形左边那一点）", n3[0])
 	}
 	for _, d := range []float32{n1[0] - n0[0], n3[0] - n2[0]} {
 		if d < 9.5 || d > 10.5 {
@@ -197,66 +197,41 @@ func TestTreeSizes(t *testing.T) {
 	}
 }
 
-// 头部那排按钮（只有一个仓库时在它那一行上，没有"仓库"那一行）：指针在编辑器里时不画；指针进侧栏画出来，行高不变、下面的行不挪；
-// 指针回到编辑器又没了；列表有键盘焦点时（Tab 进来）指针不在也画。
-func TestTreeHeaderHover(t *testing.T) {
+// 页签那一行的按钮一直画着（指针在编辑器里也画），指针进出侧栏时按钮和下面的行都不挪；一个仓库时没有仓库行，第一行就在筛选框下面。
+func TestPageToolsStay(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
-	t.Run("一个仓库", func(t *testing.T) { treeHeaderHover(t, ws, "demo（仓库）") })
-	t.Run("两个仓库", func(t *testing.T) {
-		treeHeaderHover(t, testutil.Workspace(t, root, testutil.NewRepo(t, "other").Root), "仓库列表")
-	})
-}
-
-func treeHeaderHover(t *testing.T, ws, header string) {
-	a, tt, wait := newUI(t, ws, "")
-	a.Ed().ShowSidebar(workspace.ModeFiles)
-	r := a.Ws.Current()
-	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("a.txt") })
-	newFile := app.Tip(i18n.T("新建文件…"), "file.new")
-	at := func(x, y float32) (head, row wui.Rect, shown bool) {
-		t.Helper()
-		tt.Move(x, y)
-		tt.Frame()
-		tt.Frame()
-		head, ok1 := tt.Find(header)
-		row, ok2 := tt.Find("a.txt")
-		if !ok1 || !ok2 {
-			t.Fatalf("找不到头部或 a.txt：%q", tt.Texts())
-		}
-		_, shown = tt.Find(newFile)
-		return head, row, shown
-	}
-	h0, r0, shown := at(700, 400)
-	if shown {
-		t.Fatal("指针在编辑器里，头部还画着按钮")
-	}
-	for _, label := range []string{app.Tip(i18n.T("添加仓库…"), "repo.add"), i18n.T("收起所有目录")} {
-		if _, ok := tt.Find(label); ok {
-			t.Fatalf("指针在编辑器里，头部还画着 %q", label)
-		}
-	}
-	h1, r1, shown := at(100, 300)
-	if !shown {
-		t.Fatal("指针在侧栏里，头部没画按钮")
-	}
-	for _, label := range []string{app.Tip(i18n.T("新建文件夹…"), "file.newFolder"), app.Tip(i18n.T("添加仓库…"), "repo.add"),
-		app.Tip(i18n.T("定位当前文件"), "file.revealCurrent"), i18n.T("收起所有目录"), app.Tip(i18n.T("重新读取所有仓库的 git 状态"), "git.refresh")} {
-		if _, ok := tt.Find(label); !ok {
-			t.Errorf("指针在侧栏里，头部没有 %q", label)
-		}
-	}
-	if h0.X != h1.X || h0.Y != h1.Y || h0.H != h1.H || r0 != r1 { // "仓库"那段是 Grow(1)：宽跟着按钮变
-		t.Errorf("按钮出来时头部 %v → %v、a.txt %v → %v，跳了", h0, h1, r0, r1)
-	}
-	if _, _, shown := at(700, 400); shown {
-		t.Error("指针回到编辑器，按钮还在")
-	}
-	a.Win().RequestFocus(app.FocusFiles)
-	tt.Frame()
-	tt.Frame()
-	if _, ok := tt.Find(newFile); !ok {
-		t.Error("列表有键盘焦点时头部没画按钮")
+	for _, c := range []struct {
+		what, ws string
+		row      bool // 有仓库行
+	}{{"一个仓库", ws, false}, {"两个仓库", testutil.Workspace(t, root, testutil.NewRepo(t, "other").Root), true}} {
+		t.Run(c.what, func(t *testing.T) {
+			a, tt, wait := newUI(t, c.ws, "")
+			a.Ed().ShowSidebar(workspace.ModeFiles)
+			r := a.Ws.Current()
+			a.Tree().EnsureFiles(r)
+			wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("a.txt") })
+			labels := []string{"新建文件…", "新建文件夹…", "定位当前文件", "收起所有目录", "更多", "a.txt"}
+			at := func(x, y float32) (out []wui.Rect) {
+				t.Helper()
+				tt.Move(x, y)
+				tt.Frame()
+				tt.Frame()
+				for _, l := range labels {
+					b, ok := tt.Find(l)
+					if !ok {
+						t.Fatalf("指针在 %.0f,%.0f：没有 %q；%q", x, y, l, tt.Texts())
+					}
+					out = append(out, b)
+				}
+				return out
+			}
+			if out, in := at(700, 400), at(100, 300); !slices.Equal(out, in) {
+				t.Errorf("指针进侧栏时挪了：%v → %v", out, in)
+			}
+			if _, ok := tt.Find("demo（仓库）"); ok != c.row {
+				t.Errorf("仓库行画了没有：%v", ok)
+			}
+		})
 	}
 }
 

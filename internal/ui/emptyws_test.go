@@ -97,7 +97,7 @@ func TestEmptyWorkspace(t *testing.T) {
 	if count() != 0 {
 		t.Errorf("换过去以后还写着%q", none)
 	}
-	if _, ok := tt.Find("solo（仓库）"); !ok {
-		t.Error("文件树里没有仓库 solo")
+	if _, ok := tt.Find("solo（仓库）"); ok {
+		t.Error("只有一个仓库，文件树里还有它的一行")
 	}
 }

@@ -12,23 +12,28 @@ import (
 
 // 这个文件是编辑器标签和侧栏"打开的编辑器"那一行共用的零件：前面的图标、后面的圆点 / ×。
 
-// docGlyph 是标签前面的图标：文件按名字（fileGlyph），Diff、历史版本、终端、搜索、设置、替换预览、比较、变基各有一个；
-// 打开的编辑器那一行用同一个。终端的图标后面写它的 agent 在跑。on 为画在实心的强调色底上；nil 是标签：文件的图标带底块（fileTile）。
-func docGlyph(set *workspace.Settings, actTerm app.TermMod, d *docs.Doc, on func() bool) {
+// docTile 是标签前面的图标：文件按名字，带底块（fileTile），Diff、历史版本、终端、搜索、设置、替换预览、比较、变基各有一个。
+// 终端的图标后面写它的 agent 在跑。
+func docTile(set *workspace.Settings, actTerm app.TermMod, d *docs.Doc) {
+	docMark(actTerm, d, nil, iconRow, func(name string) { fileTile(set, name) })
+}
+
+// docGlyph 是列表里一行的 docTile：没有底块，size（iconRow 或 iconTool）见方，on 为画在实心的强调色底上。
+func docGlyph(set *workspace.Settings, actTerm app.TermMod, d *docs.Doc, on func() bool, size float32) {
+	docMark(actTerm, d, on, size, func(name string) { fileGlyphSize(set, name, on, false, size) })
+}
+
+func docMark(actTerm app.TermMod, d *docs.Doc, on func() bool, size float32, file func(name string)) {
 	type glyph struct {
 		ic   *wui.SVG
 		name string
 	}
 	remake(func() glyph { return glyph{docKindIcon(d), d.Title} }, func(g glyph) {
-		switch {
-		case g.ic == nil && on == nil:
-			fileTile(set, g.name)
-			return
-		case g.ic == nil:
-			fileGlyph(set, g.name, on)
+		if g.ic == nil {
+			file(g.name)
 			return
 		}
-		wui.Icon(g.ic).Style(style.FontSize(iconRow), mutedText(on), style.NoShrink(true))
+		wui.Icon(g.ic).Style(style.FontSize(size), mutedText(on), style.NoShrink(true))
 		if d.IsTerm() {
 			agentMark(func() (k app.AgentKind) {
 				if _, tab := actTerm.TermTabOf(d); tab != nil {

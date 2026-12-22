@@ -80,65 +80,83 @@ func (st *outlineState) row(tree *outline.Tree, k string) int {
 	return n
 }
 
-// outlineView 是侧栏的大纲模式：当前标签的文件的符号树（internal/outline）。单击跳到那一行、键盘回到编辑器，
+// outlinePage 是侧栏的大纲页：当前标签的文件的符号树（internal/outline）。单击跳到那一行、键盘回到编辑器，
 // 方向键挪选中时编辑器跟着滚过去、回车跳过去；光标所在的符号选中并滚到眼前（收着的选最近的展开着的祖先）。
 // 展开状态按标签记，新出现的有子项的符号默认展开。只有这一页开着时才解析大纲。
-func outlineView(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod) {
-	// what 是这一页画什么：哪个标签、哪棵树，或者没有树时的那句话
-	type what struct {
-		d         *docs.Doc
-		tree      *outline.Tree
-		title     string
-		msg, hint string
-		wait      bool // 在读文件，够久了（转圈）
+type outlinePage struct {
+	set *workspace.Settings
+	ed  app.EdMod
+	win app.WinMod
+	h   *winHook
+}
+
+func newOutlinePage(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod) *outlinePage {
+	return &outlinePage{set, actEd, actWin, hook()}
+}
+
+// outlineWhat 是这一页画什么：哪个标签、哪棵树，或者没有树时的那句话。
+type outlineWhat struct {
+	d         *docs.Doc
+	tree      *outline.Tree
+	msg, hint string
+	wait      bool // 在读文件，够久了（转圈）
+}
+
+func (o *outlinePage) now() outlineWhat {
+	d := o.ed.CurrentDoc()
+	if d != nil && d.IsDiffView() {
+		d = nil
 	}
-	h := hook()
-	now := read(func() what {
-		d := actEd.CurrentDoc()
-		if d != nil && d.IsDiffView() {
-			d = nil
-		}
-		if src := app.PreviewSource(d); src != nil { // 旁边的预览：大纲是源文件的
-			d = src
-		}
-		if d == nil {
-			return what{msg: i18n.T("没有打开的文件")}
-		}
-		w := what{d: d, title: d.Title}
-		// 和粘性滚动一样：大的、解析慢的文件改着时先用旧的那棵，停手再解析（不在主线程上每个键整篇解析）
-		tree, wait := d.StickyOutline(h.c.Now())
-		if wait > 0 {
-			h.wakeIn(wait)
-		}
-		switch {
-		case d.Loading:
-			w.wait = d.SlowLoad
-		case d.Buf == nil || !outline.Supported(d.Name()):
-			w.msg, w.hint = i18n.Tf("%s 没有大纲", d.Title), i18n.T("支持 Markdown、Go、Python、JS / TS、Rust、C / C++、Java、Kotlin、Swift、C#、Shell 和 YAML")
-		case d.Buf.Len() > outline.MaxBytes:
-			w.msg = i18n.T("文件太大，没有大纲")
-		case tree == nil || len(tree.Flat) == 0:
-			w.msg = i18n.T("没有符号")
-		default:
-			w.tree = tree
-		}
-		return w
-	})
+	if src := app.PreviewSource(d); src != nil { // 旁边的预览：大纲是源文件的
+		d = src
+	}
+	if d == nil {
+		return outlineWhat{msg: i18n.T("没有打开的文件")}
+	}
+	w := outlineWhat{d: d}
+	// 和粘性滚动一样：大的、解析慢的文件改着时先用旧的那棵，停手再解析（不在主线程上每个键整篇解析）
+	tree, wait := d.StickyOutline(o.h.c.Now())
+	if wait > 0 {
+		o.h.wakeIn(wait)
+	}
+	switch {
+	case d.Loading:
+		w.wait = d.SlowLoad
+	case d.Buf == nil || !outline.Supported(d.Name()):
+		w.msg, w.hint = i18n.Tf("%s 没有大纲", d.Title), i18n.T("支持 Markdown、Go、Python、JS / TS、Rust、C / C++、Java、Kotlin、Swift、C#、Shell 和 YAML")
+	case d.Buf.Len() > outline.MaxBytes:
+		w.msg = i18n.T("文件太大，没有大纲")
+	case tree == nil || len(tree.Flat) == 0:
+		w.msg = i18n.T("没有符号")
+	default:
+		w.tree = tree
+	}
+	return w
+}
+
+// pageTools 是大纲页的按钮：展开、收起所有符号，有能展开的才有。
+func (o *outlinePage) pageTools() []pageTool {
+	nested := func() bool { w := o.now(); return w.tree != nil && len(w.tree.Kids) > 0 }
+	return []pageTool{
+		{icon: iconExpandAll, name: i18n.T("展开所有符号"), show: nested, run: func() {
+			if w := o.now(); w.tree != nil {
+				for k := range w.tree.Kids {
+					outlineOf(w.d).open.Add(k)
+				}
+			}
+		}},
+		{icon: iconCollapseAll, name: i18n.T("收起所有符号"), show: nested, run: func() {
+			if w := o.now(); w.d != nil {
+				outlineOf(w.d).open.Clear()
+			}
+		}},
+	}
+}
+
+func (o *outlinePage) view() {
+	now := read(o.now)
 	tree := func() *outline.Tree { return now.Get().tree }
 	wui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-		sideHead().Style(s.Gap(6)).Children(func() {
-			sideTitle(i18n.T("大纲")).Style(s.NoShrink(true))
-			wui.Text(func() string { return now.Get().title }).Style(s.FontSize(noteFont), s.TextColor(faintInk(theme())), oneLine(), s.Grow(1))
-			wui.Show(func() bool { t := tree(); return t != nil && len(t.Kids) > 0 }, func() {
-				iconButton(iconExpandAll, i18n.T("展开所有符号"), func() {
-					w := now.Peek()
-					for k := range w.tree.Kids {
-						outlineOf(w.d).open.Add(k)
-					}
-				})
-				iconButton(iconCollapseAll, i18n.T("收起所有符号"), func() { outlineOf(now.Peek().d).open.Clear() })
-			})
-		})
 		type page struct {
 			d         *docs.Doc // 有树时是哪个标签：树换了（改了字）不重做列表
 			msg, hint string
@@ -154,7 +172,7 @@ func outlineView(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod) {
 		}, func(p page) {
 			switch {
 			case p.d != nil:
-				outlineTree(set, actEd, actWin, p.d, tree)
+				outlineTree(o.set, o.ed, o.win, p.d, tree)
 			case p.msg != "":
 				message(iconOutline, p.msg, p.hint)
 			case p.wait:
@@ -196,17 +214,19 @@ func outlineTree(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod, d 
 		}
 	}
 	lk := newListLook(set)
-	list := wui.Tree(func() []string { return get().Roots }, func(k string) string { return k }, func(k string) []string { return get().Kids[k] }, func(k string, r wui.TreeRow) {
+	// 行的缩进、箭头和行高都照文件树的画，不用 mygo 的（它的行有自己的留白）
+	list := wui.TreeBase(func() []string { return get().Roots }, func(k string) string { return k }, func(k string) []string { return get().Kids[k] }, func(k string, r wui.TreeRow) {
 		r.Element().Style(s.Cursor(s.CursorPointer)).OnClick(func() { jump(k, true) })
 		lk.row(r.ListRow, func() {
-			outlineRow(wui.NewMemo(func() symbolVM {
+			outlineRow(r, wui.NewMemo(func() symbolVM {
 				t := get()
 				f := &t.Flat[t.ByKey[k]]
 				return symbolVM{f.Kind, f.Name, f.Detail}
 			}), lk.on(r.ListRow))
 		})
 	}).Expanded(st.open).Select(st.sel).RowLabel(func(k string) string { return symbolLabel(&cur.Flat[cur.ByKey[k]]) }).OnActivate(func(k string) { jump(k, true) })
-	lookList(lk, list.ListElement, true).Style(s.Grow(1), s.MinHeight(0), s.PaddingY(2))
+	lookList(lk, list.ListElement, true).Style(s.Overflow(s.Scroll), s.Grow(1), s.MinHeight(0), s.PaddingY(2))
+	clearGrab(list.Element)
 	wui.Show(func() bool { return get().More != "" }, func() {
 		wui.Text(func() string { return get().More }).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.Padding(4, 12), s.NoShrink(true))
 	})
@@ -247,12 +267,15 @@ type symbolVM struct {
 	name, detail string
 }
 
-// outlineRow 画大纲的一行：种类的小字、名字、灰着的说明。
-func outlineRow(f *wui.Memo[symbolVM], on func() bool) {
+// outlineRow 画大纲的一行 r：按层缩进的箭头、种类的小字、名字、灰着的说明。
+func outlineRow(r wui.TreeRow, f *wui.Memo[symbolVM], on func() bool) {
 	t := theme()
 	glyph := func() s.Attr { return onAccentText(on, symbolColor(t, f.Get().kind, t.TextMuted)) } // 种类的小字按种类上色
-	wui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.Grow(1)).Children(func() {
-		wui.Text(func() string { return symbolGlyph(f.Get().kind) }).Style(s.FontSize(noteFont), s.FontWeight(600), s.Dynamic(glyph), s.Width(13), s.NoShrink(true))
+	wui.Row().Style(s.Height(treeRowH), s.Padding(0, sidePadR, 0, treeIndent(r.Depth())), s.Gap(treeGap), s.Align(s.Center)).Children(func() {
+		r.Arrow().Style(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+			wui.Show(r.HasChildren, func() { foldArrow(iconRow, r.Expanded).Style(mutedText(on)) })
+		})
+		wui.Text(func() string { return symbolGlyph(f.Get().kind) }).Style(s.FontSize(noteFont), s.FontWeight(600), s.Dynamic(glyph), s.Width(16), s.TextAlign(s.Center), s.NoShrink(true))
 		wui.Text(func() string { return f.Get().name }).Style(s.FontSize(bodyFont), onAccentText(on, t.Text), oneLine())
 		wui.Show(func() bool { return f.Get().detail != "" }, func() {
 			wui.Text(func() string { return f.Get().detail }).Style(s.FontSize(noteFont), mutedText(on), oneLine())
