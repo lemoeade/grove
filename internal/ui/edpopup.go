@@ -80,12 +80,17 @@ func (p *edPopups) relayout() {
 // beat 在每次跳之后：键盘走了收掉补全列表，选中的补全项去要文档，该收的提示收掉，卡重摆。
 func (p *edPopups) beat() {
 	d, pop := p.w.d, langclient.PopupsOf(p.w.d)
-	if p.had && !p.w.g.Focused() && pop.Compl != nil { // 去打查找框、终端了：上下键、回车已经不归它，别还挡着字
-		pop.CloseCompl()
-		p.w.lsp.CancelCompletion(d)
-		p.w.h.changed()
+	switch on := p.w.g.Focused(); {
+	case on:
+		p.had = true
+	case p.had && (p.w.h.c.Root().FocusWithin() || p.w.h.c.FocusInOverlay()): // 键盘哪也不在时不算走了：换主题重建界面，它空一下就回来
+		p.had = false
+		if pop.Compl != nil { // 去打查找框、终端了：上下键、回车已经不归它，别还挡着字
+			pop.CloseCompl()
+			p.w.lsp.CancelCompletion(d)
+			p.w.h.changed()
+		}
 	}
-	p.had = p.w.g.Focused()
 	if l := edCompletions(d); len(l) > 0 && pop.Compl.Sel >= 0 {
 		p.w.lsp.ResolveCompletion(d, l[pop.Compl.Sel]) // 语言服务器给的、还没文档的问它要（不支持 resolve 的什么都不做）
 	}

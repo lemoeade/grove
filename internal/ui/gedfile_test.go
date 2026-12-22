@@ -299,6 +299,12 @@ func TestGedFileCompletionFollowsKeyboard(t *testing.T) {
 	}
 	tt.Type("\n")
 	open(text.Pos{Line: 13, Col: 0})
+	tt.SetDark(true) // 换主题重建界面，键盘空一下又回来：不算走了
+	tt.Frame()
+	tt.Frame()
+	if uitest.Completions(d) == nil {
+		t.Error("换了主题，补全列表没了")
+	}
 	a.Exec("edit.find")
 	tt.Frame()
 	tt.Frame()
