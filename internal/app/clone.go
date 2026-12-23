@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -197,20 +198,13 @@ func (d *CloneDialog) Dest() string {
 	return filepath.Join(parent, name)
 }
 
-// DestLabel 是说明行里的"克隆到 …"（家目录写成 ~）；Command 是会跑的命令。
-func (d *CloneDialog) DestLabel() string {
-	if p := d.Dest(); p != "" {
-		return files.Tilde(p)
-	}
-	return ""
-}
-
+// Command 是会跑的命令，带着克隆到的整个目录（家目录写成 ~）；还没填的写成 …。
 func (d *CloneDialog) Command() string {
 	s := "git clone"
 	if d.Sub {
 		s += " --recurse-submodules"
 	}
-	return s + " " + RedactURL(strings.TrimSpace(d.URL)) + " " + strings.TrimSpace(d.Name)
+	return s + " " + cmp.Or(RedactURL(strings.TrimSpace(d.URL)), "…") + " " + cmp.Or(files.Tilde(d.Dest()), "…")
 }
 
 // cloneProbed 是 d 里填的父目录、目标目录后台看到的样子；known 为 false 是还没看过（这一帧刚改）。

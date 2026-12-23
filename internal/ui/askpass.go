@@ -76,13 +76,9 @@ func credFace(q *app.CredReq, submit func()) (o dialogOpts, button, foot string,
 		o.Title, o.Note = i18n.T("密钥口令"), i18n.Tf("解开 %s 要口令。", q.Key)
 		return o, button, i18n.Tf("不想每次输：在终端里 ssh-add --apple-use-keychain %s", q.Key), func() { field(i18n.T("口令"), in.Pass, true, true) }
 	case askpass.HostKey:
-		o.Title, o.Width, o.Enter, button = i18n.T("确认远程主机指纹"), 460, submit, i18n.T("继续连接")
+		o.Title, o.Width, o.Enter, button = i18n.T("确认远程主机指纹"), dlgWide, submit, i18n.T("继续连接")
 		o.Note = i18n.Tf("第一次连 %s：核对下面的指纹和服务方公布的一样再继续，之后 ssh 记在 ~/.ssh/known_hosts 里。", q.Host)
-		return o, button, "", func() {
-			wui.Column().Style(quoteLook(theme()), s.MinWidth(0)).Selectable().Children(func() {
-				wui.Text(q.Prompt.Text).Style(s.Font(mono()), s.FontSize(capFont), s.LineHeight(1.45), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
-			})
-		}
+		return o, button, "", func() { dlgOutput(q.Prompt.Text) }
 	}
 	o.Title = q.Title()
 	return o, button, "", func() {

@@ -162,6 +162,13 @@ What changed in each version, newest first.
     also for switching, checking out, reverting, merging, stage all with conflicts, submodules, worktrees and signing in.
   - The line of keys at the bottom left is gone: `⏎` is drawn on the button it presses, and Cancel's tooltip has `Esc`. In the
     English dialog that asks before quitting, that line lay on top of Cancel.
+  - A dialog stays where it opened: the command it will run is shown from the start, with `…` for what isn't filled in yet,
+    instead of appearing (and pushing everything up) once the form is complete. A long command takes two lines and then
+    gives up its middle.
+  - Folders are written with `~`, New Worktree accepts `~`, and a path too long for its field shows its end. Clone names the
+    whole folder it clones to in the command.
+  - Red is left for what can't be got back: the questions about saving a file and about unsaved files when quitting have a gray
+    question mark. English titles are in sentence case.
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.

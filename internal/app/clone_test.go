@@ -51,9 +51,12 @@ func TestCloneName(t *testing.T) {
 			t.Errorf("LooksGitURL(%q) 应为 %v", s, want)
 		}
 	}
-	d := CloneDialog{URL: "https://octo:tok-123@h.test/a/b.git", Name: "b", Sub: true}
-	if got := d.Command(); got != "git clone --recurse-submodules https://octo:***@h.test/a/b.git b" {
+	d := CloneDialog{URL: "https://octo:tok-123@h.test/a/b.git", Name: "b", Parent: "/tmp/code", Sub: true}
+	if got := d.Command(); got != "git clone --recurse-submodules https://octo:***@h.test/a/b.git /tmp/code/b" {
 		t.Errorf("命令 %q", got)
+	}
+	if got := (&CloneDialog{}).Command(); got != "git clone … …" {
+		t.Errorf("什么都没填的命令 %q", got)
 	}
 	if got := RedactURL("https://octo@h.test/a.git"); got != "https://octo@h.test/a.git" {
 		t.Errorf("没有密码的地址被改了：%q", got)

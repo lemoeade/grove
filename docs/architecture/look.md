@@ -140,6 +140,26 @@ radius and a shadow. The kind only says how big it is:
   default `DefaultFrost` 80), `frostMaterial` blurs what was drawn underneath via `glass.Blur{Radius: frostBlur}` and lays
   `bg` at `frostAlpha()` on top; otherwise it falls back to opaque `bg`.
 
+### Dialogs
+
+`dialogFrame` (`ui/dialogframe.go`) draws every one, so they only differ in what they say:
+
+- **Two widths**: `dlgWidth` 420, and `dlgWide` 480 where Git's own words, a long path or an address has to fit.
+- **The title is the question**, with the repository in front when there are several. English titles are in sentence case
+  ("New branch"), like the sentences around them; buttons and menu items stay in title case.
+- **Red is for what can't be got back** (`dlgDanger`: lost data, a changed remote, rewritten history: exactly what goes
+  through `AskDanger`) and for something that failed (`dlgError`). Asking whether to save, or before closing a terminal
+  that is busy, is a gray question mark.
+- **The top edge stays where it opened.** Its height is measured once, on opening; an error under a field or a command
+  that takes a second line only makes the dialog grow downward.
+- **The command preview** (`dlgCommand`) is there from the start, with `…` for what isn't filled in or can't be used yet. It
+  takes up to two lines, then gives up its middle; the tooltip has all of it.
+- **Paths** are written with `~`, and a field too narrow for one (`pathField`) shows its end until you type in it.
+- **Keys**: `⏎` is drawn on the button it presses, `Esc` is in Cancel's tooltip.
+
+`TestDialogsFit` opens each of them in the smallest window, in both languages, with one repository and with several, and
+measures: nothing leaves the panel, no buttons overlap or wrap, the top edge holds while typing.
+
 ### One scale, one of each control
 
 Sizes and controls come from a short list; a number or a second copy in a view fails a test.

@@ -9,6 +9,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -283,7 +284,7 @@ func worktreeDialog(wsp *app.Workspace, actApp repoForActs, actWin app.WinMod, a
 	if closeWhen(func() bool { return r == nil || actApp.RepoFor(r.Root) != r || actWt.WtGone(d) }, cancel) { // 仓库关了、要锁 / 移除的工作树已经没了
 		return
 	}
-	o := dialogOpts{Width: 420}
+	o := dialogOpts{Width: dlgWide} // 都写着目录
 	switch d.Kind {
 	case app.WtNew:
 		o.Title = wsp.InRepo(r, i18n.T("新建工作树"))
@@ -315,11 +316,11 @@ func newWorktreeDlg(actWt app.WtMod, o dialogOpts, cancel func(), d *app.Worktre
 		segTabs(mode, seg{label: i18n.T("新分支")}, seg{label: i18n.T("已有分支")}).Label(i18n.T("分支从哪来")).
 			OnChange(act(func() { actWt.WtSetNewBranch(mode.Peek() == 0) }))
 		when(func() bool { return d.NewBranch }, func() { wtNewBranchFields(actWt, d, r, submit) }, func() { wtOldBranchField(actWt, in.Existing, r) })
-		dlgField(i18n.T("目录"), read(func() string { return wtDirErr(actWt, d.Dir) }), func() {
-			textField(bound(func() *string { return in.Dir }, actWt.WtDirEdited)).OnSubmit(submit).Label(i18n.T("目录"))
+		dlgField(i18n.T("目录"), read(func() string { return wtDirErr(actWt, d) }), func() {
+			pathField(bound(func() *string { return in.Dir }, actWt.WtDirEdited), i18n.T("目录"), submit)
 		})
 		wui.Checkbox(bound(func() *bool { return in.OpenAfter }, nil), i18n.T("建好后在工作区中打开")).Style(s.FontSize(noteFont))
-		when(actWt.WtCanCreate, func() { dlgCommand(read(func() string { return newWorktreeCmd(d) })) })
+		dlgCommand(read(func() string { return newWorktreeCmd(d) }))
 	}, func() {
 		dlgCancel(cancel)
 		dlgButton(i18n.T("新建"), btnPrimary, func() bool { return !actWt.WtCanCreate() }, false, actWt.CreateWorktree)
@@ -367,8 +368,8 @@ func wtOldBranchField(actWt app.WtMod, existing *string, r *app.Repo) {
 }
 
 // wtDirErr 是目录框下面的红字。
-func wtDirErr(actWt app.WtMod, dir string) string {
-	switch dir = strings.TrimSpace(dir); {
+func wtDirErr(actWt app.WtMod, d *app.WorktreeDialog) string {
+	switch dir := d.WtDir(); {
 	case dir == "":
 	case !filepath.IsAbs(dir):
 		return i18n.T("要写绝对路径")
@@ -380,11 +381,11 @@ func wtDirErr(actWt app.WtMod, dir string) string {
 
 // newWorktreeCmd 是对话框底下灰字写的、点"新建"会跑的命令。
 func newWorktreeCmd(d *app.WorktreeDialog) string {
-	dir := filepath.Clean(strings.TrimSpace(d.Dir))
+	dir := orBlank(files.Tilde(d.WtDir()), true)
 	if !d.NewBranch {
-		return "git worktree add " + dir + " " + d.Existing
+		return "git worktree add " + dir + " " + orBlank(d.Existing, true)
 	}
-	cmd := "git worktree add -b " + d.WtBranch() + " " + dir
+	cmd := "git worktree add -b " + orBlank(d.WtBranch(), d.WtNameErr() == "") + " " + dir
 	if d.Base != "" {
 		cmd += " " + d.Base
 	}

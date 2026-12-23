@@ -42,14 +42,15 @@ func refDialog(wsp *app.Workspace, actOps app.OpsMod, actWin app.WinMod, actApp 
 	}
 	dialogFrame(o, cancel, func() {
 		refFields(d, func() string { return plan().err }, submit)
-		when(func() bool { return plan().ok }, func() { dlgCommand(read(func() string { return plan().cmd })) })
+		dlgCommand(read(func() string { return plan().cmd }))
 	}, func() {
 		dlgCancel(cancel)
 		dlgButton(now.button, kind, func() bool { return !plan().ok }, del, submit)
 	})
 }
 
-// refPlan 是对话框按现在填的会做什么：err 是名字框下面的红字，ok 时按钮能点、底下写着 cmd，点了跑 run。
+// refPlan 是对话框按现在填的会做什么：err 是名字框下面的红字，ok 时按钮能点，点了跑 run；cmd 是底下写的命令，
+// 没填、用不了的那一段是 cmdBlank。
 type refPlan struct {
 	title, note, button, err, cmd string
 	ok                            bool
@@ -70,23 +71,23 @@ func refPlanOf(actOps app.OpsMod, r *app.Repo, d *app.RefDialog) refPlan {
 		p.note = i18n.Tf("从 %s 新建并切换过去", at)
 		p.err = app.BranchNameErr(r, name, "")
 		p.ok = name != "" && p.err == ""
-		cmd = []string{"git switch -c", name, from}
+		cmd = []string{"git switch -c", orBlank(name, p.ok), from}
 		p.run = func() { actOps.CreateBranch(r, name, from) }
 	case app.DlgRenameBranch:
 		p.title, p.button = i18n.Tf("重命名分支 %s", d.Old), i18n.T("改名")
 		p.note = i18n.T("只改本地分支名；有上游的话上游会取消，推送时在 origin 上新建。")
 		p.err = app.BranchNameErr(r, name, d.Old)
 		p.ok = name != "" && name != d.Old && p.err == ""
-		cmd = []string{"git branch -m", d.Old, name}
+		cmd = []string{"git branch -m", d.Old, orBlank(name, p.ok)}
 		p.run = func() { actOps.RenameBranch(r, d.Old, name) }
 	case app.DlgNewTag:
 		p.title, p.button = i18n.T("新建标签"), i18n.T("新建")
 		p.note = i18n.Tf("打在 %s 上；写了信息是附注标签，不写是轻量标签。", tagFrom(r, from))
 		p.err = app.RefNameErr(name, "", slices.ContainsFunc(r.Tags, func(x git.Tag) bool { return x.Name == name }))
 		p.ok = name != "" && p.err == ""
-		cmd = []string{"git tag", name, from}
+		cmd = []string{"git tag", orBlank(name, p.ok), from}
 		if text != "" {
-			cmd = []string{"git tag -a", name, "-m …", from}
+			cmd = []string{"git tag -a", orBlank(name, p.ok), "-m", cmdBlank, from}
 		}
 		p.run = func() { actOps.NewTag(r, name, d.Text, from) }
 	case app.DlgDeleteTag:
@@ -107,14 +108,14 @@ func refPlanOf(actOps app.OpsMod, r *app.Repo, d *app.RefDialog) refPlan {
 		p.note = i18n.Tf("远程分支的本地引用（%d 个）和用到它的上游设置 git 会一起改。", app.RemoteRefs(r, d.Old))
 		p.err = app.RefNameErr(name, d.Old, app.HasRemote(r, name))
 		p.ok = name != "" && name != d.Old && p.err == ""
-		cmd = []string{"git remote rename", d.Old, name}
+		cmd = []string{"git remote rename", d.Old, orBlank(name, p.ok)}
 		p.run = func() { actOps.RenameRemote(r, d.Old, name) }
 	case app.DlgAddRemote:
 		p.title, p.button = i18n.T("添加远程"), i18n.T("添加")
 		p.note = i18n.T("加好后接着抓取它。")
 		p.err = app.RefNameErr(name, "", app.HasRemote(r, name))
 		p.ok = name != "" && p.err == "" && text != ""
-		cmd = []string{"git remote add", name, app.RedactURL(text)}
+		cmd = []string{"git remote add", orBlank(name, p.err == ""), orBlank(app.RedactURL(text), true)}
 		p.run = func() { actOps.AddRemote(r, name, text) }
 	}
 	p.cmd = strings.TrimSuffix(strings.Join(cmd, " "), " ") // 没有 from 时末尾多一个空格

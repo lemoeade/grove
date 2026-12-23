@@ -351,7 +351,7 @@ func (om OpsMod) Optimize(r *Repo) {
 		return
 	}
 	label := i18n.T("优化仓库")
-	om.a.Ask(om.a.inRepo(r, label+i18n.Question()),
+	om.a.Ask(om.a.inRepo(r, i18n.T("优化仓库？")),
 		i18n.T("在 .git 里写两样 git 自己的缓存：提交图（翻历史、看一个文件的历史更快）和未跟踪文件的缓存（刷新更快）。不改文件、提交和 git 设置。有几万个文件或提交的仓库才明显，可能要几分钟，随时可以取消。"),
 		i18n.T("优化"), func() {
 			core.Go(repoScope(om.a, r), func(ctx context.Context) ([2][]string, error) {

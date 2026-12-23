@@ -5,14 +5,14 @@ import (
 	wui "github.com/egoist/mygo/ui"
 )
 
-// dlgKind 是对话框头上的图标块：问的、提示是强调色，警告、危险、出错是红色；dlgPlain 不画（表单）。
+// dlgKind 是对话框头上的图标块：提示和问的（要不要保存、关终端也是）是灰的；红的只给危险（丢东西、改远程、改写历史，
+// 就是 AskDanger 那些）和出错；dlgPlain 不画（表单）。
 type dlgKind int
 
 const (
 	dlgPlain dlgKind = iota
 	dlgInfo
 	dlgQuestion
-	dlgWarning
 	dlgDanger
 	dlgError
 )
@@ -32,10 +32,11 @@ type dialogOpts struct {
 
 // 对话框的尺寸（设计稿 C 居中精修）。
 const (
-	dlgWidth   = 400 // 表单
-	dlgConfirm = 380 // 确认、出错
+	dlgWidth   = 420 // 确认、表单
+	dlgWide    = 480 // 有 git 的原话、长路径、地址的
 	dlgPad     = 16
 	dlgIconBox = 28
+	dlgEdge    = 16 // 离窗口边至少这么远
 )
 
 // dialogFrame 是所有对话框的框（不用 mygo 的 AlertDialog / Modal）：淡遮罩上一张居中略偏上的卡片，
@@ -50,14 +51,17 @@ func dialogFrame(o dialogOpts, cancel func(), body, footer func()) {
 	size := wui.Current().Size()
 	open := dialogOpen(cancel)
 	wui.DialogBase(open, func(back, panel wui.Element) {
-		// 居中在去掉底下 20% 的那块里：矮的确认框顶边落在窗高三成左右，高的表单照样放得下
-		back.Style(style.Background(scrimColor(t)), style.Dynamic(func() style.Attr {
-			return style.Padding(16, 16, 16+size.Get().Height*0.2, 16)
+		// 居中在去掉底下 20% 的那块里：矮的确认框顶边落在窗高三成左右，高的表单照样放得下。按刚打开时的高定一次顶边：
+		// 打字冒出一行红字、命令折成两行时只往下长，标题和正在打字的框不跳
+		tall := wui.NewSignal(float32(0))
+		top := func() float32 { return max((size.Get().Height*0.8-tall.Get())/2, dlgEdge) }
+		back.Style(style.Background(scrimColor(t)), style.Justify(style.Start), style.Dynamic(func() style.Attr {
+			return style.Padding(top(), dlgEdge, dlgEdge, dlgEdge)
 		}))
-		panel.Style(style.Width(w), style.Padding(dlgPad), style.Gap(12),
+		panel.Style(style.Width(w), style.Padding(dlgPad), style.Gap(12), style.NoShrink(true),
 			style.Dynamic(func() style.Attr {
 				sz := size.Get()
-				return style.Of(style.MaxWidth(max(sz.Width-32, 200)), style.MaxHeight(max(sz.Height*0.8-32, 120)))
+				return style.Of(style.MaxWidth(max(sz.Width-2*dlgEdge, 200)), style.MaxHeight(max(sz.Height-top()-dlgEdge, 120)))
 			})).Label(o.Title)
 		observe(floatLook(panel, floatDialog)) // 磨砂的（frost.go）
 		if o.Enter != nil {
@@ -73,6 +77,8 @@ func dialogFrame(o dialogOpts, cancel func(), body, footer func()) {
 			wui.Column().Style(style.Gap(12), style.MinWidth(0)).Children(body)
 		}
 		wui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.End), style.Wrap(true), style.MinWidth(0)).Children(footer)
+		_, h := panel.MeasureWithin(min(w, max(size.Peek().Width-2*dlgEdge, 200)), 1e30)
+		tall.Set(h)
 	})
 }
 
@@ -106,10 +112,10 @@ func dlgHeader(o dialogOpts) {
 func dlgIcon(t *wui.Theme, k dlgKind) (*wui.SVG, style.Color) {
 	switch k {
 	case dlgInfo:
-		return iconInfo, accentInk(t)
+		return iconInfo, t.TextMuted
 	case dlgQuestion:
-		return iconQuestion, accentInk(t)
-	case dlgWarning, dlgDanger:
+		return iconQuestion, t.TextMuted
+	case dlgDanger:
 		return iconAlert, t.Danger
 	case dlgError:
 		return iconCircleX, t.Danger
@@ -123,9 +129,31 @@ func dlgField[V wui.StringValue](label string, errMsg V, fn func()) {
 	wui.Field(label, fn).Error(errMsg).Style(style.Gap(4), style.MinWidth(0), style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted))
 }
 
-// dlgCommand 是表单底下"会跑的命令"：等宽 11 次级色，浅底圆角，一行放不下截断。
+// dlgCommand 是表单底下"会跑的命令"：等宽 11 次级色，浅底圆角，最多两行，还放不下省略中间（末尾是名字和目录），全文在
+// 提示里。一打开就在那儿，还没填的写成 cmdBlank：等填好了才冒出来的话整个框会跳。
 func dlgCommand[V wui.StringValue](s V) {
-	wui.Text(s).Style(style.Font(mono()), style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), quoteLook(theme()), oneLine()).Tooltip(s)
+	wui.Text(s).Style(dlgMono(), quoteLook(theme()), style.MaxLines(2), style.BreakAll(true)).TruncateMiddle().Tooltip(s)
+}
+
+// cmdBlank 是命令预览里还没填（或填得不对）的那一段。
+const cmdBlank = "…"
+
+// orBlank 是命令预览里的一段：ok 不成立（没填、名字用不了）时是 cmdBlank。
+func orBlank(s string, ok bool) string {
+	if !ok || s == "" {
+		return cmdBlank
+	}
+	return s
+}
+
+// dlgOutput 是对话框里原样贴的字（git 的原话、主机指纹）：和命令预览一样的底和字，能选中拷走。
+func dlgOutput(text string) {
+	wui.Column().Style(quoteLook(theme()), style.MinWidth(0)).Selectable().Children(func() { wui.Text(text).Style(dlgMono()) })
+}
+
+// dlgMono 是对话框里命令、路径、原话的字。
+func dlgMono() style.Attr {
+	return style.Of(style.Font(mono()), style.FontSize(capFont), style.LineHeight(16.0/capFont), style.TextColor(style.Palette.TextMuted), style.MinWidth(0))
 }
 
 // dialogOpen 是一个开着的对话框的 open：它在应用的栈里（Dialogs）才建，所以一开始就是真；Esc、点遮罩把它置假时跑

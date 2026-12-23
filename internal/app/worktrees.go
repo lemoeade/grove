@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -313,7 +314,16 @@ func (wm WtMod) WtDirFollow() {
 	if d == nil || d.DirEdited || d.Repo == nil {
 		return
 	}
-	d.Dir = WtDefaultDir(d.Repo, d.WtBranch())
+	d.Dir = files.Tilde(WtDefaultDir(d.Repo, d.WtBranch()))
+}
+
+// WtDir 是目录框里填的目录：~ 换成家目录，多余的 / 去掉；没填是空的，写的不是绝对路径照样返回（WtCanCreate 不让建）。
+func (d *WorktreeDialog) WtDir() string {
+	dir := untilde(strings.TrimSpace(d.Dir))
+	if dir == "" {
+		return ""
+	}
+	return filepath.Clean(dir)
 }
 
 // WtDefaultDir 是新工作树的默认目录：主仓库旁边的 <主仓库名>-<分支最后一段>（照 atlas / atlas-fix-io 的习惯）。
@@ -336,7 +346,7 @@ func (wm WtMod) WtDirExists() bool {
 	if d == nil {
 		return false
 	}
-	dir := strings.TrimSpace(d.Dir)
+	dir := d.WtDir()
 	if dir != d.dirAsked {
 		d.dirAsked = dir
 		if dir != "" {
@@ -363,7 +373,7 @@ func (wm WtMod) WtCanCreate() bool {
 	if d == nil {
 		return false
 	}
-	dir := strings.TrimSpace(d.Dir)
+	dir := d.WtDir()
 	return d.WtBranch() != "" && d.WtNameErr() == "" && filepath.IsAbs(dir) && !wm.WtDirExists()
 }
 
@@ -375,7 +385,7 @@ func (wm WtMod) CreateWorktree() {
 	}
 	r := d.Repo
 	wm.a.Win().Dismiss(d)
-	dir := filepath.Clean(strings.TrimSpace(d.Dir))
+	dir := d.WtDir()
 	branch := d.WtBranch()
 	args := []string{"worktree", "add"}
 	if d.NewBranch {

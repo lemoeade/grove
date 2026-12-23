@@ -322,7 +322,7 @@ func (k keysPane) recorder() {
 		}
 		k.act.SetKeyRecording(true)
 		wui.OnCleanup(func() { k.act.SetKeyRecording(false) })
-		dialogFrame(dialogOpts{Title: i18n.T("按下新的快捷键"), Note: cmd.Label(), Width: dlgConfirm}, k.close, func() {
+		dialogFrame(dialogOpts{Title: i18n.T("按下新的快捷键"), Note: cmd.Label()}, k.close, func() {
 			wui.Box().Focusable().AutoFocus().Label(i18n.T("按下新的快捷键")).Style(s.Height(64), s.Radius(cardRadius), s.Background(gray(t, grayOn)), s.Align(s.Center), s.Justify(s.Center)).
 				OnKey(func(ev wui.KeyEvent) bool {
 					if !ev.Repeat { // 在行上按 ⏎ 开的卡片，手没松时连发的 ⏎ 会被录下、再存掉

@@ -11,6 +11,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/askpass"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -76,7 +77,7 @@ func TestCloneUI(t *testing.T) {
 	a.Exec("repo.clone")
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("克隆仓库") || !shows(tt, "git clone git@github.com:octo/hello.git hello") {
+	if !tt.HasText("克隆仓库") || !shows(tt, "git clone git@github.com:octo/hello.git "+files.Tilde(a.Ops().CloneDlg().Dest())) {
 		t.Fatalf("对话框：%v", tt.Texts())
 	}
 	uitest.SetCloneURL(a, "file://"+src.Root)

@@ -8,11 +8,8 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// cloneWidth 是克隆对话框的宽：比新建分支那种表单宽一档，地址和路径放得下。
-const cloneWidth = 460
-
 // cloneDialog 是"克隆仓库"（a.CloneDlg，app/clone.go）：地址、放到（+ 选择…）、目录名（跟着地址推，改过就不跟）、
-// 含子模块；说明行是会克隆到哪，下面是会跑的命令。⏎ = 克隆。
+// 含子模块；下面是会跑的命令，写着克隆到的整个目录。⏎ = 克隆。
 func cloneDialog(actOps app.OpsMod, actWin app.WinMod, d *app.CloneDialog) {
 	d.Sync()
 	cancel := func() { actWin.Dismiss(d) }
@@ -22,24 +19,20 @@ func cloneDialog(actOps app.OpsMod, actWin app.WinMod, d *app.CloneDialog) {
 		}
 	}
 	in := d.Inputs()
-	input := func(label string, p *string) *wui.TextInputElement { // 改了哪一栏，目录名都可能要跟着地址推
-		el := textField(bound(func() *string { return p }, d.Sync)).OnSubmit(submit)
+	part := func(p *string) *wui.Signal[string] { return bound(func() *string { return p }, d.Sync) } // 改了哪一栏，目录名都可能要跟着地址推
+	input := func(label string, p *string) *wui.TextInputElement {
+		el := textField(part(p)).OnSubmit(submit)
 		el.Label(label)
 		return el
 	}
-	o := dialogOpts{Title: i18n.T("克隆仓库"), Width: cloneWidth, LiveNote: func() string {
-		if dest := d.DestLabel(); dest != "" {
-			return i18n.Tf("克隆到 %s", dest)
-		}
-		return i18n.T("克隆下来加进仓库列表；私有仓库会弹登录框。")
-	}}
+	o := dialogOpts{Title: i18n.T("克隆仓库"), Note: i18n.T("克隆下来加进仓库列表；私有仓库会弹登录框。"), Width: dlgWide}
 	dialogFrame(o, cancel, func() {
 		dlgField(i18n.T("地址"), "", func() {
 			input(i18n.T("仓库地址"), in.URL).Keyboard(wui.KeyboardURL).Placeholder("https://github.com/owner/repo.git").AutoFocus()
 		})
 		dlgField(i18n.T("放到"), read(func() string { err, _ := actOps.CloneErrs(); return err }), func() {
 			wui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-				input(i18n.T("放到哪个目录"), in.Parent).Style(s.Grow(1), s.MinWidth(0))
+				pathField(part(in.Parent), i18n.T("放到哪个目录"), submit).Style(s.Grow(1), s.MinWidth(0))
 				dlgButton(i18n.T("选择…"), btnPlain, nil, false, actOps.ChooseCloneParent)
 			})
 		})
@@ -47,7 +40,7 @@ func cloneDialog(actOps app.OpsMod, actWin app.WinMod, d *app.CloneDialog) {
 			input(i18n.T("目录名"), in.Name).Placeholder(i18n.T("从地址推"))
 		})
 		wui.Checkbox(bound(func() *bool { return in.Sub }, nil), i18n.T("含子模块")).Style(s.FontSize(noteFont)).Tooltip("--recurse-submodules")
-		when(actOps.CloneReady, func() { dlgCommand(read(d.Command)) })
+		dlgCommand(read(d.Command))
 	}, func() {
 		dlgCancel(cancel)
 		dlgButton(i18n.T("克隆"), btnPrimary, func() bool { return !actOps.CloneReady() }, false, submit)

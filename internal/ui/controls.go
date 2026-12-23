@@ -225,6 +225,21 @@ func textField(text *wui.Signal[string]) *wui.TextInputElement {
 	return skipHeldReturn(in)
 }
 
+// pathField 是填路径的 textField：放不下时，没在里面打字就省略开头、露出末尾（名字在那儿）。mygo 的单行框没有焦点时
+// 总从头画起，所以末尾是盖在上面的一行字，点它点的是底下的框。⏎ 是 submit。
+func pathField(path *wui.Signal[string], label string, submit func()) wui.Element {
+	return wui.Column().Style(style.MinWidth(0)).Children(func() {
+		in := textField(path).OnSubmit(submit)
+		in.Label(label)
+		when(func() bool { return path.Get() != "" && !in.Focused() }, func() {
+			wui.Row().Style(style.Position(style.Absolute), style.Insets(1), style.PaddingX(fieldPadX-1), style.Radius(ctlRadius-1),
+				style.Background(style.Palette.Surface), style.Align(style.Center)).PassThrough(true).AccessHidden(true).Children(func() {
+				wui.Text(path).Style(style.FontSize(bodyFont), style.MinWidth(0), oneLine()).TruncateStart()
+			})
+		})
+	})
+}
+
 // textArea 是多行的输入框，和 textField 一样的底、边和字；高由调的人定（Lines 或 Height）。
 func textArea(text *wui.Signal[string]) *wui.TextAreaElement {
 	in := wui.TextArea(text)

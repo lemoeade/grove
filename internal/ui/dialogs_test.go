@@ -28,7 +28,7 @@ func TestDialogFrame(t *testing.T) {
 			th = theme()
 			wui.Column().Style(style.Grow(1)).Children(func() { wui.Text("底下的界面") })
 			when(func() bool { return open }, func() {
-				o := dialogOpts{Kind: dlgDanger, Title: "删除 x？", Note: "删了找不回来。", Width: dlgConfirm, Enter: func() { enter++ }}
+				o := dialogOpts{Kind: dlgDanger, Title: "删除 x？", Note: "删了找不回来。", Enter: func() { enter++ }}
 				dialogFrame(o, func() { open = false }, nil, func() {
 					dlgCancel(func() { cancel++; open = false })
 					dlgButton("删除", btnDanger, nil, true, func() { clicked++ })
@@ -52,8 +52,8 @@ func TestDialogFrame(t *testing.T) {
 		t.Fatalf("没有对话框：%+v", tt.AccessAll())
 	}
 	b := panel.Bounds
-	if b.W != dlgConfirm || b.X+b.W/2 < 499 || b.X+b.W/2 > 501 {
-		t.Errorf("宽 %v、中线 %v，要 %v 宽居中", b.W, b.X+b.W/2, dlgConfirm)
+	if b.W != dlgWidth || b.X+b.W/2 < 499 || b.X+b.W/2 > 501 {
+		t.Errorf("宽 %v、中线 %v，要 %v 宽居中", b.W, b.X+b.W/2, dlgWidth)
 	}
 	if b.Y < 700*0.15 || b.Y > 700*0.4 {
 		t.Errorf("顶边在 %v，要在窗高的三成上下", b.Y)
@@ -104,8 +104,8 @@ func TestDialogFrame(t *testing.T) {
 		t.Errorf("点取消：open=%v cancel=%d", open, cancel)
 	}
 
-	// 图标块的颜色：问的、提示是强调色，警告、危险、出错是红的，表单没有
-	for k, want := range map[dlgKind]style.Color{dlgInfo: th.Accent, dlgQuestion: th.Accent, dlgWarning: th.Danger, dlgDanger: th.Danger, dlgError: th.Danger} {
+	// 图标块的颜色：问的、提示是灰的，危险、出错是红的，表单没有
+	for k, want := range map[dlgKind]style.Color{dlgInfo: th.TextMuted, dlgQuestion: th.TextMuted, dlgDanger: th.Danger, dlgError: th.Danger} {
 		if ic, fg := dlgIcon(th, k); ic == nil || fg != want {
 			t.Errorf("Kind %d：图标 %v 颜色 %v，要 %v", k, ic != nil, fg, want)
 		}
