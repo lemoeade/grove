@@ -520,3 +520,10 @@ func Pulling(r *Repo) bool { return r.Queued(i18n.T("拉取")) }
 func Pushing(r *Repo) bool {
 	return r.Queued(i18n.T("推送")) || r.Queued(i18n.T("推送（设置上游 origin）"))
 }
+
+// PullWaits / PushWaits 是仓库里的拉取 / 推送还在排队，没轮到。
+func PullWaits(r *Repo) bool { return Pulling(r) && r.Ops.Busy != i18n.T("拉取") }
+
+func PushWaits(r *Repo) bool {
+	return Pushing(r) && r.Ops.Busy != i18n.T("推送") && r.Ops.Busy != i18n.T("推送（设置上游 origin）")
+}

@@ -147,6 +147,9 @@ What changed in each version, newest first.
     you can't click doesn't react. Click the caret position to go to a line.
   - "Unsaved", conflicts and other things that come and go are left of the caret position, so the position, language and
     encoding no longer jump when you start typing.
+  - A Git command that is running is written in the status bar only, also when it runs in another repository ("infra: Push… ·
+    2 more"): click it for the queue, × cancels it. The title bar has no queue button anymore, and Pull and Push there spin
+    while they run and are gray while they wait. The progress of Fetch All comes after the summary instead of pushing it away.
   - Errors and warnings are counted separately in the status bar, with the icons of the Problems panel. With one repository
     the count is called "Changes", as in the Git panel, and a merge under way is only written next to the branch.
 - Search in the sidebar:

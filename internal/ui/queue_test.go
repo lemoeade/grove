@@ -29,7 +29,7 @@ func choose(t *testing.T, tt *uitest.Tester, item ...string) {
 	tt.Frame()
 }
 
-// git 写命令的队列：标题栏和 Git 栏段头的队列按钮、队列菜单里移出队列和取消；
+// git 写命令的队列：状态栏上写着在跑什么、还有几条，Git 栏段头有队列按钮（标题栏上没有），队列菜单里移出队列和取消；
 // 全部抓取排在别的命令后面时状态栏有进度、点 × 停止；全部拉取跳过没有上游的；退出前问在跑的命令。
 func TestQueueUI(t *testing.T) {
 	root, _ := testutil.TempRepo(t)
@@ -52,9 +52,10 @@ func TestQueueUI(t *testing.T) {
 	slowOp(a, r)
 	a.Ops().StageAll(r)
 	tt.Frame()
-	if n := countText(tt, "排队 1"); n != 2 {
-		t.Errorf("标题栏和 Git 栏段头应各有一个\"排队 1\"：%d", n)
+	if n := countText(tt, "排队 1"); n != 1 {
+		t.Errorf("只有 Git 栏段头写\"排队 1\"：%d", n)
 	}
+	mustText(t, tt, "demo 正在慢命令… · 还有 1 条")
 	mustClick(t, tt, "demo 的 git 队列")
 	menu := shownMenu(t, tt)
 	for _, want := range []string{"正在跑：$ git -c alias.slow=!sleep 30 slow", "取消慢命令", "排队 1 条", "1. 移出队列：暂存全部"} {
@@ -69,6 +70,7 @@ func TestQueueUI(t *testing.T) {
 	if countText(tt, "排队 1") != 0 {
 		t.Error("移出之后还写着排队")
 	}
+	mustText(t, tt, "demo 正在慢命令…")
 	mustClick(t, tt, "demo 的 git 队列")
 	choose(t, tt, "取消慢命令")
 	wait("取消后重读状态", uitest.Idle(r))
@@ -141,7 +143,7 @@ func TestQueueMenuMovedOn(t *testing.T) {
 	}
 
 	tt.Frame()
-	mustClick(t, tt, "demo 的 git 队列")
+	mustClick(t, tt, "正在甲… · 还有 3 条")
 	shownMenu(t, tt)
 	next("乙")
 	choose(t, tt, "2. 移出队列：丙")
@@ -150,13 +152,106 @@ func TestQueueMenuMovedOn(t *testing.T) {
 	}
 
 	tt.Frame()
-	mustClick(t, tt, "demo 的 git 队列")
+	mustClick(t, tt, "正在乙… · 还有 1 条")
 	shownMenu(t, tt)
 	next("丁")
 	choose(t, tt, "取消乙")
 	tt.Frame()
 	wait("丁停了", uitest.Idle(r))
 	mustText(t, tt, "丁完成") // 没被"取消乙"取消
+}
+
+// 状态栏上正在跑的：哪个仓库的都写（GitRepo 的在前），× 取消的是那个仓库的；摆不下两项以上，多出来的合成一句。
+// 标题栏上推送在排队时按钮灰着不转，轮到了才转。
+func TestStatusBarRunning(t *testing.T) {
+	_, _, _, ws := testutil.ThreeRepos(t)
+	a, tt, wait := newUI(t, ws, "")
+	rs := uitest.Repos(a)
+	for _, r := range rs {
+		a.Repos().RefreshRepo(r, app.WhyManual)
+	}
+	wait("三个仓库的状态", uitest.AllLoaded(a))
+	settle := func() { tt.Frame(); tt.Frame() }
+	settle()
+	run := func(r *app.Repo) string { return uitest.RepoName(r) + " 正在慢命令…" }
+
+	slowOp(a, rs[2])
+	settle()
+	mustText(t, tt, run(rs[2])) // 不是当前仓库也写
+	sum, _ := tt.Find("所有仓库：" + reposSummary(rs).line())
+	if it, ok := tt.Find(run(rs[2])); !ok || it.X < sum.X+sum.W || it.H != statusHeight {
+		t.Errorf("正在跑的 %+v 应在总况 %+v 后面、整条高", it, sum)
+	}
+	slowOp(a, rs[1])
+	slowOp(a, rs[0])
+	settle()
+	if r := a.Ws.GitRepo(); r != rs[0] || !tt.HasText(run(rs[0])) || !tt.HasText(run(rs[1])) || tt.HasText(run(rs[2])) {
+		t.Errorf("GitRepo（%s）的在最前，一共写两个：%q", uitest.RepoName(r), tt.Texts())
+	}
+	left, _ := tt.Find(run(rs[0]))
+	if right, _ := tt.Find(run(rs[1])); left.X > right.X {
+		t.Errorf("GitRepo 的在后面：%.1f > %.1f", left.X, right.X)
+	}
+	mustText(t, tt, "另有 1 个仓库在跑")
+
+	mustClick(t, tt, "取消慢命令") // 第一个 ×
+	wait("只停了 GitRepo 的", uitest.Idle(rs[0]))
+	settle()
+	if rs[1].Running() == nil || rs[2].Running() == nil || tt.HasText("另有 1 个仓库在跑") {
+		t.Errorf("别的仓库的也停了，或者还说另有：%q", tt.Texts())
+	}
+	a.Ops().CancelOp(rs[1])
+	a.Ops().CancelOp(rs[2])
+	wait("都停了", func() bool { return uitest.Idle(rs[1])() && uitest.Idle(rs[2])() })
+	settle()
+	if tt.HasText(run(rs[1])) || tt.HasText(run(rs[2])) {
+		t.Errorf("停了还写着：%q", tt.Texts())
+	}
+
+	r := rs[0]
+	slowOp(a, r)
+	a.Ops().RunOp(r, "推送", "-c", "alias.slow=!sleep 30", "slow")
+	if st := syncOf(a.W.Settings(), r); !st.canPush() || !st.pushOff || st.pushRun || st.pushTip != "推送在排队" {
+		t.Errorf("推送在排队：%+v", st)
+	}
+	a.Ops().CancelOp(r)
+	wait("轮到推送", func() bool { return uitest.Busy(r) == "推送" })
+	if st := syncOf(a.W.Settings(), r); !st.pushOff || !st.pushRun || st.pushTip != "正在推送…" {
+		t.Errorf("正在推送：%+v", st)
+	}
+	a.Ops().CancelOp(r)
+	wait("停了", uitest.Idle(r))
+
+	// 窄窗口、放大了、命令名又长：那句话和总况缩短，× 还在，不压到右边的行列上
+	d := a.Ed().OpenFile(r, "alpha.txt", true)
+	wait("alpha.txt 读好", func() bool { return uitest.Ready(d) })
+	long := strings.Repeat("长", 60)
+	a.Ops().RunOp(r, long, "-c", "alias.slow=!sleep 30", "slow")
+	slowOp(a, rs[1])
+	for _, z := range []int{100, 125, 150, 175, 200} {
+		tt.SetSize(960, 700)
+		a.Prefs().SetZoom(z)
+		settle()
+		it, ok := tt.Find("alpha 正在" + long + "…")
+		stop, ok1 := tt.Find("取消" + long)
+		pos, ok2 := tt.Find("行 1，列 1")
+		if !ok || !ok1 || !ok2 {
+			t.Fatalf("%d%%：少了哪一项：%q", z, tt.Texts())
+		}
+		end := stop.X + stop.W
+		if more, ok := tt.Find("另有 1 个仓库在跑"); ok {
+			end = max(end, more.X+more.W)
+		}
+		if other, ok := tt.Find("取消慢命令"); ok {
+			end = max(end, other.X+other.W)
+		}
+		if stop.X+0.5 < it.X+it.W || stop.W < 1 || end > pos.X+0.5 {
+			t.Errorf("%d%%：话 %+v，× %+v，左边一共到 %.1f，行列从 %.1f 起", z, it, stop, end, pos.X)
+		}
+	}
+	a.Ops().CancelOp(r)
+	a.Ops().CancelOp(rs[1])
+	wait("都停了", func() bool { return uitest.Idle(r)() && uitest.Idle(rs[1])() })
 }
 
 // 工作区菜单里的最近工作区：列出别的（不列现在这个），点了换过去；终端里有程序在跑时先问；

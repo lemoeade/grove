@@ -19,7 +19,8 @@ import (
 type syncState struct {
 	pullTip, pushTip string
 	pullOff, pushOff bool // 灰着、点了没反应
-	pulling, pushing bool // 这个仓库的拉取 / 推送在跑或在排队
+	pulling, pushing bool // 这个仓库的拉取 / 推送在跑或在排队：按钮在，灰着
+	pullRun, pushRun bool // 在跑：图标换成转圈
 	noUpstream       bool
 	publish          bool // 远端还没有这个分支，但推得出去；没有上游的，推送会顺便设上游
 	ahead, behind    int
@@ -34,6 +35,8 @@ func syncOf(set *workspace.Settings, r *app.Repo) syncState {
 		behind:     r.Status.Behind,
 		pulling:    app.Pulling(r),
 		pushing:    app.Pushing(r),
+		pullRun:    app.Pulling(r) && !app.PullWaits(r),
+		pushRun:    app.Pushing(r) && !app.PushWaits(r),
 	}
 	_, branch := app.CurrentBranch(r)
 	switch committed := branch && r.Extra.Head != ""; {
@@ -57,11 +60,17 @@ func syncOf(set *workspace.Settings, r *app.Repo) syncState {
 	if why := app.PushWhy(r); why != "" {
 		s.pushTip, s.pushOff = withWhy(i18n.T("推送"), why), true
 	}
-	if s.pulling {
+	switch {
+	case s.pullRun:
 		s.pullTip = i18n.Tf("正在%s…", i18n.T("拉取"))
+	case s.pulling:
+		s.pullTip = i18n.Tf("%s在排队", i18n.T("拉取"))
 	}
-	if s.pushing {
+	switch {
+	case s.pushRun:
 		s.pushTip = i18n.Tf("正在%s…", i18n.T("推送"))
+	case s.pushing:
+		s.pushTip = i18n.Tf("%s在排队", i18n.T("推送"))
 	}
 	return s
 }
@@ -91,12 +100,12 @@ func syncPair(set *workspace.Settings, ops app.OpsMod, r *app.Repo, h float32, n
 	wui.Show(func() bool { return sync.Get().canPull() }, func() {
 		tip := func() string { return sync.Get().pullTip }
 		syncButton(iconPull, h, label(i18n.Tf("拉取 %s", r.Name), tip), tip, func() int { return sync.Get().behind },
-			func() bool { return sync.Get().pullOff }, func() bool { return sync.Get().pulling }, run(ops.Pull))
+			func() bool { return sync.Get().pullOff }, func() bool { return sync.Get().pullRun }, run(ops.Pull))
 	})
 	wui.Show(func() bool { return sync.Get().canPush() }, func() {
 		tip := func() string { return sync.Get().pushTip }
 		push := syncButton(iconPush, h, label(i18n.Tf("推送 %s", r.Name), tip), tip, func() int { return sync.Get().ahead },
-			func() bool { return sync.Get().pushOff }, func() bool { return sync.Get().pushing }, run(ops.Push))
+			func() bool { return sync.Get().pushOff }, func() bool { return sync.Get().pushRun }, run(ops.Push))
 		ctxMenu(push, func(m menu) { pushMenu(ops, m, r) })
 	})
 }
@@ -104,7 +113,7 @@ func syncPair(set *workspace.Settings, ops app.OpsMod, r *app.Repo, h float32, n
 // syncPad 是拉取 / 推送按钮左右的留白。
 const syncPad = 4
 
-// syncButton 是一个拉取 / 推送按钮：图标后面跟着几个提交（0 不写），busy（这一条在跑或在排队）时图标换成转圈。
+// syncButton 是一个拉取 / 推送按钮：图标后面跟着几个提交（0 不写），busy（这一条在跑）时图标换成转圈，在排队的只是灰着。
 // 图标和数字跟着 h：标题栏上（toolSize）和旁边的图标、分支名一样大，段头里小一号。
 // off 时画灰、点了没反应，但照样接住这一下：不然落到段头上，把这一段收起来了。
 func syncButton(ic *wui.SVG, h float32, label, tip func() string, n func() int, off, busy func() bool, fn func()) wui.Element {

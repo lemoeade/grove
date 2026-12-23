@@ -371,12 +371,16 @@ environment together): `pathOp` then feeds them to `add`, `restore`, `reset` and
 (`--pathspec-from-file`), and commands that can't read them from there (`clean`, `ls-files`) run in batches
 (`git.ArgBatches`).
 
-- The queue button (`ui/queue.go`) sits in the Git panel's section header and in the title bar, spinning while something
-  runs; in its menu, `CancelOp` cancels the running command and `Dequeue` removes one that hasn't started.
+- What is running is on the left of the status bar, after the summary and the problems (`runStatus` in `ui/queue.go`): the
+  progress of Fetch All / Pull All, then one item per repository with a command running, `GitRepo()` first, named unless it's
+  the only repository, with how many wait behind it. At most two things are written out (one below `statusFull`); the rest
+  are one item that opens the Git panel. The Git panel's section headers have a spinning queue button. A click on either
+  opens the queue menu: `CancelOp` (also the item's ×) cancels the running command and `Dequeue` removes one that hasn't
+  started. The title bar has none: Pull and Push spin there while they run and are gray while they wait (`PullWaits`).
 - After a cancel, Grove checks for leftover lock files such as `index.lock` (`git.StaleLocks`) and only warns about them,
   never deletes them, since another git process may be running.
 - "Fetch All / Pull All" is a `Batch`: repositories are processed one after another in Git panel order, a failure in one
-  doesn't affect the rest, the status bar shows progress, and `StopBatch` cancels the running one and skips the rest.
+  doesn't affect the rest, the status bar shows progress (`batchLine`), and `StopBatch` cancels the running one and skips the rest.
 - Pull defaults to `--ff-only`; Settings can switch it to rebase or merge (`PullArgs`). Rebase runs as
   `pull --rebase --autostash`, because without it git refuses whenever anything is uncommitted, even unrelated files.
 - A pull is one `Op` that runs two commands (`pullOp`): `git fetch`, then `Op.Rest` (`git.AfterFetch`) looks at what came in and

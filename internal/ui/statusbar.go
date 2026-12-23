@@ -70,8 +70,8 @@ func statusFitFor(w float32) statusFit {
 	return statusTight
 }
 
-// statusBar 是窗口最底下一行。左：所有仓库的总况（reposSummary，点了打开 Git 栏）、检查的问题、正在跑的 git 操作；
-// 右：光标所在行的 blame、当前标签忽有忽无的几项（没保存、几处冲突……，docNotes）、语言服务器、行列、语言、换行、编码
+// statusBar 是窗口最底下一行。左：所有仓库的总况（reposSummary，点了打开 Git 栏）、检查的问题、正在跑的 git 操作（runStatus，标题栏上不写）；
+// 右：光标所在行的 blame、当前标签忽有忽无的几项（没保存、几处冲突……，docBar.notes）、语言服务器、行列、语言、换行、编码
 // （diff 是第几处改动、统计、比的是哪两边）、缩放。会变的在左，常在的在右：打字时右边那几项不动。
 // 高 statusHeight，顶上一道线。
 func statusBar(a *app.App) {
@@ -80,18 +80,14 @@ func statusBar(a *app.App) {
 	fit := wui.NewMemo(func() statusFit { return statusFitFor(width.Get().Width) })
 	bar.Children(func() {
 		wui.Row().Style(style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
-			batch := func() *app.Batch { return a.Ws.Net.Batch }
-			when(func() bool { return batch() != nil }, func() { batchStatus(a.Ops().StopBatch, batch) })
 			when(func() bool { return a.Ws.Current() == nil }, func() {
 				statusItem(false).Children(func() { statusText(i18n.T("没有仓库")) })
 			}, func() {
 				// 所有仓库的总况（当前仓库和分支在标题栏、右栏头上已经有了）
-				reposStatus(func() reposSum { return reposSummary(a.Ws.Repos) }, func() { a.Ed().ShowSidebar(workspace.ModeGit) })
+				openGit := func() { a.Ed().ShowSidebar(workspace.ModeGit) }
+				reposStatus(func() reposSum { return reposSummary(a.Ws.Repos) }, openGit)
 				problemStatus(a.Exec, a.Probs().ProblemList) // 检查报的问题（所有仓库一起）
-				state := read(func() string { return repoState(a.Ws.Current()) })
-				wui.Show(func() bool { return state.Get() != "" }, func() {
-					statusItem(false).Children(func() { statusText(state) })
-				})
+				runStatus(a.Ops(), func() *app.Workspace { return a.Ws }, openGit, fit)
 			})
 		})
 		doc := docBar{cur: a.Ed().CurrentDoc}
@@ -245,7 +241,7 @@ func changeSummary(st git.Status) string {
 func reposStatus(sum func() reposSum, open func()) {
 	v := read(sum)
 	wui.Show(func() bool { return v.Get().text != "" || v.Get().bad != "" }, func() {
-		statusItem(true).Style(style.MinWidth(0), style.Shrink(1)).
+		statusItem(true).Style(style.NoShrink(false), style.MinWidth(0), style.Shrink(1)).
 			Label(func() string { return i18n.Tf("所有仓库：%s", v.Get().line()) }).
 			Tooltip(func() string { return v.Get().tip }).OnClick(open).Children(func() {
 			wui.Show(func() bool { return v.Get().text != "" }, func() {
@@ -256,12 +252,4 @@ func reposStatus(sum func() reposSum, open func()) {
 			})
 		})
 	})
-}
-
-// repoState 是当前仓库正在跑的 git 操作，没有时是 ""。读状态不在这说：在读时列表头上转圈，读失败时左边是红字。在 read 的函数里调。
-func repoState(r *app.Repo) string {
-	if r == nil || r.Ops.Busy == "" {
-		return ""
-	}
-	return i18n.Tf("正在%s…", r.Ops.Busy)
 }

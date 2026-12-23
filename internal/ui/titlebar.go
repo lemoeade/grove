@@ -478,7 +478,6 @@ func (tb *titleItems) repoControls(r *app.Repo) {
 			spinner(iconRow)
 			return
 		default:
-			when(func() bool { return repoBusy(r) }, func() { queueButton(tb.wsp.NetView(), tb.ops, r) })
 			if s.flat { // 普通文件夹：别的 git 按钮一个都用不上
 				tb.headButton(r, headNone)
 				return

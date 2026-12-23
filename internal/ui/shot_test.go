@@ -526,7 +526,7 @@ func TestScreenshotTerminals(t *testing.T) {
 //
 //	titlebar.png  紧凑的 38 pt 标题栏（只截这一条）：左边空着的是红绿灯的位置，‹ › 挨在一起，
 //	              面包屑里类型图标挨着文件名，图标、字和红绿灯一条中线
-//	queue.png     全部抓取排在 api-server 的一条慢命令后面：标题栏和 Git 栏段头的队列按钮（转圈、排队 1），
+//	queue.png     全部抓取排在 api-server 的一条慢命令后面：Git 栏段头的队列按钮（转圈、排队 1），
 //	              状态栏左边的进度"抓取 1/3：api-server…"和停止的 ×
 //
 // 工作区菜单（最近的工作区）是系统菜单，Tester 和窗口截图都不画，没有截图，见 TestRecentWorkspacesUI。

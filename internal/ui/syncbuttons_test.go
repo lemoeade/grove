@@ -108,16 +108,16 @@ func TestGitBarSyncButtons(t *testing.T) {
 		t.Fatalf("beta 推送后远端 %s，本地 %s", got, head)
 	}
 
-	// 正在推送（排着一条）：按钮在、转圈、点不了，不会多排一条，也不收起这一段
+	// 推送在排队：按钮在、灰着、点不了，不会多排一条，也不收起这一段
 	uitest.FakeQueued(gamma, "推送")
 	tt.Frame()
 	open = a.Git().GitOpen(gamma)
-	if s := syncOf(uitest.Settings(a), gamma); !s.pushing || !s.pushOff || s.pushTip != "正在推送…" {
+	if s := syncOf(uitest.Settings(a), gamma); !s.pushing || !s.pushOff || s.pushRun || s.pushTip != "推送在排队" {
 		t.Errorf("排着推送时: %+v", s)
 	}
 	mustClick(t, tt, "推送 gamma")
 	if len(uitest.Queued(gamma)) != 1 {
-		t.Errorf("正在推送时又排了一条: %d", len(uitest.Queued(gamma)))
+		t.Errorf("推送在排队时又排了一条: %d", len(uitest.Queued(gamma)))
 	}
 	if a.Git().GitOpen(gamma) != open {
 		t.Error("点灰着的推送把 gamma 这一段收起 / 展开了")

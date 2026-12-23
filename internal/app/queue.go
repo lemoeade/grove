@@ -218,6 +218,9 @@ type Batch struct {
 	ws    core.Scope
 }
 
+// Runs 是 o 就是这次全部抓取 / 拉取排进去的那条；b 可以是 nil。
+func (b *Batch) Runs(o *Op) bool { return b != nil && b.op != nil && b.op == o }
+
 // batchRunning 是有正在跑的全部抓取 / 全部拉取。
 func (om OpsMod) batchRunning() bool { return om.a.Ws.Net.Batch != nil }
 
