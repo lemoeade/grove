@@ -180,7 +180,7 @@ func (om OpsMod) StageAll(r *Repo) {
 	check := noNewConflicts(r) // 问之前记：问着的时候又多出来的冲突没说过
 	do := func() { om.stageAll(r, check, nil) }
 	if n := r.Status.Conflicts; n > 0 {
-		om.a.Ask(i18n.Tn("暂存全部，包括 %d 个有冲突的文件？", n), i18n.T("有冲突的文件暂存后就算已解决；里面的冲突标记（<<<<<<< 等）还在的话会原样进提交。"), i18n.T("全部暂存"), do)
+		om.a.Ask(om.a.inRepo(r, i18n.Tn("暂存全部，包括 %d 个有冲突的文件？", n)), i18n.T("有冲突的文件暂存后就算已解决；里面的冲突标记（<<<<<<< 等）还在的话会原样进提交。"), i18n.T("全部暂存"), do)
 		return
 	}
 	do()
@@ -420,7 +420,7 @@ func (om OpsMod) SwitchBranch(r *Repo, b git.Branch) {
 	label := i18n.Tf("切换到 %s", target)
 	do := func() { om.RunOp(r, label, args...) }
 	if n := r.Status.Conflicts + r.Status.Staged + r.Status.Unstaged; n > 0 {
-		om.a.Ask(label+i18n.Question(), i18n.Tn("有 %d 项未提交的改动。git switch 会试着把它们带到那个分支，带不过去时会失败并保持原样。", n), i18n.T("切换"), do)
+		om.a.Ask(om.a.inRepo(r, label+i18n.Question()), i18n.Tn("有 %d 项未提交的改动。git switch 会试着把它们带到那个分支，带不过去时会失败并保持原样。", n), i18n.T("切换"), do)
 		return
 	}
 	do()
@@ -441,7 +441,7 @@ func (om OpsMod) CreateBranch(r *Repo, name, from string) {
 
 // Checkout 检出一个提交（分离 HEAD）；先问。
 func (om OpsMod) Checkout(r *Repo, c git.Commit) {
-	om.a.Ask(i18n.Tf("检出 %s？", c.Short), i18n.T("HEAD 会离开分支（detached）。之后要回来就在分支菜单里切回去。"), i18n.T("检出"), func() {
+	om.a.Ask(om.a.inRepo(r, i18n.Tf("检出 %s？", c.Short)), i18n.T("HEAD 会离开分支（detached）。之后要回来就在分支菜单里切回去。"), i18n.T("检出"), func() {
 		om.RunOp(r, i18n.Tf("检出 %s", c.Short), switchArgs("--detach", "--end-of-options", c.Hash)...)
 	})
 }

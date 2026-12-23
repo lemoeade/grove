@@ -44,8 +44,8 @@ func confirmDialog(answerConfirm func(q *app.ConfirmReq, yes bool), q *app.Confi
 		kind, btn = dlgDanger, btnDanger
 	}
 	no, yes := func() { answerConfirm(q, false) }, func() { answerConfirm(q, true) } // 应用先关掉再跑 Fn：Fn 可能接着问下一个
-	dialogFrame(dialogOpts{Kind: kind, Title: q.Title, Note: q.Message, Width: dlgConfirm, Hint: q.Button, Enter: yes}, no, nil, func() {
-		dlgButton(i18n.T("取消"), btnPlain, nil, false, no)
+	dialogFrame(dialogOpts{Kind: kind, Title: q.Title, Note: q.Message, Width: dlgConfirm, Enter: yes}, no, nil, func() {
+		dlgCancel(no)
 		dlgButton(q.Button, btn, nil, true, yes)
 	})
 }
@@ -67,7 +67,7 @@ func alertDialog(dismiss func(d app.Dialog), al *app.Alert) {
 		}
 	}
 	ok := func() { dismiss(al) }
-	dialogFrame(dialogOpts{Kind: kind, Title: al.Title, Note: al.Msg, Width: width, Hint: i18n.T("好"), Single: true, Enter: ok}, ok, body, func() {
+	dialogFrame(dialogOpts{Kind: kind, Title: al.Title, Note: al.Msg, Width: width, Enter: ok}, ok, body, func() {
 		if al.ShowOutput != nil {
 			dlgButton(i18n.T("显示输出"), btnPlain, nil, false, func() { ok(); al.ShowOutput() })
 		}
@@ -79,9 +79,9 @@ func alertDialog(dismiss func(d app.Dialog), al *app.Alert) {
 func closeDialog(answerClose func(q *app.CloseAsk, choice int), q *app.CloseAsk) {
 	answer := func(i int) func() { return func() { answerClose(q, i) } }
 	o := dialogOpts{Kind: dlgWarning, Title: i18n.Tf("保存对 %s 的修改？", q.Doc.Title), Note: i18n.T("不保存的话这些改动就丢了。"),
-		Width: dlgConfirm, Hint: i18n.T("保存"), Enter: answer(2)}
+		Width: dlgConfirm, Enter: answer(2)}
 	dialogFrame(o, answer(0), nil, func() {
-		dlgButton(i18n.T("取消"), btnPlain, nil, false, answer(0))
+		dlgCancel(answer(0))
 		dlgButton(i18n.T("不保存"), btnPlain, nil, false, answer(1))
 		dlgButton(i18n.T("保存"), btnPrimary, nil, true, answer(2))
 	})
@@ -101,14 +101,17 @@ func leaveDialog(leaveAnswer func(i int), leaveQuestion func() (title string, ms
 		answer := func(i int) func() { return func() { leaveAnswer(i) } }
 		buttons := strings.Split(st.buttons, "\n")
 		last := len(buttons) - 1
-		o := dialogOpts{Kind: dlgWarning, Title: st.title, Note: st.msg, Width: dlgConfirm, Hint: buttons[last], Enter: answer(last)}
+		o := dialogOpts{Kind: dlgWarning, Title: st.title, Note: st.msg, Width: dlgConfirm, Enter: answer(last)}
 		dialogFrame(o, answer(0), nil, func() {
 			for i, b := range buttons {
-				k := btnPlain
-				if i == last {
-					k = btnPrimary
+				switch i {
+				case 0:
+					dlgCancel(answer(0))
+				case last:
+					dlgButton(b, btnPrimary, nil, true, answer(i))
+				default:
+					dlgButton(b, btnPlain, nil, false, answer(i))
 				}
-				dlgButton(b, k, nil, i == last, answer(i))
 			}
 		})
 	})

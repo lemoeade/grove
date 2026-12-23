@@ -509,7 +509,7 @@ Auto-push after commit, and the push half of sync after pulling, use the uncheck
 ## Branches, tags, remotes
 
 `app/gitrefs.go`: `RefDialog` is one dialog with six uses (`RefDlgKind`: new branch, rename branch, new tag, delete tag, rename
-remote, add remote), with a live preview of the command to run at the bottom; `refNameErr` checks for duplicate names and follows `git check-ref-format`: no spaces, control characters or `~^:?*[\`, no `..`, `//` or `@{`, no leading `-` or `/`, no trailing `/` or `.`, and no part between slashes starting with `.` or ending in `.lock`, so the button stays grey for names git would reject.
+remote, add remote), with a live preview of the command to run at the bottom; `RefNameErr` (and `BranchNameErr`, which New Branch, Rename Branch and New Worktree share: it also catches `feat` next to an existing `feat/x`) checks for duplicate names and follows `git check-ref-format`: no spaces, control characters or `~^:?*[\`, no `..`, `//` or `@{`, no leading `-` or `/`, no trailing `/` or `.`, and no part between slashes starting with `.` or ending in `.lock`, so the reason is under the field and the button stays grey for names git would reject.
 
 - Before deleting a branch, Grove counts in the background how many commits aren't merged and then asks; deleting a
   remote branch uses `splitRemote` to split off the remote name.

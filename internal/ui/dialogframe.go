@@ -3,8 +3,6 @@ package ui
 import (
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
-
-	"github.com/lemoeade/grove/internal/i18n"
 )
 
 // dlgKind 是对话框头上的图标块：问的、提示是强调色，警告、危险、出错是红色；dlgPlain 不画（表单）。
@@ -19,20 +17,17 @@ const (
 	dlgError
 )
 
-// dialogOpts 是 dialogFrame 的头和键：标题、一句说明、右端的仓库名（多仓库时说清是谁在问，说明里有了就空着）、宽度（0 = dlgWidth）。
-// Enter 是没有输入框时 ⏎ 做的事（主按钮，危险的也是），有输入框的靠输入框自己的 OnSubmit；Hint 是左下角"⏎ …"写的字，空就只写"Esc 取消"。
+// dialogOpts 是 dialogFrame 的头和键：标题（有几个仓库时前面是仓库名，app.Workspace.InRepo）、一句说明、宽度（0 = dlgWidth）。
+// Enter 是没有输入框时 ⏎ 做的事（主按钮，危险的也是），有输入框的靠输入框自己的 OnSubmit。键不另外写一行：⏎ 画在主按钮上
+// （dlgButton），Esc 在取消的提示里（dlgCancel）。
 type dialogOpts struct {
 	Kind  dlgKind
 	Title string
 	Note  string
-	// LiveNote（可以没有）是跟着应用变的说明，写在 Note 的地方：打字时"克隆到 …"跟着变。
+	// LiveNote（可以没有）是跟着应用变的说明，写在 Note 的地方：打字时"从 … 新建"跟着变。
 	LiveNote func() string
-	Repo     string
 	Width    float32
-	Hint     string
 	Enter    func()
-	// Single 是只有一个按钮（出错 / 提示的"好"）：没有可取消的，底部提示写成"Esc / ⏎ 好"
-	Single bool
 }
 
 // 对话框的尺寸（设计稿 C 居中精修）。
@@ -44,7 +39,7 @@ const (
 )
 
 // dialogFrame 是所有对话框的框（不用 mygo 的 AlertDialog / Modal）：淡遮罩上一张居中略偏上的卡片，
-// 头（图标块、标题、说明、仓库名）、body（字段、勾选框、命令预览）、底部一行（左边键的提示，右边 footer 画的按钮）。
+// 头（图标块、标题、说明）、body（字段、勾选框、命令预览）、底部靠右一排 footer 画的按钮。
 // 点遮罩、Esc 跑 cancel（要把它从栈里拿掉，见 dialogOpen）。基于 wui.DialogBase，命令面板（palette）也是同一种脸。
 func dialogFrame(o dialogOpts, cancel func(), body, footer func()) {
 	t := theme()
@@ -77,28 +72,11 @@ func dialogFrame(o dialogOpts, cancel func(), body, footer func()) {
 		if body != nil {
 			wui.Column().Style(style.Gap(12), style.MinWidth(0)).Children(body)
 		}
-		// 底部一行反着排：按钮先建（Tab 和按名字找都先到按钮，提示里的"取消""删除分支"是同样的字），画出来提示在左
-		wui.Row().Style(style.Reverse(true), style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
-			wui.Row().Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-				if footer != nil {
-					footer()
-				}
-			})
-			wui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
-				if o.Single {
-					dlgHint("Esc", "/", "⏎", o.Hint)
-					return
-				}
-				dlgHint("Esc", i18n.T("取消"))
-				if o.Hint != "" {
-					dlgHint("⏎", o.Hint)
-				}
-			})
-		})
+		wui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.End), style.Wrap(true), style.MinWidth(0)).Children(footer)
 	})
 }
 
-// dlgHeader 是对话框的头：图标块（dlgPlain 没有）、标题 bodyFont / 600 和说明 noteFont 次级色、右端的仓库名。
+// dlgHeader 是对话框的头：图标块（dlgPlain 没有）、标题 bodyFont / 600 和说明 noteFont 次级色。
 func dlgHeader(o dialogOpts) {
 	t := theme()
 	wui.Row().Style(style.Gap(12), style.Align(style.Start), style.MinWidth(0)).Children(func() {
@@ -121,9 +99,6 @@ func dlgHeader(o dialogOpts) {
 				wui.Text(o.Note).Style(note)
 			}
 		})
-		if o.Repo != "" {
-			wui.Text(o.Repo).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(120), style.NoShrink(true), style.Padding(2, 0, 0, 0))
-		}
 	})
 }
 
@@ -140,26 +115,6 @@ func dlgIcon(t *wui.Theme, k dlgKind) (*wui.SVG, style.Color) {
 		return iconCircleX, t.Danger
 	}
 	return nil, style.Color{}
-}
-
-// dlgHint 是左下角的一条键提示：描边的键胶囊（等宽 capFont）后面一句次级色的字。
-// 等宽字里没有 ⏎，退回去的字形只有一半大，所以 ⏎ 用界面字体、大一号（键胶囊一样高）。
-// 参数是键和字交替：("Esc", "取消")；只有一个按钮时 ("Esc", "/", "⏎", "好")，两个键共用后面的字。
-func dlgHint(parts ...string) {
-	wui.Row().Style(style.Gap(4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
-		for i, s := range parts {
-			if i%2 == 1 {
-				wui.Text(s).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), oneLine())
-				continue
-			}
-			k := wui.Text(s).Style(style.TextColor(style.Palette.TextMuted), style.Padding(0, 4), style.Radius(tinyRadius), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.NoShrink(true))
-			if s == "⏎" {
-				k.Style(style.FontSize(noteFont), style.LineHeight(10.5/noteFont*1.3))
-			} else {
-				k.Style(style.Font(mono()), style.FontSize(capFont))
-			}
-		}
-	})
 }
 
 // dlgField 是表单里的一项：上面 noteFont 次级色的名字，下面 fn 画的输入框，有错时再下面一行红字。

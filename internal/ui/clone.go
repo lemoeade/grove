@@ -27,7 +27,7 @@ func cloneDialog(actOps app.OpsMod, actWin app.WinMod, d *app.CloneDialog) {
 		el.Label(label)
 		return el
 	}
-	o := dialogOpts{Title: i18n.T("克隆仓库"), Width: cloneWidth, Hint: i18n.T("克隆"), LiveNote: func() string {
+	o := dialogOpts{Title: i18n.T("克隆仓库"), Width: cloneWidth, LiveNote: func() string {
 		if dest := d.DestLabel(); dest != "" {
 			return i18n.Tf("克隆到 %s", dest)
 		}
@@ -49,7 +49,7 @@ func cloneDialog(actOps app.OpsMod, actWin app.WinMod, d *app.CloneDialog) {
 		wui.Checkbox(bound(func() *bool { return in.Sub }, nil), i18n.T("含子模块")).Style(s.FontSize(noteFont)).Tooltip("--recurse-submodules")
 		when(actOps.CloneReady, func() { dlgCommand(read(d.Command)) })
 	}, func() {
-		dlgButton(i18n.T("取消"), btnPlain, nil, false, cancel)
+		dlgCancel(cancel)
 		dlgButton(i18n.T("克隆"), btnPrimary, func() bool { return !actOps.CloneReady() }, false, submit)
 	})
 }

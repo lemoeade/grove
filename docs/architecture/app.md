@@ -256,6 +256,9 @@ worktree (`*WorktreeDialog`), branch / tag / remote (`*RefDialog`, including New
   The stack's methods are on the window module: `a.Win().ShowDialog` pushes (moving a value already on the stack to the top), `Dismiss` removes, `Shown` tests, and `Top[T]` /
   `All[T]` find values by type. Accessors such as `Confirming`, `Alerting`, `CloseAsking`, `WtDlg`, `RefDlg`,
   `CloneDlg` and `Cred` return the open one or nil.
+- The title is the question, and with several repositories it starts with the repository's name ("web: Switch to dev?"):
+  `Workspace.InRepo` (`a.inRepo`) adds it, for every question and form about one repository. Sentences below the title don't
+  repeat it. `TestConfirmInRepo` counts the functions that ask.
 - The UI draws `a.Win().Dialogs()` bottom to top, each in `dialogFrame`. Esc, clicking the mask, Cancel or answering dismisses the
   value, so there are no separate "open" flags. Answers that change state are module methods (`Win().AnswerConfirm`, `Win().AnswerClose`,
   `Space().LeaveAnswer`, `Ops().AnswerCred`); a dialog's text fields bind through its `Inputs()`.

@@ -15,23 +15,18 @@ import (
 // refDialog 是新建分支、分支改名、新建 / 删除标签、远程改名 / 添加共用的对话框（app.OpsMod.RefDlg，走 dialogFrame）：
 // 标题、一句说明、一两个输入框（删标签是"同时删除远程上的"勾选和红按钮）、底下是会跑的命令。
 func refDialog(wsp *app.Workspace, actOps app.OpsMod, actWin app.WinMod, actApp repoForActs, d *app.RefDialog) {
-	gone := func(r *app.Repo) bool { return r == nil || actApp.RepoFor(r.Root) != r }
-	repo := func() *app.Repo {
-		if d.Kind == app.DlgNewBranch && gone(d.Repo) { // 新建分支开着时它的仓库关了：换成 Git 命令管的那个
-			return wsp.GitRepo()
-		}
-		return d.Repo
-	}
+	r := d.Repo
+	gone := func() bool { return r == nil || actApp.RepoFor(r.Root) != r }
 	cancel := func() { actWin.Dismiss(d) }
-	if closeWhen(func() bool { return gone(repo()) }, cancel) {
+	if closeWhen(gone, cancel) {
 		return
 	}
 	// plan 每次现算：打的字、仓库的分支和标签都会变
 	plan := func() refPlan {
-		if r := repo(); !gone(r) {
-			return refPlanOf(actOps, r, d)
+		if gone() {
+			return refPlan{}
 		}
-		return refPlan{}
+		return refPlanOf(actOps, r, d)
 	}
 	submit := func() {
 		if p := plan(); p.ok {
@@ -40,19 +35,16 @@ func refDialog(wsp *app.Workspace, actOps app.OpsMod, actWin app.WinMod, actApp 
 		}
 	}
 	now := plan() // 标题和按钮上的字开着时不变
-	o := dialogOpts{Title: now.title, LiveNote: func() string { return plan().note }, Hint: now.button}
-	if len(wsp.Repos) > 1 && d.Kind != app.DlgAddRemote && d.Kind != app.DlgNewBranch { // 添加远程、新建分支的说明里有仓库名
-		o.Repo = d.Repo.Name
-	}
+	o := dialogOpts{Title: wsp.InRepo(r, now.title), LiveNote: func() string { return plan().note }}
 	kind, del := btnPrimary, d.Kind == app.DlgDeleteTag
 	if del { // 没有输入框：⏎ 直接删，按钮是红的
 		o.Kind, o.Enter, kind = dlgDanger, submit, btnDanger
 	}
 	dialogFrame(o, cancel, func() {
-		refFields(d, repo, func() string { return plan().err }, submit)
+		refFields(d, func() string { return plan().err }, submit)
 		when(func() bool { return plan().ok }, func() { dlgCommand(read(func() string { return plan().cmd })) })
 	}, func() {
-		dlgButton(i18n.T("取消"), btnPlain, nil, false, cancel)
+		dlgCancel(cancel)
 		dlgButton(now.button, kind, func() bool { return !plan().ok }, del, submit)
 	})
 }
@@ -75,21 +67,22 @@ func refPlanOf(actOps app.OpsMod, r *app.Repo, d *app.RefDialog) refPlan {
 		if from != "" {
 			at = i18n.Tf("提交 %s", from)
 		}
-		p.note = i18n.Tf("在 %s 里从 %s 新建并切换过去", r.Name, at)
-		p.ok = name != ""
+		p.note = i18n.Tf("从 %s 新建并切换过去", at)
+		p.err = app.BranchNameErr(r, name, "")
+		p.ok = name != "" && p.err == ""
 		cmd = []string{"git switch -c", name, from}
 		p.run = func() { actOps.CreateBranch(r, name, from) }
 	case app.DlgRenameBranch:
 		p.title, p.button = i18n.Tf("重命名分支 %s", d.Old), i18n.T("改名")
 		p.note = i18n.T("只改本地分支名；有上游的话上游会取消，推送时在 origin 上新建。")
-		p.err = refNameErr(name, d.Old, slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return !b.Remote && b.Name == name }))
+		p.err = app.BranchNameErr(r, name, d.Old)
 		p.ok = name != "" && name != d.Old && p.err == ""
 		cmd = []string{"git branch -m", d.Old, name}
 		p.run = func() { actOps.RenameBranch(r, d.Old, name) }
 	case app.DlgNewTag:
 		p.title, p.button = i18n.T("新建标签"), i18n.T("新建")
 		p.note = i18n.Tf("打在 %s 上；写了信息是附注标签，不写是轻量标签。", tagFrom(r, from))
-		p.err = refNameErr(name, "", slices.ContainsFunc(r.Tags, func(x git.Tag) bool { return x.Name == name }))
+		p.err = app.RefNameErr(name, "", slices.ContainsFunc(r.Tags, func(x git.Tag) bool { return x.Name == name }))
 		p.ok = name != "" && p.err == ""
 		cmd = []string{"git tag", name, from}
 		if text != "" {
@@ -112,14 +105,14 @@ func refPlanOf(actOps app.OpsMod, r *app.Repo, d *app.RefDialog) refPlan {
 	case app.DlgRenameRemote:
 		p.title, p.button = i18n.Tf("远程 %s 改名", d.Old), i18n.T("改名")
 		p.note = i18n.Tf("远程分支的本地引用（%d 个）和用到它的上游设置 git 会一起改。", app.RemoteRefs(r, d.Old))
-		p.err = refNameErr(name, d.Old, app.HasRemote(r, name))
+		p.err = app.RefNameErr(name, d.Old, app.HasRemote(r, name))
 		p.ok = name != "" && name != d.Old && p.err == ""
 		cmd = []string{"git remote rename", d.Old, name}
 		p.run = func() { actOps.RenameRemote(r, d.Old, name) }
 	case app.DlgAddRemote:
 		p.title, p.button = i18n.T("添加远程"), i18n.T("添加")
-		p.note = i18n.Tf("给 %s 加一个远程，加好后接着抓取它。", r.Name)
-		p.err = refNameErr(name, "", app.HasRemote(r, name))
+		p.note = i18n.T("加好后接着抓取它。")
+		p.err = app.RefNameErr(name, "", app.HasRemote(r, name))
 		p.ok = name != "" && p.err == "" && text != ""
 		cmd = []string{"git remote add", name, app.RedactURL(text)}
 		p.run = func() { actOps.AddRemote(r, name, text) }
@@ -129,7 +122,7 @@ func refPlanOf(actOps app.OpsMod, r *app.Repo, d *app.RefDialog) refPlan {
 }
 
 // refFields 是对话框里要填的：一两个输入框，删标签是一个勾。
-func refFields(d *app.RefDialog, repo func() *app.Repo, nameErr func() string, submit func()) {
+func refFields(d *app.RefDialog, nameErr func() string, submit func()) {
 	in := d.Inputs()
 	input := func(p *string) *wui.TextInputElement {
 		return textField(bound(func() *string { return p }, nil)).OnSubmit(submit)
@@ -139,9 +132,9 @@ func refFields(d *app.RefDialog, repo func() *app.Repo, nameErr func() string, s
 	err := read(nameErr)
 	switch d.Kind {
 	case app.DlgNewBranch:
-		dlgField(i18n.T("分支名"), "", func() { name(in.Name).Placeholder(i18n.T("分支名")).Label(i18n.T("分支名")).AutoFocus() })
+		dlgField(i18n.T("分支名"), err, func() { name(in.Name).Placeholder(i18n.T("如 feature/login")).Label(i18n.T("分支名")).AutoFocus() })
 	case app.DlgDeleteTag:
-		if rm := app.TagRemote(repo()); rm != "" {
+		if rm := app.TagRemote(d.Repo); rm != "" {
 			wui.Checkbox(bound(func() *bool { return in.Also }, nil), i18n.Tf("同时删除 %s 上的", rm)).Style(s.FontSize(noteFont)).
 				Tooltip(i18n.Tf("本地删掉后再跑 git push %s --delete", rm))
 		}
@@ -164,34 +157,6 @@ func refFields(d *app.RefDialog, repo func() *app.Repo, nameErr func() string, s
 	default:
 		dlgField(i18n.T("新的名字"), err, func() { name(in.Name).Label(i18n.T("新的名字")).AutoFocus() })
 	}
-}
-
-// refNameErr 是名字框下面的红字：已经有了、或 git 一定不收的名字（照 git check-ref-format 的规则）；
-// 空、和原来一样不算错（按钮灰着就行）。
-func refNameErr(name, old string, exists bool) string {
-	switch {
-	case name == "" || name == old:
-		return ""
-	case exists:
-		return i18n.T("已经有这个名字了")
-	case strings.ContainsFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f || strings.ContainsRune(" ~^:?*[\\", r) }):
-		return i18n.T("名字里不能有空格、控制字符和 ~^:?*[\\")
-	case strings.HasPrefix(name, "-"):
-		return i18n.T("名字不能以 - 开头")
-	case strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, "."):
-		return i18n.T("名字不能以 / 开头，不能以 / 或 . 结尾")
-	}
-	for _, seq := range []string{"..", "//", "@{"} {
-		if strings.Contains(name, seq) {
-			return i18n.Tf("名字里不能有 %s", seq)
-		}
-	}
-	for part := range strings.SplitSeq(name, "/") {
-		if strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
-			return i18n.T("用 / 隔开的每一段不能以 . 开头、以 .lock 结尾")
-		}
-	}
-	return ""
 }
 
 // tagFrom 是"打在 … 上"的那个："main 的 HEAD"或"提交 abc1234"。

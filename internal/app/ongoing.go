@@ -146,7 +146,7 @@ func (om OpsMod) SkipOngoing(r *Repo) {
 		what = git.Short(r.Extra.Progress.Head)
 	}
 	label, check := op.SkipLabel(), stillStopped(r)
-	om.a.AskDanger(i18n.Tf("跳过 %s 停在的这个提交？", r.Name), i18n.Tf("它（%s）的改动不会进结果；想找回要翻 reflog。", what),
+	om.a.AskDanger(om.a.inRepo(r, i18n.T("跳过停在的这个提交？")), i18n.Tf("它（%s）的改动不会进结果；想找回要翻 reflog。", what),
 		label, func() { om.runStep(r, label, check, args) })
 }
 
@@ -170,7 +170,7 @@ func (om OpsMod) AbortOngoing(r *Repo) {
 		return
 	}
 	label, check := op.AbortLabel(), stillStopped(r)
-	om.a.AskDanger(i18n.Tf("中止 %s 里进行到一半的%s？", r.Name, op.String()),
+	om.a.AskDanger(om.a.inRepo(r, i18n.Tf("中止进行到一半的%s？", op.String())),
 		i18n.Tf("仓库会回到开始%s之前的样子，已经解决的冲突和这中间改的文件都会丢掉，不能撤销。", op.String()),
 		i18n.T("中止"), func() { om.runChecked(r, label, check, nil, op.AbortArgs()...) })
 }

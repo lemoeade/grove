@@ -349,15 +349,22 @@ func (wm WtMod) WtDirExists() bool {
 	return dir != "" && d.dirSeen == dir && d.dirExists
 }
 
-// WtCanCreate 是新建对话框里填的能建：有分支（不以 - 开头）、目录是绝对路径且还不存在。
+// WtNameErr 是新分支的名字框下面的红字（BranchNameErr）；检出已有分支时没有这个框。
+func (d *WorktreeDialog) WtNameErr() string {
+	if !d.NewBranch {
+		return ""
+	}
+	return BranchNameErr(d.Repo, strings.TrimSpace(d.Name), "")
+}
+
+// WtCanCreate 是新建对话框里填的能建：有分支、名字 git 收得下，目录是绝对路径且还不存在。
 func (wm WtMod) WtCanCreate() bool {
 	d := wm.WtDlg()
 	if d == nil {
 		return false
 	}
 	dir := strings.TrimSpace(d.Dir)
-	branch := d.WtBranch()
-	return branch != "" && !strings.HasPrefix(branch, "-") && filepath.IsAbs(dir) && !wm.WtDirExists()
+	return d.WtBranch() != "" && d.WtNameErr() == "" && filepath.IsAbs(dir) && !wm.WtDirExists()
 }
 
 // CreateWorktree 按对话框建工作树（git worktree add），建好后（勾着的话）在工作区中打开。
@@ -456,7 +463,7 @@ func (wm WtMod) DoRemoveWorktree() {
 		case n == 0:
 			remove()
 		default:
-			wm.a.AskDanger(i18n.Tf("移除工作树 %s？", w.Name()),
+			wm.a.AskDanger(wm.a.inRepo(r, i18n.Tf("移除工作树 %s？", w.Name())),
 				i18n.Tn("它不在分支上，有 %d 个提交哪个分支、标签里都没有，移除后就找不回来了。要留着就先在上面建个分支。", n),
 				i18n.T("移除"), remove)
 		}
@@ -505,7 +512,7 @@ func (wm WtMod) removeWorktree(r *Repo, w Worktree, deleteBranch, force bool, ch
 		look := func(ctx context.Context) string { return wtLook(ctx, w) }
 		return Ending{Quiet: true, Next: func() {
 			core.Go(repoScope(wm.a, r), func(ctx context.Context) (string, error) { return look(ctx), nil }, func(asked string, _ error) {
-				wm.a.AskDanger(i18n.Tf("强制移除工作树 %s？", w.Name()),
+				wm.a.AskDanger(wm.a.inRepo(r, i18n.Tf("强制移除工作树 %s？", w.Name())),
 					i18n.Tf("git 不肯移除：%s\n\n强制移除会丢掉它里面未提交的改动和未跟踪的文件，不能撤销。", err.Error()),
 					i18n.T("强制移除"), func() { wm.removeWorktree(r, w, deleteBranch, true, wtSame(w, asked, look)) })
 			})
@@ -555,7 +562,7 @@ func (wm WtMod) deleteBranch(r *Repo, branch string, force bool) {
 			return Ending{}
 		}
 		return Ending{Quiet: true, Next: func() {
-			wm.a.AskDanger(i18n.Tf("强制删除分支 %s？", branch), i18n.Tf("%s 还没合并进当前分支或它的上游，删掉后它独有的提交只能从 reflog 找回。", branch),
+			wm.a.AskDanger(wm.a.inRepo(r, i18n.Tf("强制删除分支 %s？", branch)), i18n.Tf("%s 还没合并进当前分支或它的上游，删掉后它独有的提交只能从 reflog 找回。", branch),
 				i18n.T("强制删除"), func() { wm.deleteBranch(r, branch, true) })
 		}}
 	}})
@@ -581,7 +588,7 @@ func (wm WtMod) PruneWorktrees(r *Repo) {
 			wm.a.SayNot(i18n.T("没有失效的工作树"))
 			return
 		}
-		wm.a.Ask(i18n.Tn("清理 %d 个失效的工作树？", len(list)), i18n.Tf("它们的目录已经不在了，清掉的只是 .git/worktrees 里的记录：\n\n%s", strings.Join(list, "\n")),
+		wm.a.Ask(wm.a.inRepo(r, i18n.Tn("清理 %d 个失效的工作树？", len(list))), i18n.Tf("它们的目录已经不在了，清掉的只是 .git/worktrees 里的记录：\n\n%s", strings.Join(list, "\n")),
 			i18n.T("清理"), func() { wm.a.Ops().RunOp(r, i18n.T("清理工作树"), "worktree", "prune", "-v") })
 	})
 }

@@ -159,7 +159,7 @@ func TestGitOps(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.Ops().RefDlg() == nil || !tt.HasText("在 demo 里从 feature 新建并切换过去") {
+	if a.Ops().RefDlg() == nil || !tt.HasText("从 feature 新建并切换过去") {
 		t.Fatalf("新建分支对话框没开: dlg=%+v texts=%q", a.Ops().RefDlg(), tt.Texts())
 	}
 	tt.Type("topic/x")

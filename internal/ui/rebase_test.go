@@ -138,7 +138,7 @@ func TestRebaseTab(t *testing.T) {
 	accessCheck(t, tt, "交互式变基向导")
 
 	mustClick(t, tt, "开始变基")
-	if a.Win().Confirming() == nil || uitest.ConfirmTitle(a) != "改写 rebase 的 3 个提交？" || !strings.Contains(uitest.ConfirmMsg(a), "其中 2 个已经推送过") {
+	if a.Win().Confirming() == nil || uitest.ConfirmTitle(a) != "改写 3 个提交？" || !strings.Contains(uitest.ConfirmMsg(a), "其中 2 个已经推送过") {
 		t.Fatalf("先问：%+v", a.Win().Confirming())
 	}
 	a.Win().Accept()

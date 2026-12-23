@@ -39,13 +39,13 @@ func TestConfirmDanger(t *testing.T) {
 	}
 }
 
-// 整个仓库范围的红色确认（菜单栏、命令面板里的 Git 命令作用于当前仓库）标题前要有仓库名：名单按源码数，
-// 新加这类确认时用 a.inRepo 包标题并补进来。只动一个文件、一个工作树、一个标签的（丢弃这个文件、移除工作树……）
-// 是在那一行上点的，不用。
+// 改一个仓库的确认（菜单栏、命令面板里的 Git 命令作用于最后碰过的仓库）标题前要有仓库名：名单按源码数，
+// 新加这类确认时用 a.inRepo 包标题并补进来。只动一个文件的（丢弃这个文件、丢弃这一块……）写着路径，不用。
 func TestConfirmInRepo(t *testing.T) {
 	want := []string{
-		"ApplyStashFiles", "DeleteBranch", "DeleteRemote", "DeleteRemoteBranch", "DiscardAll", "Optimize",
-		"PushForce", "RebaseOnto", "ResetTo", "StashDrop", "UndoCommit", "commit",
+		"AbortOngoing", "ApplyStashFiles", "Checkout", "DeleteBranch", "DeleteRemote", "DeleteRemoteBranch", "DiscardAll", "DoRemoveWorktree",
+		"InitAllSubmodules", "InitSubmodule", "MergeWorktree", "Optimize", "PruneWorktrees", "PushForce", "RebaseOnto", "ResetTo", "Revert",
+		"SkipOngoing", "StageAll", "StartRebase", "StashDrop", "SwitchBranch", "UndoCommit", "UpdateSubmodule", "commit", "deleteBranch", "removeWorktree",
 	}
 	got, _ := funcsUsing(t, ".", "inRepo", "")
 	// 说结果的（report、failShow）也写仓库名，不是确认

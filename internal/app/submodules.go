@@ -99,7 +99,7 @@ func (om OpsMod) InitSubmodule(r *Repo, p string) {
 		om.a.SayNot(files.ErrOutsideRoot.Error())
 		return
 	}
-	om.a.Ask(i18n.Tf("初始化并更新子模块 %s？", p),
+	om.a.Ask(om.a.inRepo(r, i18n.Tf("初始化并更新子模块 %s？", p)),
 		i18n.T("会从 .gitmodules 里的地址克隆它（要联网，可能要一会儿），然后检出父仓库记录的那次提交。"), i18n.T("初始化并更新"), func() {
 			om.RunOp(r, i18n.Tf("初始化子模块 %s", p), onPaths([]string{p}, "submodule", "update", "--init")...)
 		})
@@ -112,7 +112,7 @@ func (om OpsMod) UpdateSubmodule(r *Repo, p string) {
 		return
 	}
 	s, _ := r.Submodule(p)
-	om.a.Ask(i18n.Tf("把子模块 %s 更新到父仓库记录的提交？", p),
+	om.a.Ask(om.a.inRepo(r, i18n.Tf("把子模块 %s 更新到父仓库记录的提交？", p)),
 		i18n.Tf("会在子模块里检出 %s。里面没提交的改动不会丢（挡着检出时 git 会停下），但子模块的 HEAD 会变成分离的。", git.Short(s.Head)),
 		i18n.T("更新"), func() {
 			om.RunOp(r, i18n.Tf("更新子模块 %s", p), onPaths([]string{p}, "submodule", "update")...)
@@ -125,7 +125,7 @@ func (om OpsMod) InitAllSubmodules(r *Repo) {
 		om.a.SayNot(i18n.T("没有子模块"))
 		return
 	}
-	om.a.Ask(i18n.Tf("初始化并更新 %s 的全部子模块？", r.Name),
+	om.a.Ask(om.a.inRepo(r, i18n.T("初始化并更新全部子模块？")),
 		i18n.T("没初始化的会从各自的地址克隆（要联网，可能要一会儿）；全都检出父仓库记录的提交，HEAD 变成分离的，子模块里的子模块也一样。"),
 		i18n.T("全部初始化并更新"), func() {
 			om.RunOp(r, i18n.T("初始化并更新全部子模块"), "submodule", "update", "--init", "--recursive")

@@ -155,6 +155,13 @@ What changed in each version, newest first.
     the count is called "Changes", as in the Git panel, and a merge under way is only written next to the branch.
   - Right-click the file name in the title bar for the menu its tab has. In the workspace menu the recent workspaces line up
     with the other entries, and with a folder open its last two entries say "Reveal in Finder" and "Copy Path".
+- Dialogs:
+  - New Branch and the branch name of New Worktree say right away when a name is taken or Git won't accept it, like New Tag
+    does. The answer used to be an error from Git after pressing the button.
+  - With several repositories, the name is in front of the title in every dialog about one of them ("web: Switch to dev?"),
+    also for switching, checking out, reverting, merging, stage all with conflicts, submodules, worktrees and signing in.
+  - The line of keys at the bottom left is gone: `⏎` is drawn on the button it presses, and Cancel's tooltip has `Esc`. In the
+    English dialog that asks before quitting, that line lay on top of Cancel.
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.

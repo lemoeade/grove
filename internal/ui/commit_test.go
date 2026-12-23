@@ -152,7 +152,7 @@ func TestAbortMerge(t *testing.T) {
 		t.Error("Git 菜单里的中止合并应能点")
 	}
 	mustClick(t, tt, "中止合并")
-	mustText(t, tt, "中止 conflict 里进行到一半的合并？")
+	mustText(t, tt, "中止进行到一半的合并？")
 	mustClick(t, tt, "取消")
 	if _, err := os.Stat(filepath.Join(repo.Root, ".git", "MERGE_HEAD")); err != nil {
 		t.Fatal("取消后应还在合并")

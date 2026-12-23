@@ -38,7 +38,7 @@ func askAlias(t *testing.T, body string) []string {
 	return []string{"-c", "alias.ask=!" + script, "ask"}
 }
 
-// 一条写命令要凭据：凭据框排在发起它的窗口里（标题的仓库名、主机）；用户名框里一起填的密码 git 紧接着问时直接回，
+// 一条写命令要凭据：凭据框排在发起它的窗口里（主机；只有一个仓库，不写仓库名）；用户名框里一起填的密码 git 紧接着问时直接回，
 // 不弹第二个框；回答不进输出栏（只记"凭据提示：主机"）。凭据框里取消：命令失败，但只 toast "已取消"、不弹失败框。
 func TestAskpassCancelOp(t *testing.T) {
 	t.Cleanup(System.AskpassClose)
@@ -56,7 +56,7 @@ printf '%s|%s\n' "$u" "$p" > '`+out+`'`)
 	a.Ops().RunOp(r, "推送", args...)
 	wait("凭据框", func() bool { return len(All[*CredReq](a)) == 1 })
 	q := a.Ops().Cred()
-	if q.Kind != askpass.Username || q.Host != "git.test" || q.Repo != r.Name || r.Ops.Busy != "推送" {
+	if q.Kind != askpass.Username || q.Host != "git.test" || q.Repo != "" || r.Ops.Busy != "推送" {
 		t.Fatalf("凭据框 %+v，Busy %q", q.Prompt, r.Ops.Busy)
 	}
 	if CredReady(q) {
@@ -98,6 +98,24 @@ printf '%s|%s\n' "$u" "$p" > '`+out+`'`)
 	}
 	if _, err := os.Stat(out); err == nil {
 		t.Error("取消了 git 还是拿到了凭据")
+	}
+}
+
+// 有几个仓库时凭据框写着是哪个仓库在问；克隆的写目录名。
+func TestCredRepoName(t *testing.T) {
+	_, _, _, ws := testutil.ThreeRepos(t)
+	a, _ := newTestApp(t, ws)
+	up := func(fn func()) { fn() }
+	for _, c := range []struct {
+		r    *Repo
+		name string
+	}{{a.Ws.Repos[1], a.Ws.Repos[1].Name}, {nil, "hello"}} {
+		o := a.Ops().askRegister(c.r, c.name, up)
+		a.Ops().credAsk(o, "Username for 'https://h.test': ", func(askpass.Reply) {})
+		if q := a.Ops().Cred(); q == nil || q.Repo != c.name {
+			t.Errorf("凭据框 %+v，该写 %s", q, c.name)
+		}
+		a.Ops().askDone(o)
 	}
 }
 

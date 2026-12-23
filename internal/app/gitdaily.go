@@ -107,7 +107,7 @@ func (om OpsMod) Revert(r *Repo, cm git.Commit) {
 	if om.Blocked(RevertWhy(r, cm)) {
 		return
 	}
-	om.a.Ask(i18n.Tf("还原 %s？", cm.Short), i18n.Tf("会生成一个新的提交把 %s 的改动反过来（“%s”）。", cm.Short, cm.Subject),
+	om.a.Ask(om.a.inRepo(r, i18n.Tf("还原 %s？", cm.Short)), i18n.Tf("会生成一个新的提交把 %s 的改动反过来（“%s”）。", cm.Short, cm.Subject),
 		i18n.T("还原提交"), func() {
 			om.stopOp(r, i18n.Tf("还原 %s", cm.Short), keepsIgnored(cm.Hash+".."+cm.Hash+"^"), "revert", "--no-edit", "--end-of-options", cm.Hash)
 		})

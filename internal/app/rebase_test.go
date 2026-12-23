@@ -241,7 +241,7 @@ func TestRebaseRun(t *testing.T) {
 	}
 
 	a.Ops().StartRebase(d)
-	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "改写 run 的 6 个提交？" || a.Win().Confirming().Button != "开始变基" ||
+	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "改写 6 个提交？" || a.Win().Confirming().Button != "开始变基" ||
 		!strings.Contains(a.Win().Confirming().Message, "没提交的改动先自动贮藏") || r.Ops.Busy != "" {
 		t.Fatalf("先问：%+v，busy %q", a.Win().Confirming(), r.Ops.Busy)
 	}

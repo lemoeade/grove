@@ -210,7 +210,8 @@ func TestHistoryAllRepos(t *testing.T) {
 	if a.Ws.Current() != beta || a.Ops().RefDlg() == nil {
 		t.Fatalf("右键 beta 的提交后当前 %s，对话框 %v", uitest.RepoName(a.Ws.Current()), a.Ops().RefDlg() != nil)
 	}
-	mustText(t, tt, i18n.Tf("在 %s 里从 %s 新建并切换过去", "beta", i18n.Tf("提交 %s", b2)))
+	mustText(t, tt, "beta：新建分支")
+	mustText(t, tt, i18n.Tf("从 %s 新建并切换过去", i18n.Tf("提交 %s", b2)))
 	tt.Type("topic/b")
 	tt.Key(0, wui.KeyEnter)
 	wait("beta 的新分支", func() bool { return uitest.Idle(beta)() && uitest.Status(beta).Branch == "topic/b" })

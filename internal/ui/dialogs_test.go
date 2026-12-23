@@ -18,7 +18,7 @@ import (
 )
 
 // TestDialogFrame 看对话框框：关着不画；头上的图标块按 Kind 上色；居中略偏上、宽度照给的；
-// ⏎ 是主按钮（只一次），Esc、点遮罩把 open 置 false；底部按钮在提示前面（按名字找先找到按钮）。
+// ⏎ 是主按钮（只一次，画在它上面），Esc、点遮罩把 open 置 false。
 func TestDialogFrame(t *testing.T) {
 	open := false
 	var th *wui.Theme
@@ -28,24 +28,23 @@ func TestDialogFrame(t *testing.T) {
 			th = theme()
 			wui.Column().Style(style.Grow(1)).Children(func() { wui.Text("底下的界面") })
 			when(func() bool { return open }, func() {
-				o := dialogOpts{Kind: dlgDanger, Title: "删除 x？", Note: "删了找不回来。", Repo: "demo", Width: dlgConfirm, Hint: "删除",
-					Enter: func() { enter++ }}
+				o := dialogOpts{Kind: dlgDanger, Title: "删除 x？", Note: "删了找不回来。", Width: dlgConfirm, Enter: func() { enter++ }}
 				dialogFrame(o, func() { open = false }, nil, func() {
-					dlgButton("取消", btnPlain, nil, false, func() { cancel++; open = false })
+					dlgCancel(func() { cancel++; open = false })
 					dlgButton("删除", btnDanger, nil, true, func() { clicked++ })
 				})
 			})
 		})
 	}, 1000, 700)
 	tt.Frame()
-	if tt.HasText("删除 x？") || tt.HasText("Esc") {
+	if tt.HasText("删除 x？") || tt.HasText("⏎") {
 		t.Fatalf("关着也画了：%q", tt.Texts())
 	}
 
 	open = true
 	tt.Frame()
 	tt.Frame()
-	for _, s := range []string{"删除 x？", "删了找不回来。", "demo", "Esc", "⏎"} {
+	for _, s := range []string{"删除 x？", "删了找不回来。", "⏎"} {
 		mustText(t, tt, s)
 	}
 	panel, ok := tt.AccessByRole(wui.RoleDialog, "删除 x？")
@@ -59,7 +58,6 @@ func TestDialogFrame(t *testing.T) {
 	if b.Y < 700*0.15 || b.Y > 700*0.4 {
 		t.Errorf("顶边在 %v，要在窗高的三成上下", b.Y)
 	}
-	// 按名字找"删除"找到的是按钮，不是左下角的"⏎ 删除"
 	mustClick(t, tt, "删除")
 	if clicked != 1 || !open {
 		t.Fatalf("点删除：clicked=%d open=%v", clicked, open)
@@ -208,7 +206,7 @@ func TestBranchDialogBackdrop(t *testing.T) {
 		if a.Ops().RefDlg() == nil {
 			t.Fatalf("第 %d 次没开", i)
 		}
-		mustText(t, tt, i18n.Tf("在 %s 里从 %s 新建并切换过去", uitest.RepoName(repo), uitest.Status(repo).Branch))
+		mustText(t, tt, i18n.Tf("从 %s 新建并切换过去", uitest.Status(repo).Branch))
 		tt.Type("x")
 		tt.Frame()
 		tt.ClickAt(at[0], at[1])

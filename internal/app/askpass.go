@@ -29,7 +29,7 @@ type askOwner struct {
 	app      *App
 	up       func(func()) // 那个窗口的 Update（在主线程上取的）
 	repo     *Repo        // 克隆时为 nil
-	name     string       // 框上写的仓库名（克隆时是目录名）
+	name     string       // 仓库名（克隆时是目录名）
 	keep     *git.Keep
 	canceled bool // 用户在凭据框里点了取消（主线程）
 }
@@ -137,7 +137,7 @@ func askEnv(o *askOwner) []string {
 // CredReq 是一个等用户回答的凭据提示。
 type CredReq struct {
 	askpass.Prompt
-	Repo   string // 框上写的仓库名（克隆时是目录名）
+	Repo   string // 标题前写的仓库名（克隆时是目录名）；只可能是它在问时是空的
 	User   string // 用户名（Username；Password 时是提示里带的，只显示）
 	Pass   string // 密码 / 令牌 / 口令
 	Answer string // 认不出的提示的回答
@@ -222,7 +222,11 @@ func (om OpsMod) credAsk(o *askOwner, text string, reply func(askpass.Reply)) {
 			}
 		}
 	}
-	om.a.Win().ShowDialog(&CredReq{Prompt: p, Repo: o.name, User: p.User, owner: o, reply: reply})
+	name := o.name
+	if n := len(om.a.Ws.Repos); n == 0 || n == 1 && o.repo != nil { // 只可能是它在问：不写（和 InRepo 一样）
+		name = ""
+	}
+	om.a.Win().ShowDialog(&CredReq{Prompt: p, Repo: name, User: p.User, owner: o, reply: reply})
 }
 
 // Cred 是最前面（最早来的）那个凭据框，没有为 nil；排在它后面的等它答完（Dialogs 只露它）。

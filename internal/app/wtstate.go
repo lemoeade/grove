@@ -391,8 +391,8 @@ func (gm GitMod) MergeWorktree(r *Repo, w Worktree) {
 		return
 	}
 	into := r.HeadName()
-	gm.a.Ask(i18n.Tf("把 %s 合并到 %s？", w.Branch, into),
-		i18n.Tf("在 %s 里跑 git merge %s。停在冲突上时有横幅，可以中止。", r.Name, w.Branch),
+	gm.a.Ask(gm.a.inRepo(r, i18n.Tf("把 %s 合并到 %s？", w.Branch, into)),
+		i18n.Tf("会跑 git merge %s。停在冲突上时有横幅，可以中止。", w.Branch),
 		i18n.T("合并"), func() { gm.a.Ops().Merge(r, MergeWtBranch(w)) })
 }
 

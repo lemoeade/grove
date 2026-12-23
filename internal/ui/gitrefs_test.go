@@ -177,17 +177,70 @@ func TestGitRefsMenus(t *testing.T) {
 	wait("删远程", func() bool { return uitest.Idle(r)() && !app.HasRemote(r, "up") })
 }
 
-// refNameErr 和 git check-ref-format 说法一致：它放行的 git 都收，它拦的 git 都不收（只读，不碰仓库）。
+// 名字不行的先说：新建分支、新建工作树的名字框下面当场写红字、按钮点不了、⏎ 没用，不等 git 报错。
+func TestNewBranchNameErr(t *testing.T) {
+	repo := testutil.NewRepo(t, "names")
+	repo.Write("a.txt", "a\n")
+	repo.Commit("初始")
+	repo.Git("branch", "feat/x")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("分支", func() bool { return uitest.Idle(r)() && len(uitest.Branches(r)) == 2 })
+	try := func(what, field, button string, open func() bool) {
+		t.Helper()
+		tt.Frame()
+		if !tt.Focused(field) {
+			t.Fatalf("%s：键盘不在名字框里：%q", what, tt.Texts())
+		}
+		for _, c := range []struct{ name, err string }{
+			{"main", "已经有这个名字了"},
+			{"feat", "和已有的分支 feat/x 冲突"},
+			{"main/y", "和已有的分支 main 冲突"},
+			{"a b", "名字里不能有空格、控制字符和 ~^:?*[\\"},
+			{"-x", "名字不能以 - 开头"},
+		} {
+			tt.Key(wui.Cmd, wui.KeyA)
+			tt.Type(c.name)
+			tt.Frame()
+			mustText(t, tt, c.err)
+			if n, ok := tt.AccessByRole(wui.RoleButton, button); !ok || !n.Disabled {
+				t.Errorf("%s %q：按钮还能点", what, c.name)
+			}
+			tt.Key(0, wui.KeyEnter)
+			tt.Frame()
+			if !open() {
+				t.Fatalf("%s %q：⏎ 照样建了", what, c.name)
+			}
+		}
+		tt.Key(wui.Cmd, wui.KeyA)
+		tt.Type("feat/y")
+		tt.Frame()
+		if tt.HasText("已经有这个名字了") || tt.HasText("冲突") {
+			t.Errorf("%s feat/y：不该有红字：%q", what, tt.Texts())
+		}
+		if n, ok := tt.AccessByRole(wui.RoleButton, button); !ok || n.Disabled {
+			t.Errorf("%s feat/y：按钮该能点", what)
+		}
+	}
+	a.Ops().OpenNewBranch(r, "")
+	try("新建分支", "分支名", "新建", func() bool { return a.Ops().RefDlg() != nil })
+	a.Win().Dismiss(a.Ops().RefDlg())
+	a.Wt().NewWorktree(r)
+	try("新建工作树", "分支名", "新建", func() bool { return a.Wt().WtDlg() != nil })
+}
+
+// RefNameErr 和 git check-ref-format 说法一致：它放行的 git 都收，它拦的 git 都不收（只读，不碰仓库）。
 func TestRefNameErr(t *testing.T) {
 	names := []string{"main", "feat/x", "release/v1.2", "a.b", "a-b", "@x", "x@y", "a@b{c", "v1", "中文分支",
 		"release/.hidden", "feat@{x", "a//b", "/x", "x/", "@", "a\x01b", "a\x7fb", "a b", "a~b", "a^b", "a:b", "a?b",
 		"a*b", "a[b", "a\\b", "-x", "a..b", "x.lock", "a/b.lock/c", "x.", ".x", "a/.b"}
 	for _, n := range names {
-		err := refNameErr(n, "", false)
+		err := app.RefNameErr(n, "", false)
 		// 以 - 开头的 refs/heads/-x 格式上合法，但 git branch / tag / remote 都当成选项拒绝
 		gitOK := !strings.HasPrefix(n, "-") && exec.Command("git", "check-ref-format", "refs/heads/"+n).Run() == nil
 		if (err == "") != gitOK {
-			t.Errorf("%q: refNameErr=%q, git 收=%v", n, err, gitOK)
+			t.Errorf("%q: RefNameErr=%q, git 收=%v", n, err, gitOK)
 		}
 	}
 }

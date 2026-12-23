@@ -284,15 +284,15 @@ func worktreeDialog(wsp *app.Workspace, actApp repoForActs, actWin app.WinMod, a
 		return
 	}
 	o := dialogOpts{Width: 420}
-	if len(wsp.Repos) > 1 && d.Kind != app.WtNew { // 新建的说明里有仓库名
-		o.Repo = r.Name
-	}
 	switch d.Kind {
 	case app.WtNew:
+		o.Title = wsp.InRepo(r, i18n.T("新建工作树"))
 		newWorktreeDlg(actWt, o, cancel, d, r)
 	case app.WtLock:
+		o.Title = wsp.InRepo(r, i18n.Tf("锁定工作树 %s", wtTitle(d.Wt)))
 		lockWorktreeDlg(actWt.DoLockWorktree, o, cancel, d)
 	case app.WtRemove:
+		o.Title = wsp.InRepo(r, i18n.Tf("移除工作树 %s？", wtTitle(d.Wt)))
 		removeWorktreeDlg(actWt.DoRemoveWorktree, o, cancel, d, r)
 	}
 }
@@ -300,7 +300,7 @@ func worktreeDialog(wsp *app.Workspace, actApp repoForActs, actWin app.WinMod, a
 // newWorktreeDlg 是"新建工作树"：新分支（名字、起点）或已有的本地分支，目录（默认跟着分支名），建好后打开的勾。
 // 名字、目录框里 ⏎ 是新建。
 func newWorktreeDlg(actWt app.WtMod, o dialogOpts, cancel func(), d *app.WorktreeDialog, r *app.Repo) {
-	o.Title, o.Note, o.Hint = i18n.T("新建工作树"), i18n.Tf("给 %s 再检出一份，在另一个目录里同时改另一个分支", r.Name), i18n.T("新建")
+	o.Note = i18n.T("再检出一份，在另一个目录里同时改另一个分支")
 	submit := func() {
 		if actWt.WtCanCreate() {
 			actWt.CreateWorktree()
@@ -321,14 +321,14 @@ func newWorktreeDlg(actWt app.WtMod, o dialogOpts, cancel func(), d *app.Worktre
 		wui.Checkbox(bound(func() *bool { return in.OpenAfter }, nil), i18n.T("建好后在工作区中打开")).Style(s.FontSize(noteFont))
 		when(actWt.WtCanCreate, func() { dlgCommand(read(func() string { return newWorktreeCmd(d) })) })
 	}, func() {
-		dlgButton(i18n.T("取消"), btnPlain, nil, false, cancel)
+		dlgCancel(cancel)
 		dlgButton(i18n.T("新建"), btnPrimary, func() bool { return !actWt.WtCanCreate() }, false, actWt.CreateWorktree)
 	})
 }
 
 // wtNewBranchFields 是建新分支时的两项：分支名、起点。
 func wtNewBranchFields(actWt app.WtMod, d *app.WorktreeDialog, r *app.Repo, submit func()) {
-	dlgField(i18n.T("分支名"), "", func() {
+	dlgField(i18n.T("分支名"), read(d.WtNameErr), func() {
 		name := bound(func() *string { return d.Inputs().Name }, actWt.WtDirFollow)
 		textField(name).Keyboard(wui.KeyboardASCII).Placeholder(i18n.T("如 wt/fix-io")).OnSubmit(submit).Label(i18n.T("分支名")).AutoFocus()
 	})
@@ -393,13 +393,12 @@ func newWorktreeCmd(d *app.WorktreeDialog) string {
 
 // lockWorktreeDlg 是"锁定工作树"：原因可空。
 func lockWorktreeDlg(lock func(), o dialogOpts, cancel func(), d *app.WorktreeDialog) {
-	o.Title, o.Hint = i18n.Tf("锁定工作树 %s", wtTitle(d.Wt)), i18n.T("锁定")
 	o.Note = i18n.T("锁着的工作树清理时不会被清掉（比如它在拔掉的 U 盘上），移除时要多确认一次。")
 	dialogFrame(o, cancel, func() {
 		reason := bound(func() *string { return d.Inputs().Reason }, nil)
 		textField(reason).Placeholder(i18n.T("原因（可不填）")).OnSubmit(lock).Label(i18n.T("锁定的原因")).AutoFocus()
 	}, func() {
-		dlgButton(i18n.T("取消"), btnPlain, nil, false, cancel)
+		dlgCancel(cancel)
 		dlgButton(i18n.T("锁定"), btnPrimary, nil, false, lock)
 	})
 }
@@ -407,7 +406,7 @@ func lockWorktreeDlg(lock func(), o dialogOpts, cancel func(), d *app.WorktreeDi
 // removeWorktreeDlg 是"移除工作树"：路径、分支、有几处改动，"同时删除分支"默认不勾；红的，⏎ 移除。
 func removeWorktreeDlg(remove func(), o dialogOpts, cancel func(), d *app.WorktreeDialog, r *app.Repo) {
 	w := d.Wt
-	o.Kind, o.Title, o.Hint, o.Enter = dlgDanger, i18n.Tf("移除工作树 %s？", wtTitle(w)), i18n.T("移除"), remove
+	o.Kind, o.Enter = dlgDanger, remove
 	o.LiveNote = func() string {
 		if info := r.Wt.Info[w.Path]; info != nil && info.Dirty > 0 {
 			return i18n.Tf("这个工作树有 %s 处未提交的改动：git 会先拒绝，再问一次才强制移除，改动就丢了。", strconv.Itoa(info.Dirty))
@@ -424,7 +423,7 @@ func removeWorktreeDlg(remove func(), o dialogOpts, cancel func(), d *app.Worktr
 			wui.Checkbox(also, i18n.Tf("同时删除分支 %s", w.Branch)).Style(s.FontSize(noteFont)).Tooltip(i18n.T("git branch -d：没合并的分支会再问一次"))
 		}
 	}, func() {
-		dlgButton(i18n.T("取消"), btnPlain, nil, false, cancel)
+		dlgCancel(cancel)
 		dlgButton(i18n.T("移除"), btnDanger, nil, true, remove)
 	})
 }

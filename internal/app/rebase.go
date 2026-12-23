@@ -330,7 +330,7 @@ func (om OpsMod) StartRebase(d *docs.Doc) {
 		msg += i18n.T("没提交的改动先自动贮藏，做完再恢复。")
 	}
 	msg += i18n.T("有冲突或停在 edit 时会停下来，在 Git 栏的横幅里继续、跳过或放弃。")
-	ask(i18n.Tn("改写 %s 的 %d 个提交？", r.Name, n), msg, i18n.T("开始变基"), func() { om.runRebase(r, d) })
+	ask(om.a.inRepo(r, i18n.Tn("改写 %d 个提交？", n)), msg, i18n.T("开始变基"), func() { om.runRebase(r, d) })
 }
 
 // repoRebase 是交互式变基在仓库上记的（挂件，rebaseOf 取）：正在跑或停着的那次变基的计划，nil 为没有。

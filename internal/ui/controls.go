@@ -3,6 +3,8 @@ package ui
 import (
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/i18n"
 )
 
 // 文字按钮、输入框、下拉的样子都只在这里定一次，别处不直接用 wui.Button / wui.TextInput / wui.Select（TestOneControl 会查）：
@@ -58,16 +60,26 @@ func buttonOff() style.Attr {
 }
 
 // pushButton 是带底的文字按钮（高 ctlHeight）。接着调 OnClick、Tooltip、Disabled；禁用时变淡。
-func pushButton(label string, k btnKind) wui.Element {
-	return wui.ButtonBase().Label(label).Style(style.Height(ctlHeight), style.Padding(0, 12), buttonLook(k), style.Disabled(buttonOff())).Children(func() {
+func pushButton(label string, k btnKind) wui.Element { return pushButtonWith(label, k, nil) }
+
+// pushButtonWith 是字后面还画着 tail 的 pushButton。
+func pushButtonWith(label string, k btnKind, tail func()) wui.Element {
+	return wui.ButtonBase().Label(label).Style(style.Height(ctlHeight), style.Padding(0, 12), style.Gap(6), buttonLook(k), style.Disabled(buttonOff())).Children(func() {
 		wui.Text(label).Style(style.FontSize(bodyFont), style.FontWeight(500), style.SingleLine(true))
+		if tail != nil {
+			tail()
+		}
 	})
 }
 
-// dlgButton 是对话框底部的按钮：disabled（nil 是从不）为真时变淡、点不了；focus 的那个是 ⏎ 的默认按钮
-// （确认框里主按钮拿着焦点，Tab 能换到取消）。
+// dlgButton 是对话框底部的按钮：disabled（nil 是从不）为真时变淡、点不了；focus 的那个拿着焦点（确认框里的主按钮，
+// Tab 能换到取消）。主按钮（危险的也是）⏎ 就是点它，字后面画着一个淡淡的 ⏎；取消用 dlgCancel。
 func dlgButton(label string, k btnKind, disabled func() bool, focus bool, fn func()) wui.Element {
-	b := pushButton(label, k)
+	var key func()
+	if k != btnPlain {
+		key = func() { wui.Text("⏎").Style(style.FontSize(noteFont), style.Opacity(returnInk)) } // 读屏念按钮的名字，不念它
+	}
+	b := pushButtonWith(label, k, key)
 	if disabled != nil {
 		b.Disabled(read(disabled))
 	}
@@ -84,6 +96,14 @@ func dlgButton(label string, k btnKind, disabled func() bool, focus bool, fn fun
 		}
 		return true
 	})
+}
+
+// returnInk 是主按钮上的 ⏎ 比字淡多少。
+const returnInk = 0.6
+
+// dlgCancel 是对话框的"取消"：Esc 和点遮罩也是它，键写在提示里。
+func dlgCancel(fn func()) wui.Element {
+	return dlgButton(i18n.T("取消"), btnPlain, nil, false, fn).Tooltip(i18n.T("取消（Esc）"))
 }
 
 // bannerButton 是横幅里带底的按钮（高 barCtlHeight）：primary 是主按钮（继续、应用），其余是次要的；

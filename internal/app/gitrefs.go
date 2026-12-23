@@ -67,6 +67,55 @@ func splitRemote(r *Repo, name string) (remote, branch string) {
 	return remote, name[len(remote)+1:]
 }
 
+// HasBranch 是本地有这个名字的分支。
+func HasBranch(r *Repo, name string) bool {
+	return slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return !b.Remote && b.Name == name })
+}
+
+// BranchNameErr 是新建、改名分支的名字框下面的红字：RefNameErr 那些，加上和已有的分支一个是另一个的上级
+// （有 feature 就不能有 feature/x，git 存成同名的文件和目录）。old 是改名前的，新建时是空的。
+func BranchNameErr(r *Repo, name, old string) string {
+	if msg := RefNameErr(name, old, HasBranch(r, name)); msg != "" || name == "" {
+		return msg
+	}
+	for _, b := range r.Branches {
+		if !b.Remote && b.Name != old && (strings.HasPrefix(name, b.Name+"/") || strings.HasPrefix(b.Name, name+"/")) {
+			return i18n.Tf("和已有的分支 %s 冲突", b.Name)
+		}
+	}
+	return ""
+}
+
+// RefNameErr 是分支、标签、远程的名字框下面的红字：已经有了、或 git 一定不收的名字（照 git check-ref-format 的规则）；
+// 空、和原来一样不算错（按钮灰着就行）。
+func RefNameErr(name, old string, exists bool) string {
+	switch {
+	case name == "" || name == old:
+		return ""
+	case exists:
+		return i18n.T("已经有这个名字了")
+	case name == "HEAD": // check-ref-format 放行，git branch、git tag 不收
+		return i18n.T("不能叫 HEAD")
+	case strings.ContainsFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f || strings.ContainsRune(" ~^:?*[\\", r) }):
+		return i18n.T("名字里不能有空格、控制字符和 ~^:?*[\\")
+	case strings.HasPrefix(name, "-"):
+		return i18n.T("名字不能以 - 开头")
+	case strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, "."):
+		return i18n.T("名字不能以 / 开头，不能以 / 或 . 结尾")
+	}
+	for _, seq := range []string{"..", "//", "@{"} {
+		if strings.Contains(name, seq) {
+			return i18n.Tf("名字里不能有 %s", seq)
+		}
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
+			return i18n.T("用 / 隔开的每一段不能以 . 开头、以 .lock 结尾")
+		}
+	}
+	return ""
+}
+
 // OpenNewBranch 开"新建分支"对话框：建在 r 里（nil = Git 命令管的那个，GitRepo），从 from 起（空 = 那个仓库的 HEAD）。
 // 菜单栏、各仓库的分支 / Git 菜单、历史里"从这里新建分支"都走这里，哪个仓库的菜单就建在哪个仓库。
 func (om OpsMod) OpenNewBranch(r *Repo, from string) {
