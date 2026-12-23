@@ -107,10 +107,10 @@ func (b *bottomPanel) bottomHead(repo *wui.Memo[*app.Repo]) {
 			wui.Show(func() bool { return text() && len(b.wsp.Repos) > 1 }, func() {
 				wui.Text(r.Name).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), oneLine(), s.Shrink(1), s.MinWidth(bottomRepoMin), s.MaxWidth(panelTabMaxW), s.Margin(0, 0, textNudge, 8))
 			})
-			scrollStrip(wsOf(b.win, b.wsp).repo(r).strip, false, func() {
+			scrollStrip(wsOf(b.win, b.wsp).repo(r).strip, false, func(sc *tabScroller) {
 				self := func(tt *app.TermTab) *app.TermTab { return tt }
 				wui.For(readList(func() []*app.TermTab { return b.term.TermTabs(r) }), self, func(tt *app.TermTab) {
-					when(func() bool { return b.term.TermRenaming(tt) != nil }, func() { renameTab(b.term, r, tt) }, func() { b.termTab(r, tt, narrow.Get) })
+					when(func() bool { return b.term.TermRenaming(tt) != nil }, func() { renameTab(b.term, r, tt) }, func() { b.termTab(sc, r, tt, narrow.Get) })
 				})
 			})
 			b.newTermButtons(r, narrow.Get)
@@ -231,7 +231,7 @@ func paneItems(m menu, term app.TermMod, r *app.Repo, tab *app.TermTab, split bo
 // termTab 是标题行里的一个终端标签：点了切过去，双击改名，× 关掉（有命令在跑先问），右键菜单见 termTabMenu；提示里是名字、
 // shell 报的标题、目录和格数。底栏在问题、输出页时，点回去是哪个标签底下留一道灰线。分了屏的标签图标是分屏的（格数写在提示里：
 // 名字后面写个数分不清是编号还是格数）。narrow 时不画图标。
-func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, narrow func() bool) {
+func (b *bottomPanel) termTab(sc *tabScroller, r *app.Repo, tt *app.TermTab, narrow func() bool) {
 	cur := func() bool { return b.term.CurTermTab(r) == tt }
 	t, active := theme(), read(func() bool { return b.win.BottomTab == app.BottomTerminal && cur() })
 	hover := wui.NewSignal(false)
@@ -239,7 +239,7 @@ func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, narrow func() bool) 
 	label := read(func() string { return b.term.Label(tt) })
 	el := tooltip(panelTitle(active.Get, cur).Label(label), read(func() string { return b.term.TabTip(r, tt) })).OnHover(hover.Set)
 	ctxMenu(el, func(m menu) { termTabMenu(b.term, m, r, tt) })
-	drop := stripTab(el, tt, active, at, func(twice bool) {
+	drop := stripTab(sc, el, tt, active, at, func(twice bool) {
 		if twice {
 			b.term.StartRenameTerm(r, tt)
 		} else if i := at(tt); i >= 0 {

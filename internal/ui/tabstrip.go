@@ -57,18 +57,18 @@ func (m *area) allTabs(mn menu, g *app.Group) {
 // tabStrip 是一组横向滚动的编辑器标签，占满标签条除了右端按钮以外的地方。
 func (m *area) tabStrip(g *app.Group, strip *wui.ScrollState) {
 	tabs := readList(func() []*docs.Doc { ds, _ := m.ed.GroupDocs(g); return ds })
-	scrollStrip(strip, true, func() {
+	scrollStrip(strip, true, func(sc *tabScroller) {
 		wui.For(tabs, func(d *docs.Doc) *docs.Doc { return d }, func(d *docs.Doc) {
 			when(func() bool { _, tt := m.term.TermTabOf(d); return tt != nil && m.term.TermRenaming(tt) != nil }, func() {
 				r, tt := m.term.TermTabOf(d)
 				renameTab(m.term, r, tt)
-			}, func() { m.tab(g, d) })
+			}, func() { m.tab(sc, g, d) })
 		})
 	})
 }
 
 // tab 是组 g 里标签 d 的那一格。
-func (m *area) tab(g *app.Group, d *docs.Doc) {
+func (m *area) tab(sc *tabScroller, g *app.Group, d *docs.Doc) {
 	t := theme()
 	active := read(func() bool { return m.current(g) == d })
 	// 当前标签和卡身同色、盖住卡片头底下那条线；别的标签是头上的一个圆角块，悬停才有底色
@@ -77,7 +77,7 @@ func (m *area) tab(g *app.Group, d *docs.Doc) {
 	hover := wui.NewSignal(false)
 	el.OnHover(hover.Set)
 	index := func(x *docs.Doc) int { ds, _ := m.ed.GroupDocs(g); return slices.Index(ds, x) }
-	drop := stripTab(el, d, active, index, func(twice bool) {
+	drop := stripTab(sc, el, d, active, index, func(twice bool) {
 		m.ed.SelectIn(g, index(d))
 		if !twice {
 			return
