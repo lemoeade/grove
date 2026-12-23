@@ -90,6 +90,9 @@ traps:
 - Non-precise mouse-wheel events report 40 DIP per line with front-loaded easing that looks jerky on 24 pt rows; sidebar
   lists use `uikit.SideScroll.Attach` on a wrapper element (`OnScroll` directly on `List` disables trackpad scrolling).
 - `ScrollTo` / `ScrollIntoView` apply on the next layout (`ScrollState.Y` is unchanged immediately after calling).
+  `ScrollIntoView` computes its target from the layout that is on screen: called right after a width or a name changed, it
+  scrolls to where the element used to be. React to a measured `Size()` instead (the strip of tabs follows its current tab
+  that way).
   Overlaying sticky headers on a list requires calling `Relayout` from `List.Keep`, or headers lag by a frame.
 - Closing a popup menu restores focus to the previous element *before* running the chosen item, and `FocusWithin`
   watchers run after both — guard focus watchers against undoing a menu action (`held` in `ui/tabs.go`). Hover-only
@@ -100,6 +103,9 @@ traps:
   selection) → row `OnClick` on release. Record whether the row was already selected on press (`treePress.chosen`,
   `gitPress.chose`) to avoid expanding on press and immediately collapsing on release; record `OnActivate` on the second
   press of a double click (`treePress.twice`) so `OnClick` doesn't also fire on release.
+- Only the innermost `OnPointerMove` under the pointer hears a move, and `terminal.View` takes it for itself: an outer box
+  only learns that the pointer came in or left. To know where it is over a terminal, put a layer on top whose hit test
+  looks at the position and always answers "not me" (`nearTop` in `ui/bottom.go`), and set the signal in a `Post`.
 - `OnActivate` fires for both double click and Return: distinguish mouse vs keyboard via `ObserveInput` (`gitPress.keys`),
   never via hovered row (a resting pointer during `↑`/`↓` looks like a click). Clicking the sole already-selected row
   does not fire `OnChange` (only `OnClick`).
@@ -146,6 +152,10 @@ traps:
   (`Doc.ChordKey`). Keys needed by a focused terminal (`⌘W`, `⇧⌘[`) must be registered in the command registry with
   `Context: Terminal` *before* the global command so `RunKey` dispatches them first; `⌘K` and `⌘D`, which the window doesn't
   bind, reach their commands through `Options.OnKey`.
+- A mygo `MenuItem` can't show a key without registering it, and the menu then takes that key even when the focused element has
+  its own use for it. A key that means something else outside the terminal (`⌘D`, `⇧⌘D`) may only be in the menu while the
+  keyboard is in a terminal, and has to be gone by the end of the frame in which the keyboard leaves: `syncTermKeys` calls
+  `MenuItem.SetAccelerator` on the live items. Headless tests have no menu bar; check in a real window.
 - On macOS `⌃`-click is a secondary press: `OnClick` doesn't fire while `⌃` is held, `OnPressInside` / `OnPressOutside` do.
   In the Tester, `ClickAt` / `RightClickAt` undo `HoldModifiers`; use `PressButton` / `ReleaseButton` to click with a
   modifier held.

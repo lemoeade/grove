@@ -455,8 +455,8 @@ func TestScreenshotHunksHistory(t *testing.T) {
 
 // TestScreenshotTerminals 是终端的截图（WORKBENCH_SHOT=目录 时才跑），在临时仓库里做，shell 用 /bin/sh：
 //
-//	terminals.png  底栏：两个终端标签（改了名的"服务"和"终端 2"）、左右分屏（左边 git log 和查找条找"令牌"，
-//	               右边从左边的目录起的 git status，指针在上面所以右上角有 ×）、分屏之间一条 1 pt 的线
+//	terminals.png  底栏：两个终端标签（改了名的 server 和 Terminal）、左右分屏（左边 git log 和查找条找"令牌"，
+//	               右边从左边的目录起的 git status；指针在它中间，右上角没有 ×）、有键盘的那格顶上一道线、分屏之间一条 1 pt 的线
 func TestScreenshotTerminals(t *testing.T) {
 	dir := shotDir(t)
 	shotAuthor(t)
@@ -515,11 +515,10 @@ func TestScreenshotTerminals(t *testing.T) {
 	tt.Type("token")
 	wait("查找", func() bool { st := uitest.Term(p1).SearchStatus(); return !st.Searching && st.Total == 1 })
 	mustText(t, tt, "server")
-	mustText(t, tt, i18n.Tf("终端 %d", 2))
+	mustText(t, tt, i18n.T("终端"))
 	div, _ := tt.Find(i18n.T("拖动调整分屏大小"))
 	tt.Move(div.X+120, div.Y+div.H/2)
 	tt.Frame()
-	mustText(t, tt, i18n.T("关闭这一格"))
 	writeShot(t, tt, dir, "terminals.png")
 }
 

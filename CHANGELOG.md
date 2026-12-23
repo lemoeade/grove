@@ -107,6 +107,27 @@ What changed in each version, newest first.
   - `⌘F` searches the history when the keyboard is in it, and "Search History" in the View menu opens the panel too. The help on
     what you can type is inside the box.
   - When nothing matches, a button clears the search or the filters, and a history that couldn't be read has "Try Again".
+- The bottom panel has a header you can find things in, and gives its room to the terminal:
+  - Problems and Output are always on the left, the terminal tabs after them with "+" right behind the last one, and Split
+    Right, "More", maximize and close on the right. The arrow next to "+" lists the profiles, Run Task and all terminal tabs.
+  - A terminal tab is called what runs in it ("npm", "vim") and "Terminal" otherwise; a number is added only when there are
+    several. Names you gave, tasks and profiles keep theirs. A split tab has an icon that shows how it is split.
+  - In a split terminal a line on top shows the pane that Split Right and "More" act on. The × of a pane appears only when the
+    pointer is near its top, so it no longer covers what you're reading.
+  - A shell that ends normally (`exit`, `⌃D`) closes its pane. One that ends with an error keeps its output, with the exit code,
+    Restart and Close in a strip below it instead of a card over the last lines. A shell that can't start says which program is
+    missing.
+  - Closing the last terminal closes the panel and puts the keyboard back in the editor. `⌘J` opens it again with a new
+    terminal, not with an empty page.
+  - "More" → "Move to the Right" puts the panel beside the editor and back; it is in the View menu and the Command Palette too.
+    Dragged narrow, its header keeps the tabs and moves the rest into "More".
+  - The area above, below and beside the panel meets it in one thin line, without the gaps there used to be.
+  - Split Right, Split Down and closing a pane were each twice in the Terminal menu, once without a key. They are there once,
+    with `⌘D` and `⇧⌘D` while the keyboard is in a terminal; in the editor `⌘D` still selects the next occurrence.
+    Clear and Find in Terminal are in the Command Palette. Shortcuts you set for the entries that are gone keep working,
+    in a terminal.
+  - Problems has "Errors only", and an empty list offers to lint the current file. In Output only the command that failed
+    is red, not all of its text, and a button copies a command with its output.
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.
@@ -278,6 +299,9 @@ What changed in each version, newest first.
 - Markdown preview: an SVG image drawn by WebKit that failed for a passing reason (the renderer didn't start, or took
   more than 20 seconds) is tried again after a minute. It used to keep showing the error for as long as the image
   stayed in the image cache: until the file changed or Grove was restarted, if the preview stayed open.
+- With terminals kept running in the background, running a task or `>git` right after reopening a window no longer types
+  the command into a terminal where something else is still running, and no longer ends the shell of a terminal that lost
+  its connection. The command waits for the terminal to be attached, or opens a new one.
 - Closing a terminal pane whose session another window had just attached no longer closes that session. If the pane was
   writing at the moment the session moved (typing, a resize), it could miss the notice, show "Lost the connection to
   the terminal background process" instead of "This terminal was attached in another window", and close the session

@@ -400,6 +400,8 @@ editor commands on the same key. A command has:
   palette when `Key` is 0 (a default key the editor handles itself; displayed only, not registered)
 - `Local`: has a `Run`, but the key isn't registered on the window; a UI element handles it itself (the editor's ⇧⌥F, the editor's
   built-in commands), and `Run` is there for the command palette
+- `Palette`: a key command without a menu item (empty `Group`) that the command palette lists anyway (the terminal's Find and
+  Clear)
 - `Custom` / `Shadowed`: used by custom shortcuts, see below
 
 Generated from the registry:
@@ -411,6 +413,11 @@ Generated from the registry:
   it, together with the Dock icon's menu (`DockMenu`: recent workspaces not already open, then New Window); a menu
   item's Click finds the `App` from the window passed in (`Windows.For(win)`). Menu items are never grayed out; clicking
   a command that can't run does nothing, or says why when the command has a `Why`.
+  A key written in the menu belongs to the menu, whatever has the keyboard. The terminal's items therefore show theirs only while
+  the keyboard is in a terminal (`menuAccel`): elsewhere ⌘D is the editor's Add Next Occurrence and the file tree's
+  Duplicate. `syncTermKeys` changes just those items, on every beat and again in `EndFrame`, because the beat in which the
+  keyboard leaves may be the last one for a while. A key another item already has (⌘W, Close Tab) isn't written twice. Clicking
+  such an item runs it wherever the keyboard is.
 - **Window shortcuts**. The UI registers `WindowKeys` (the global, Diff and editor commands' keys, each once) on the
   window root. With a menu bar, the menu receives key presses first, so menu shortcuts take precedence over the editor's
   shortcuts for the same key; without one (tests, `WORKBENCH_PLAIN`), the window-root registration catches them. The
@@ -450,9 +457,9 @@ They are registered from their module's command file (`treeKeyCommands`, `search
 except `merge.*`, which is written in `buildCommands`.
 
 These file tree keys must not get a `Run`: `RunKey` dispatches file tree commands that have a `Run` on the window, and
-the key would no longer reach the list. `tree.duplicate` (⌘D) has a `Run` on purpose: in the menu bar ⌘D is the
-terminal's split, so once the menu receives the key press `RunKey` dispatches it, and when the keyboard is in the file
-tree it lands on `tree.duplicate`. `tree.undoKey` (⌘Z) only goes into the docs; the key is handled by ui's
+the key would no longer reach the list. `tree.duplicate` (⌘D) has a `Run` on purpose: ⌘D is also the terminal's split, so
+a press the menu bar did receive goes through `RunKey`, which lands on `tree.duplicate` when the keyboard is in the file
+tree. `tree.undoKey` (⌘Z) only goes into the docs; the key is handled by ui's
 `fileTree.keys`.
 
 The Git panel's `changes.toggleStage` / `changes.discard` have a `Run` (for the command palette), but when the list has focus
@@ -477,6 +484,8 @@ Interactive Rebase, which goes by the commit selected in the history) and "Run G
   (`parseKeybindings`): an element that isn't `{"command": string, "key": string}` (say `"key": 1`) is kept as its compact
   raw JSON in `Keybinding.bad`, reported like any other unreadable entry, and written back verbatim when the settings page
   rewrites the file, so one bad entry neither drops the others nor blocks editing; Reset All removes it too.
+- A command that was merged into another is listed in `oldIDs` (old id → the one that took over), so an entry written for it
+  still applies; the file has the new id the next time Grove writes it.
 - The keymap (`Keymap`, `Proc.Keys()`) recomputes everything from the default keys each time it applies the file (the
   defaults are recorded the first time, `saveDefaults`), so "reset" just means deleting that entry from the file. A
   command's `Mods` / `Key` are its effective keys, and menus, shortcuts and tooltips keep reading them from the

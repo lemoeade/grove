@@ -19,21 +19,50 @@ The model and operations live in `app/terminals.go`; the bottom panel UI is in `
   back keeps the same shell.
 - Recorded in the session: tab names, order, splits, each pane's shell folder (as reported by OSC 7), and the terminal profile used.
 
-The bottom panel UI (`ui/bottom.go`): `bottomBar` builds the tab strip (`termTab`, renamable, with a context menu) and
-the Output and Problems pages (the Output list follows its end, `List.FollowEnd`: new entries scroll in until the user
-scrolls up); `termView` builds panes and drag handles following the split tree, and its `pane` one pane
-(dragging file tree rows into it pastes their quoted absolute paths); `termFind` is the find bar; `exitedBar` is the bar
-shown when the shell has exited / the connection to termd is lost; `newTermButton` is the "+", and right-clicking or
-⌥-clicking it creates a terminal from a profile. When the panel is narrower than `bottomNarrow` (360 pt; a right-docked
-terminal can be dragged down to `TermMinW` 240), the header's pane actions (find, split right / down, close pane,
-restart) move into one "Terminal actions" button's menu (`paneTools`) and the Exited / Failed chip is left out (the pane
-shows its own bar), so Maximize and Close bottom panel always fit.
+The bottom panel UI is `ui/bottom.go`: `bottomBar` builds the header (`bottomHead`) and the page under it.
+
+- **The header has three parts.** Problems and Output are fixed on the left; the terminal tabs (`termTab`) scroll in the
+  middle, after the repository's name when there are several repositories, with "+" and an arrow behind the last one
+  (`newTermButtons`; the arrow's menu has the profiles, Run Task and every terminal tab); on the right are Split Right, More
+  (`moreMenu`), maximize and close. **A new action goes into More**, not next to it. What happened to a shell is said in its
+  pane, never in the header.
+- **In a narrow panel** (docked on the right it goes down to `TermMinW` 240): under `bottomShort` 520 pt Problems and Output
+  are icons and the repository's name is left out; under `bottomNarrow` 360 the tabs lose their icons, "+" its button, and
+  Split Right, maximize and the buttons of Problems and Output move into More. More and close always fit.
+- `termView` builds panes and drag handles following the split tree, and its `pane` one pane (dragging file tree rows into it
+  pastes their quoted absolute paths); its `find` is the find bar. The × of a split shows only while the pointer is within
+  `paneCloseZone` of the pane's top (`nearTop`), so it never sits on output that is being read.
+- Output follows its end (`List.FollowEnd`: new entries scroll in until the user scrolls up). An entry that failed has a red
+  command line; its text reads like that of any other entry.
+
+### Names of the tabs
+
+`TermMod.Label` is the name the user gave; without one, the command that has been running for two polls (`TermPane.doing`,
+the focused pane's first, then any other's); otherwise the default name (`defName`): "Terminal", or the terminal profile's
+name. A tab opened with a profile keeps the profile's name, and a tab opened by a task the task's. `numberTabs` numbers only
+tabs whose default names are the same: a lone one has no number, the ones there keep theirs, and a new one takes the smallest
+that is free. Numbers aren't recorded in the session. The tab's tooltip (`TabTip`) has the title the shell reported, the
+folder and the number of panes.
+
+### When a shell ends
+
+- **Exit code 0** (`exit`, ⌃D) closes the pane like ⌘W (`shellEnded`). The keyboard stays where it was unless that pane had
+  it.
+- **Any other exit code, or a lost connection to termd**, leaves the pane with its output. `exitedBar` is a strip below the
+  terminal, which gives up the room for it, with Restart and Close; nothing covers the last lines, and nothing is written into
+  the scrollback.
+- **A shell that can't start** (`TermPane.Err`) shows an empty page naming the program that is missing, with Restart and Open
+  Settings.
+- **Closing the last terminal** of the page on screen folds the panel (`foldEmpty`), and opening the panel on an empty
+  terminal page starts one (`fillEmpty`). Another repository's last terminal ending in the background folds nothing; switching
+  to that repository shows `noTerminal`.
 
 Right-clicking a pane opens mygo's terminal menu (Copy, Paste, Select All, Clear Terminal); `Options.ContextMenu` appends
 Grove's items for that pane (`TermMod.paneMenu` in `app/terminals.go`): find, split right / down, open output as a tab,
 copy all output and close pane. They name the commands of the same id (`Find(id).Label()`, with their keys) but act on the
-pane that was clicked, not the one with the keyboard; the header's buttons and the menu bar act on the focused pane. An
-item that runs after the pane was restarted or closed (`p.gen`) does nothing.
+pane that was clicked, not the one with the keyboard; the header's buttons and the menu bar act on the focused pane, which in
+a split has a line on top (`activeLine` with the keyboard, `offInk` without). An item that runs after the pane was restarted or
+closed (`p.gen`) does nothing. The context menu of a tab (`termTabMenu`) has the same items in the same order, plus the tab's own.
 
 ### Process ids, foreground commands and folders
 
@@ -69,7 +98,8 @@ Whether a program is running in a terminal (whether to ask before closing a tab 
 
 - Terminal commands go through the registry: those in the Terminal context (split ⌘D / ⇧⌘D, find ⌘F, clear ⌘K, close pane ⌘W, ...)
   and the global New Terminal ⌃⇧`. `termKey` (`Options.OnKey`) runs those, the zoom keys and the window's other shortcuts;
-  all other keys go to the shell.
+  all other keys go to the shell. In the menu bar their keys come and go with the keyboard, see
+  [app.md](app.md#command-registry).
 - The settings include "Use ⌥ as Meta key", "Copy on select", "Cursor blink", and colors (follow appearance, light / dark, or a
   Ghostty theme name).
 - Terminal profiles (`TermProfiles`, at most `workspace.MaxTermProfiles` 10) are a shell plus arguments (each at most 4096
@@ -125,6 +155,10 @@ Running happens in `app/tasks.go`:
   whose shell is still at the repository root (a tab where you `cd`'d elsewhere is left alone, so the task never runs in another
   directory), or else opens a new one named after the task; then it switches to that repository, opens the bottom panel and gives
   it the keyboard.
+- Whether a pane is free is `TermPane.free()`. A pane whose shell is in termd and not attached here (`away()`: not shown since
+  the window reopened, or its connection is lost) never counts as free, since nobody knows what runs in it. A task and
+  `>git` therefore attach a pane that hasn't been shown yet before they ask (`TermMod.joined`), and leave one that lost its
+  connection alone: restarting it would end the shell on the other side.
 - Recently run tasks are recorded in `TaskHistory` (at most `workspace.MaxTaskHistory` 20) and listed first in the palette.
 
 ## Agent status

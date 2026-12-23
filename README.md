@@ -119,6 +119,10 @@ about 79 MiB of memory when idle.
 - Built on Ghostty's `libghostty-vt`. Each repo has its own terminal tabs with split panes, `⌘`-click file and URL
   links, and saved layout and scrollback when the window closes. Right-click a pane to copy, paste, find, split, open
   its output in a tab or close it.
+- A tab is named after the command running in it, unless you name it yourself. When a shell ends with an error, its output
+  stays, with **Restart** and **Close** below it.
+- The bottom panel holds Problems, Output and the terminals. **Move to the Right** in its **More** menu puts it beside the
+  editor.
 - An optional background process (`termd`, under Settings → Terminal) keeps terminal shells running after you close the
   window and reattaches when you reopen the workspace.
 
@@ -190,7 +194,7 @@ auto-updates, signing and DMG packaging.
 ## Usage
 
 Press `⌘O` to open a folder or a `.code-workspace` file, or run `open -a Grove <path>` from the command line.
-`⌘1–9` jumps to the repo with that number, `⌘J` shows or hides the terminal, and `⇧⌘J` maximizes the bottom panel over
+`⌘1–9` jumps to the repo with that number, `⌘J` shows or hides the bottom panel, and `⇧⌘J` maximizes the bottom panel over
 the editor area (press it again, or double-click the blank part of the panel's header, to restore).
 See [docs/shortcuts.md](docs/shortcuts.md) for the full shortcut list.
 

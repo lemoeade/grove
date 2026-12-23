@@ -39,7 +39,7 @@ Terms in quotes are exact UI strings; the rest are the words to use in prose.
 
 | English UI term | Chinese UI term (zh-CN) | Meaning / usage |
 |---|---|---|
-| "Sidebar", right panel ("Right Panel (History)"), bottom panel ("Bottom Panel (Terminal / Output)") | 侧栏、右栏（历史）、底栏（终端 / 输出 / 问题） | The three panels; the bottom panel holds Terminal / Output / Problems. Avoid: left bar, panel area; 左边栏、面板区 |
+| "Sidebar", right panel ("Right Panel (History)"), bottom panel ("Bottom Panel") | 侧栏、右栏（历史）、底栏 | The three panels; the bottom panel holds Problems / Output / Terminal, below the editor or on its right. Avoid: left bar, panel area; 左边栏、面板区 |
 | "File Tree", "Search", Git panel ("Git Sidebar"), "Outline"; "Open Editors" above the file tree | 文件树、搜索、Git 栏、大纲；文件树上面一段“打开的编辑器” | Sidebar pages. In prose, say "Git panel" (the UI also uses "Git view" / "Git Sidebar"). Avoid: Explorer, Source Control; 资源管理器、源代码管理 |
 | editor area; "Split Right" / "Split Down" | 编辑器区；左右分屏 / 上下分屏 | The main area. Avoid: 编辑区 (the Chinese README has used both; the UI says 编辑器区) |
 | preview tab / pinned tab ("Pin Tab", "Open File (Pinned)") | 预览标签 / 固定标签（“固定打开文件”） | A tab opened with a single click that the next one replaces / a tab kept after double-clicking or editing. Avoid: temporary tab; 临时标签. Note: a bare "Preview" (预览) in the UI means the Markdown / SVG preview |
