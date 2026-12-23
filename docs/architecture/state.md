@@ -90,6 +90,10 @@ Settings can be changed in three ways, all of which end up updating the same `Se
 - Each option is one row in the `settingRow` table; the search box filters every page by name and description
   (`settingsForm.results`, titled "Search Results"). Clicking a page in the sidebar while searching clears the search
   and opens that page.
+- A row whose setting differs from the default is marked and can be restored on its own (`PrefsMod.ResetSetting(key)`, with
+  Undo). `workspace.SettingChanged(set, key)` decides: what the setting reads as, not what is stored, so a value equal to the default
+  isn't a change (an empty list or map isn't one either). A row that isn't one key sets `settingRow.Changed` itself; a row of a table (a language's
+  formatter) restores through `ResetPart`. "Show Changed Only" in "More" lists the changed rows of every page.
 - Drop-downs, fields and numbers in the right column share one width (`settingCtlW`) so both their edges line up; the
   rules for the look are in [look.md](look.md#settings).
 - A page is split into blocks by `settingsGroups` (page number + name of the first option in the block → subheading);
@@ -114,7 +118,9 @@ The `settings.json` tab in the editor area (`docs.SettingsDoc`, in memory only).
 ### Export / import / restore defaults
 
 An export is `{"workbench": version, "exported": time, "settings": {every key}}`; on import, the keys that would change are listed
-(`ChangedKeys` / `SettingNames`) for confirmation.
+(`ChangedKeys` / `SettingNames`) for confirmation. Restoring says how many settings go back (`CustomizedKeys`). Both keep a copy of
+the settings from before (`CopySettings`) and offer Undo for as long as the toast stays; so does resetting all shortcuts, unless
+`keybindings.json` has been changed since.
 
 ## Sessions
 

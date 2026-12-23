@@ -141,7 +141,11 @@ func (l lspSettings) rows() []settingRow {
 
 // row 是服务器 name 那一项；Desc 是内置的说明，自定义的没有。
 func (l lspSettings) row(name string) settingRow {
-	return settingRow{Page: lspPage, Label: name, Desc: lspDescs[name], Draw: func(f settingField) { l.server(f, name) }}
+	changed := func() bool { // 开过、换过命令的内置服务器，和自己加的
+		_, ok := l.t.set.LangServers[name]
+		return ok
+	}
+	return settingRow{Page: lspPage, Label: name, Desc: lspDescs[name], Changed: changed, Draw: func(f settingField) { l.server(f, name) }}
 }
 
 func (l lspSettings) addRow() settingRow {
@@ -149,11 +153,14 @@ func (l lspSettings) addRow() settingRow {
 }
 
 func (l lspSettings) idleRow() settingRow {
-	return settingRow{Page: lspPage, Label: lspIdleLabel, Desc: "一个仓库里这种语言的文件都关了，过这么久停掉它的语言服务器；再打开时重新启动", Draw: func(f settingField) {
+	return settingRow{Page: lspPage, Key: "languageServerIdleMinutes", Label: lspIdleLabel, Desc: "一个仓库里这种语言的文件都关了，过这么久停掉它的语言服务器；再打开时重新启动", Draw: func(f settingField) {
 		f.row(func() wui.Element {
 			return numberBox(f, workspace.NumberSetting{Unit: "分钟", Min: 1, Max: workspace.MaxLSPIdle, Step: 1}, func() float64 {
 				return float64(cmp.Or(l.t.set.LSPIdle, int(lsp.DefaultIdle/time.Minute)))
 			}, func(v float64) {
+				if int(v) == int(lsp.DefaultIdle/time.Minute) {
+					v = 0 // 等于默认的存 0，不算改过
+				}
 				l.t.set.SetLSPIdle(int(v))
 				l.t.done()
 			})
@@ -233,6 +240,7 @@ func (l lspSettings) header(f settingField, name string, in func() langclient.LS
 			OnClick(func() { st.open[name] = !st.open[name] }).Children(func() {
 			wui.Box().Style(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
 				foldArrow(iconInline, open.Get)
+				f.mark(2)
 			})
 			x := wui.Text(f.label).Style(s.FontSize(bodyFont), s.TextColor(t.Text), s.SingleLine(true), s.NoShrink(true))
 			if f.hit {

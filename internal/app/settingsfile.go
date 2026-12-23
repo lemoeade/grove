@@ -245,7 +245,7 @@ func isCommandSetting(key string) bool {
 
 // ImportSettings 是"导入设置…"：系统的打开面板挑一个 JSON（导出的文件；有 "settings" 键的取它，所以整份 state.json 也行，
 // 不然整个对象当设置），宽松地读（不认识的键、类型不对的跳过、数出来），Clamp，和现在一样就只提示；不一样先问
-// （列出会改的几项、跳过了几个键），确认了整份换成它。问的卡在工作台窗口里，从设置窗口点的先把工作台窗口叫到前面。
+// （列出会改的几项、跳过了几个键），确认了整份换成它，提示上有“撤销”。
 func (ps PrefsMod) ImportSettings(parent *mygo.Window) {
 	open := ps.a.W.Host.OpenDialog
 	type picked struct {
@@ -267,9 +267,6 @@ func (ps PrefsMod) ImportSettings(parent *mygo.Window) {
 			ps.a.Fail(i18n.T("导入设置失败"), err)
 		case len(p.paths) == 0: // 取消了
 		default:
-			if parent != nil && ps.a.W.Win != nil && parent != ps.a.W.Win {
-				ps.a.W.Win.Focus()
-			}
 			ps.importSettings(p.data)
 		}
 	})
@@ -308,24 +305,61 @@ func (ps PrefsMod) importSettings(data []byte) {
 	if len(cmdKeys) > 0 {
 		msg += "\n" + i18n.Tf("注意：包含会执行外部命令的设置（%s），请确认文件来源可信。", SettingNames(cmdKeys, len(cmdKeys)))
 	}
-	ps.a.AskDanger(i18n.T("导入设置？"), msg, i18n.T("导入"), func() {
-		ps.a.W.Shared.Settings = s
-		ps.SettingsChanged()
-		ps.a.Say(i18n.Tn("已导入 %d 项设置", len(changed)))
+	ps.a.askSettings(i18n.T("导入设置？"), msg, i18n.T("导入"), len(cmdKeys) > 0, func() {
+		ps.replaceSettings(s, func() string { return i18n.Tn("已导入 %d 项设置", len(changed)) })
 	})
 }
 
-// ResetSettings 是"恢复默认设置…"：先问（几项会回到默认），确认了整份换成零值（默认）。问的卡在工作台窗口里。
+// ResetSettings 是"恢复默认设置…"：先问（几项会回到默认），确认了整份换成零值（默认），提示上有“撤销”。
 func (ps PrefsMod) ResetSettings() {
-	n := len(workspace.ChangedKeys(ps.a.W.Shared.Settings, workspace.Settings{}))
+	n := len(workspace.CustomizedKeys(&ps.a.W.Shared.Settings))
 	if n == 0 {
-		ps.a.Say(i18n.T("已经是默认设置"))
+		ps.a.SayNot(i18n.T("已经是默认设置"))
 		return
 	}
-	ps.a.AskDanger(i18n.T("恢复默认设置？"), i18n.Tn("%d 项会回到默认（界面语言和缩放也会）；不能撤销，想留一份先导出。", n), i18n.T("恢复默认"), func() {
-		ps.a.W.Shared.Settings = workspace.Settings{}
+	ps.a.askSettings(i18n.T("恢复默认设置？"), i18n.Tn("%d 项会回到默认，界面语言和缩放也会。", n), i18n.T("恢复默认"), false, func() {
+		ps.replaceSettings(workspace.Settings{}, func() string { return i18n.T("已恢复默认设置") })
+	})
+}
+
+// ResetSetting 把设置键 key 一项放回默认（设置窗口里那一项的“恢复默认”），不问，提示上有“撤销”。表格一样的几项（其他配置、
+// 网页风格）是整张表。
+func (ps PrefsMod) ResetSetting(key string) {
+	s := ps.a.W.Shared.Settings
+	if !workspace.SettingChanged(&s, key) {
+		return
+	}
+	workspace.ResetSetting(&s, key)
+	ps.replaceSettings(s, func() string { return i18n.Tf("“%s”已恢复默认", SettingName(key)) })
+}
+
+// ResetPart 是 ResetSetting 只放回一张表里的一行（格式化命令里的一种语言）：name 是它的名字，reset 放回默认，undo 换回来。
+func (ps PrefsMod) ResetPart(name string, reset, undo func()) {
+	ps.swapSettings(reset, undo, func() string { return i18n.Tf("“%s”已恢复默认", name) })
+}
+
+// replaceSettings 把设置整份换成 s，说一句 said；撤销只把这次换掉的几项放回原来的，之后又改过的别的项不动。
+func (ps PrefsMod) replaceSettings(s workspace.Settings, said func() string) {
+	was := ps.a.W.Shared.Settings
+	keys := workspace.ChangedKeys(was, s)
+	put := func(from workspace.Settings) func() {
+		return func() { workspace.CopySettings(&ps.a.W.Shared.Settings, &from, keys) }
+	}
+	ps.swapSettings(put(s), put(was), said)
+	if len(keys) == 1 && keys[0] == "termDaemon" { // 和拨那个开关一样，说一声开着的终端还没换
+		ps.TermDaemonChanged()
+	}
+}
+
+// swapSettings 用 do 改设置，说一句 said（改完再取：界面语言可能也换了），配上“撤销”，点了用 undo 换回来。
+func (ps PrefsMod) swapSettings(do, undo func(), said func() string) {
+	do()
+	ps.SettingsChanged()
+	ps.a.Say(said())
+	ps.a.Offer(i18n.T("撤销"), func() {
+		undo()
 		ps.SettingsChanged()
-		ps.a.Say(i18n.T("已恢复默认设置"))
+		ps.a.Say(i18n.T("设置换回来了"))
 	})
 }
 

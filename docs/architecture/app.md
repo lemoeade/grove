@@ -265,7 +265,14 @@ worktree (`*WorktreeDialog`), branch / tag / remote (`*RefDialog`, including New
 - The stack belongs to the window; switching workspaces keeps only alerts (the other dialogs ask about the old workspace).
 
 Anything that loses data, changes a remote or rewrites history goes through `AskDanger`; `app/danger_test.go` counts those
-call sites from the source.
+call sites from the source. What can be undone asks without the red button and offers Undo afterwards: restoring or importing
+settings, resetting shortcuts. Importing is red only when it brings commands that would run.
+
+**Over the Settings window.** The Settings window has no state of its own in `app`; it tells the window it belongs to when the
+user goes there and back (`Win().AtSettings`, from its focus). While they are there, `askSettings`, alerts about settings
+(not a repository's, nor ones with a button into Output) and the sentence of `Say` are drawn by the Settings window
+(`SettingsDialogs`, `TakeSaidAtSettings`) instead of the main one, which would have to come to the front for a question about
+something you're doing elsewhere. A dialog stays where it was asked; closing Settings cancels its questions.
 
 ### Talking to the user
 

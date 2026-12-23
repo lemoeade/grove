@@ -39,6 +39,14 @@ func Default(l string) {
 	def.Store(l)
 }
 
+// DefaultLang 是 Set("") 用的语言："zh" 或 "en"（Default 给的，没给过是中文）。
+func DefaultLang() string {
+	if l, _ := def.Load().(string); l == "en" {
+		return l
+	}
+	return "zh"
+}
+
 // Set 换界面语言："en" 英文，"zh" 中文，""（或不认识的）按 Default。
 func Set(l string) {
 	if l != "en" && l != "zh" {

@@ -182,6 +182,10 @@ What changed in each version, newest first.
   - Terminal profiles and self-hosted Git servers take one row each, under a description of full width. A profile's arguments and
     environment are behind "More". The snippet, formatter and linter tables have lines between their rows.
   - In the dark theme a switch or a checkbox that is on is light, like the main button. It used to be the darker of the two.
+  - Settings you changed have a short bar in front of them. Point at one for "Restore Default", which puts only that one
+    back; "Show Changed Only" in the "⋯" menu lists them all.
+  - Restoring all settings, importing settings and resetting all shortcuts can be undone from the message that follows.
+  - Questions and messages about settings show in the Settings window. They used to bring the main window to the front.
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.

@@ -56,6 +56,7 @@ func newWindow(wins *app.Windows, aux *auxWindows, a, from *app.App, plain bool)
 	// 到前台：菜单栏换成它的；文件监听停了的仓库顺手刷新一次（兜底；在监听的仓库不用）。
 	win.OnFocus(func() {
 		wins.Focus(a)
+		aux.atSettings(false)
 		a.W.Update(a.Repos().RefreshOnFocus)
 	})
 	// 切走时存一下标签和展开状态，崩了也不至于全丢；自动保存是"切走时"的话保存改过的文件。
@@ -99,8 +100,17 @@ func (x *auxWindows) showSettings(a *app.App) {
 	x.settings.OnClosed(func() {
 		a.Prefs().SetKeyRecording(false)
 		ui.SettingsClosed(a.W.Proc, a.LSP().LSPSetCommand)
+		a.Win().SettingsClosed()
 	})
+	x.settings.OnFocus(func() { x.atSettings(true) }) // 在这儿时，设置的事（问的、出错、提示）画在这儿
 	showOver(x.settings, a.W.Win)
+}
+
+// atSettings 告诉设置窗口跟着的那个工作台窗口：用户到设置窗口那边去了（on），或者到了哪个工作台窗口。
+func (x *auxWindows) atSettings(on bool) {
+	if x.settingsApp != nil {
+		x.settingsApp.Win().AtSettings(on)
+	}
 }
 
 // showAbout 打开关于窗口，开着就叫到前面。

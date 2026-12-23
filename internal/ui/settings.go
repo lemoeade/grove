@@ -65,9 +65,11 @@ func sideWindow(settings func() *workspace.Settings, zoom func() float32, build 
 // settingsForm 是开着的设置窗口的状态：SettingsView 每开一次窗口建一份，挂在 Process 的设置窗口槽上（设置窗口一个进程
 // 只有一个；测试从槽上取，看展开了哪些、表里填着什么）。换了外观、语言整个窗口重建，这里的都留着。只在主线程上用。
 type settingsForm struct {
-	rows     []settingRow // 各页的项，照画的次序（语言服务器页的在 lspSettings.rows，快捷键页是另一张表）
+	t        settingsTable // 改的是哪一份、改完怎么办
+	rows     []settingRow  // 各页的项，照画的次序（语言服务器页的在 lspSettings.rows，快捷键页是另一张表）
 	page     *wui.Signal[int]
 	query    *wui.Signal[string] // 搜索框里的字（不记：关了设置窗口再开是空的）
+	only     *wui.Signal[bool]   // 只看改过的（⋯ 里勾上的）
 	scroll   *wui.ScrollState    // 这一组滚到哪；换一组从顶上看起
 	scrollAt settingsAt
 	focus    string       // 键盘在哪个控件上（keep 的 key，搜索框是 "search"），窗口重建后还给它
@@ -75,14 +77,17 @@ type settingsForm struct {
 	lsp      lspPageState // 语言服务器页
 }
 
-// settingsAt 是右边现在是什么：一组，或者搜索结果。
+// settingsAt 是右边现在是什么：一组，或者各组里挑出来的（搜索结果、改过的）。
 type settingsAt struct {
-	page   int
-	search bool
+	page         int
+	search, only bool
 }
 
+// picked 是挑出来的，不是一组。
+func (at settingsAt) picked() bool { return at.search || at.only }
+
 func newSettingsForm() *settingsForm {
-	return &settingsForm{page: wui.NewSignal(0), query: wui.NewSignal(""), keys: newKeysView(),
+	return &settingsForm{page: wui.NewSignal(0), query: wui.NewSignal(""), only: wui.NewSignal(false), keys: newKeysView(),
 		lsp: lspPageState{open: map[string]bool{}, forms: map[string]*lspForm{}, cmds: map[string]*lspCmdDraft{}}}
 }
 
@@ -94,8 +99,8 @@ func settingsFormOf(proc *app.Process) *settingsForm {
 
 // at 是右边现在是什么（跟着信号）。
 func (sf *settingsForm) at() settingsAt {
-	if sf.q() != "" {
-		return settingsAt{search: true}
+	if at := (settingsAt{search: sf.q() != "", only: sf.only.Get()}); at.picked() {
+		return at
 	}
 	return settingsAt{page: sf.page.Get()}
 }
@@ -103,11 +108,12 @@ func (sf *settingsForm) at() settingsAt {
 // q 是搜索词：小写、去掉了首尾空白（跟着信号）。
 func (sf *settingsForm) q() string { return strings.ToLower(strings.TrimSpace(sf.query.Get())) }
 
-// show 翻到名为 want 的那一组（中文原文，空的不动），清掉搜索。
+// show 翻到名为 want 的那一组（中文原文，空的不动），清掉搜索和“只看改过的”。
 func (sf *settingsForm) show(want string) {
 	if i := slices.Index(settingsPages, want); i >= 0 {
 		sf.page.Set(i)
 		sf.query.Set("")
+		sf.only.Set(false)
 	}
 }
 
@@ -127,12 +133,13 @@ func (sf *settingsForm) keep(key string, el wui.Element) {
 
 // SettingsView 是设置窗口（⌘,）的内容：左边侧栏是搜索框（⌘F 到框里，Esc 清空）和一组一行的分组，右边是这一组的标题和
 // 设置；搜着的时候是所有组里对得上的几项，按组分开。改了马上生效（主窗口、开着的终端跟着变），并存进 state.json。
-// 搜索框旁边的 ⋯ 是编辑 JSON、导出、导入、恢复默认。最后一页是快捷键（keybind.go），搜索时对得上的命令也列出来。
+// 搜索框旁边的 ⋯ 是只看改过的、编辑 JSON、导出、导入、恢复默认。最后一页是快捷键（keybind.go），搜索时对得上的命令也列出来。
+// 在这里问的、出的错和提示都画在这个窗口里（app 的 settingsWin）。
 func SettingsView(a *app.App) func() {
 	sf := newSettingsForm()
 	*a.W.Proc.SettingsViewSlot() = sf // 开一次窗口一份：再开是新的（展开的服务器、填了一半的表不留）
 	a.Prefs().SetKeyRecording(false)  // 上一个窗口录着键时关掉，菜单快捷键没还回来的话这里还回去
-	toMain := func() {                // 回到工作台窗口（编辑 JSON、恢复默认的确认都在那里）
+	toMain := func() {                // 回到工作台窗口（设置和快捷键的 JSON 在那边编辑）
 		if a.W.Win != nil {
 			a.W.Win.Focus()
 		}
@@ -140,10 +147,13 @@ func SettingsView(a *app.App) func() {
 	wanted := func() { sf.show(a.W.Proc.TakeSettingsPage()) } // 别处要翻到某一页（状态栏的"语言服务器设置…"）
 	return func() {
 		wanted()
-		live(nil, nil, func(*winHook) {
+		live(nil, nil, func(h *winHook) {
+			a.Win().SettingsShown(h.changed)
+			wui.OnCleanup(func() { a.Win().SettingsShown(nil) })
 			onBeat(wanted)
 			sideWindow(a.W.Settings, a.Prefs().ZoomFactor, func() {
-				t := settingsTable{set: a.SettingsInput(), done: a.Prefs().SettingsChanged}
+				t := settingsTable{set: a.SettingsInput(), done: a.Prefs().SettingsChanged, act: a.Prefs()}
+				sf.t = t
 				sf.rows = slices.Concat(
 					lookRows(t, a.Prefs().SetZoom),
 					editorRows(t, a.W.Hooks(), a.Hist()),
@@ -158,18 +168,23 @@ func SettingsView(a *app.App) func() {
 				lsp := lspSettings{sf: sf, t: t, proc: a.W.Proc, act: a.LSP(), app: a}
 				keys := keysPane{v: sf.keys, set: t.set, act: a.Prefs(), update: a.W.Update, toMain: toMain}
 				wui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-					sf.nav(t.set, func(m menu) { settingsMenu(m, a.W, a.Prefs(), toMain) })
+					sf.nav(t.set, func(m menu) { sf.menu(m, a.W, a.Prefs(), toMain) })
 					wui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() { sf.pane(a.LSP().Snippets, lsp, keys) })
 				})
 				keys.recorder()
+				settingsDialogs(a.Win(), copyAndSay(a.W.Proc, a))
 			})
+			sayings(h, setPageX, a.TakeSaidAtSettings)
 			onBeat(func() { sf.lsp.flushCmds(a.LSP().LSPSetCommand) })
 		})
 	}
 }
 
-// settingsMenu 是搜索框旁边的 ⋯。
-func settingsMenu(m menu, win *app.Window, act app.PrefsMod, toMain func()) {
+// menu 是搜索框旁边的 ⋯。
+func (sf *settingsForm) menu(m menu, win *app.Window, act app.PrefsMod, toMain func()) {
+	only := sf.only.Peek()
+	m.Item(i18n.T("只看改过的")).Checked(only).Do(func() { sf.only.Set(!only) })
+	m.Separator()
 	m.Item(i18n.T("编辑 JSON…")).Do(func() {
 		win.Update(act.OpenSettingsDoc)
 		toMain()
@@ -178,13 +193,10 @@ func settingsMenu(m menu, win *app.Window, act app.PrefsMod, toMain func()) {
 	m.Item(i18n.T("导出…")).Do(func() { act.ExportSettings(win.Main.SettingsWin) })
 	m.Item(i18n.T("导入…")).Do(func() { act.ImportSettings(win.Main.SettingsWin) })
 	m.Separator()
-	m.Item(i18n.T("恢复默认…")).Do(func() {
-		toMain()
-		win.Update(act.ResetSettings)
-	})
+	m.Item(i18n.T("恢复默认…")).Do(func() { win.Update(act.ResetSettings) })
 }
 
-// nav 是左边侧栏：搜索框和 ⋯，下面一组一行（图标 + 名字）；搜着的时候哪一行都不亮，点一行清掉搜索、去那一组。
+// nav 是左边侧栏：搜索框和 ⋯，下面一组一行（图标 + 名字）；搜着、只看改过的时候哪一行都不亮，点一行清掉搜索、去那一组。
 func (sf *settingsForm) nav(set *workspace.Settings, more func(menu)) {
 	t := theme()
 	wui.Column().Style(s.Width(settingsNavW), s.NoShrink(true), s.Padding(12), s.Gap(2), s.Background(sideBg(t)),
@@ -238,13 +250,17 @@ func settingsNavRow(solid bool, ic *wui.SVG, name string, sel func() bool, fn fu
 	})
 }
 
-// pane 是右边：这一组的标题，下面这一组的设置（搜着的时候是“搜索结果”和所有组里对得上的）。
+// pane 是右边：这一组的标题，下面这一组的设置（搜着的时候是“搜索结果”和所有组里对得上的，只看改过的时候是改过的）。
 func (sf *settingsForm) pane(snips func() *snippets.Set, lsp lspSettings, keys keysPane) {
 	wui.Text(func() string {
-		if at := sf.at(); !at.search {
+		switch at := sf.at(); {
+		case at.search:
+			return i18n.T("搜索结果")
+		case at.only:
+			return i18n.T("改过的设置")
+		default:
 			return i18n.T(settingsPages[at.page])
 		}
-		return i18n.T("搜索结果")
 	}).Style(s.FontSize(headFont), s.FontWeight(600), s.TextColor(s.Palette.Text), s.Padding(16, setPageX, 8), s.NoShrink(true), s.SingleLine(true))
 	wui.DynamicOn(sf.at, func(at settingsAt) {
 		if at == (settingsAt{page: keysPage}) {
@@ -259,7 +275,7 @@ func (sf *settingsForm) pane(snips func() *snippets.Set, lsp lspSettings, keys k
 		}
 		wui.ScrollView().TrackScroll(sf.scroll).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			wui.Column().Style(s.Padding(4, setPageX, 24), s.Gap(16), s.MaxWidth(setPageW+2*setPageX)).Children(func() {
-				if at.search {
+				if at.picked() {
 					sf.results(lsp, keys)
 				} else {
 					sf.group(at.page, snips, lsp)
@@ -302,13 +318,13 @@ func (sf *settingsForm) group(page int, snips func() *snippets.Set, lsp lspSetti
 var afterFoot = map[string]bool{"保存时检查": true, "检查命令": true}
 
 // matches 是这一项对不对得上搜索词 q（小写、去掉了首尾空白）：名字、说明、所在分组的名字，中文原文或英文译文里有 q 就算，
-// 不分大小写。label 是名字对上了（名字着强调色）。
+// 不分大小写；没有搜索词都算。label 是名字对上了（名字加粗）。
 func (r settingRow) matches(q string) (hit, label bool) {
 	has := func(s string) bool {
-		return s != "" && (strings.Contains(strings.ToLower(s), q) || strings.Contains(strings.ToLower(i18n.English()[s]), q))
+		return q != "" && s != "" && (strings.Contains(strings.ToLower(s), q) || strings.Contains(strings.ToLower(i18n.English()[s]), q))
 	}
 	label = has(r.Label)
-	return label || has(r.Desc) || has(settingsPages[r.Page]), label
+	return q == "" || label || has(r.Desc) || has(settingsPages[r.Page]), label
 }
 
 // cards 画一组（after：格式化页底下那段说明后面的检查那组，afterFoot）：一块一块圆角底，块里一行一项、细线隔开。
@@ -368,17 +384,28 @@ type settingHit struct {
 	bold, first bool
 }
 
-// results 是搜着的时候的设置：所有分组里对得上的项，一个分组一块（分组名是块的小标题），后面是对得上的命令；
-// 都没有时写“没有匹配的设置”。
+// changed 是 r 改过：和默认的不一样。
+func (sf *settingsForm) changed(r settingRow) bool {
+	if r.Changed != nil {
+		return r.Changed()
+	}
+	return r.Key != "" && workspace.SettingChanged(sf.t.set, r.Key)
+}
+
+// results 是搜着、只看改过的时候的设置：所有分组里对得上的项，一个分组一块（分组名是块的小标题），后面是对得上的命令；
+// 都没有时说一声。
 func (sf *settingsForm) results(lsp lspSettings, keys keysPane) {
 	all := func() []settingRow { return append(slices.Clip(sf.rows), lsp.rows()...) }
 	hits := readList(func() []settingHit {
-		q := sf.q()
+		q, only := sf.q(), sf.only.Get()
 		var out []settingHit
-		if q == "" { // 刚清空，这一块马上拆
+		if q == "" && !only { // 刚清空，这一块马上拆
 			return nil
 		}
 		for _, r := range all() {
+			if only && !sf.changed(r) {
+				continue
+			}
 			if hit, label := r.matches(q); hit {
 				first := !slices.ContainsFunc(out, func(h settingHit) bool { return h.page == r.Page })
 				out = append(out, settingHit{r.Page, r.Label, label, first})
@@ -406,12 +433,17 @@ func (sf *settingsForm) results(lsp lspSettings, keys keysPane) {
 			})
 		})
 	}
-	found := keys.results(sf.q, func() {
+	found := keys.results(sf.q, sf.only.Get, func() {
 		sf.keys.query.Set(sf.query.Peek())
 		sf.show(settingsPages[keysPage])
 	})
 	wui.Show(func() bool { return len(hits.Get()) == 0 && !found() }, func() {
-		wui.Text(i18n.T("没有匹配的设置")).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.TextMuted), s.AlignSelf(s.Center), s.Margin(24, 0, 0, 0))
+		wui.Text(func() string {
+			if sf.q() == "" {
+				return i18n.T("都是默认的")
+			}
+			return i18n.T("没有匹配的设置")
+		}).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.TextMuted), s.AlignSelf(s.Center), s.Margin(24, 0, 0, 0))
 	})
 }
 

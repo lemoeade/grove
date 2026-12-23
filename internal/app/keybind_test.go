@@ -255,6 +255,9 @@ func TestKeybindingsFile(t *testing.T) {
 	if got := read(); got != "[]\n" || keymap().Customized() || len(keymap().Errors()) != 0 {
 		t.Errorf("重置全部以后：%q", got)
 	}
+	if a.Ws.saying.Text != "快捷键都回到默认了" || a.Ws.saying.Action != "撤销" {
+		t.Errorf("重置全部以后说的：%+v", a.Ws.saying)
+	}
 	a.Win().Cancel()
 	a.Prefs().ResetAllKeybindings()
 	if a.Win().Confirming() != nil {
@@ -341,6 +344,22 @@ func TestKeybindingsBadEntry(t *testing.T) {
 	a.Win().Accept()
 	if got := read(); got != "[]\n" || keymap().Customized() || len(keymap().Errors()) != 0 || pal.Key != ui.KeyP {
 		t.Errorf("重置全部以后：%q", got)
+	}
+
+	// 撤销：原来的文件一个字不差地回来，马上生效；重置之后又改过的不撤销
+	undo := a.Ws.saying
+	undo.Run()
+	if got := read(); got != want || pal.Key != ui.KeyF6 || push.Key != ui.KeyF5 {
+		t.Errorf("撤销重置：%q palette=%v push=%v", got, pal.Key, push.Key)
+	}
+	a.Prefs().ResetAllKeybindings()
+	a.Win().Accept()
+	undo = a.Ws.saying
+	a.Prefs().SetKeybinding(push, ui.Super|ui.Shift, ui.KeyF9)
+	kept := read()
+	undo.Run()
+	if got := read(); got != kept || push.Key != ui.KeyF9 || a.Ws.saying.Text != "快捷键之后又改过了，没有撤销" {
+		t.Errorf("又改过了还撤销：%q push=%v %q", got, push.Key, a.Ws.saying.Text)
 	}
 }
 

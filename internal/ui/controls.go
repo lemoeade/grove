@@ -165,8 +165,8 @@ func liveBannerButton(look func() bannerLook, fn func()) wui.Element {
 func linkButton(label, tip string) wui.Element {
 	t := theme()
 	return wui.ButtonBase().Label(label).Style(style.Padding(2, 6), style.Radius(ctlRadius), style.Align(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
-		style.Hover(style.Background(gray(t, grayHover))), style.Pressed(style.Background(gray(t, grayPress)))).Tooltip(tip).Children(func() {
-		wui.Text(label).Style(style.FontSize(noteFont), style.FontWeight(500), style.TextColor(t.Text), style.SingleLine(true))
+		style.TextColor(t.Text), style.Hover(style.Background(gray(t, grayHover))), style.Pressed(style.Background(gray(t, grayPress)))).Tooltip(tip).Children(func() {
+		wui.Text(label).Style(style.FontSize(noteFont), style.FontWeight(500), style.SingleLine(true))
 	})
 }
 

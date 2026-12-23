@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -176,7 +177,7 @@ func ChangedKeys(a, b Settings) []string {
 	var out []string
 	for _, f := range settingsFields {
 		x, y := va.Field(f.index), vb.Field(f.index)
-		if (x.Kind() == reflect.Map || x.Kind() == reflect.Slice) && x.Len() == 0 && y.Len() == 0 {
+		if emptyField(x) && emptyField(y) {
 			continue
 		}
 		if !reflect.DeepEqual(x.Interface(), y.Interface()) {
@@ -184,6 +185,73 @@ func ChangedKeys(a, b Settings) []string {
 		}
 	}
 	return out
+}
+
+// SettingChanged 说明设置键 key（json 名）改过：和默认的不一样。只存了个等于默认的值不算（字号选了 12.5、语言选了
+// 本来就用着的那种），所以跟 ChangedKeys 不同：那个比的是存着什么。
+func SettingChanged(s *Settings, key string) bool {
+	var def Settings
+	if key == "lang" { // 没选过是应用默认的那种，选了一样的不算改
+		return cmp.Or(s.Lang, i18n.DefaultLang()) != i18n.DefaultLang()
+	}
+	switch d, _ := LookupSetting(key); d := d.(type) {
+	case ChoiceSetting:
+		return d.Get(s) != d.Get(&def)
+	case ToggleSetting:
+		return d.Get(s) != d.Get(&def)
+	case NumberSetting:
+		return d.Get(s) != d.Get(&def)
+	case TextSetting:
+		return d.Get(s) != d.Get(&def)
+	}
+	f, ok := fieldOf(key)
+	if !ok {
+		return false
+	}
+	v := reflect.ValueOf(s).Elem().Field(f)
+	return !v.IsZero() && !emptyField(v) // 表格一样的几项：有一行就是改过
+}
+
+// CustomizedKeys 是改过的设置键（SettingChanged），照结构体的顺序。
+func CustomizedKeys(s *Settings) []string {
+	var out []string
+	for _, f := range settingsFields {
+		if SettingChanged(s, f.key) {
+			out = append(out, f.key)
+		}
+	}
+	return out
+}
+
+// ResetSetting 把设置键 key 放回默认（零值）；不是设置键的什么都不做。
+func ResetSetting(s *Settings, key string) {
+	if f, ok := fieldOf(key); ok {
+		reflect.ValueOf(s).Elem().Field(f).SetZero()
+	}
+}
+
+// CopySettings 把 from 里的 keys 几项抄到 s 里，别的不动。
+func CopySettings(s, from *Settings, keys []string) {
+	for _, k := range keys {
+		if f, ok := fieldOf(k); ok {
+			reflect.ValueOf(s).Elem().Field(f).Set(reflect.ValueOf(from).Elem().Field(f))
+		}
+	}
+}
+
+// fieldOf 是设置键 key 在 Settings 里第几个字段。
+func fieldOf(key string) (index int, ok bool) {
+	for _, f := range settingsFields {
+		if f.key == key {
+			return f.index, true
+		}
+	}
+	return 0, false
+}
+
+// emptyField 说明 v 是空的 map 或切片（和没有一样）。
+func emptyField(v reflect.Value) bool {
+	return (v.Kind() == reflect.Map || v.Kind() == reflect.Slice) && v.Len() == 0
 }
 
 // objectKeys 是 JSON 对象 data 最外面一层的键，照文件里的顺序（重复的只算一次）。

@@ -175,6 +175,9 @@ What a page of the Settings window looks like (how it is put together is in [sta
 - **A setting that is a list** (terminal profiles, web hosts) has its description on a full line, one row per entry and the
   button that adds one at the end (`settingField.list`). What most entries leave empty is behind "More", and written in
   gray under the row once it is filled in.
+- **What you changed is marked**: a short bar (`settingField.mark`) in the card's left padding, gray, because it says "not the
+  default", not "look here". "Restore Default" is on the line of the name, gray too, and only while the pointer is on the row
+  or the keyboard on the button (`resetButton`). A table marks and restores each of its rows by itself.
 - **On is the primary color**: `switchBox` and `checkBox` fill with it, light with a dark knob or tick in the dark theme
   under the Black accent, like the primary button.
 

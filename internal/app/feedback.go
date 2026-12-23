@@ -10,13 +10,14 @@ import (
 
 // 应用跟用户说话只有这个文件里的几种，按"要不要用户停下来"和"做成了没有"分：
 //
-//	Ask / AskDanger  做之前问一句（会改仓库、丢东西的），点了才做
+//	Ask / AskDanger  做之前问一句（会改仓库、丢东西的），点了才做；红的（AskDanger）只给找不回来的
 //	Say              做成了、开始了、或一句说明：窗口底下弹一句，几秒就走
 //	SayNot           点了但什么都没做，也没出错：现在做不了（XxxWhy）、没有可做的、半路停下等人接手、取消了
 //	SayFailed        试了没做成，但没丢东西、一句话说得清（语言服务器没给结果、图片打不开）
 //	Fail             试了没做成，得停下来看：写文件、git 命令、设置没存上；原话长的在对话框里能选中拷走
 //
 // 后说的盖掉同一跳里先说的（SayMore 接在后面）。提示的字段不导出：说话都从这里走，界面用 TakeSaid 拿。
+// 用户在设置窗口那边时在那边说（settingsWin）：提示由它拿（TakeSaidAtSettings），设置的事用 askSettings 问。
 
 // SayingKind 是一句提示说的是哪种结果，界面照它给图标和颜色。
 type SayingKind uint8
@@ -57,10 +58,16 @@ func (a *App) Offer(label string, fn func()) {
 	}
 }
 
-// TakeSaid 拿走等着显示的提示（界面每跳拿一次，没有时 Text 是空的）。
-func (a *App) TakeSaid() Saying {
-	n := a.Ws.saying
-	a.Ws.saying = Saying{}
+// TakeSaid 拿走等着在工作台窗口里显示的提示（界面每跳拿一次，没有时 Text 是空的）。
+func (a *App) TakeSaid() Saying { return a.takeSaid(false) }
+
+// TakeSaidAtSettings 是设置窗口拿它要显示的。
+func (a *App) TakeSaidAtSettings() Saying { return a.takeSaid(true) }
+
+func (a *App) takeSaid(settings bool) (n Saying) {
+	if settings == a.W.settings.front {
+		n, a.Ws.saying = a.Ws.saying, n
+	}
 	return n
 }
 
@@ -72,8 +79,14 @@ func (a *App) Ask(title, message, button string, fn func()) {
 	a.Win().ShowDialog(&ConfirmReq{Title: title, Message: message, Button: button, Fn: fn})
 }
 
-// AskDanger 是 Ask 的危险版：删分支 / 标签 / 远程、丢弃改动、重置 --hard、强制推送、移除工作树、中止变基 / 合并、丢弃贮藏这一类，
-// 对话框是红的警告和红按钮；保存时盖掉磁盘上别人的改动、换编码丢掉没保存的、撤销 / 修改推送过的提交也是。
+// askSettings 是 Ask 设置的事（恢复默认、导入、重置快捷键、停终端的后台进程）：从设置窗口点的画在设置窗口上，不把工作台窗口叫到前面。
+// danger 是红的（AskDanger）：换回来也找不回来的才是，导入的设置里带着命令时就是（跑过的收不回来）。
+func (a *App) askSettings(title, message, button string, danger bool, fn func()) {
+	a.Win().ShowDialog(&ConfirmReq{Title: title, Message: message, Button: button, Fn: fn, Danger: danger, overSettings: a.W.settings.front})
+}
+
+// AskDanger 是 Ask 的危险版，给找不回来的：删分支 / 标签 / 远程、丢弃改动、重置 --hard、强制推送、移除工作树、中止变基 / 合并、丢弃贮藏这一类，
+// 对话框是红的警告和红按钮；保存时盖掉磁盘上别人的改动、换编码丢掉没保存的、撤销 / 修改推送过的提交也是。做完能撤销的用 Ask。
 func (a *App) AskDanger(title, message, button string, fn func()) {
 	a.Win().ShowDialog(&ConfirmReq{Title: title, Message: message, Button: button, Fn: fn, Danger: true})
 }

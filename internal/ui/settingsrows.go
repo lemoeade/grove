@@ -53,7 +53,7 @@ func lookRows(t settingsTable, setZoom func(percent int)) []settingRow {
 		t.choice(pageLook, "accent", "按钮、选中的行、焦点环和选中的文字用的颜色；跟随系统是系统设置里的强调色", accentNames),
 		t.toggle(pageLook, "solidSelection", "列表里选中的行是一层中性的灰、左边一道竖条，字不换色；关着是强调色的实心块"),
 		t.number(pageLook, "frostOpacity", "菜单、命令面板、对话框、悬停提示的底色盖多少：越小越透，底下的内容糊开透出来；100 是不透明的。系统开了“减少透明度”时总是不透明"),
-		settingRow{Page: pageLook, Label: workspace.SettingLabel("zoom"), Desc: "放大、缩小、回到 100% 的快捷键；所有窗口一起", Draw: func(f settingField) {
+		settingRow{Page: pageLook, Key: "zoom", Label: workspace.SettingLabel("zoom"), Desc: "放大、缩小、回到 100% 的快捷键；所有窗口一起", Draw: func(f settingField) {
 			z := workspace.Number("zoom") // 改了走 Prefs().SetZoom：所有窗口一起，提示一行百分数
 			f.row(func() wui.Element {
 				return numberBox(f, z, func() float64 { return z.Get(t.set) }, func(v float64) { setZoom(int(v)) })
@@ -95,9 +95,9 @@ func formatRows(t settingsTable, extraFormatters, extraLinters func() []string) 
 	return []settingRow{
 		t.toggle(pageFormat, "formatOnSave", "保存时先跑这种语言的格式化命令再存；失败了照样存，提示一次").now(formatOnSaveDesc),
 		// 格式化表算一项（名字不画：每行是语言名），说明是这一页底下那段
-		{Page: pageFormat, Label: workspace.SettingLabel("formatters"), Desc: formatterFoot, Draw: formatterTable(t, extraFormatters).draw},
+		{Page: pageFormat, Key: "formatters", Label: workspace.SettingLabel("formatters"), Desc: formatterFoot, Draw: formatterTable(t, extraFormatters).draw},
 		t.toggle(pageFormat, "lintOnSave", "保存后跑这种语言的检查命令，问题标进编辑器（波浪线）、列进底栏的问题面板；没装、失败提示一次"),
-		{Page: pageFormat, Label: workspace.SettingLabel("linters"), Desc: lintFoot, Draw: linterTable(t, extraLinters).draw},
+		{Page: pageFormat, Key: "linters", Label: workspace.SettingLabel("linters"), Desc: lintFoot, Draw: linterTable(t, extraLinters).draw},
 	}
 }
 
@@ -119,9 +119,11 @@ func treeRows(t settingsTable) []settingRow {
 
 // termRows 是“终端”一组。
 func termRows(t settingsTable, win *app.Window, term app.TermMod, daemonChanged func()) []settingRow {
+	daemon := t
+	daemon.done = func() { t.done(); daemonChanged() }
 	return []settingRow{
 		t.text(pageTerm, "shell", "默认是 $SHELL；新开的终端生效，格式化命令也用它", ""),
-		settingRow{Page: pageTerm, Label: workspace.SettingLabel("termProfiles"), Desc: termProfilesDesc, Draw: t.termProfiles}.now(func() string { return i18n.Tf(termProfilesDesc, workspace.MaxTermProfiles) }),
+		settingRow{Page: pageTerm, Key: "termProfiles", Label: workspace.SettingLabel("termProfiles"), Desc: termProfilesDesc, Draw: t.termProfiles}.now(func() string { return i18n.Tf(termProfilesDesc, workspace.MaxTermProfiles) }),
 		t.pick(pageTerm, "termFont", "", monoFonts, func(f string) string { return cmp.Or(f, i18n.T("跟编辑器一样")) }).as("字体"),
 		t.number(pageTerm, "termSize", "").as("字号"),
 		t.pick(pageTerm, "termTheme", "", func() []string { return append(slices.Clone(workspace.TermThemes), terminal.GhosttyThemes()...) }, named(termThemeNames)).as("配色"),
@@ -130,7 +132,7 @@ func termRows(t settingsTable, win *app.Window, term app.TermMod, daemonChanged 
 		t.toggle(pageTerm, "termOptionAsAlt", "⌥ 加一个键发 Esc 加那个键（Emacs、shell 里的 ⌥B / ⌥F 跳词），⌥ 就打不出特殊字符了；新开的终端生效"),
 		t.toggle(pageTerm, "termCopyOnSelect", "在终端里拖选文字，松手就复制到剪贴板"),
 		t.choice(pageTerm, "termDock", "", termDockNames).as("位置"),
-		settingsTable{set: t.set, done: func() { t.done(); daemonChanged() }}.toggle(pageTerm, "termDaemon", termdDesc).now(func() string { return i18n.Tf(termdDesc, termdMB) }),
+		daemon.toggle(pageTerm, "termDaemon", termdDesc).now(func() string { return i18n.Tf(termdDesc, termdMB) }),
 		{Page: pageTerm, Label: "后台", Desc: "终端后台进程在不在跑、几个会话；停止…", Draw: func(f settingField) { termdField(f.titled(f.label), win, term) }},
 		t.text(pageTerm, "agentNames", "终端前台是这些命令而且在输出时，标签上写“运行中”；claude、codex、gemini、aider、opencode 不用写。逗号分开", "goose, amp"),
 	}
@@ -147,7 +149,7 @@ func gitRows(t settingsTable, current func() *app.Repo) []settingRow {
 		t.toggle(pageGit, "noBlameStatus", "状态栏写光标所在行是谁、多久前改的；点了在右栏历史里看那次提交（改了没保存时不显示）"),
 		t.text(pageGit, "authorName", "名字和邮箱都填了才用，否则用 git 自己的配置", ""),
 		t.text(pageGit, "authorEmail", "", ""),
-		{Page: pageGit, Label: workspace.SettingLabel("webHosts"), Desc: webHostsDesc, Draw: func(f settingField) { t.webHosts(f, current) }},
+		{Page: pageGit, Key: "webHosts", Label: workspace.SettingLabel("webHosts"), Desc: webHostsDesc, Draw: func(f settingField) { t.webHosts(f, current) }},
 	}
 }
 
@@ -194,7 +196,7 @@ const (
 const termdMB = 10
 
 // termdField 是终端设置里"后台"一项：终端后台进程在不在跑、几个会话、几个没在任何窗口里，和"停止…"。
-// 停止要问一声，问的对话框在工作台窗口里（先把它叫到前面）。
+// 停止要问一声。
 func termdField(f settingField, win *app.Window, term app.TermMod) {
 	h := hook()
 	st := read(func() app.TermdState { return term.TermdStatus(func() { h.c.Post(h.changed) }) })
@@ -207,9 +209,6 @@ func termdField(f settingField, win *app.Window, term app.TermMod) {
 				return i18n.T("没在运行")
 			}).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.TextMuted))
 			pushButton(i18n.T("停止…"), btnPlain).Disabled(func() bool { return !st.Get().Running || st.Get().Total == 0 }).Tooltip(i18n.T("停止终端后台进程…")).OnClick(func() {
-				if win.Win != nil {
-					win.Win.Focus()
-				}
 				win.Update(term.StopTermDaemon)
 			})
 		})
@@ -258,7 +257,7 @@ func monoFonts() []string {
 // langRows 是“语言”一组：界面语言，没选过（存的 ""）时显示现在用着的那种（应用默认英文），选了存 "en" / "zh"。
 func langRows(t settingsTable) []settingRow {
 	c := workspace.Choice("lang")
-	return []settingRow{{Page: pageLang, Label: workspace.SettingLabel("lang"), Draw: func(f settingField) {
+	return []settingRow{{Page: pageLang, Key: "lang", Label: workspace.SettingLabel("lang"), Draw: func(f settingField) {
 		f.row(func() wui.Element {
 			return pickBox(boundTo(func() string {
 				if v := c.Get(t.set); v != "" {

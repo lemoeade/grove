@@ -13,17 +13,12 @@ import (
 // 分支 / 标签 / 远程、克隆、关标签和退出时的"没保存"、凭据），后推的在上面。都走 dialogFrame（命令面板是自己的框，脸对齐）；
 // 在栈里就开着，Esc / 点遮罩 / 取消让应用把它拿掉（a.Dismiss）。
 func dialogs(a *app.App) {
-	copyText := func(text string) {
-		a.W.Proc.CopyText(text)
-		a.Say(i18n.T("已复制"))
-	}
+	copyText := copyAndSay(a.W.Proc, a)
 	palette(a.W.Settings(), a.Ws.PaletteView(), a, a.Palette(), a.Win())
 	wui.For(readList(a.Win().Dialogs), func(d app.Dialog) app.Dialog { return d }, func(d app.Dialog) {
 		switch d := d.(type) {
-		case *app.ConfirmReq:
-			confirmDialog(a.Win().AnswerConfirm, d)
-		case *app.Alert:
-			alertDialog(a.Win().Dismiss, d, copyText)
+		case *app.ConfirmReq, *app.Alert:
+			plainDialog(a.Win(), d, copyText)
 		case *app.WorktreeDialog:
 			worktreeDialog(a.Ws, a, a.Win(), a.Wt(), d)
 		case *app.RefDialog:
@@ -38,6 +33,29 @@ func dialogs(a *app.App) {
 			credDialog(a.Ops().AnswerCred, a.Ops().Cred, d, copyText)
 		}
 	})
+}
+
+// copyAndSay 是对话框里的“复制”：进剪贴板，说一声。
+func copyAndSay(proc *app.Process, say sayActs) func(text string) {
+	return func(text string) {
+		proc.CopyText(text)
+		say.Say(i18n.T("已复制"))
+	}
+}
+
+// settingsDialogs 画设置窗口里的对话框：在这里问的（恢复默认、导入、重置快捷键、停终端的后台进程）和出的错（app 的 settingsWin）。
+func settingsDialogs(win app.WinMod, copyText func(string)) {
+	wui.For(readList(win.SettingsDialogs), func(d app.Dialog) app.Dialog { return d }, func(d app.Dialog) { plainDialog(win, d, copyText) })
+}
+
+// plainDialog 是哪个窗口里都可能有的两种：确认和出错。
+func plainDialog(win app.WinMod, d app.Dialog, copyText func(string)) {
+	switch d := d.(type) {
+	case *app.ConfirmReq:
+		confirmDialog(win.AnswerConfirm, d)
+	case *app.Alert:
+		alertDialog(win.Dismiss, d, copyText)
+	}
 }
 
 // confirmDialog 是 a.Ask / a.AskDanger 的确认：问号（危险的是红的警告和红按钮），⏎ 是确认、Esc 和点遮罩是取消。

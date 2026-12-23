@@ -9,11 +9,17 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 )
 
-// sayViewport 放窗口底下弹的提示（app/feedback.go 的 Say、SayNot、SayFailed）：底部居中，让出状态栏；一条的样子是 sayBox。
-func sayViewport() {
+// sayings 弹这个窗口该说的提示（app/feedback.go 的 Say、SayNot、SayFailed；take 是 TakeSaid 或 TakeSaidAtSettings）：底部居中，
+// 离窗口底边 bottom（工作台窗口让出状态栏）；一条的样子是 sayBox。
+func sayings(h *winHook, bottom float32, take func() app.Saying) {
 	wui.ToastViewportBase(func(v wui.Element) {
-		v.Style(s.AlignSelf(s.Center), s.Margin(s.AutoMargin, 16, statusHeight+8, 16), s.Gap(8), s.Align(s.Center))
+		v.Style(s.AlignSelf(s.Center), s.Margin(s.AutoMargin, 16, bottom, 16), s.Gap(8), s.Align(s.Center))
 	}, sayBox)
+	onBeat(func() {
+		if n := take(); n.Text != "" {
+			showSaying(h, n)
+		}
+	})
 }
 
 // 提示的三种（wui.Toast.Type）：sayBox 照它给图标。

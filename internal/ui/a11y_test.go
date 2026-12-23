@@ -344,6 +344,28 @@ func TestAccessLabels(t *testing.T) {
 		}
 		accessCheck(t, st, "设置 · "+page)
 	}
+	// 改过几项：短竖线、“恢复默认值”、只看改过的；恢复默认的确认画在设置窗口上
+	set := uitest.Settings(a)
+	size, tools := set.EditorSize, set.Formatters
+	set.EditorSize, set.Formatters = 20, map[string]string{"Go": "goimports", "Nim": "nimpretty"}
+	a.Prefs().SettingsChanged()
+	mustClick(t, st, i18n.T("更多"))
+	if err := st.ChooseMenuItem(i18n.T("只看改过的")); err != nil {
+		t.Fatal(err)
+	}
+	st.Frame()
+	if _, ok := st.Access(i18n.Tf("把“%s”放回默认", i18n.T("字号"))); !ok {
+		t.Error("改过的字号没有“恢复默认值”")
+	}
+	accessCheck(t, st, "设置 · 只看改过的")
+	a.Win().AtSettings(true)
+	a.Prefs().ResetSettings()
+	wait("问恢复默认", func() bool { st.Frame(); return st.HasText(i18n.T("恢复默认设置？")) })
+	accessCheck(t, st, "设置 · 上面的弹窗")
+	a.Win().Cancel()
+	a.Win().AtSettings(false)
+	set.EditorSize, set.Formatters = size, tools
+	a.Prefs().SettingsChanged()
 	// 语言服务器页的几种样子：都收着（上面已查）；展开一个内置的、一个自定义的；添加表开着、有被拒的原因。
 	// 窗口高一点，展开的都画得出来。
 	lt := newTester(t, SettingsView(a), 600, 1400)

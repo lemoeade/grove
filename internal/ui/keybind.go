@@ -122,10 +122,7 @@ func (k keysPane) menu(m menu) {
 		k.toMain()
 	})
 	m.Separator()
-	m.Item(i18n.T("重置全部快捷键…")).Disabled(!k.act.Keys().Customized()).Do(func() {
-		k.toMain()
-		k.update(k.act.ResetAllKeybindings)
-	})
+	m.Item(i18n.T("重置全部快捷键…")).Disabled(!k.act.Keys().Customized()).Do(func() { k.update(k.act.ResetAllKeybindings) })
 }
 
 // table 是所有命令的表。
@@ -214,18 +211,25 @@ func (k keysPane) row(it keyItem, sel, on func() bool) wui.Element {
 	})
 }
 
-// results 是设置搜索结果里对得上 q 的命令（"快捷键"一组，在别的组后面），最多 keysResultsMax 条，多了给一个
-// "在快捷键页里看全部"（more）。返回有没有对得上的。双击一行开录键卡片。
-func (k keysPane) results(q func() string, more func()) func() bool {
+// results 是设置搜索结果里对得上 q 的命令（"快捷键"一组，在别的组后面），only 时只有改过键的；最多 keysResultsMax 条，多了给一个
+// "在快捷键页里看全部"（more），改过的有多少列多少。返回有没有对得上的。双击一行开录键卡片。
+func (k keysPane) results(q func() string, only func() bool, more func()) func() bool {
 	all := k.items(q)
 	hits := wui.NewMemoFunc(func() []keyItem {
-		return slices.DeleteFunc(slices.Clone(all.Get()), func(it keyItem) bool { return it.id == "" })
+		custom := only()
+		return slices.DeleteFunc(slices.Clone(all.Get()), func(it keyItem) bool { return it.id == "" || custom && !it.custom })
 	}, slices.Equal)
+	shown := func() int {
+		if n := len(hits.Get()); n <= keysResultsMax || only() {
+			return n
+		}
+		return keysResultsMax
+	}
 	found := func() bool { return len(hits.Get()) > 0 }
 	wui.Show(found, func() {
 		wui.Column().Style(s.Gap(2)).Children(func() {
 			wui.Text(i18n.T("快捷键")).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.Margin(0, 0, 6, 0))
-			wui.For(func() []keyItem { return hits.Get()[:min(len(hits.Get()), keysResultsMax)] }, keyItem.key, func(it keyItem) {
+			wui.For(func() []keyItem { return hits.Get()[:shown()] }, keyItem.key, func(it keyItem) {
 				k.row(it, nil, nil).ObserveInput(func(ev wui.InputEvent) {
 					if ev.Kind == wui.InputPointerDown && ev.Button == 0 && ev.Clicks == 2 {
 						k.record(it.id)
@@ -233,7 +237,7 @@ func (k keysPane) results(q func() string, more func()) func() bool {
 				})
 			})
 			wui.DynamicOn(func() int { return len(hits.Get()) }, func(n int) {
-				if n > keysResultsMax {
+				if n > wui.Untrack(shown) {
 					linkButton(i18n.Tn("在快捷键页里看全部 %d 条", n), "").OnClick(more)
 				}
 			})

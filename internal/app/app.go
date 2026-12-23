@@ -46,8 +46,9 @@ type (
 // ConfirmReq 是等用户确认的一步会改仓库或丢数据的操作。
 type ConfirmReq struct {
 	Title, Message, Button string
-	Danger                 bool // 删掉、丢掉、改写别人看得到的东西：红的警告图标和红按钮（AskDanger）
+	Danger                 bool // 找不回来的：丢东西、改远程、改写历史，红的警告图标和红按钮（AskDanger）
 	Fn                     func()
+	overSettings           bool        // 画在设置窗口上（askSettings）
 	back                   FocusTarget // 答完（取消也算）键盘给谁：问之前拿着键盘的输入框收起了，对话框关掉时没处还
 }
 
@@ -86,6 +87,7 @@ type Window struct {
 	Host      Host        // 和系统打交道的窗口级接缝：废纸篓、访达、浏览器、快速查看、打开 / 存储面板、钟（测试里换掉）
 	Main      MainHooks   // main 给的：设置和关于窗口、日志目录、上次崩溃（测试里多半没有）
 	dialogs   []Dialog    // 叠着的对话框，从下到上（dialogs.go）
+	settings  settingsWin // 跟着这个窗口的设置窗口（dialogs.go）
 	Output    []LogEntry
 	BottomTab int
 	Proc      *Process         // 和系统打交道的接缝（剪贴板、termd、语言服务器、更新），System 的副本；测试换自己这份
@@ -233,6 +235,9 @@ func (w *Window) SetUpdate(up func(fn func())) {
 func (w *Window) Changed() {
 	if w.beat != nil {
 		w.beat()
+	}
+	if w.settings.front && w.settings.beat != nil { // 用户在设置窗口那边：提示、问的话画在它里面
+		w.settings.beat()
 	}
 }
 

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/lemoeade/grove/internal/i18n"
 )
 
 // 设置的 JSON：全部键都写（零值也写、照结构体的顺序），写出来再解回去一样；严格地解时报的错带行列；
@@ -204,4 +206,87 @@ func TestReadSettingsFileTreeStatusColorsMigration(t *testing.T) {
 	if err != nil || !slices.Equal(ignored, []string{"treeStatusColors"}) {
 		t.Fatalf("非法类型应记入 ignored：%v %v", ignored, err)
 	}
+}
+
+// 改没改过、单项恢复（设置窗口那道短竖线、“恢复默认值”）：每一项换成不是默认的值都算改过，写明了默认值不算；恢复一项别的不动。
+func TestSettingChanged(t *testing.T) {
+	var zero Settings
+	if got := CustomizedKeys(&zero); len(got) != 0 {
+		t.Fatalf("什么都没改就有 %q", got)
+	}
+	all := Settings{TermProfiles: []TermProfile{{Name: "fish", Shell: "/bin/fish"}}, WebHosts: []WebHost{{Kind: WebKinds[0], Host: "git.example.com"}},
+		LangServers: map[string]LangServer{"gopls": {On: true}}, LSPIdle: 10, Formatters: map[string]string{"Go": "goimports"}, Linters: map[string]string{"Go": "-"}}
+	for _, d := range settingsSchema {
+		key := d.SettingKey()
+		same, other := zero, zero // 写明默认值；别的值
+		switch d := d.(type) {
+		case ChoiceSetting:
+			def := d.Get(&zero)
+			d.Set(&same, def)
+			vs := slices.DeleteFunc(slices.Clone(d.Values), func(v string) bool { return v == def || v == "" })
+			if key == "lang" { // 没选过是应用默认的（测试里是中文），选了中文不算改
+				same.Lang, vs = i18n.DefaultLang(), []string{"en"}
+			}
+			v := "Menlo"
+			if len(vs) > 0 {
+				v = vs[0]
+			}
+			d.Set(&other, v)
+			d.Set(&all, v)
+		case ToggleSetting:
+			d.Set(&same, d.Get(&zero))
+			d.Set(&other, !d.Get(&zero))
+			d.Set(&all, !d.Get(&zero))
+		case NumberSetting:
+			reflect.ValueOf(&same).Elem().Field(mustField(t, key)).Set(reflect.ValueOf(d.Default).Convert(reflect.TypeOf(same).Field(mustField(t, key)).Type))
+			v := d.Min
+			if v == d.Default {
+				v = d.Max
+			}
+			d.Set(&other, v)
+			d.Set(&all, v)
+		case TextSetting:
+			d.Set(&other, "x")
+			d.Set(&all, "x")
+		}
+		if SettingChanged(&same, key) {
+			t.Errorf("%s 写明了默认值不算改过", key)
+		}
+		if !SettingChanged(&other, key) || !slices.Equal(CustomizedKeys(&other), []string{key}) {
+			t.Errorf("%s 改了：%q", key, CustomizedKeys(&other))
+		}
+	}
+	keys := SettingsKeys()
+	if got := CustomizedKeys(&all); !slices.Equal(got, keys) {
+		t.Fatalf("全改了是 %q\n要 %q", got, keys)
+	}
+	for _, k := range keys {
+		s := all
+		ResetSetting(&s, k)
+		want := slices.DeleteFunc(slices.Clone(keys), func(x string) bool { return x == k })
+		if got := CustomizedKeys(&s); !slices.Equal(got, want) {
+			t.Errorf("恢复 %s 以后：%q", k, got)
+		}
+		CopySettings(&s, &all, []string{k})
+		if !reflect.DeepEqual(s, all) {
+			t.Errorf("抄回 %s 以后：%+v", k, s)
+		}
+	}
+	for _, s := range []Settings{{Formatters: map[string]string{}}, {WebHosts: []WebHost{}}} {
+		if got := CustomizedKeys(&s); len(got) != 0 {
+			t.Errorf("空表不算改过：%q", got)
+		}
+	}
+	if s := all; SettingChanged(&s, "nope") {
+		t.Error("不认识的键")
+	}
+}
+
+func mustField(t *testing.T, key string) int {
+	t.Helper()
+	i, ok := fieldOf(key)
+	if !ok {
+		t.Fatalf("没有 %q", key)
+	}
+	return i
 }

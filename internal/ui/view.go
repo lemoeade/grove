@@ -46,12 +46,7 @@ func View(a *app.App) func() {
 			c := wui.Current() // 窗口底：标题栏、侧栏、状态栏直接画在上面
 			wui.Watch(c.Theme, func(t, _ *wui.Theme) { c.Root().Style(s.Background(sideBg(t))) })
 			wui.DynamicOn(read(func() rootKey { return rootKeyOf(a.W.Settings(), a.Ws) }).Get, func(rootKey) { root(a) })
-			sayViewport()
-			onBeat(func() {
-				if n := a.TakeSaid(); n.Text != "" {
-					showSaying(h, n)
-				}
-			})
+			sayings(h, statusHeight+8, a.TakeSaid)
 		})
 	}
 }

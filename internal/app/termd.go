@@ -455,9 +455,9 @@ func (tm TermMod) askStopTermd(sock string, st TermdState) {
 		tm.a.SayNot(i18n.T("终端后台进程里没有会话"))
 		return
 	}
-	tm.a.Ask(i18n.T("停止终端后台进程？"),
+	tm.a.askSettings(i18n.T("停止终端后台进程？"),
 		i18n.Tn("后台里的 %d 个 shell（%d 个还在跑命令）会被挂断（SIGHUP），开着的终端格会显示已退出。", st.Total, st.Busy),
-		i18n.T("停止"), func() {
+		i18n.T("停止"), false, func() {
 			// 用户确认过的操作：换了工作区也照样报结果
 			proc := tm.a.W.Proc
 			core.Go(keepScope(tm.a), func(context.Context) (int, error) {

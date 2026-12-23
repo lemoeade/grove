@@ -44,18 +44,65 @@ type Alert struct {
 
 	ShowOutput func() // 翻到底栏的"输出"看完整的（多一个按钮），nil 为没有
 
-	repo *Repo // 是哪个仓库的事，nil 为哪个都不是（failShow）
+	repo         *Repo // 是哪个仓库的事，nil 为哪个都不是（failShow）
+	overSettings bool  // 画在设置窗口上（ShowDialog）
 }
 
 // CloseAsk 是关一个有没保存改动的标签之前问存不存（CloseDoc）。
 type CloseAsk struct{ Doc *docs.Doc }
 
-// Dialogs 是这一帧要画的对话框，从下到上。凭据框和出错框各自排队：同时只露最早的那个（git 一个一个地等；几个仓库都失败了，
+// settingsWin 是跟着工作台窗口的设置窗口。用户在那边时，设置的事在那边说：问的（askSettings）、出错（Alert，仓库的事和能翻到
+// "输出"的除外）和窗口底下的提示都画在设置窗口里，不把工作台窗口叫到前面，也不弹在用户没在看的窗口上。
+type settingsWin struct {
+	front bool   // 用户在设置窗口那边：从它到前台起，到哪个工作台窗口到前台、或它关掉为止（切到别的应用不算离开）
+	beat  func() // 设置窗口重读一遍（ui.SettingsView 装上；没开着是 nil）
+}
+
+// SettingsShown 是设置窗口建好了：beat 让它重读一遍应用的状态。
+func (wi WinMod) SettingsShown(beat func()) { wi.a.W.settings.beat = beat }
+
+// AtSettings 说用户到设置窗口那边去了（on），或者回到了工作台窗口。
+func (wi WinMod) AtSettings(on bool) {
+	w := wi.a.W
+	if w.settings.front == on {
+		return
+	}
+	w.settings.front = on
+	w.Changed()
+}
+
+// SettingsClosed 是设置窗口关了：在它上面问的算取消，出错提示算看过了；还没弹出来的提示归工作台窗口。
+func (wi WinMod) SettingsClosed() {
+	wi.a.W.settings = settingsWin{}
+	wi.dismissIf(overSettings)
+	wi.a.W.Changed()
+}
+
+// overSettings 是 d 画在设置窗口上。
+func overSettings(d Dialog) bool {
+	switch d := d.(type) {
+	case *ConfirmReq:
+		return d.overSettings
+	case *Alert:
+		return d.overSettings
+	}
+	return false
+}
+
+// Dialogs 是这一帧工作台窗口要画的对话框，从下到上。凭据框和出错框各自排队：同时只露最早的那个（git 一个一个地等；几个仓库都失败了，
 // 看完一个再看下一个，正要按 ⏎ 时也不会换成另一个）。
-func (wi WinMod) Dialogs() []Dialog {
+func (wi WinMod) Dialogs() []Dialog { return wi.dialogsIn(false) }
+
+// SettingsDialogs 是这一帧设置窗口要画的（settingsWin），排法一样。
+func (wi WinMod) SettingsDialogs() []Dialog { return wi.dialogsIn(true) }
+
+func (wi WinMod) dialogsIn(settings bool) []Dialog {
 	out := make([]Dialog, 0, len(wi.a.W.dialogs))
 	cred, alert := false, false
 	for _, d := range wi.a.W.dialogs {
+		if overSettings(d) != settings {
+			continue
+		}
 		var queued *bool
 		switch d.(type) {
 		case *CredReq:
@@ -74,8 +121,11 @@ func (wi WinMod) Dialogs() []Dialog {
 	return out
 }
 
-// ShowDialog 把 d 推到栈顶（已经在栈里的先拿掉）。
+// ShowDialog 把 d 推到栈顶（已经在栈里的先拿掉）。用户在设置窗口那边时，出错提示画在那边（settingsWin）。
 func (wi WinMod) ShowDialog(d Dialog) {
+	if al, ok := d.(*Alert); ok {
+		al.overSettings = wi.a.W.settings.front && al.repo == nil && al.ShowOutput == nil
+	}
 	wi.a.W.dialogs = append(slices.DeleteFunc(wi.a.W.dialogs, func(x Dialog) bool { return x == d }), d)
 }
 

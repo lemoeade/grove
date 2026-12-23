@@ -598,30 +598,52 @@ func (ps PrefsMod) ResetKeybinding(c *Command) {
 	ps.writeKeybindings(slices.DeleteFunc(slices.Clone(km.file), func(b Keybinding) bool { return b.Command == c.ID }))
 }
 
-// ResetAllKeybindings 问过以后把所有快捷键放回默认（文件写成空数组）。
+// ResetAllKeybindings 问过以后把所有快捷键放回默认（文件写成空数组），提示上有“撤销”：把原来的文件（连注释）放回去。
 func (ps PrefsMod) ResetAllKeybindings() {
 	km := ps.rereadKeybindings()
 	n := len(km.file)
 	if n == 0 {
 		return
 	}
-	ps.a.AskDanger(i18n.T("重置全部快捷键？"), i18n.Tn("keybindings.json 里的 %d 条都会删掉，所有命令回到默认键。", n), i18n.T("重置"),
-		func() { ps.writeKeybindings([]Keybinding{}) })
+	ps.a.askSettings(i18n.T("重置全部快捷键？"), i18n.Tn("keybindings.json 里的 %d 条都会删掉，所有命令回到默认键。", n), i18n.T("重置"), false, func() {
+		p := ps.KeybindingsPath()
+		was, err := os.ReadFile(p)
+		if !ps.writeKeybindings([]Keybinding{}) {
+			return
+		}
+		ps.a.Say(i18n.T("快捷键都回到默认了"))
+		if err != nil { // 没有文件（没有存的地方）
+			return
+		}
+		ps.a.Offer(i18n.T("撤销"), func() {
+			if len(ps.rereadKeybindings().file) > 0 || ps.a.W.Proc.Keys().broken {
+				ps.a.SayNot(i18n.T("快捷键之后又改过了，没有撤销"))
+				return
+			}
+			if err := writeFileAtomic(p, was); err != nil {
+				ps.a.Fail(i18n.T("改快捷键失败"), err)
+				return
+			}
+			ps.LoadKeybindings()
+			ps.reloadKeysDoc()
+			ps.a.Say(i18n.T("快捷键换回来了"))
+		})
+	})
 }
 
 // writeKeybindings 把 list 写进 keybindings.json（普通 JSON，一条一行；原来的注释会丢）再 apply；
-// 开着它的标签没改动的话跟着重读。文件读不了时不写（会盖掉用户手写的），提示去编辑器里改。
-func (ps PrefsMod) writeKeybindings(list []Keybinding) {
+// 开着它的标签没改动的话跟着重读。文件读不了时不写（会盖掉用户手写的），提示去编辑器里改。返回写成了没有。
+func (ps PrefsMod) writeKeybindings(list []Keybinding) bool {
 	km := ps.a.W.Proc.Keys()
 	p := ps.KeybindingsPath()
 	if p == "" {
 		km.file = list
 		km.errors = km.apply(list)
-		return
+		return true
 	}
 	if km.broken {
 		ps.a.Fail(i18n.T("改快捷键失败"), errors.New(i18n.T("keybindings.json 读不了，先在编辑器里改好它")))
-		return
+		return false
 	}
 	var b strings.Builder
 	b.WriteString("[")
@@ -643,10 +665,17 @@ func (ps PrefsMod) writeKeybindings(list []Keybinding) {
 	b.WriteString("]\n")
 	if err := writeFileAtomic(p, []byte(b.String())); err != nil {
 		ps.a.Fail(i18n.T("改快捷键失败"), err)
-		return
+		return false
 	}
 	km.file = list
 	km.errors = km.apply(list)
+	ps.reloadKeysDoc()
+	return true
+}
+
+// reloadKeysDoc 让开着 keybindings.json、没改动的标签重读：文件刚被设置页写过。
+func (ps PrefsMod) reloadKeysDoc() {
+	p := ps.KeybindingsPath()
 	for _, d := range ps.a.Ed().AllDocs() {
 		if d.Abs == p && !d.Modified() {
 			ps.a.Ed().Reload(d)

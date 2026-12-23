@@ -93,7 +93,7 @@ func TestSettingsExportImport(t *testing.T) {
 	// 导出
 	out := filepath.Join(dir, "out.json")
 	var opts mygo.SaveDialogOptions
-	saveTo, asked := out, make(chan bool, 8)
+	saveTo, asked := out, make(chan bool, 16)
 	a.W.Host.SaveDialog = func(o mygo.SaveDialogOptions) (string, error) { opts = o; asked <- true; return saveTo, nil }
 	a.Ws.saying = Saying{}
 	a.Exec("app.settingsExport")
@@ -171,7 +171,7 @@ func TestSettingsExportImport(t *testing.T) {
 	}
 	imp("a.json", `{"workbench": "0.18.2", "settings": {"theme": "light", "editorSize": 15, "pullMode": "rebase", "termSize": "大", "colour": 1}}`)
 	c := a.Win().Confirming()
-	if c == nil || !c.Danger || c.Title != "导入设置？" || c.Button != "导入" || // 界面缩放 125 → 没写（100）也算改
+	if c == nil || c.Danger || c.Title != "导入设置？" || c.Button != "导入" || // 界面缩放 125 → 没写（100）也算改
 		c.Message != "会改 3 项：外观、界面缩放、拉取方式；忽略了 2 个不认识的键。现在的设置整份换掉，不合并。" {
 		t.Fatalf("导入的确认 %+v", c)
 	}
@@ -182,6 +182,14 @@ func TestSettingsExportImport(t *testing.T) {
 	if s.Theme != "light" || s.Zoom != 0 || s.EditorSize != 15 || s.PullMode != "rebase" || a.Ws.saying.Text != "已导入 3 项设置" {
 		t.Fatalf("确认后：%+v，提示 %q", *s, a.Ws.saying.Text)
 	}
+	// 能撤销：换掉的三项回来，再导一次
+	undo := a.Ws.saying
+	undo.Run()
+	if undo.Action != "撤销" || s.Theme != "dark" || s.Zoom != 125 || s.PullMode != "" || s.EditorSize != 15 || a.Ws.saying.Text != "设置换回来了" {
+		t.Fatalf("撤销导入：%+v %+v", *s, a.Ws.saying)
+	}
+	imp("a2.json", `{"settings": {"theme": "light", "editorSize": 15, "pullMode": "rebase"}}`)
+	a.Win().Accept()
 	if st, _ := loadState(stateDir); st.Settings.PullMode != "rebase" || st.Settings.Theme != "light" {
 		t.Fatalf("导入的没存进 state.json：%+v", st.Settings)
 	}
@@ -281,11 +289,13 @@ func TestSettingLabels(t *testing.T) {
 	}
 }
 
-// 恢复默认：已经是默认只提示；不然红的确认（几项会回到默认），确认了整份换成零值、存盘。
+// 恢复默认：已经是默认只提示（存着个等于默认的值也算）；不然先问（几项会回到默认），确认了整份换成零值、存盘；提示上的
+// “撤销”把换掉的放回来，之后又改过的别的项留着。
 func TestSettingsReset(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	stateDir := t.TempDir()
 	a, _ := newTestAppIn(t, ws, stateDir)
+	a.W.Shared.Settings.EditorSize = 12.5
 	a.Exec("app.settingsReset")
 	if a.Win().Confirming() != nil || a.Ws.saying.Text != "已经是默认设置" {
 		t.Fatalf("默认时：%+v %q", a.Win().Confirming(), a.Ws.saying.Text)
@@ -295,19 +305,118 @@ func TestSettingsReset(t *testing.T) {
 	a.Prefs().SettingsChanged()
 	a.Exec("app.settingsReset")
 	c := a.Win().Confirming()
-	if c == nil || !c.Danger || c.Title != "恢复默认设置？" || c.Button != "恢复默认" ||
-		c.Message != "3 项会回到默认（界面语言和缩放也会）；不能撤销，想留一份先导出。" {
+	if c == nil || c.Danger || c.Title != "恢复默认设置？" || c.Button != "恢复默认" || c.Message != "3 项会回到默认，界面语言和缩放也会。" {
 		t.Fatalf("恢复默认的确认 %+v", c)
 	}
 	if s.Theme != "dark" {
 		t.Fatal("没确认就恢复了")
 	}
 	c.Fn()
-	if len(workspace.ChangedKeys(*s, workspace.Settings{})) != 0 || a.Ws.saying.Text != "已恢复默认设置" || a.Prefs().Zoomed() {
-		t.Fatalf("确认后：%+v %q", *s, a.Ws.saying.Text)
+	n := a.Ws.saying
+	if len(workspace.ChangedKeys(*s, workspace.Settings{})) != 0 || n.Text != "已恢复默认设置" || n.Action != "撤销" || a.Prefs().Zoomed() {
+		t.Fatalf("确认后：%+v %+v", *s, n)
 	}
 	if st, _ := loadState(stateDir); st.Settings.Theme != "" || st.Settings.Zoom != 0 {
 		t.Fatalf("恢复的没存进 state.json：%+v", st.Settings)
+	}
+	s.Minimap, s.Accent = !s.Minimap, "teal" // 之后又改了别的
+	a.Prefs().SettingsChanged()
+	n.Run()
+	if s.Theme != "dark" || s.Zoom != 150 || s.EditorSize != 12.5 || s.Formatters["Go"] != "-" || s.Accent != "teal" || !a.Prefs().Zoomed() || a.Ws.saying.Text != "设置换回来了" {
+		t.Fatalf("撤销后：%+v %q", *s, a.Ws.saying.Text)
+	}
+	if st, _ := loadState(stateDir); st.Settings.Theme != "dark" || st.Settings.Accent != "teal" {
+		t.Fatalf("撤销的没存进 state.json：%+v", st.Settings)
+	}
+}
+
+// 一项恢复默认：不问，别的项不动，能撤销；没改过的什么都不做。一张表里的一行（一种语言的格式化命令）也一样。
+func TestSettingResetOne(t *testing.T) {
+	a, _ := newTestApp(t, t.TempDir())
+	s := &a.W.Shared.Settings
+	s.EditorSize, s.Wrap, s.TermProfiles = 15, "all", []workspace.TermProfile{{Name: "fish", Shell: "/bin/fish"}}
+	s.Formatters = map[string]string{"Go": "goimports", "Python": "black -"}
+	a.Prefs().SettingsChanged()
+	a.Ws.saying = Saying{}
+	a.Prefs().ResetSetting("minimap")
+	if a.Ws.saying.Text != "" {
+		t.Fatalf("没改过的还说 %q", a.Ws.saying.Text)
+	}
+	for _, c := range []struct {
+		key, said string
+		gone      func() bool
+	}{
+		{"editorSize", "“编辑器字号”已恢复默认", func() bool { return s.EditorSize == 0 }},
+		{"termProfiles", "“其他配置”已恢复默认", func() bool { return len(s.TermProfiles) == 0 }},
+	} {
+		a.Prefs().ResetSetting(c.key)
+		n := a.Ws.saying
+		if a.Win().Confirming() != nil || !c.gone() || s.Wrap != "all" || n.Text != c.said || n.Action != "撤销" {
+			t.Fatalf("恢复 %s：%+v %+v", c.key, *s, n)
+		}
+		n.Run()
+		if c.gone() || s.Wrap != "all" {
+			t.Fatalf("撤销恢复 %s：%+v", c.key, *s)
+		}
+	}
+	a.Prefs().ResetPart("Go 的格式化命令", func() { s.SetFormatter("Go", "", true) }, func() { s.SetFormatter("Go", "goimports", true) })
+	n := a.Ws.saying
+	if _, ok := s.Formatters["Go"]; ok || s.Formatters["Python"] != "black -" || n.Text != "“Go 的格式化命令”已恢复默认" {
+		t.Fatalf("一种语言恢复默认：%v %+v", s.Formatters, n)
+	}
+	s.SetFormatter("Python", "ruff format -", true) // 之后又改了另一种
+	n.Run()
+	if s.Formatters["Go"] != "goimports" || s.Formatters["Python"] != "ruff format -" {
+		t.Fatalf("撤销一种语言：%v", s.Formatters)
+	}
+}
+
+// 用户在设置窗口那边时：设置的事在那边问，出的错、提示也在那边；仓库的事还在工作台窗口。回到工作台窗口、关掉设置窗口以后都归工作台。
+func TestAtSettings(t *testing.T) {
+	a, _ := newTestApp(t, t.TempDir())
+	s := &a.W.Shared.Settings
+	win := a.Win()
+	beats := 0
+	win.SettingsShown(func() { beats++ })
+	a.W.Changed()
+	if beats != 0 {
+		t.Error("用户没在设置窗口那边，不用让它重读")
+	}
+	s.EditorSize = 15
+	a.Prefs().ResetSettings()
+	if len(win.Dialogs()) != 1 || len(win.SettingsDialogs()) != 0 {
+		t.Fatalf("在工作台窗口里问的：%v %v", win.Dialogs(), win.SettingsDialogs())
+	}
+	win.Cancel()
+
+	win.AtSettings(true)
+	if beats != 1 {
+		t.Errorf("到了设置窗口该让它重读一次：%d", beats)
+	}
+	a.Prefs().ResetSettings()
+	a.Fail("导入设置失败", errors.New("读不了"))
+	a.failShow(a.Ws.Repos[0], "推送失败", errors.New("没有权限"), nil)
+	a.Ask("推送？", "", "推送", func() {})
+	if got := win.SettingsDialogs(); len(got) != 2 {
+		t.Fatalf("设置窗口里该有问的和出错两个：%v", got)
+	}
+	if got := win.Dialogs(); len(got) != 2 {
+		t.Fatalf("工作台窗口里该有仓库的事两个：%v", got)
+	}
+	a.Say("改好了")
+	if n := a.TakeSaid(); n.Text != "" {
+		t.Errorf("工作台窗口拿走了设置窗口的提示：%q", n.Text)
+	}
+	if n := a.TakeSaidAtSettings(); n.Text != "改好了" {
+		t.Errorf("设置窗口没拿到提示：%q", n.Text)
+	}
+	a.Say("再说一句")
+	win.SettingsClosed()
+	if len(win.SettingsDialogs()) != 0 || len(win.Dialogs()) != 2 || s.EditorSize != 15 {
+		t.Errorf("设置窗口关了：%v %v 字号 %v", win.SettingsDialogs(), win.Dialogs(), s.EditorSize)
+	}
+	if n := a.TakeSaid(); n.Text != "再说一句" {
+		t.Errorf("还没弹出来的归工作台窗口：%q", n.Text)
 	}
 }
 
