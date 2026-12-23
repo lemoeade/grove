@@ -184,6 +184,7 @@ Logs are not here but in `~/Library/Logs/Grove/` (changeable with `WORKBENCH_LOG
  "recent":["/abs/repo/a.go"],"commitMsgs":["Fix login","…"],
  "searchHistory":[{"text":"TODO(","case":true,"word":false,"regexp":true,"include":"*.go","exclude":"vendor/","ignored":false,"big":false}],
  "taskHistory":[{"repo":"/abs/repo","cmd":"make test"}],
+ "recentCommands":["git.push","view.softWrap"],
  "added":[],"hidden":[],
  "settings":{"theme":"dark","editorFont":"…","editorSize":13,"indent":"2",
              "autoSave":"delay","shell":"…","termFont":"…","termSize":12.5,"termTheme":"","scrollback":10,
@@ -228,6 +229,7 @@ appears in the example above (`settings` is not checked).
   - `commitMsgs`: commit message history, at most 30;
   - `searchHistory`: recent searches along with their toggles and include / exclude, at most 20;
   - `taskHistory`: at most 20;
+  - `recentCommands`: the IDs of the commands last run from the Command Palette, at most 5;
   - `recentWs`: at most 10.
 - `windows`: the workspaces of the windows open at quit (by slot; an empty workspace is `""`), reopened one by one at the next
   startup; not recorded when there is only one window and it is empty or shows the most recent workspace.
@@ -265,7 +267,7 @@ read as `noInlineBlame`); the old `softWrap` switch (written by v0.1.0) is read 
   dropped) and a split pane's `dir` (cleared). Folders in `dirs` are paths within the repository, so absolute ones are
   dropped; `git` accepts only `open` / `closed`.
 - Deduplicate and truncate to the limits: `recentWs` 10, `recent` 50, `commitMsgs` 30 (empty ones dropped), `searchHistory` 20
-  (entries without text dropped), `taskHistory` 20 (commands containing newlines dropped), `windows` 100, session `tabs` 50 (with
+  (entries without text dropped), `taskHistory` 20 (commands containing newlines dropped), `recentCommands` 5 (empty ones dropped), `windows` 100, session `tabs` 50 (with
   negative line, column or scroll dropped), 200 terminal tabs per repository (far more than anyone opens:
   a background shell whose tab isn't recorded keeps running in termd with no way back to it). A split tree that is malformed or
   has more than 8 panes is discarded entirely, an invalid ratio becomes one half, and a `hist` that isn't a `.vt` file name is cleared.
@@ -319,7 +321,7 @@ workspace opened. The next save writes version 5.
 
 All windows share one state.json, each saving its session through `workspace.Store`. Nothing is written when the content hasn't
 changed (`Store.Save` compares with the bytes it last wrote). The process-wide part of `State` (`appVersion`, `recentWs`,
-`recent`, `commitMsgs`, `searchHistory`, `taskHistory`, `cloneDir`, `settings`) is the embedded `*workspace.Shared`; on disk it
+`recent`, `commitMsgs`, `searchHistory`, `taskHistory`, `recentCommands`, `cloneDir`, `settings`) is the embedded `*workspace.Shared`; on disk it
 is still flat at the top level, and in memory all windows point at one copy (`Window.Shared`).
 
 #### When it is written

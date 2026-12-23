@@ -55,6 +55,7 @@ func (st State) Clone() State {
 	}
 	sh.RecentWs, sh.Recent, sh.CommitMsgs = slices.Clone(sh.RecentWs), slices.Clone(sh.Recent), slices.Clone(sh.CommitMsgs)
 	sh.SearchHistory, sh.TaskHistory = slices.Clone(sh.SearchHistory), slices.Clone(sh.TaskHistory)
+	sh.RecentCommands = slices.Clone(sh.RecentCommands)
 	st.Shared = &sh
 	st.Windows = slices.Clone(st.Windows)
 	st.Sessions = maps.Clone(st.Sessions)

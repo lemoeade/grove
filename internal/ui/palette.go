@@ -236,7 +236,15 @@ func paletteLabel(v paletteItem) string {
 	case app.ItemFile:
 		return i18n.Tf("打开 %s", it.Text)
 	case app.ItemCommand:
+		if it.Alt != "" {
+			return i18n.Tf("命令 %s", it.Text) + i18n.Comma() + it.Alt
+		}
 		return i18n.Tf("命令 %s", it.Text)
+	case app.ItemSetting:
+		if it.Value != "" {
+			return i18n.Tf("设置 %s", it.Text) + i18n.Comma() + it.Value
+		}
+		return i18n.Tf("设置 %s", it.Text)
 	case app.ItemRepo:
 		return i18n.Tf("切到仓库 %s", it.Text)
 	case app.ItemCodeAction:
@@ -288,6 +296,18 @@ func paletteRow(set *workspace.Settings, v paletteItem, on, picked func() bool, 
 	tail := func(str string, more ...s.Attr) { // 右边的灰字
 		wui.Text(str).Style(s.FontSize(capFont), muted, s.SingleLine(true), s.NoShrink(true)).Style(more...)
 	}
+	where := func() { // 名字后面的灰字；查询是在另一种语言的名字里找到的，先写那个名字
+		if it.Alt == "" {
+			tail(v.detail)
+			return
+		}
+		wui.Row().Style(s.Align(s.Center), cutW()).Children(func() {
+			hitText(it.Alt, it.AltHits, 0).Style(s.FontSize(capFont), muted, cutW())
+			if v.detail != "" {
+				tail(" · " + v.detail)
+			}
+		})
+	}
 	side := func() {
 		if it.Side() {
 			wui.Box().Style(s.Width(rowToolSize), s.Height(rowToolSize), s.NoShrink(true), s.MarginRight(-float32(rowToolSize-iconRow+1)/2)).Children(func() {
@@ -296,6 +316,9 @@ func paletteRow(set *workspace.Settings, v paletteItem, on, picked func() bool, 
 				}, func() {})
 			})
 		}
+	}
+	if it.Rule {
+		wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Left(palettePadX), s.Right(palettePadX), s.Height(1), s.Background(lineColor(t)))
 	}
 	wui.Row().Style(s.Height(paletteRowH), s.PaddingLeft(left), s.PaddingRight(palettePadX+t.ScrollbarStyle.TrackWidth), s.Gap(paletteGap), s.Align(s.Center)).Children(func() {
 		switch it.Kind {
@@ -322,18 +345,32 @@ func paletteRow(set *workspace.Settings, v paletteItem, on, picked func() bool, 
 				icon(iconBranch)
 			}
 			name(13, cutW())
-			tail(v.detail)
+			where()
 			wui.Spacer()
+			if it.Recent {
+				tail(i18n.T("最近用过"))
+			}
 			if it.Keys != "" {
 				tail(it.Keys, s.FontSize(noteFont))
 			}
+		case app.ItemSetting:
+			icon(iconSettings)
+			name(13, cutW())
+			where()
+			wui.Spacer()
+			tail(it.Value, s.Ellipsis("…"), s.MaxWidth(200))
 		case app.ItemSearch:
 			icon(iconSearch)
 			name(13, cutW())
 			tail(v.detail)
 			wui.Spacer()
 			tail(it.Keys, s.FontSize(noteFont))
-		case app.ItemGit, app.ItemGitHistory, app.ItemTerm:
+		case app.ItemTerm: // 只有要跑的那段是等宽字
+			icon(iconTerminal)
+			wui.Text(strings.TrimSpace(it.Text[:it.Name])).Style(s.FontSize(bodyFont), text, s.NoShrink(true))
+			wui.Text(it.Text[it.Name:]).Style(s.Font(mono()), s.FontSize(bodyFont), text, oneLine(), s.Shrink(1), s.Grow(1))
+			tail(v.detail)
+		case app.ItemGit, app.ItemGitHistory:
 			if it.Kind == app.ItemGitHistory {
 				icon(iconHistory)
 			} else {

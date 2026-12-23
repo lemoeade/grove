@@ -40,7 +40,7 @@ func (pa PaletteMod) st() *PaletteState { return &pa.a.Ws.Palette }
 //	@名字         当前文件大纲里的符号（"父 › 子" 模糊匹配），回车跳过去
 //	名字@符号     名字打分第一的文件和它大纲里的符号，回车打开文件跳过去（palettesym.go）
 //	#名字         所有仓库里名字模糊匹配的符号，回车打开文件跳过去（langclient 的 symindex.go）
-//	>名字         命令（菜单里的全部），显示分组和快捷键，现在不能用的灰掉
+//	>名字         命令（菜单里的全部）和设置，显示分组和快捷键，现在不能用的灰掉；没敲字时最近用过的在最前
 //	>git 参数     在最后碰过的仓库（GitRepo）里跑一条 git 命令，下面列最近跑过的
 //	>term 名字    默认的 shell 和设置里的终端配置，回车在当前仓库开一个新终端（"用配置新建终端…"）
 //	>snip 前缀    当前语言和所有语言的代码片段，回车插到光标处、开始跳位（"插入片段…"，langclient 的 snippets.go）
@@ -622,39 +622,26 @@ func (pa PaletteMod) commandState(c *Command) (string, bool) {
 	return detail, !pa.a.CanRun(c)
 }
 
-// commandItems 是名字模糊匹配 q 的命令（菜单里的全部）；q 为空时按菜单顺序。中文、英文的名字都认（paletteCommands）：
-// 敲着英文切不动输入法的时候多，git 的那些命令本来就叫 commit、pull、push。
+// commandItems 是 ">q"：名字对得上 q 的命令和设置。q 为空时最近用过的在最前，下面是全部命令，按菜单的次序。名字就是 q 的在最前，
+// 然后是能用的命令、设置、现在不能用的命令；零散凑得齐几个字的只在没有对得齐的时才列（和文件一样，fuzzy.Pattern.Rank）。
 func (pa PaletteMod) commandItems(q string) ([]PaletteItem, string) {
 	pat := fuzzy.New(q)
-	type hit struct {
-		item  PaletteItem
-		score int
+	if pat.Empty() {
+		return pa.allCommands(), ""
 	}
-	var hs []hit
-	for _, c := range pa.paletteCommands() {
-		sc, hits, ok := pat.Match(c.names[0], 0)
-		for _, name := range c.names[1:] { // 几个名字取分高的；赢的不是写出来的那个时上面不标字
-			if s, found := pat.Score(name, 0); found && (!ok || s > sc) {
-				sc, hits, ok = s, nil, true
-			}
-		}
-		if !ok {
-			continue
-		}
-		detail, off := pa.commandState(c.cmd)
-		hs = append(hs, hit{PaletteItem{Kind: ItemCommand, Text: c.names[0], Hits: hits, Detail: detail, Keys: ShownKeys(c.cmd),
-			Off: off, cmd: c.cmd}, sc})
+	hs := slices.Concat(pa.commandHits(q, &pat), pa.settingHits(q))
+	if slices.ContainsFunc(hs, func(h rowHit) bool { return h.tight }) {
+		hs = slices.DeleteFunc(hs, func(h rowHit) bool { return !h.tight })
 	}
-	if !pat.Empty() {
-		slices.SortStableFunc(hs, func(x, y hit) int { return y.score - x.score })
-	}
-	items := make([]PaletteItem, len(hs))
+	slices.SortStableFunc(hs, func(x, y rowHit) int { return cmp.Or(x.rank()-y.rank(), y.score-x.score) })
+	items := make([]PaletteItem, len(hs), len(hs)+1)
 	for i, h := range hs {
 		items[i] = h.item
 	}
 	// 敲的不是命令名也行：最后一项把它当 shell 命令放进当前仓库的终端，回不回车自己定。
-	if r := pa.a.Ws.Current(); q != "" && r != nil {
-		items = append(items, PaletteItem{Kind: ItemTerm, Text: i18n.Tf("在终端运行：%s", q),
+	if r := pa.a.Ws.Current(); r != nil {
+		text := i18n.Tf("在终端运行：%s", q)
+		items = append(items, PaletteItem{Kind: ItemTerm, Text: text, Name: len(text) - len(q),
 			Detail: i18n.Tf("放进 %s 的终端，不回车", r.Name), args: q})
 	}
 	if len(hs) == 0 {
@@ -662,6 +649,33 @@ func (pa PaletteMod) commandItems(q string) ([]PaletteItem, string) {
 		return items, i18n.T("没有匹配的命令；在当前仓库跑 git 命令请敲 >git 加参数")
 	}
 	return items, ""
+}
+
+// allCommands 是还没敲字时的命令面板：最近用过的（现在能用的），隔一道线，然后是别的命令，按菜单的次序。
+func (pa PaletteMod) allCommands() []PaletteItem {
+	hs := pa.commandHits("", nil)
+	var items []PaletteItem
+	for _, id := range pa.a.W.Shared.RecentCommands {
+		if i := slices.IndexFunc(hs, func(h rowHit) bool { return h.item.cmd.ID == id && !h.item.Off }); i >= 0 {
+			it := hs[i].item
+			it.Recent = len(items) == 0
+			items = append(items, it)
+			hs = slices.Delete(hs, i, i+1)
+		}
+	}
+	for i, h := range hs {
+		h.item.Rule = i == 0 && len(items) > 0
+		items = append(items, h.item)
+	}
+	return items
+}
+
+// noteCommand 把在面板里跑的命令记到最前面（去重，最多 workspace.MaxRecentCommands 个）。
+func (pa PaletteMod) noteCommand(c *Command) {
+	sh := pa.a.W.Shared
+	rest := slices.DeleteFunc(slices.Clone(sh.RecentCommands), func(id string) bool { return id == c.ID })
+	sh.RecentCommands = append([]string{c.ID}, rest[:min(len(rest), workspace.MaxRecentCommands-1)]...)
+	pa.a.MarkDirty()
 }
 
 // gitItems 是 ">git 参数"：第一项跑这条命令，下面是最近跑过的（匹配参数的）。
@@ -677,7 +691,7 @@ func (pa PaletteMod) gitItems(args string) ([]PaletteItem, string) {
 	var items []PaletteItem
 	why := git.NeedsTerminal(git.SplitArgs(args))
 	if args != "" {
-		detail := i18n.Tf("在 %s 里运行", where)
+		detail := "" // 在哪个仓库里跑，底下那句说了
 		if why != "" {
 			detail = i18n.Tf("在 %s 的终端里运行", where)
 		}
@@ -695,7 +709,7 @@ func (pa PaletteMod) gitItems(args string) ([]PaletteItem, string) {
 	if why != "" {
 		return items, i18n.Tf("这条会在终端里跑：%s", why)
 	}
-	return items, i18n.Tf("在 %s 里运行；不弹密码提示、不开编辑器，会改仓库的命令也照跑；输出在底栏的“输出”里", where)
+	return items, i18n.Tf("在 %s 里运行，输出在底栏的“输出”里", where)
 }
 
 // profileItems 是 ">term 名字"：默认的 shell 和每个终端配置（名字模糊匹配），右边是跑的命令。
@@ -809,7 +823,12 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 			return
 		}
 		pa.ClosePalette()
+		pa.noteCommand(it.cmd)
 		pa.a.run(it.cmd)
+	case ItemSetting:
+		pa.ClosePalette()
+		pa.a.W.Proc.WantSetting(it.setting)
+		pa.a.Exec("app.settings")
 	case ItemSearch:
 		pa.ClosePalette()
 		pa.a.Search().searchFor(it.args)

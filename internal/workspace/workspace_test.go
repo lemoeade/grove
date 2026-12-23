@@ -270,6 +270,7 @@ func TestStateSessions(t *testing.T) {
 		Tab{Path: "/a/x.go", Copy: 1, Lang: "Go", Indent: "tab", Preview: true})
 	st.AppVersion, st.OpenEditorsFolded, st.TermW, st.CloneDir = "0.2.0", true, 420, "/src"
 	st.TaskHistory = []TaskRun{{Repo: "/a", Cmd: "make test"}}
+	st.RecentCommands = []string{"git.push", "editor.wrap"}
 	st.RecentWs = []string{"/w/one.code-workspace", "/w/dir"}
 	st.HistNoGraph, st.DiffTrim = true, true
 	st.HistBranches, st.CommitMsgs, st.Settings.TermBlink, st.Settings.TermTheme = true, []string{"修复登录", "初始提交"}, true, "Dracula"
@@ -434,6 +435,7 @@ func TestStateClamp(t *testing.T) {
 	 "recent":["rel.go","/a/0.go","/a/0.go",` + many(MaxRecent+5, func(i int) string { return `"/a/` + strconv.Itoa(i) + `.go"` }) + `],
 	 "commitMsgs":["", "  ",` + many(MaxCommitMsgs+5, func(i int) string { return `"m` + strconv.Itoa(i) + `"` }) + `],
 	 "searchHistory":[{"text":""},` + many(MaxSearches+5, func(i int) string { return `{"text":"q` + strconv.Itoa(i) + `"}` }) + `],
+	 "recentCommands":["","c0",` + many(MaxRecentCommands+5, func(i int) string { return `"c` + strconv.Itoa(i) + `"` }) + `],
 	 "windows":["rel.code-workspace","","/w/one.code-workspace",""],
 	 "added":["rel","/x"],
 	 "sessions":{"/w/one.code-workspace":{
@@ -456,6 +458,9 @@ func TestStateClamp(t *testing.T) {
 	}
 	if len(st.SearchHistory) != MaxSearches || st.SearchHistory[0].Text != "q0" {
 		t.Errorf("最近搜索：%d 条 %+v…", len(st.SearchHistory), st.SearchHistory[:min(3, len(st.SearchHistory))])
+	}
+	if len(st.RecentCommands) != MaxRecentCommands || st.RecentCommands[0] != "c0" || st.RecentCommands[1] != "c1" {
+		t.Errorf("最近的命令：%q", st.RecentCommands)
 	}
 	if !reflect.DeepEqual(st.Windows, []string{"", "/w/one.code-workspace", ""}) || !reflect.DeepEqual(st.Added, []string{"/x"}) {
 		t.Errorf("窗口 %q、added %q", st.Windows, st.Added)

@@ -81,7 +81,8 @@ func TestPalette(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, "命令 侧栏")
 	mustText(t, tt, "⌘B")
-	if len(uitest.PaletteItems(a)) != 6 || uitest.ItemText(uitest.PaletteItems(a)[0]) != "侧栏" || uitest.ItemText(uitest.PaletteItems(a)[4]) != "右栏（历史）" || uitest.ItemKind(uitest.PaletteItems(a)[5]) != app.ItemTerm {
+	// 5 个命令，名字里有“栏”的设置，最后是在终端运行
+	if items := uitest.PaletteItems(a); len(items) < 7 || uitest.ItemText(items[0]) != "侧栏" || uitest.ItemText(items[4]) != "右栏（历史）" || uitest.ItemKind(items[5]) != app.ItemSetting || uitest.ItemKind(items[len(items)-1]) != app.ItemTerm {
 		t.Fatalf(">栏：%+v", uitest.PaletteItems(a))
 	}
 	right := uitest.RightBar(a)

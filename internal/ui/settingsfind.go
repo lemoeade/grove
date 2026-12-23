@@ -107,10 +107,13 @@ func (sf *settingsForm) hits(lsp lspSettings) *wui.Memo[[]settingHit] {
 }
 
 // all 是各组的项（快捷键除外），照侧栏和页里的次序。
-func (sf *settingsForm) all(lsp lspSettings) []settingRow {
-	rows := slices.Concat(sf.rows, lsp.rows())
-	slices.SortStableFunc(rows, func(a, b settingRow) int { return a.Page - b.Page })
-	return rows
+func (sf *settingsForm) all(lsp lspSettings) []settingRow { return byPage(sf.rows, lsp.rows()) }
+
+// byPage 把语言服务器页的项放到 rows 里它那一页的位置。
+func byPage(rows, lsp []settingRow) []settingRow {
+	all := slices.Concat(rows, lsp)
+	slices.SortStableFunc(all, func(a, b settingRow) int { return a.Page - b.Page })
+	return all
 }
 
 // results 是挑出来的设置：一块一张卡片，上面写着是哪一组的哪一块，后面是命令；都没有时说一声。

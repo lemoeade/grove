@@ -56,10 +56,23 @@ type CloseAsk struct{ Doc *docs.Doc }
 type settingsWin struct {
 	front bool   // 用户在设置窗口那边：从它到前台起，到哪个工作台窗口到前台、或它关掉为止（切到别的应用不算离开）
 	beat  func() // 设置窗口重读一遍（ui.SettingsView 装上；没开着是 nil）
+
+	list func() []SettingRef // 设置窗口里有哪些项（OnListSettings）
 }
 
 // SettingsShown 是设置窗口建好了：beat 让它重读一遍应用的状态。
 func (wi WinMod) SettingsShown(beat func()) { wi.a.W.settings.beat = beat }
+
+// OnListSettings 装上列出设置窗口里各项的函数（ui.View）；没装时命令面板不找设置。
+func (w *Window) OnListSettings(fn func() []SettingRef) { w.settings.list = fn }
+
+// SettingRefs 是设置窗口里的各项；没装 OnListSettings 时是空的。
+func (w *Window) SettingRefs() []SettingRef {
+	if w.settings.list == nil {
+		return nil
+	}
+	return w.settings.list()
+}
 
 // AtSettings 说用户到设置窗口那边去了（on），或者回到了工作台窗口。
 func (wi WinMod) AtSettings(on bool) {

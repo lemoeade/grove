@@ -54,17 +54,24 @@ func lookRows(t settingsTable, setZoom func(percent int)) []settingRow {
 		t.choice(pageLook, "accent", "按钮、选中的行、焦点环和选中的文字；跟随系统是系统设置里的强调色", accentNames),
 		t.toggle(pageLook, "solidSelection", "关着时，选中的行是强调色的实心块"),
 		t.number(pageLook, "frostOpacity", "菜单、命令面板、对话框和提示；越小越透，系统开了“减少透明度”时总是不透明"),
-		settingRow{Page: pageLook, Key: "zoom", Label: workspace.SettingLabel("zoom"), Desc: "放大、缩小、回到 100% 的快捷键；所有窗口一起", Draw: func(f settingField) {
-			z := workspace.Number("zoom") // 改了走 Prefs().SetZoom：所有窗口一起，提示一行百分数
-			f.row(func() wui.Element {
-				return numberBox(f, z, func() float64 { return z.Get(t.set) }, func(v float64) { setZoom(int(v)) })
-			})
-		}}.now(zoomDesc),
+		zoomRow(t, setZoom),
 		t.toggle(pageLook, "noDiagrams", "关了显示代码块和 TeX 原文").as("渲染 Mermaid 图和公式"),
 		t.toggle(pageLook, "noRemoteImages", "README 里的徽章、截图；只取图片，不带 Cookie").as("显示网上的图片"),
 		t.toggle(pageLook, "noPreviewScrollSync", "滚源文件时，并排的预览滚到对应的地方"),
 		t.toggle(pageLook, "noEditorScrollSync", "滚并排的预览时，源文件跟过去"),
 	}
+}
+
+// zoomRow 是界面缩放。改了走 Prefs().SetZoom：所有窗口一起，提示一行百分数。
+func zoomRow(t settingsTable, setZoom func(percent int)) settingRow {
+	z := workspace.Number("zoom")
+	r := t.number(pageLook, "zoom", "放大、缩小、回到 100% 的快捷键；所有窗口一起").now(zoomDesc)
+	r.Draw = func(f settingField) {
+		f.row(func() wui.Element {
+			return numberBox(f, z, func() float64 { return z.Get(t.set) }, func(v float64) { setZoom(int(v)) })
+		})
+	}
+	return r
 }
 
 // editorRows 是“编辑器”一组。
@@ -285,21 +292,23 @@ func monoFonts() []string {
 
 // langRows 是“语言”一组：界面语言，没选过（存的 ""）时显示现在用着的那种（应用默认英文），选了存 "en" / "zh"。
 func langRows(t settingsTable) []settingRow {
-	c := workspace.Choice("lang")
-	return []settingRow{{Page: pageLang, Key: "lang", Label: workspace.SettingLabel("lang"), Draw: func(f settingField) {
+	c, name := workspace.Choice("lang"), named(langNames)
+	now := func() string {
+		if v := c.Get(t.set); v != "" {
+			return v
+		}
+		if i18n.Lang() == "en" {
+			return "en"
+		}
+		return "zh"
+	}
+	value := func() string { return name(now()) }
+	return []settingRow{{Page: pageLang, Key: "lang", Label: workspace.SettingLabel("lang"), Value: value, Draw: func(f settingField) {
 		f.row(func() wui.Element {
-			return pickBox(boundTo(func() string {
-				if v := c.Get(t.set); v != "" {
-					return v
-				}
-				if i18n.Lang() == "en" {
-					return "en"
-				}
-				return "zh"
-			}, func(v string) {
+			return pickBox(boundTo(now, func(v string) {
 				c.Set(t.set, v)
 				t.done()
-			}), func() []string { return i18n.Langs }, named(langNames))
+			}), func() []string { return i18n.Langs }, name)
 		})
 	}}}
 }
@@ -388,7 +397,7 @@ func updateRows(proc *app.Process, update func(func()), checkUpdates func()) []s
 			return u.Enabled != nil && u.Enabled() && get(u) != nil && set(u) != nil
 		}
 		on := func() bool { return usable() && get(hooks())() }
-		return settingRow{Page: pageUpdates, Label: label, Desc: desc, Draw: func(f settingField) {
+		return settingRow{Page: pageUpdates, Label: label, Desc: desc, Value: func() string { return onOff(on()) }, Draw: func(f settingField) {
 			f.off = func() bool { return !usable() || !need() }
 			f.row(func() wui.Element {
 				return switchBox(boundTo(on, func(v bool) {
@@ -406,7 +415,7 @@ func updateRows(proc *app.Process, update func(func()), checkUpdates func()) []s
 		toggle("自动下载并安装更新", "有新版本不问就下载、验签、装好，下次启动时生效",
 			func(u app.UpdateHooks) func() bool { return u.AutoDownload }, func(u app.UpdateHooks) func(bool) { return u.SetAutoDownload },
 			func() bool { return hooks().AutoCheck != nil && hooks().AutoCheck() }),
-		{Page: pageUpdates, Label: "版本", Now: func() string { return versionNow(hooks()) }, Draw: func(f settingField) {
+		{Page: pageUpdates, Label: "版本", Value: func() string { return version.App }, Now: func() string { return versionNow(hooks()) }, Draw: func(f settingField) {
 			f.row(func() (none wui.Element) { // 开更新窗口：最新、出错、这个构建不能自己更新都在窗口里说
 				pushButton(i18n.T("检查更新…"), btnPlain).Disabled(read(func() bool { return proc.Updates == nil })).Tooltip(i18n.T("现在就去 GitHub 看有没有新版本")).OnClick(func() { update(checkUpdates) })
 				return

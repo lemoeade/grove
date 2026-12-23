@@ -281,7 +281,7 @@ func TestProblemsErrorsOnly(t *testing.T) {
 		t.Errorf("没开文件时“检查当前文件”该是灰的：%+v %v", n, ok)
 	}
 	opened := ""
-	uitest.OnOpenSettings(a, func() { opened = a.W.Proc.TakeSettingsPage() })
+	uitest.OnOpenSettings(a, func() { opened = uitest.WantedSettings(a) })
 	mustClick(t, tt, "打开设置")
 	if opened != formatPageName {
 		t.Errorf("打开设置该翻到“格式化和检查”：%q", opened)

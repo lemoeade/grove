@@ -169,7 +169,7 @@ func TestTermFailed(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
 	opened := ""
-	uitest.OnOpenSettings(a, func() { opened = a.W.Proc.TakeSettingsPage() })
+	uitest.OnOpenSettings(a, func() { opened = uitest.WantedSettings(a) })
 	r := uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	uitest.Settings(a).TermProfiles = []workspace.TermProfile{{Name: "bad", Shell: "/no/such/shell"}}

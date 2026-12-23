@@ -27,6 +27,10 @@ func TestPalettePlace(t *testing.T) {
 		d := a.Ed().OpenFile(uitest.Repos(a)[0], fmt.Sprintf("f%d.txt", i), true)
 		wait("编辑器", func() bool { tt.Frame(); return uitest.Ready(d) })
 	}
+	a.Palette().OpenPalette("f")
+	wait("文件列表", func() bool { tt.Frame(); _, ok := tt.Find("打开 f0.txt"); return ok })
+	a.Palette().ClosePalette()
+	tt.Frame()
 	for _, c := range []struct {
 		w    int
 		over bool

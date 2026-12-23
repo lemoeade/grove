@@ -151,6 +151,24 @@ func OnShowPath(a *app.App, fn func(path string) error) { Host(a).ShowPath = fn 
 // OnOpenSettings 换掉"打开设置窗口"（main 给的；测试里没有）。
 func OnOpenSettings(a *app.App, fn func()) { Main(a).OpenSettings = fn }
 
+// ListedSetting 是命令面板能找到的一项设置：在哪一页、那一页里叫什么、全名（都是中文原文），现在的值（没有一个值的为空）。
+type ListedSetting struct{ Page, Label, Name, Value string }
+
+// ListedSettings 是界面给命令面板列的设置（app.Window.OnListSettings）。
+func ListedSettings(a *app.App) (out []ListedSetting) {
+	for _, r := range a.W.SettingRefs() {
+		x := ListedSetting{Page: r.Page, Label: r.Label, Name: r.Name}
+		if r.Value != nil {
+			x.Value = r.Value()
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
+// WantedSettings 取走设置窗口下一帧要翻到哪一页（中文原文）；没有为空。
+func WantedSettings(a *app.App) string { return a.W.Proc.TakeSetting().Page }
+
 // OnSettings 换掉"外观和语言交给窗口"（main 给的；测试里没有）。
 func OnSettings(a *app.App, fn func(s *workspace.Settings)) { Main(a).OnSettings = fn }
 

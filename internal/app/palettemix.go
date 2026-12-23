@@ -27,8 +27,7 @@ const (
 	mixFiles    = 7 // 命令、仓库前面最多几个文件
 	mixRepos    = 2
 	mixCommands = 3
-
-	maxCommandQuery = 200 // 比这还长的不是命令的名字，多半是粘进来的一段字
+	mixSettings = 2
 )
 
 // mixItems 是不带前缀时找 q 的结果。
@@ -36,7 +35,12 @@ func (pa PaletteMod) mixItems(q string) ([]PaletteItem, string) {
 	pat := fuzzy.New(q)
 	top, total, loading := pa.bestFiles(pat)
 	files := pa.fileRows(pat, top, docs.Jump{}, false)
-	extra := append(pa.repoItems(q), pa.mixCommands(q)...)
+	var extra []PaletteItem
+	if namesRow(q) {
+		extra = slices.Concat(pa.repoItems(q), pa.mixCommands(q), pa.mixSettings(q))
+	} else {
+		extra = pa.repoItems(q)
+	}
 	note := filesNote(total, loading)
 	if len(extra) == 0 {
 		if total == 0 && !loading {
@@ -128,74 +132,26 @@ func repoDetail(r *Repo) string {
 // mixCommands 是和文件混着列的命令：名字（中文、英文都认）按词对得上 q 的，最好的 mixCommands 个。词里可以有一个是分组
 // （"git push"），但至少一个在名字里。现在不能用的排在能用的后面，名字就是 q 的除外：敲 push 没东西可推，要看得到为什么。
 func (pa PaletteMod) mixCommands(q string) []PaletteItem {
-	if q = strings.TrimSpace(q); len(q) < 2 || len(q) > maxCommandQuery || strings.ContainsAny(q, "/\\") { // 一个字母谁都对得上；带斜杠的是路径
-		return nil
-	}
-	type hit struct {
-		item  PaletteItem
-		score int
-	}
-	var hs []hit
-	for _, c := range pa.paletteCommands() {
-		if strings.HasPrefix(c.cmd.ID, "repo.") && c.repo {
-			continue // 仓库自己有一行
-		}
-		best, hits, found := 0, []int(nil), false
-		for i, name := range c.names {
-			sc, at, ok := commandWords(q, name, c.cmd)
-			if !ok {
-				continue
-			}
-			if i == 0 { // 标字只标在写出来的那个名字上
-				hits = at
-			}
-			if !found || sc > best {
-				best, found = sc, true
-			}
-		}
-		if !found {
-			continue
-		}
-		detail, off := pa.commandState(c.cmd)
-		hs = append(hs, hit{PaletteItem{Kind: ItemCommand, Text: c.names[0], Hits: hits, Detail: detail, Keys: ShownKeys(c.cmd),
-			Off: off, Mixed: true, cmd: c.cmd}, best})
-	}
-	rank := func(h hit) int { // 名字就是查询的、能用的、不能用的
-		switch {
-		case h.score >= fuzzy.WordsExact:
-			return 0
-		case !h.item.Off:
-			return 1
-		}
-		return 2
-	}
-	slices.SortStableFunc(hs, func(x, y hit) int {
-		return cmp.Or(rank(x)-rank(y), y.score-x.score, utf8.RuneCountInString(x.item.Text)-utf8.RuneCountInString(y.item.Text))
+	hs := slices.DeleteFunc(pa.commandHits(q, nil), func(h rowHit) bool { return h.repo }) // 仓库自己有一行
+	return bestRows(hs, mixCommands)
+}
+
+// mixSettings 是和文件混着列的设置，排在命令后面。
+func (pa PaletteMod) mixSettings(q string) []PaletteItem {
+	return bestRows(pa.settingHits(q), mixSettings)
+}
+
+// bestRows 是 hs 里最好的 n 行，画成和文件混着列的。
+func bestRows(hs []rowHit, n int) []PaletteItem {
+	slices.SortStableFunc(hs, func(x, y rowHit) int {
+		return cmp.Or(x.rank()-y.rank(), y.score-x.score, utf8.RuneCountInString(x.item.Text)-utf8.RuneCountInString(y.item.Text))
 	})
-	items := make([]PaletteItem, 0, mixCommands)
-	for _, h := range hs[:min(len(hs), mixCommands)] {
+	items := make([]PaletteItem, 0, n)
+	for _, h := range hs[:min(len(hs), n)] {
+		h.item.Mixed = true
 		items = append(items, h.item)
 	}
 	return items
-}
-
-// commandWords 是 q 按词对命令 c 的一个名字 name；对不上的词是它的分组（中文、英文、菜单上写的）也行。
-func commandWords(q, name string, c *Command) (score int, hits []int, ok bool) {
-	if sc, at, ok := fuzzy.Words(q, name); ok {
-		return sc, at, true
-	}
-	group := cmp.Or(c.Group, c.Context.String())
-	var rest []string
-	for w := range strings.FieldsSeq(q) {
-		if strings.EqualFold(w, group) || strings.EqualFold(w, i18n.En(group)) {
-			continue
-		}
-		rest = append(rest, w)
-	}
-	if len(rest) == 0 {
-		return 0, nil, false
-	}
-	return fuzzy.Words(strings.Join(rest, " "), name)
 }
 
 // paletteCommand 是命令面板里列的一个命令和找它时认的几个名字：第一个是写出来的（界面语言的），后面是另一种语言的。

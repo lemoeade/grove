@@ -159,16 +159,16 @@ func TestLSPStatusItem(t *testing.T) {
 	// 设置：开设置窗口，翻到"语言服务器"页
 	opened := 0
 	uitest.OnOpenSettings(a, func() { opened++ })
-	t.Cleanup(func() { a.W.Proc.TakeSettingsPage() })
+	t.Cleanup(func() { a.W.Proc.TakeSetting() })
 	open(i18n.T("语言服务器设置…"))
-	if want := a.W.Proc.TakeSettingsPage(); opened != 1 || want != lspPageName {
+	if want := uitest.WantedSettings(a); opened != 1 || want != lspPageName {
 		t.Fatalf("开设置 %d 次、要翻到 %q", opened, want)
 	}
 	a.W.Proc.WantSettingsPage(lspPageName) // 看过了放回去，下面的设置窗口取走
 	st := newTester(t, SettingsView(a), 860, 900)
 	st.SetLocale(i18n.Locale())
 	st.Frame()
-	if a.W.Proc.TakeSettingsPage() != "" || !st.HasText(i18n.Tf("展开 %s", langserver.Gopls)) {
+	if uitest.WantedSettings(a) != "" || !st.HasText(i18n.Tf("展开 %s", langserver.Gopls)) {
 		t.Fatalf("设置窗口没翻到语言服务器页：%q", st.Texts())
 	}
 

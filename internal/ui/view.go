@@ -37,7 +37,14 @@ func View(a *app.App) func() {
 		live(begin, a.EndFrame, func(h *winHook) {
 			winOf(a.W).hook = h
 			a.W.OnChanged(h.changed)
-			wui.OnCleanup(func() { a.W.OnChanged(nil) })
+			a.W.OnListSettings(func() []app.SettingRef { // 命令面板里找设置
+				return settingsSource{t: settingsTable{set: a.SettingsInput()}, win: a.W, prefs: a.Prefs(), hist: a.Hist(), lsp: a.LSP(), probs: a.Probs(), tree: a.Tree(), term: a.Term(),
+					current: func() *app.Repo { return a.Ws.Current() }, checkUpdates: a.Space().CheckUpdates}.refs()
+			})
+			wui.OnCleanup(func() {
+				a.W.OnChanged(nil)
+				a.W.OnListSettings(nil)
+			})
 			wui.Watch(size.Get, func(sz, _ wui.Size) { // 窗口改了大小：面板当场收，不等下一次跳
 				fitWindow(a.W, sz)
 				h.pulse.Beat()

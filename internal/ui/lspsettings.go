@@ -119,21 +119,18 @@ func (l lspSettings) page() {
 				settingsSep()
 			}
 			first = false
-			l.server(l.sf.field(l.row(name), false), name)
+			l.sf.draw(l.row(name))
 		})
 	})
 	settingsCard(lspCustomTitle, func() {
 		wui.For(names(true), key, func(name string) {
-			l.server(l.sf.field(l.row(name), false), name)
+			l.sf.draw(l.row(name))
 			settingsSep()
 		})
-		add := l.addRow()
-		add.Draw(l.sf.field(add, false))
+		l.sf.draw(l.addRow())
 	})
 	idle := l.idleRow()
-	settingsCard(idle.Block, func() {
-		idle.Draw(l.sf.field(idle, false))
-	})
+	settingsCard(idle.Block, func() { l.sf.draw(idle) })
 }
 
 // rows 是这一页的各项，给搜索用：每个服务器一项，"添加语言服务器"，空闲时长。自定义服务器的说明是它的扩展名。
@@ -145,6 +142,7 @@ func (l lspSettings) rows() []settingRow {
 		if in.Custom {
 			r.Block, r.Desc = lspCustomTitle, strings.Join(in.Exts, " ")
 		}
+		r.Value = func() string { return onOff(in.On) }
 		out = append(out, r)
 	}
 	return append(out, l.addRow(), l.idleRow())
@@ -164,11 +162,12 @@ func (l lspSettings) addRow() settingRow {
 }
 
 func (l lspSettings) idleRow() settingRow {
-	return settingRow{Page: lspPage, Block: "内存", Key: "languageServerIdleMinutes", Label: lspIdleLabel, Desc: "一个仓库里这种语言的文件都关了才开始数；再打开时重新启动", Draw: func(f settingField) {
+	n := workspace.NumberSetting{Unit: "分钟", Min: 1, Max: workspace.MaxLSPIdle, Step: 1}
+	now := func() float64 { return float64(cmp.Or(l.t.set.LSPIdle, int(lsp.DefaultIdle/time.Minute))) }
+	value := func() string { return numberText(n, now()) }
+	return settingRow{Page: lspPage, Block: "内存", Key: "languageServerIdleMinutes", Label: lspIdleLabel, Desc: "一个仓库里这种语言的文件都关了才开始数；再打开时重新启动", Value: value, Draw: func(f settingField) {
 		f.row(func() wui.Element {
-			return numberBox(f, workspace.NumberSetting{Unit: "分钟", Min: 1, Max: workspace.MaxLSPIdle, Step: 1}, func() float64 {
-				return float64(cmp.Or(l.t.set.LSPIdle, int(lsp.DefaultIdle/time.Minute)))
-			}, func(v float64) {
+			return numberBox(f, n, now, func(v float64) {
 				if int(v) == int(lsp.DefaultIdle/time.Minute) {
 					v = 0 // 等于默认的存 0，不算改过
 				}
@@ -271,8 +270,8 @@ func (l lspSettings) header(f settingField, name string, in func() langclient.LS
 			now := read(func() lspLine { return lspShortState(t, in()) })
 			wui.Text(func() string { return now.Get().text }).Style(s.FontSize(noteFont), s.TextColor(func() s.Color { return now.Get().color }), s.SingleLine(true), s.NoShrink(true))
 		})
-		switchBox(boundTo(func() bool { return in().On }, func(bool) { l.act.LSPToggle(name) })).
-			Label(i18n.Tf("启用 %s", name)).Tooltip(i18n.Tf("开着时打开 %s 管的文件就启动它", name))
+		f.keep("", switchBox(boundTo(func() bool { return in().On }, func(bool) { l.act.LSPToggle(name) })).
+			Label(i18n.Tf("启用 %s", name)).Tooltip(i18n.Tf("开着时打开 %s 管的文件就启动它", name)))
 	})
 }
 

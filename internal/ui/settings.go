@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,8 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
+	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/snippets"
@@ -39,7 +42,7 @@ const (
 
 // openSettings 打开设置窗口，翻到名为 page 的那一页。
 func openSettings(proc *app.Process, act execActs, page string) {
-	proc.WantSettingsPage(page) // 设置窗口下一帧取走（app.Process.TakeSettingsPage）
+	proc.WantSettingsPage(page) // 设置窗口下一帧取走（app.Process.TakeSetting）
 	act.Exec("app.settings")
 }
 
@@ -77,6 +80,9 @@ type settingsForm struct {
 	scrollAt settingsAt
 	found    settingsFound
 	focus    string                       // 键盘在哪个控件上（keep 的 key，搜索框是 "search"），窗口重建后还给它
+	want     settingKey                   // 要翻到的那一项（goTo），画到它时用掉
+	asked    *wui.Signal[int]             // goTo 过几次：已经在那一页上时也重画
+	jump     bool                         // 正在画要翻到的那一项
 	keys     keysView                     // 快捷键页
 	lsp      lspPageState                 // 语言服务器页
 	tables   map[string]*wui.Signal[bool] // 每种语言一行的那两张表（按设置键）展没展开这个工作区里没有的语言
@@ -100,7 +106,7 @@ type settingsAt struct {
 func (at settingsAt) picked() bool { return at.search || at.only }
 
 func newSettingsForm() *settingsForm {
-	return &settingsForm{page: wui.NewSignal(0), query: wui.NewSignal(""), only: wui.NewSignal(false), keys: newKeysView(), tables: map[string]*wui.Signal[bool]{},
+	return &settingsForm{page: wui.NewSignal(0), asked: wui.NewSignal(0), query: wui.NewSignal(""), only: wui.NewSignal(false), keys: newKeysView(), tables: map[string]*wui.Signal[bool]{},
 		lsp: lspPageState{open: map[string]bool{}, forms: map[string]*lspForm{}, cmds: map[string]*lspCmdDraft{}}}
 }
 
@@ -130,9 +136,32 @@ func (sf *settingsForm) show(want string) {
 	}
 }
 
+// goTo 翻到 at 那一页；说了是哪一项的，滚到那一项（draw），已经在那一页上也滚。
+func (sf *settingsForm) goTo(at app.SettingAt) {
+	sf.show(at.Page)
+	if i := slices.Index(settingsPages, at.Page); i >= 0 && at.Label != "" {
+		sf.want = settingKey{i, at.Label}
+		sf.asked.Set(sf.asked.Peek() + 1)
+	}
+}
+
+// draw 画 r 这一项。是要翻到的那一项（goTo）时滚到中间，名字加粗，键盘给它的控件：看得出是哪一项，接着就能改。
+func (sf *settingsForm) draw(r settingRow) {
+	if sf.want != (settingKey{r.Page, r.Label}) {
+		r.Draw(sf.field(r, false))
+		return
+	}
+	sf.want, sf.focus = settingKey{}, fieldKey(r)
+	sf.jump = true
+	wui.Column().Children(func() { r.Draw(sf.field(r, true)) }).ScrollIntoView(wui.ScrollIntoViewOptions{Align: s.Center})
+	sf.jump = false
+}
+
 // keep 记着键盘在不在控件 el（key 是它的名字）上：换外观、强调色、语言时整个窗口重建，建到同一个控件时把键盘还给它。
 func (sf *settingsForm) keep(key string, el wui.Element) {
-	if sf.focus == key {
+	if sf.focus == key && sf.jump { // 滚到哪由 draw 定；用鼠标点过来的也画焦点环
+		el.Focus(wui.FocusOptions{PreventScroll: true, FocusVisible: true})
+	} else if sf.focus == key {
 		el.Focus()
 	}
 	wui.Watch(el.FocusWithin, func(on, _ bool) {
@@ -157,7 +186,7 @@ func SettingsView(a *app.App) func() {
 			a.W.Win.Focus()
 		}
 	}
-	wanted := func() { sf.show(a.W.Proc.TakeSettingsPage()) } // 别处要翻到某一页（状态栏的"语言服务器设置…"）
+	wanted := func() { sf.goTo(a.W.Proc.TakeSetting()) } // 别处要翻到某一页（状态栏的"语言服务器设置…"）、某一项（命令面板）
 	return func() {
 		wanted()
 		live(nil, nil, func(h *winHook) {
@@ -167,18 +196,8 @@ func SettingsView(a *app.App) func() {
 			sideWindow(a.W.Settings, a.Prefs().ZoomFactor, func() {
 				t := settingsTable{set: a.SettingsInput(), done: a.Prefs().SettingsChanged, act: a.Prefs()}
 				sf.t = t
-				sf.rows = slices.Concat(
-					lookRows(t, a.Prefs().SetZoom),
-					langRows(t),
-					editorRows(t, a.W.Hooks(), a.Hist()),
-					formatRows(t, a.LSP().ExtraFormatterLangs, a.Probs().ExtraLinterLangs, a.Tree(), sf.tableOpen),
-					snippetRows(a.LSP()),
-					treeRows(t),
-					gitRows(t, func() *app.Repo { return a.Ws.Current() }, a.Prefs().GitAuthor),
-					termRows(t, a.W, a.Term(), a.Prefs().TermDaemonChanged),
-					updateRows(a.W.Proc, a.W.Update, a.Space().CheckUpdates),
-				)
-				inBlocks(sf.rows)
+				sf.rows = settingsSource{t: t, win: a.W, prefs: a.Prefs(), hist: a.Hist(), lsp: a.LSP(), probs: a.Probs(), tree: a.Tree(), term: a.Term(),
+					current: func() *app.Repo { return a.Ws.Current() }, checkUpdates: a.Space().CheckUpdates}.rows(sf.tableOpen)
 				lsp := lspSettings{sf: sf, t: t, proc: a.W.Proc, act: a.LSP(), app: a}
 				say := copyAndSay(a.W.Proc, a)
 				keys := keysPane{v: sf.keys, set: t.set, act: a.Prefs(), update: a.W.Update, toMain: toMain, copy: say}
@@ -194,6 +213,47 @@ func SettingsView(a *app.App) func() {
 			onBeat(func() { sf.lsp.flushCmds(a.LSP().LSPSetCommand) })
 		})
 	}
+}
+
+// settingsSource 是造各页的项要的东西。设置窗口拿它画，工作台窗口拿它给命令面板列（refs）。
+type settingsSource struct {
+	t            settingsTable
+	win          *app.Window
+	prefs        app.PrefsMod
+	hist         app.HistMod
+	lsp          langclient.Mod
+	probs        problems.Mod
+	tree         app.TreeMod
+	term         app.TermMod
+	current      func() *app.Repo
+	checkUpdates func()
+}
+
+// rows 是各页的项，照画的次序（语言服务器页的在 lspSettings.rows）。open 是每种语言一行的那两张表展没展开，只在画的时候用。
+func (src settingsSource) rows(open func(key string) *wui.Signal[bool]) []settingRow {
+	rows := slices.Concat(
+		lookRows(src.t, src.prefs.SetZoom),
+		langRows(src.t),
+		editorRows(src.t, src.win.Hooks(), src.hist),
+		formatRows(src.t, src.lsp.ExtraFormatterLangs, src.probs.ExtraLinterLangs, src.tree, open),
+		snippetRows(src.lsp),
+		treeRows(src.t),
+		gitRows(src.t, src.current, src.prefs.GitAuthor),
+		termRows(src.t, src.win, src.term, src.prefs.TermDaemonChanged),
+		updateRows(src.win.Proc, src.win.Update, src.checkUpdates),
+	)
+	inBlocks(rows)
+	return rows
+}
+
+// refs 是设置窗口里的各项，给命令面板找：在哪一页、叫什么、现在的值。不画，只列。
+func (src settingsSource) refs() []app.SettingRef {
+	rows := byPage(src.rows(func(string) *wui.Signal[bool] { return nil }), lspSettings{t: src.t, act: src.lsp}.rows())
+	out := make([]app.SettingRef, len(rows))
+	for i, r := range rows {
+		out[i] = app.SettingRef{SettingAt: app.SettingAt{Page: settingsPages[r.Page], Label: r.Label}, Name: cmp.Or(workspace.SettingLabel(r.Key), r.Label), Value: r.Value}
+	}
+	return out
 }
 
 // menu 是搜索框旁边的 ⋯。
@@ -309,7 +369,12 @@ func (sf *settingsForm) title() string {
 // pane 是右边：标题，下面这一组的设置（搜着、只看改过的时候是所有组里挑出来的）。
 func (sf *settingsForm) pane(snips func() *snippets.Set, lsp lspSettings, keys keysPane) {
 	wui.Text(sf.title).Style(s.FontSize(headFont), s.FontWeight(600), s.TextColor(s.Palette.Text), s.Padding(16, setPageX, 8), s.NoShrink(true), s.SingleLine(true))
-	wui.DynamicOn(sf.at, func(at settingsAt) {
+	type showing struct {
+		at    settingsAt
+		asked int
+	}
+	wui.DynamicOn(func() showing { return showing{sf.at(), sf.asked.Get()} }, func(now showing) {
+		at := now.at
 		if at == (settingsAt{page: keysPage}) {
 			keys.page()
 			return
@@ -384,7 +449,7 @@ func (sf *settingsForm) cards(page int, after bool) {
 				if i > 0 {
 					settingsSep()
 				}
-				r.Draw(sf.field(r, false))
+				sf.draw(r)
 			}
 		})
 	}

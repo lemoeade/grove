@@ -34,6 +34,7 @@ type settingRow struct {
 	Words       []string      // 名字、说明以外，搜索时也算的（一个语言服务器的语言、提醒）
 	Now         func() string // 说明里带着快捷键、数的：画出来的说明（跟着变）；nil 就是 Desc
 	Changed     func() bool   // 没有设置键、但也说得出改没改过的（一个语言服务器）；nil 是照 Key
+	Value       func() string // 现在的值，照界面语言写（命令面板里写在右边）；nil 是没有一个值的（一张表、几个按钮）
 	Table       *toolTable    // 是一张每种语言一行的表：搜索时一行一行地挑（settingsForm.hits）
 	Draw        func(f settingField)
 }
@@ -55,7 +56,7 @@ type settingField struct {
 	label   string
 	desc    func() string                     // nil 是没有说明
 	tail    func()                            // 跟在说明后面的（一个链接）；nil 是没有
-	hit     bool                              // 搜索时名字对上了：名字加粗
+	hit     bool                              // 名字加粗（field）
 	pad     float32                           // 一行上下的空：平常 8，格式化 / 检查表里一种语言一行，挤一点（toolTable）
 	off     func() bool                       // 整行灰着；nil 是从不
 	changed func() bool                       // 改过：名字前面一道短竖线（mark）；nil 是从不
@@ -63,9 +64,12 @@ type settingField struct {
 	keep    func(part string, el wui.Element) // 窗口重建后键盘还给它（settingsForm.keep）；part 是一项里的哪一个，主要的控件是 ""
 }
 
-// field 是 r 画出来的样子；bold 是搜索时名字对上了。
+// fieldKey 是 r 的控件在 keep 里的名字。
+func fieldKey(r settingRow) string { return strconv.Itoa(r.Page) + r.Label }
+
+// field 是 r 画出来的样子；bold 是名字加粗（搜索时对上了，或者是从命令面板翻过来的）。
 func (sf *settingsForm) field(r settingRow, bold bool) settingField {
-	f := settingField{label: i18n.T(r.Label), hit: bold, pad: 8, keep: func(part string, el wui.Element) { sf.keep(strconv.Itoa(r.Page)+r.Label+part, el) }}
+	f := settingField{label: i18n.T(r.Label), hit: bold, pad: 8, keep: func(part string, el wui.Element) { sf.keep(fieldKey(r)+part, el) }}
 	if f.desc = r.Now; f.desc == nil && r.Desc != "" {
 		d := i18n.T(r.Desc)
 		f.desc = func() string { return d }
@@ -206,7 +210,8 @@ type settingsActs interface {
 // toggle 是键为 key 的一项开关。
 func (t settingsTable) toggle(page int, key, desc string) settingRow {
 	sw := workspace.Toggle(key)
-	return settingRow{Page: page, Key: key, Label: workspace.SettingLabel(key), Desc: desc, Draw: func(f settingField) {
+	value := func() string { return onOff(sw.Get(t.set)) }
+	return settingRow{Page: page, Key: key, Label: workspace.SettingLabel(key), Desc: desc, Value: value, Draw: func(f settingField) {
 		f.row(func() wui.Element {
 			return switchBox(boundTo(func() bool { return sw.Get(t.set) }, func(on bool) {
 				sw.Set(t.set, on)
@@ -214,6 +219,14 @@ func (t settingsTable) toggle(page int, key, desc string) settingRow {
 			}))
 		})
 	}}
+}
+
+// onOff 是一个开关的值。
+func onOff(on bool) string {
+	if on {
+		return i18n.T("开")
+	}
+	return i18n.T("关")
 }
 
 // choice 是键为 key 的一项下拉，能选的值在设置表里，names 是它们的名字（中文原文）。
@@ -227,7 +240,8 @@ func (t settingsTable) pick(page int, key, desc string, values func() []string, 
 	if values == nil {
 		values = func() []string { return c.Values }
 	}
-	return settingRow{Page: page, Key: key, Label: workspace.SettingLabel(key), Desc: desc, Draw: func(f settingField) {
+	value := func() string { return name(c.Get(t.set)) }
+	return settingRow{Page: page, Key: key, Label: workspace.SettingLabel(key), Desc: desc, Value: value, Draw: func(f settingField) {
 		f.row(func() wui.Element {
 			return pickBox(boundTo(func() string { return c.Get(t.set) }, func(v string) {
 				c.Set(t.set, v)
@@ -240,7 +254,8 @@ func (t settingsTable) pick(page int, key, desc string, values func() []string, 
 // number 是键为 key 的一项数字（范围、步长、存 0 时显示的默认都在表里）。
 func (t settingsTable) number(page int, key, desc string) settingRow {
 	n := workspace.Number(key)
-	return settingRow{Page: page, Key: key, Label: workspace.SettingLabel(key), Desc: desc, Draw: func(f settingField) {
+	value := func() string { return numberText(n, n.Get(t.set)) }
+	return settingRow{Page: page, Key: key, Label: workspace.SettingLabel(key), Desc: desc, Value: value, Draw: func(f settingField) {
 		f.row(func() wui.Element {
 			return numberBox(f, n, func() float64 { return n.Get(t.set) }, func(v float64) {
 				n.Set(t.set, v)
@@ -253,7 +268,8 @@ func (t settingsTable) number(page int, key, desc string) settingRow {
 // text 是键为 key 的一项文字；place 是空着时的灰字，跟着变。
 func (t settingsTable) text(page int, key, desc string, place func() string) settingRow {
 	x := workspace.Text(key)
-	return settingRow{Page: page, Key: key, Label: workspace.SettingLabel(key), Desc: desc, Draw: func(f settingField) {
+	value := func() string { return x.Get(t.set) }
+	return settingRow{Page: page, Key: key, Label: workspace.SettingLabel(key), Desc: desc, Value: value, Draw: func(f settingField) {
 		f.row(func() wui.Element {
 			return t.input(func() string { return x.Get(t.set) }, func(v string) { x.Set(t.set, v) }).Placeholder(read(place)).Style(s.Width(settingCtlW))
 		})
@@ -297,10 +313,7 @@ func pickBox(cur *wui.Signal[string], values func() []string, name func(v string
 // Increase / Decrease，一页上分不清是哪一项的。
 func numberBox(f settingField, n workspace.NumberSetting, get func() float64, set func(v float64)) wui.Element {
 	lo, hi, step := n.Min, n.Max, n.Step
-	decimals := 0
-	if x := strconv.FormatFloat(step, 'f', -1, 64); strings.Contains(x, ".") {
-		decimals = len(x) - strings.IndexByte(x, '.') - 1
-	}
+	decimals := stepDecimals(n)
 	format := func(x float64) string { return strconv.FormatFloat(x, 'f', decimals, 64) }
 	put := func(x float64) {
 		p := math.Pow(10, float64(decimals))
@@ -354,6 +367,21 @@ func numberBox(f settingField, n workspace.NumberSetting, get func() float64, se
 		button("+", i18n.Tf("%s 加大", f.label), step, func(v float64) bool { return v >= hi })
 	})
 	return in
+}
+
+// stepDecimals 是一项数字写几位小数：和它的一步一样多。
+func stepDecimals(n workspace.NumberSetting) int {
+	_, frac, _ := strings.Cut(strconv.FormatFloat(n.Step, 'f', -1, 64), ".")
+	return len(frac)
+}
+
+// numberText 是一项数字的值带着单位：13，100%，10 MB。
+func numberText(n workspace.NumberSetting, v float64) string {
+	str, unit := strconv.FormatFloat(v, 'f', stepDecimals(n), 64), i18n.T(n.Unit)
+	if unit != "" && unit != "%" {
+		unit = " " + unit
+	}
+	return str + unit
 }
 
 // buttonRow 是一行几个按钮（和文字、输入框），隔开 gap。

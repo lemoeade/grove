@@ -72,6 +72,8 @@ type Shared struct {
 	SearchHistory []SearchEntry `json:"searchHistory,omitempty"`
 	// TaskHistory 是最近跑过的任务（面板 "!" 回车的，最近的在前，最多 MaxTaskHistory 条），面板里靠前。
 	TaskHistory []TaskRun `json:"taskHistory,omitempty"`
+	// RecentCommands 是在命令面板里跑过的命令（ID，最近的在前，最多 MaxRecentCommands 个）：打开面板时排在最前面。
+	RecentCommands []string `json:"recentCommands,omitempty"`
 
 	CloneDir string `json:"cloneDir,omitempty"` // 上次克隆到的父目录，克隆对话框默认放这里
 
@@ -324,6 +326,9 @@ type TaskRun struct {
 // MaxTaskHistory 是最多记几条跑过的任务。
 const MaxTaskHistory = 20
 
+// MaxRecentCommands 是命令面板最多记几个跑过的命令。
+const MaxRecentCommands = 5
+
 // SearchEntry 是一条最近搜索：搜的字和当时的开关、包含 / 排除。
 type SearchEntry struct {
 	Text    string `json:"text"`
@@ -420,6 +425,13 @@ func (st *State) clamp() {
 		return drop
 	})
 	st.TaskHistory = st.TaskHistory[:min(len(st.TaskHistory), MaxTaskHistory)]
+	cmds := map[string]bool{"": true}
+	st.RecentCommands = slices.DeleteFunc(st.RecentCommands, func(id string) bool {
+		drop := cmds[id]
+		cmds[id] = true
+		return drop
+	})
+	st.RecentCommands = st.RecentCommands[:min(len(st.RecentCommands), MaxRecentCommands)]
 	st.CommitMsgs = slices.DeleteFunc(st.CommitMsgs, func(m string) bool { return strings.TrimSpace(m) == "" })
 	st.CommitMsgs = st.CommitMsgs[:min(len(st.CommitMsgs), MaxCommitMsgs)]
 	st.SearchHistory = slices.DeleteFunc(st.SearchHistory, func(e SearchEntry) bool { return e.Text == "" })
