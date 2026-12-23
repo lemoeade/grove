@@ -121,7 +121,8 @@ func syncButton(ic *wui.SVG, h float32, label, tip func() string, n func() int, 
 	}).Children(func() {
 		wui.Show(busy, func() { spinner(iconInline) }, func() { wui.Icon(ic).Style(s.FontSize(iconRow)) })
 		wui.Show(func() bool { return n() > 0 }, func() {
-			wui.Text(func() string { return strconv.Itoa(n()) }).Style(s.FontSize(capFont), s.FontWeight(500), s.SingleLine(true), s.FontFeatures("tnum"), s.Margin(0, 0, textNudge, 0))
+			// NoWrap 而不是 SingleLine：SingleLine 的字算成能缩到 0，标题栏挤的时候就少给它留一截
+			wui.Text(func() string { return strconv.Itoa(n()) }).Style(s.FontSize(capFont), s.FontWeight(500), s.NoWrap(true), s.FontFeatures("tnum"), s.Margin(0, 0, textNudge, 0))
 		})
 	})
 }

@@ -33,6 +33,10 @@ traps:
   / `style.MinHeight(0)` (or use `TextInputBase`).
 - Multiple shrinkable texts on one line (breadcrumbs): `Ellipsis` truncates on any fractional squeeze while
   `NoShrink(true)` overflows neighbors. Measure against `row.Size()` using `wui.ShapeText` (`crumbFit`).
+- A row without `MinWidth` is never narrower than its children's minimums, which is what keeps the two halves of the title bar
+  apart. Two things break the sum: `ButtonBase` doesn't shrink unless told to (`Shrink(1)`), and text with `SingleLine`
+  counts as zero wide even in a `NoShrink` parent. A count that must stay readable uses `NoWrap` (`syncButton`), a name
+  that may be cut gets a `MinWidth` of its own (`nameLine`).
 - `Size()` / `Bounds()` / `LayoutBounds()` reflect the previous layout and return zero before layout or after unmount;
   bind to `Size()` rather than reading `Bounds()` during build.
 - Scrollbar width is a single window-theme setting (`ScrollbarWidth`) and horizontal scrollbars paint inside the bottom

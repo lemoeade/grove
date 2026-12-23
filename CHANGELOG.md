@@ -128,6 +128,11 @@ What changed in each version, newest first.
     in a terminal.
   - Problems has "Errors only", and an empty list offers to lint the current file. In Output only the command that failed
     is red, not all of its text, and a button copies a command with its output.
+- The title bar and the status bar:
+  - In a narrow window or at a large zoom the title bar gives up its buttons first and the names last. Quick Open gets
+    shorter and then becomes a magnifier, Fetch moves into the "…" menu, and only then do Back, Forward and the path go. The
+    branch keeps at least its first letters, and a file name that doesn't fit is cut in the middle, so its ending stays
+    ("retry_fai…ents.go"). Buttons no longer lie on top of each other or leave the window.
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.

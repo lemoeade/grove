@@ -2,107 +2,83 @@ package ui
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// 面包屑挤不下时一步步让（crumbFit）：先缩目录段，再把目录全收进"…"，再缩文件名，最后才缩仓库名；
-// 窗口多窄（主窗口最窄 960）都不压到居中的"快速打开"上。
-func TestBreadcrumbKeepsRepoName(t *testing.T) {
-	r0 := testutil.NewRepo(t, "corp-docs-workspace")
-	r0.Write("projects/reporting-system/services/scheduler/python-components-inventory.csv", "a,b\n")
-	r0.Commit("初始提交")
-	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
-	r := uitest.Repos(a)[0]
-	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("git status", uitest.Idle(r))
-	a.Ed().OpenFile(r, "projects/reporting-system/services/scheduler/python-components-inventory.csv", true)
-	wait("读文件", func() bool { return a.Ed().CurrentDoc() != nil && !uitest.Loading(a.Ed().CurrentDoc()) })
-
-	const (
-		repoLabel = "位置 corp-docs-workspace"
-		dirLabel  = "位置 corp-docs-workspace/projects"
-		fileLabel = "位置 corp-docs-workspace/projects/reporting-system/services/scheduler/python-components-inventory.csv"
-	)
-	type boxes struct {
-		repo, dir, file, quick wui.Rect
-		folded                 bool // 目录全收进了"…"
-	}
-	at := func(w int) (b boxes) {
-		tt.SetSize(w, 880)
-		tt.Frame()
-		for i, s := range []string{repoLabel, fileLabel, "快速打开"} {
-			rc, ok := tt.Visible(s)
-			if !ok {
-				t.Fatalf("宽 %d 时标题栏里没有 %q", w, s)
+// 面包屑挤不下时一步步让（crumbFit），文件名最后：先缩目录段，再把目录全收进"…"，再连"…"也不画，再缩仓库名、不画它，
+// 都没了才省略文件名的中间，后缀一直在。哪一步都放得下，不超过给它的宽度。
+func TestCrumbFitFileLast(t *testing.T) {
+	const repo, file = "corp-docs-workspace", "python-components-inventory.csv"
+	dirs := strings.Split("projects/reporting-system/services/scheduler", "/")
+	w := func(s string) float32 { return textWidth(s, style.FontSize(noteFont)) + crumbPad }
+	var bad []string
+	seen := map[string]bool{}
+	uitest.NewTester(t, func() {
+		last := 0
+		for avail := float32(900); avail >= crumbsMin; avail-- {
+			l := crumbFit(avail, repo, dirs, file, false)
+			step := "目录"
+			switch {
+			case l.file != file:
+				step = "省略文件名"
+			case l.repoMax == 0:
+				step = "没有仓库"
+			case l.repoMax < crumbRepoMax:
+				step = "缩仓库"
+			case l.bare:
+				step = "没有…"
+			case l.hi-l.lo == len(dirs):
+				step = "全收进…"
 			}
-			*[]*wui.Rect{&b.repo, &b.file, &b.quick}[i] = rc
+			seen[step] = true
+			at := slices.Index([]string{"目录", "全收进…", "没有…", "缩仓库", "没有仓库", "省略文件名"}, step)
+			if at < last {
+				bad = append(bad, fmt.Sprintf("宽 %.0f：窄了反而退回到 %s", avail, step))
+			}
+			last = at
+			if l.file != file && (l.repoMax > 0 || !l.bare) {
+				bad = append(bad, fmt.Sprintf("宽 %.0f：仓库或者目录还在就先省略了文件名（%s）", avail, l.file))
+			}
+			sum := crumbIcon + w(l.file) // 都缩到最窄时这一行多宽
+			sep := w("›") - crumbPad + 2
+			if l.repoMax > 0 {
+				sum += sep + min(w(repo), l.repoMax)
+			}
+			if !l.bare {
+				sum += sep + w("…")
+				for i, d := range dirs {
+					if i < l.lo || i >= l.hi {
+						sum += sep + min(w(d), crumbDirMin)
+					}
+				}
+			}
+			if sum > avail {
+				bad = append(bad, fmt.Sprintf("宽 %.0f：摆了 %.0f（%+v）", avail, sum, l))
+			}
 		}
-		b.dir, b.folded = tt.Find(dirLabel)
-		b.folded = !b.folded
-		if _, ok := tt.Find("位置 省略的目录"); !ok {
-			t.Fatalf("宽 %d 时没有收起来的目录", w)
+		for _, c := range []struct{ name, tail string }{{file, ".csv"}, {"retry_failed_settlements.go @ 1a2b3c4", ".go @ 1a2b3c4"}, {"Makefile.very-long-suffix-that-never-fits", ""}, {"设置页面里的一个很长很长的名字.go", ".go"}} {
+			for avail := float32(110); avail > 100; avail-- {
+				got := fitName(c.name, avail)
+				if w(got)-crumbPad > avail || !strings.HasSuffix(got, c.tail) || !strings.Contains(got, "…") || strings.HasPrefix(got, "…") {
+					bad = append(bad, fmt.Sprintf("%.0f 宽里 %q 写成 %q", avail, c.name, got))
+				}
+			}
 		}
-		t.Logf("宽 %d：仓库 %.0f 目录 %.0f（全收起来 %v）文件 %.0f（右边 %.0f），快速打开从 %.0f 起",
-			w, b.repo.W, b.dir.W, b.folded, b.file.W, b.file.X+b.file.W, b.quick.X)
-		return
+	}, 100, 100)
+	if len(bad) > 0 {
+		t.Errorf("%d 处：\n%s", len(bad), strings.Join(bad[:min(len(bad), 20)], "\n"))
 	}
-	wide := at(2400)
-	if wide.folded {
-		t.Fatal("2400 宽的窗口不该把目录全收起来")
-	}
-	for _, w := range []int{1600, 1440, 1280, 1200, 1100, 1000, 960} { // 主窗口最窄 960
-		b := at(w)
-		if right := b.file.X + b.file.W; right > b.quick.X {
-			t.Errorf("宽 %d 时文件段压到快速打开上：右边 %.0f，快速打开从 %.0f 起", w, right, b.quick.X)
-		}
-		if b.file.W < wide.file.W-0.5 && !b.folded {
-			t.Errorf("宽 %d 时目录还没全收起来就先缩了文件段：%.0f → %.0f", w, wide.file.W, b.file.W)
-		}
-		if b.repo.W < wide.repo.W-0.5 && b.file.W > crumbFileMin+0.5 {
-			t.Errorf("宽 %d 时文件段还有 %.0f 就先缩了仓库段：%.0f → %.0f", w, b.file.W, wide.repo.W, b.repo.W)
-		}
-		if w >= 1200 && b.repo.W < wide.repo.W-0.5 {
-			t.Errorf("宽 %d 时仓库段被挤窄了：%.0f → %.0f", w, wide.repo.W, b.repo.W)
-		}
-	}
-}
-
-// 标题栏挤得面包屑一点宽度都没有（最窄的窗口放到最大的缩放）：停着不动时不能每帧都要下一帧
-// （面包屑按量出来的宽度收，收完宽度又变的话会来回变，窗口一直画）。
-func TestBreadcrumbZeroWidthIdle(t *testing.T) {
-	root, _ := testutil.TempRepo(t)
-	ws := filepath.Join(t.TempDir(), "a-really-long-workspace-name-that-fills-the-title-bar.code-workspace")
-	if err := os.WriteFile(ws, []byte(`{"folders": [{"path": "`+root+`"}]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	a, tt, wait := newUI(t, ws, "")
-	r := uitest.Repos(a)[0]
-	a.Ed().OpenFile(r, "README.md", true)
-	wait("读文件", func() bool { return a.Ed().CurrentDoc() != nil && uitest.Buf(a.Ed().CurrentDoc()) != nil })
-	tt.SetSize(960, 600)
-	a.Prefs().SetZoom(300)
-	for range 5 {
-		tt.Frame()
-	}
-	if rc, ok := tt.Visible("位置 demo/README.md"); ok {
-		t.Fatalf("测试要的是面包屑挤成 0 宽：%+v", rc)
-	}
-	tt.Advance(time.Second) // 缩放换了的动画走完
-	tt.Frame()
-	if tt.FramePending() {
-		t.Error("面包屑 0 宽时停着不动还要下一帧，窗口会一直画")
+	if len(seen) != 6 {
+		t.Errorf("只走到了 %v", seen)
 	}
 }
 

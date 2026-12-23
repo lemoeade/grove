@@ -94,7 +94,9 @@ Color says two things: how the code changed, and what has stopped and needs a de
 
 - **Layout**: areas touch, and the handles that resize them (`resizer`, `grabW` 6 wide) lie across the line between them. The
   title bar is 38 pt (`barHeight`), `TitleBarHidden`, laid out around `TrafficLights`; its `branchButton` is flat and Quick
-  Open mirrors the command center (`quickOpen`). Before every beat and on window resize, `fitPanels` (`ui/panelfit.go`)
+  Open mirrors the command center (`quickOpen`). What it holds depends on the window's width alone (`titleFit`): buttons go
+  first and names last, the path gives up directories, then the repository, and only then shortens the file name in the
+  middle (`crumbFit`, `fitName`). `TestTitleBarFits` measures it at every zoom step. Before every beat and on window resize, `fitPanels` (`ui/panelfit.go`)
   calls `workspace.Panels.Fit` to keep the editor area at least `mainMinW` × `mainMinH` by shrinking open side/bottom
   panels proportionally (below minimums only at extreme zoom, capping the editor at half the window) and records handle
   limits in `winState.room`.
