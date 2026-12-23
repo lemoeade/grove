@@ -61,7 +61,7 @@ func startPage(win *app.Window, wsp *app.Workspace, actApp areaActs, actEd app.E
 	when(func() bool { return winOf(win).bareStart }, func() { wui.Box().Style(s.Grow(1)) }, func() {
 		p := &startView{set: win.Settings, wsp: wsp, app: actApp, ed: actEd, focus: wui.NewSignal(startItem{})}
 		p.cmds = readList(func() []startItem { return startCommandsOf(win.Lay.BottomBar) })
-		p.recent = readList(func() []startItem { return startRecentOf(win.Shared.Recent, actPalette.RepoOfPath) })
+		p.recent = readList(func() []startItem { return startRecentOf(actPalette.RecentFiles()) })
 		p.changes = readList(func() []startItem { return startChangesOf(wsp.Repos) })
 		p.page()
 	})
@@ -147,13 +147,9 @@ func startChangesOf(repos []*app.Repo) (out []startItem) {
 	return out
 }
 
-func startRecentOf(recent []string, repoOfPath func(abs string) (*app.Repo, string)) (out []startItem) {
-	for _, abs := range recent {
-		if r, rel := repoOfPath(abs); r != nil {
-			if out = append(out, startItem{kind: startFileRow, r: r, rel: rel}); len(out) == startRecentMax {
-				break
-			}
-		}
+func startRecentOf(recent []app.RecentFile) (out []startItem) {
+	for _, f := range recent[:min(startRecentMax, len(recent))] {
+		out = append(out, startItem{kind: startFileRow, r: f.Repo, rel: f.Rel})
 	}
 	return out
 }

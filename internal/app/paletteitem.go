@@ -46,17 +46,19 @@ type PaletteItem struct {
 	Mixed  bool         // 和文件混着列的命令（界面在前面画个图标，和文件的对齐）
 	Loc    string       // "#" 工作区符号在哪：仓库/路径:行号（界面画在右边）
 
-	repo *Repo
-	path string
-	cmd  *Command
-	args string    // git 命令的参数（不带 git）
-	jump docs.Jump // ItemLine、ItemSymbol，和带 :行号 的文件
-	at   bool      // 有 jump
-	task tasks.Task
-	snip snippets.Snippet
-	abs  string // 仓库外的文件（语言服务器给的定义在标准库、模块缓存里）：只读打开再跳到 jump
-	ref  bool   // 查找引用的一处（不记进最近跳过的符号）
-	pick int    // ItemCodeAction 在 langclient.ActionAsk 的列表里的下标
+	repo    *Repo
+	path    string
+	cmd     *Command
+	args    string    // git 命令的参数（不带 git）
+	jump    docs.Jump // ItemLine、ItemSymbol，和带 :行号 的文件
+	at      bool      // 有 jump
+	task    tasks.Task
+	snip    snippets.Snippet
+	abs     string // 仓库外的文件（语言服务器给的定义在标准库、模块缓存里）：只读打开再跳到 jump
+	outside string // 仓库外的文件（粘来的路径）：照平常打开，能改
+
+	ref  bool // 查找引用的一处（不记进最近跳过的符号）
+	pick int  // ItemCodeAction 在 langclient.ActionAsk 的列表里的下标
 
 	Group     int  // ItemCodeAction 的分组：0 快速修复、1 重构、2 源代码操作、3 其他（界面按它画图标）
 	Preferred bool // ItemCodeAction 是服务器推荐的（界面画“推荐”）
@@ -65,5 +67,5 @@ type PaletteItem struct {
 // same 报 o 是不是同一样东西（列表重算前后）：命中的字、说明这些会变的不看。
 func (it *PaletteItem) same(o PaletteItem) bool {
 	return it.Kind == o.Kind && it.Text == o.Text && it.Loc == o.Loc && it.repo == o.repo && it.path == o.path && it.cmd == o.cmd &&
-		it.args == o.args && it.abs == o.abs && it.jump == o.jump && it.pick == o.pick
+		it.args == o.args && it.abs == o.abs && it.outside == o.outside && it.jump == o.jump && it.pick == o.pick
 }

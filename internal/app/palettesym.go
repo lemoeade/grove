@@ -102,6 +102,9 @@ func (pa PaletteMod) fileSymbolItems(text, name, sym string) ([]PaletteItem, str
 	for i := range syms {
 		syms[i].repo, syms[i].path, syms[i].Under = top.repo, top.path, true
 	}
+	if sym != "" { // 找的是符号：预选第一个；只敲了 @ 时还是文件
+		pa.st().first = 1
+	}
 	return append(head, syms...), ""
 }
 

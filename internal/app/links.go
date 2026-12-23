@@ -87,6 +87,22 @@ func (md MDMod) linkTarget(dir, link string) (t linkTarget, ok bool) {
 	return linkTarget{repo: r, rel: rel, path: p, dir: fi.IsDir(), jump: j, at: at}, r != nil || !fi.IsDir()
 }
 
+// fileItem 是 link 指着的文件（linkTarget）在命令面板里的一行；没有这个文件、是目录时 ok 为假。
+func (md MDMod) fileItem(dir, link string) (it PaletteItem, ok bool) {
+	t, ok := md.linkTarget(dir, link)
+	if !ok || t.dir {
+		return it, false
+	}
+	if t.repo != nil {
+		it = md.a.Palette().fileRow(t.repo, t.rel)
+	} else {
+		text := files.Tilde(t.path)
+		it = PaletteItem{Kind: ItemFile, Text: text, Name: strings.LastIndexAny(text, "/\\") + 1, outside: t.path}
+	}
+	it.jump, it.at = t.jump, t.at
+	return it, true
+}
+
 // openTarget 打开 t：目录在文件树里显示，文件在编辑器里。
 func (md MDMod) openTarget(t linkTarget) {
 	switch {

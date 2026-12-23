@@ -372,12 +372,15 @@ func TestPaletteFileSymbols(t *testing.T) {
 	if len(p.Items) != 2 || p.Items[1].Kind != ItemSymbol || !strings.HasSuffix(p.Items[1].Text, "Start") || !p.Items[1].Under || p.Items[1].Detail != "第 5 行" {
 		t.Fatalf("svc@start：%v %+v", itemTexts(p.Items), p.Items)
 	}
+	if p.Sel != 1 {
+		t.Errorf("敲了符号应预选第一个符号：sel=%d", p.Sel)
+	}
 	if len(a.Ws.Palette.olCache.keys) != 1 {
 		t.Fatalf("缓存 %d 个", len(a.Ws.Palette.olCache.keys))
 	}
 	p.Text = "svc@"
 	a.Palette().UpdatePalette()
-	if got := itemTexts(p.Items); len(got) != 4 || got[0] != "svc.go" || !strings.HasSuffix(got[3], "NewServer") || p.Note != "" {
+	if got := itemTexts(p.Items); len(got) != 4 || got[0] != "svc.go" || !strings.HasSuffix(got[3], "NewServer") || p.Note != "" || p.Sel != 0 {
 		t.Fatalf("svc@（缓存里的，按文件里的顺序）：%v %q", got, p.Note)
 	}
 	p.Text = "svc@start"

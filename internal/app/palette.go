@@ -19,6 +19,7 @@ import (
 	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/shellrun"
 	"github.com/lemoeade/grove/internal/snippets"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // PaletteMod 是命令面板模块：快速打开、命令、符号、跳行。零值不能用：从 App.Palette() 拿。
@@ -63,8 +64,11 @@ type PaletteState struct {
 	Items   []PaletteItem
 	Note    string // 输入框下面的一行提示（怎么用、没有匹配、不能跳行的原因……）
 	hold    bool   // 这次的第一项不预选（palettemix.go）：回车什么都不做，按 ↓ 才选中它
+	first   int    // 这次预选第几项（名字@符号 是第一个符号）
 	moved   bool   // 这次的输入下用户自己挪过选中：列表重算时留在原来那一项上
 	listed  string // 上次算 Items 时的输入
+
+	onDisk map[string]diskSeen // 最近打开的里不在文件列表上的，磁盘上有没有（palettequery.go）
 
 	History []string // 跑过的 git 命令的参数，最新的在最后
 	sig     string   // 上次算 Items 时的输入和文件数，变了才重算
@@ -140,7 +144,7 @@ func (pa PaletteMod) actionBusy(ask *langclient.ActionAsk, pick int, note string
 
 // symbolsChanged 是工作区符号变了：开着的 "#" 面板下一帧重算。
 func (pa PaletteMod) symbolsChanged() {
-	if p := pa.st(); p.Open && strings.HasPrefix(p.Text, "#") {
+	if p := pa.st(); p.Open && strings.HasPrefix(p.query(), "#") {
 		p.sig = "\x00"
 	}
 }
@@ -241,6 +245,7 @@ func (p *PaletteState) Item(i int) *PaletteItem { return &p.Items[i] }
 // UpdatePalette 在输入或文件列表变了之后重算列表；界面每帧画面板前调。
 func (pa PaletteMod) UpdatePalette() {
 	p := pa.st()
+	q := p.query()
 	var b strings.Builder // 列表跟着变的东西拼成一串：和上次的不一样就重算
 	b.WriteString(p.Text)
 	for _, r := range pa.a.Ws.Repos {
@@ -249,23 +254,23 @@ func (pa PaletteMod) UpdatePalette() {
 	}
 	var doc *docs.Doc
 	var snips *snippets.Set
-	if strings.HasPrefix(p.Text, "@") {
+	if strings.HasPrefix(q, "@") {
 		if d := pa.a.Ed().CurrentDoc(); d != nil && d.Buf != nil {
 			doc = d
 			fmt.Fprintf(&b, "\x00@%d", d.Buf.Version()) // 符号跟着当前标签和它的内容
 		}
 	}
-	if strings.HasPrefix(p.Text, "#") {
+	if strings.HasPrefix(q, "#") {
 		iv, sv := pa.a.LSP().SymbolVersions()
 		fmt.Fprintf(&b, "\x00#%d:%d", iv, sv) // 索引建着、更新了，语言服务器的结果回来了
 	}
-	if strings.HasPrefix(p.Text, "!") {
+	if strings.HasPrefix(q, "!") {
 		fmt.Fprintf(&b, "\x00!%d", pa.a.Ws.taskVer) // 读完状态才有任务
 	}
-	if strings.HasPrefix(p.Text, ">") {
+	if strings.HasPrefix(q, ">") {
 		fmt.Fprintf(&b, "\x00>%d", pa.a.Hist().deletedVer()) // ">restore " 的删掉的文件在后台读，回来了重算
 	}
-	if strings.HasPrefix(p.Text, ">snip ") {
+	if strings.HasPrefix(q, ">snip ") {
 		snips = pa.a.LSP().Snippets() // 片段目录在后台读，读好换了一份就重算
 	}
 	if sig := b.String(); sig != p.sig || doc != p.sigDoc || snips != p.sigSnips {
@@ -292,7 +297,7 @@ func (pa PaletteMod) relist() {
 	if p.moved = p.moved && p.Text == p.listed; p.moved && p.Sel >= 0 && p.Sel < len(p.Items) {
 		kept = &p.Items[p.Sel]
 	}
-	p.hold, p.listed = false, p.Text
+	p.hold, p.first, p.listed = false, 0, p.Text
 	p.Items, p.Note = pa.paletteItems(p.Text)
 	if kept != nil {
 		if i := slices.IndexFunc(p.Items, kept.same); i >= 0 {
@@ -301,7 +306,7 @@ func (pa PaletteMod) relist() {
 			return
 		}
 	}
-	p.Sel = min(0, len(p.Items)-1)
+	p.Sel = min(p.first, len(p.Items)-1)
 	if p.hold {
 		p.Sel = -1
 	}
@@ -327,6 +332,10 @@ func (pa PaletteMod) paletteItems(text string) ([]PaletteItem, string) {
 	}
 	if ask := pa.st().actions; ask != nil {
 		return langPaletteRows(pa.a.LSP().ActionItems(ask, text))
+	}
+	text = paletteQuery(text)
+	if rest, ok := strings.CutPrefix(text, ":"); ok {
+		return pa.lineItems(rest)
 	}
 	if rest, ok := strings.CutPrefix(text, "@"); ok {
 		return pa.symbolItems(strings.TrimSpace(rest))
@@ -362,15 +371,21 @@ func (pa PaletteMod) paletteItems(text string) ([]PaletteItem, string) {
 		}
 		return pa.commandItems(strings.TrimSpace(rest))
 	}
-	text = strings.TrimSpace(text)
+	text = dropMessage(strings.TrimSpace(text))
+	if isPath(text) {
+		if it, ok := pa.pathItem(text); ok {
+			if it.at {
+				return []PaletteItem{it}, i18n.Tf("回车打开并跳到%s", lineText(it.jump))
+			}
+			return []PaletteItem{it}, ""
+		}
+		text = plainPath(text)
+	}
 	if name, sym, ok := splitAt(text); ok {
 		return pa.fileSymbolItems(text, name, sym)
 	}
 	name, j, at := splitLine(text)
-	switch {
-	case name == "" && at:
-		return pa.lineItems(j)
-	case name == "":
+	if name == "" {
 		items := pa.recentItems()
 		if len(items) == 0 {
 			return nil, i18n.T("敲名字找文件和命令 · 名字:行号 打开到那一行 · :行号 在当前文件跳行 · @ 当前文件的符号 · 名字@符号 别的文件里的符号 · # 所有仓库里的符号 · > 命令 · >git 运行 git 命令 · ! 运行任务")
@@ -410,8 +425,8 @@ func lineText(j docs.Jump) string {
 	return s
 }
 
-// lineItems 是 ":行号"：在当前文件里跳。
-func (pa PaletteMod) lineItems(j docs.Jump) ([]PaletteItem, string) {
+// lineItems 是 ":行[:列]"：在当前文件里跳。没敲行号时说能敲几到几；比最后一行还大的跳到最后一行。
+func (pa PaletteMod) lineItems(text string) ([]PaletteItem, string) {
 	d := pa.a.Ed().CurrentDoc()
 	if d == nil {
 		return nil, i18n.T("先打开一个文件再跳行")
@@ -424,8 +439,14 @@ func (pa PaletteMod) lineItems(j docs.Jump) ([]PaletteItem, string) {
 	} else {
 		return nil, i18n.T("先打开一个文件再跳行")
 	}
-	it := PaletteItem{Kind: ItemLine, Text: i18n.Tf("跳到%s", lineText(j)), Detail: i18n.Tn("%s · 共 %d 行", d.Title, n),
-		jump: j, at: true}
+	name, j, at := splitLine(":" + strings.TrimSpace(text))
+	if !at || name != "" {
+		return nil, i18n.Tf("输入行号，1 到 %d（后面可以接 :列号）", n)
+	}
+	it := PaletteItem{Kind: ItemLine, Text: i18n.Tf("跳到%s", lineText(j)), Detail: i18n.Tn("%s · 共 %d 行", d.Title, n), jump: j, at: true}
+	if j.Line >= n {
+		it.Text, it.Detail, it.jump = i18n.T("跳到最后一行"), i18n.Tn("%s 只有 %d 行", d.Title, n), docs.Jump{Line: n - 1}
+	}
 	return []PaletteItem{it}, ""
 }
 
@@ -447,28 +468,6 @@ func (pa PaletteMod) symbolItems(q string) ([]PaletteItem, string) {
 		return nil, i18n.T("没有匹配的符号")
 	}
 	return items, ""
-}
-
-// recentItems 是最近打开过、还在列表里某个仓库下的文件，当前标签的除外。
-func (pa PaletteMod) recentItems() []PaletteItem {
-	cur := ""
-	if d := pa.a.Ed().CurrentDoc(); d != nil && d.IsFile() {
-		cur = d.Abs
-	}
-	var items []PaletteItem
-	for _, abs := range pa.a.W.Shared.Recent {
-		if abs == cur {
-			continue
-		}
-		r, rel := pa.a.Ws.repoOfPath(abs)
-		if r == nil {
-			continue
-		}
-		text := repo.Path(pa.a.Ws.Repos, r.Name, rel)
-		items = append(items, PaletteItem{Kind: ItemFile, Text: text, Name: strings.LastIndexByte(text, '/') + 1,
-			Recent: true, repo: r, path: rel})
-	}
-	return items
 }
 
 // fileHit 是快速打开匹配上的一个文件；命中的字等留下来的定了再算。
@@ -509,9 +508,11 @@ func (pa PaletteMod) bestFiles(pat fuzzy.Pattern) (top []fileHit, total int, loa
 		rel  string
 	}
 	recent := map[file]int{}
-	for i, abs := range pa.a.W.Shared.Recent {
-		if r, rel := pa.a.Ws.repoOfPath(abs); r != nil {
-			recent[file{r, rel}] = i
+	beside := map[*Repo][]string{} // 不在文件列表里的（.env.local 这样 Git 忽略的）：打开过就找得到
+	for i, f := range pa.RecentFiles() {
+		recent[file{f.Repo, f.Rel}] = i
+		if t := FilesOf(f.Repo); t.Loaded && !inFileList(t, f.Rel) {
+			beside[f.Repo] = append(beside[f.Repo], f.Rel)
 		}
 	}
 	var text []byte
@@ -522,23 +523,25 @@ func (pa PaletteMod) bestFiles(pat fuzzy.Pattern) (top []fileHit, total int, loa
 		}
 		text = append(text[:0], repo.Path(pa.a.Ws.Repos, r.Name, "")...)
 		prefix := len(text)
-		for _, rel := range FilesOf(r).Paths {
-			text = append(text[:prefix], rel...)
-			sc, ok := pat.ScorePathBytes(text, bytes.LastIndexByte(text, '/')+1)
-			if !ok {
-				continue
-			}
-			total++
-			h := fileHit{repo: r, rel: rel, score: sc}
-			if k, ok := recent[file{r, rel}]; ok {
-				h.score += recentBonus * (maxRecent - k) / maxRecent
-				h.recent = true
-			}
-			if n := len(top); n == maxPaletteItems && cmpFileHit(top[n-1], h) <= 0 {
-				continue // 比留着的都差：绝大多数在这里就过了
-			}
-			if i, _ := slices.BinarySearchFunc(top, h, cmpFileHit); i < maxPaletteItems {
-				top = slices.Insert(top[:min(len(top), maxPaletteItems-1)], i, h)
+		for _, paths := range [][]string{FilesOf(r).Paths, beside[r]} {
+			for _, rel := range paths {
+				text = append(text[:prefix], rel...)
+				sc, ok := pat.ScorePathBytes(text, bytes.LastIndexByte(text, '/')+1)
+				if !ok {
+					continue
+				}
+				total++
+				h := fileHit{repo: r, rel: rel, score: sc}
+				if k, ok := recent[file{r, rel}]; ok {
+					h.score += recentBonus * (maxRecent - k) / maxRecent
+					h.recent = true
+				}
+				if n := len(top); n == maxPaletteItems && cmpFileHit(top[n-1], h) <= 0 {
+					continue // 比留着的都差：绝大多数在这里就过了
+				}
+				if i, _ := slices.BinarySearchFunc(top, h, cmpFileHit); i < maxPaletteItems {
+					top = slices.Insert(top[:min(len(top), maxPaletteItems-1)], i, h)
+				}
 			}
 		}
 	}
@@ -633,6 +636,7 @@ func (pa PaletteMod) commandItems(q string) ([]PaletteItem, string) {
 			Detail: i18n.Tf("放进 %s 的终端，不回车", r.Name), args: q})
 	}
 	if len(hs) == 0 {
+		pa.st().hold = true // 只剩“在终端运行”：不预选，回车不该把敲错的命令名送进终端
 		return items, i18n.T("没有匹配的命令；在当前仓库跑 git 命令请敲 >git 加参数")
 	}
 	return items, ""
@@ -686,11 +690,7 @@ func (pa PaletteMod) profileItems(q string) ([]PaletteItem, string) {
 			items = append(items, PaletteItem{Kind: ItemProfile, Text: text, Hits: hits, Detail: strings.Join(quoted, " "), args: name})
 		}
 	}
-	def := []string{"$SHELL", "-l"}
-	if s.Shell != "" {
-		def[0] = s.Shell
-	}
-	add("", i18n.T("默认"), def)
+	add("", i18n.T("默认"), workspace.DefaultShellCommand(cmp.Or(s.Shell, shellrun.Default())))
 	for _, pr := range s.Profiles() {
 		add(pr.Name, pr.Name, pr.Command())
 	}
@@ -741,6 +741,11 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 		return
 	case kind == ItemCodeAction && p.actions != nil:
 		pa.a.LSP().AcceptAction(p.actions, it.pick)
+		return
+	}
+	if it.outside != "" {
+		pa.ClosePalette()
+		pa.openOutside(it.outside, it.jump, it.at)
 		return
 	}
 	if it.abs != "" {
@@ -880,9 +885,6 @@ func (pa PaletteMod) RunCommand(r *Repo, line string) {
 		return e
 	}})
 }
-
-// RepoOfPath 是 abs 在哪个仓库里、仓库内的路径（斜杠分隔）；不在任何仓库里是 nil。
-func (pa PaletteMod) RepoOfPath(abs string) (*Repo, string) { return pa.a.Ws.repoOfPath(abs) }
 
 // SelectPaletteRow 选中面板的第 i 项（鼠标真的动到了那一行上）。
 func (pa PaletteMod) SelectPaletteRow(i int) { pa.st().Sel, pa.st().moved = i, true }
