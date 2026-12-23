@@ -31,7 +31,7 @@ func TestRunTask(t *testing.T) {
 	labels := func() []string {
 		var out []string
 		for _, tb := range a.Term().TermTabs(r) {
-			out = append(out, a.Term().Label(r, tb))
+			out = append(out, a.Term().Label(tb))
 		}
 		return out
 	}

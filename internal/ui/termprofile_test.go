@@ -57,11 +57,11 @@ func TestTermProfileUI(t *testing.T) {
 	if uitest.TermProfile(p) != "sh-i" {
 		var labels []string
 		for _, tb := range a.Term().TermTabs(r) {
-			labels = append(labels, a.Term().Label(r, tb))
+			labels = append(labels, a.Term().Label(tb))
 		}
 		t.Fatalf("右键菜单开的格配置 %q；标签 %q，选中 %d", uitest.TermProfile(p), labels, uitest.TermSel(r))
 	}
-	mustText(t, tt, "sh-i 2")
+	mustText(t, tt, "sh-i")
 	typeLine(t, tt, p, "echo $PROF_X-$((1+1))", "hi-2")
 
 	if err := tt.ClickWith(wui.Alt, plus); err != nil {

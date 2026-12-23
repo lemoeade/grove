@@ -19,6 +19,7 @@ func (tm TermMod) NewEditorTerminal(r *Repo) {
 	tab := tm.newTermTab(r, "", "")
 	tab.InEditor = true
 	TermsOf(r).Ed = append(TermsOf(r).Ed, tab)
+	tm.numberTabs(r)
 	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, tm.EdTitle(r, tab)), true)
 	tm.FocusTermTab(tab)
 	tm.a.MarkDirty()
@@ -95,7 +96,7 @@ func (tm TermMod) termDocOf(r *Repo, tab *TermTab) *docs.Doc {
 	return nil
 }
 
-// syncTermDoc 让编辑器区终端标签的标签名跟上（改名、第一格换了终端配置）。
+// syncTermDoc 让编辑器区终端标签的标签名跟上（syncTitles）。
 func (tm TermMod) syncTermDoc(r *Repo, tab *TermTab) {
 	if !tab.InEditor {
 		return
@@ -105,13 +106,21 @@ func (tm TermMod) syncTermDoc(r *Repo, tab *TermTab) {
 	}
 }
 
-// syncTermTitles 让终端标签、终端输出标签的标签名跟上仓库多了、少了：名字里写不写仓库看有几个（EdTitle）。
+// syncTermTitles 让所有仓库的终端标签、终端输出标签的标签名跟上：仓库多了、少了（写不写仓库名，EdTitle），命令跑起来、停下来。
 func (tm TermMod) syncTermTitles() {
 	for _, r := range tm.a.Ws.Repos {
-		for _, tab := range slices.Concat(TermsOf(r).Tabs, TermsOf(r).Ed) {
-			tm.syncTermDoc(r, tab)
-			tm.syncTextTitle(r, tab)
-		}
+		tm.syncTitles(r)
+	}
+	if h := tm.st().home; h != nil {
+		tm.syncTitles(h)
+	}
+}
+
+// syncTitles 让仓库 r 的终端标签、终端输出标签的标签名跟上（改名、换了编号、命令跑起来和停下来）。
+func (tm TermMod) syncTitles(r *Repo) {
+	for _, tab := range allTerms(r) {
+		tm.syncTermDoc(r, tab)
+		tm.syncTextTitle(r, tab)
 	}
 }
 
@@ -143,6 +152,7 @@ func (tm TermMod) killEdTab(r *Repo, tab *TermTab) {
 	if tm.a.Win().focusingTerm(tab) {
 		tm.a.Win().DropFocus(FocusTerminal)
 	}
+	tm.numberTabs(r)
 	tm.a.MarkDirty()
 }
 

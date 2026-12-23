@@ -112,6 +112,7 @@ func (tm TermMod) selectIdleTerm(r *Repo, name string) {
 	if at < 0 {
 		at = len(TermsOf(r).Tabs)
 		tm.addTermTab(r, at, name, "")
+		tm.numberTabs(r)
 	}
 	TermsOf(r).Sel = at
 }
@@ -147,6 +148,7 @@ type TermPane struct {
 	outNs atomic.Int64 // 最近有输出的时候（UnixNano）：termd 的格读连接的 goroutine 上记，本地的看屏幕变没变
 	runAt time.Time    // 前台的 agent 这一段从什么时候起有输出；不在运行为零
 	job   string       // 后台轮询最近读到的前台命令
+	doing string       // 跑过了几秒的前台命令（连着两次读到的都是它）：终端标签拿它当名字（TermTab.doing）；一闪而过的不算
 }
 
 // shellDir 是 shell 报告的目录（OSC 7），没报告为空。
@@ -173,12 +175,13 @@ type TermNode = SplitNode[*TermPane]
 
 // TermTab 是一个终端标签：在底栏（Repo.Terms），或开在编辑器区（Repo.EdTerms，InEditor；termeditor.go）。
 type TermTab struct {
-	Name     string // 用户起的名字；空为默认的（Repo.TermLabel）
-	Num      int    // 这个仓库里第几个开的，默认名用；编辑器区的 docs.Term 标签拿它认
+	Name     string // 用户起的名字（任务开的是任务名）；空为默认的（TermMod.Label）
+	Num      int    // 这个仓库里第几个开的，只增不减：编辑器区的 docs.Term 标签、会话拿它认。名字里写的是 no
 	Root     *TermNode
 	Active   *TermPane // 最近有键盘的一格：分屏、清屏、查找、在终端运行都对它
 	InEditor bool      // 开在编辑器区
 
+	no    int // 默认名后面的编号（numberTabs）：1 不写
 	saved int // 还原的编辑器区标签在会话里记的号（会话里的 docs.Term 标签按它对上），对上了清零
 }
 
@@ -207,37 +210,102 @@ func (t *TermTab) Panes() []*TermPane { return t.Root.Leaves() }
 // PaneCount 是标签里的格数（零分配）。
 func (t *TermTab) PaneCount() int { return t.Root.Count() }
 
-// Label 是终端标签显示的名字：用户起的，或者"终端"、往后"终端 2"；第一格用的是终端配置的，"终端"换成配置名（"fish"、"fish 2"）。
+// Label 是终端标签显示的名字：用户起的；没起过名、又不是照终端配置开的，在跑命令时是命令名（"npm"），停下来变回默认的（defName）。
 // 不带仓库名：底栏的标题行在标签前面写了；编辑器区的标签写在 EdTitle 里。
-func (tm TermMod) Label(_ *Repo, t *TermTab) string {
-	prof := ""
+func (tm TermMod) Label(t *TermTab) string {
+	return cmp.Or(t.Name, t.doing(), t.defName())
+}
+
+// profile 是标签第一格用的终端配置；空为默认的 shell。
+func (t *TermTab) profile() string {
 	if p := t.Root.First(); p != nil {
-		prof = p.Profile
+		return p.Profile
 	}
+	return ""
+}
+
+// defName 是没起名、没在跑命令时的名字："终端"、"终端 2"；第一格用的是终端配置的是配置名（"fish"、"fish 2"）。
+func (t *TermTab) defName() string {
+	prof := t.profile()
 	switch {
-	case t.Name != "":
-		return t.Name
-	case t.Num <= 1:
+	case t.no <= 1:
 		return cmp.Or(prof, i18n.T("终端"))
 	case prof != "":
-		return prof + " " + strconv.Itoa(t.Num)
+		return prof + " " + strconv.Itoa(t.no)
 	}
-	return i18n.Tf("终端 %d", t.Num)
+	return i18n.Tf("终端 %d", t.no)
+}
+
+// DefaultName 是终端标签不起名时叫什么（改名的框空着时写着它）。
+func (tm TermMod) DefaultName(t *TermTab) string { return t.defName() }
+
+// doing 是标签里在跑的命令：有键盘的那一格的，它闲着就看别的格；都闲着、照终端配置开的（配置名就是它的名字）为空。
+func (t *TermTab) doing() string {
+	if t.profile() != "" {
+		return ""
+	}
+	job := t.Current().running()
+	if job == "" {
+		t.Root.Each(func(p *TermPane) { job = cmp.Or(job, p.running()) })
+	}
+	return job
+}
+
+// running 是这一格跑过了几秒、还在跑的前台命令；没有为空。
+func (p *TermPane) running() string {
+	if p == nil || p.Term == nil || p.Exited {
+		return ""
+	}
+	return p.doing
+}
+
+// numberTabs 给仓库 r 的终端标签编号，编辑器区标签的标签名跟上。编号只用来分开默认名一样的（都叫"终端"，或都叫"fish"）：
+// 只有一个的是 1，不写出来；几个时已经有的号不动，新来的拿最小的空号。标签多了、少了、改了名、第一格换了配置之后调。
+func (tm TermMod) numberTabs(r *Repo) {
+	same := map[string][]*TermTab{}
+	for _, t := range allTerms(r) {
+		if t.Name != "" {
+			t.no = 0
+			continue
+		}
+		same[t.profile()] = append(same[t.profile()], t)
+	}
+	for _, ts := range same {
+		if len(ts) == 1 {
+			ts[0].no = 1
+			continue
+		}
+		used := map[int]bool{}
+		for _, t := range ts {
+			if used[t.no] {
+				t.no = 0
+			}
+			used[t.no] = true
+		}
+		for _, t := range ts {
+			if t.no == 0 {
+				for t.no = 1; used[t.no]; t.no++ {
+				}
+				used[t.no] = true
+			}
+		}
+	}
+	tm.syncTitles(r)
 }
 
 // EdTitle 是编辑器区里终端标签的名字：Label，几个仓库时后面写上是哪个的——那里的标签哪个仓库的都有。
 func (tm TermMod) EdTitle(r *Repo, t *TermTab) string {
 	if len(tm.a.Ws.Repos) > 1 {
-		return tm.Label(r, t) + " · " + r.Name
+		return tm.Label(t) + " · " + r.Name
 	}
-	return tm.Label(r, t)
+	return tm.Label(t)
 }
 
 // TabTip 是底栏终端标签的提示：名字，shell 报的标题（一般是在跑的命令；写的就是名字、仓库名或目录时不写），有键盘的那一格现在的目录，
 // 分了屏的写几格。
 func (tm TermMod) TabTip(r *Repo, t *TermTab) string {
 	p := t.Current()
-	name := tm.Label(r, t)
+	name := tm.Label(t)
 	dir := cmp.Or(p.workDir(), r.Root)
 	lines := []string{name}
 	if s := strings.TrimSpace(p.Title); s != "" && s != name && s != r.Name && s != filepath.Base(dir) {
@@ -341,8 +409,10 @@ func (tm TermMod) initTerms(r *Repo) {
 		tm.addTermTab(r, 0, "", "")
 	}
 	TermsOf(r).saved = nil
+	tm.numberTabs(r)
 }
 
+// addTermTab 在底栏的第 at 个放一个新标签；放好之后调的要 numberTabs。
 func (tm TermMod) addTermTab(r *Repo, at int, name, dir string) *TermTab {
 	t := tm.newTermTab(r, name, dir)
 	TermsOf(r).Tabs = slices.Insert(TermsOf(r).Tabs, at, t)
@@ -440,7 +510,7 @@ func (tm TermMod) StartPane(r *Repo, p *TermPane) {
 	gen := p.gen.Next()
 	p.Term, p.Err, p.Title, p.Exited, p.ExitCode, p.pid, p.Find = nil, nil, "", false, 0, 0, TermFind{}
 	p.lost, p.rdir, p.ready = "", "", nil
-	p.runAt, p.job = time.Time{}, ""
+	p.runAt, p.job, p.doing = time.Time{}, "", ""
 	p.outNs.Store(0)
 	// 上次的回滚：本地的喂给新终端，termd 开的新会话随请求交过去（接回原来的会话用不着，attachPane 丢掉）。
 	// 文件读了就删：上次没起来（还留着 p.feed）的不拿空的盖掉
@@ -635,6 +705,7 @@ func (tm TermMod) NewTerminalProfile(r *Repo, dir, profile string) {
 		profile = ""
 	}
 	tm.addTermTab(r, at, "", dir).Root.Leaf.Profile = profile
+	tm.numberTabs(r)
 	TermsOf(r).Sel = at
 	tm.showTerm(r)
 	tm.a.MarkDirty()
@@ -702,12 +773,7 @@ func (tm TermMod) SplitPane(r *Repo, tab *TermTab, p *TermPane, row bool) {
 	q.Profile = p.Profile
 	old := *leaf
 	*leaf = TermNode{Row: row, Ratio: 0.5, A: &old, B: &TermNode{Leaf: q}}
-	tab.Active = q
-	if tab.InEditor {
-		tm.FocusTermTab(tab)
-		return
-	}
-	tm.showTerm(r)
+	tm.GoToPane(r, tab, q) // 从标签的右键菜单分的可能不是当前标签
 }
 
 // workDir 是 shell 现在的目录：shell 报告的（OSC 7），不然是上次 lsof 读的，都没有就是启动的目录；在仓库根为 ""。
@@ -734,7 +800,11 @@ func (tm TermMod) liveDir(p *TermPane) string {
 func (tm TermMod) ClosePane(r *Repo, tab *TermTab, p *TermPane) {
 	do := func() { tm.dropPane(r, tab, p) }
 	if job := p.Job(); job != "" {
-		tm.a.Ask(i18n.T("关闭终端？"), jobMessage([]string{job}), i18n.T("关闭"), do)
+		title := tm.closeTitle(tab)
+		if tab.PaneCount() > 1 {
+			title = i18n.Tf("关闭“%s”里的这一格？", tm.Label(tab))
+		}
+		tm.a.Ask(title, jobMessage([]string{job}), i18n.T("关闭"), do)
 		return
 	}
 	do()
@@ -764,11 +834,14 @@ func (tm TermMod) CloseTermTab(r *Repo, tab *TermTab) {
 	}
 	do := func() { tm.closeTab(r, tab) }
 	if len(jobs) > 0 {
-		tm.a.Ask(i18n.T("关闭终端标签？"), jobMessage(jobs), i18n.T("关闭"), do)
+		tm.a.Ask(tm.closeTitle(tab), jobMessage(jobs), i18n.T("关闭"), do)
 		return
 	}
 	do()
 }
+
+// closeTitle 是关掉一个标签之前问的标题：写上是哪一个。
+func (tm TermMod) closeTitle(tab *TermTab) string { return i18n.Tf("关闭“%s”？", tm.Label(tab)) }
 
 // jobMessage 是关闭 / 重新启动终端前问的那句话。
 func jobMessage(jobs []string) string {
@@ -792,7 +865,7 @@ func (tm TermMod) dropPane(r *Repo, tab *TermTab, p *TermPane) {
 	if tab.Active == p {
 		tab.Active = rest.First()
 	}
-	tm.syncTermDoc(r, tab) // 默认名跟着第一格的终端配置
+	tm.numberTabs(r) // 默认名跟着第一格的终端配置
 	tm.FocusTermTab(tab)
 	tm.a.MarkDirty()
 }
@@ -817,6 +890,7 @@ func (tm TermMod) dropTab(r *Repo, i int) {
 	if tm.st().Rename != nil && !slices.Contains(allTerms(r), tm.st().Rename.Tab) {
 		tm.st().Rename = nil
 	}
+	tm.numberTabs(r)
 	if len(TermsOf(r).Tabs) > 0 {
 		tm.a.Win().RequestTermFocus(nil)
 	} else {
@@ -878,16 +952,19 @@ func closeTerm(proc *Process, p *TermPane, kill bool) {
 
 // RestartPane 重新启动一格的 shell（在它启动的目录）：前台有命令在跑先问。
 func (tm TermMod) RestartPane(r *Repo, p *TermPane) {
+	tab := tabOf(r, p)
+	if tab == nil {
+		return
+	}
 	do := func() {
-		tab := tabOf(r, p)
-		if tab == nil || r.Gone() { // 问的时候标签关了、仓库移除了：起了没有标签管它
+		if tabOf(r, p) != tab || r.Gone() { // 问的时候标签关了、仓库移除了：起了没有标签管它
 			return
 		}
 		tm.StartPane(r, p)
-		tm.FocusTermTab(tab)
+		tm.GoToPane(r, tab, p)
 	}
 	if job := p.Job(); job != "" {
-		tm.a.Ask(i18n.T("重新启动终端？"), jobMessage([]string{job}), i18n.T("重新启动"), do)
+		tm.a.Ask(i18n.Tf("重新启动“%s”？", tm.Label(tab)), jobMessage([]string{job}), i18n.T("重新启动"), do)
 		return
 	}
 	do()
@@ -917,6 +994,7 @@ func (tm TermMod) restartIn(r *Repo, tab *TermTab) {
 type TermRename struct {
 	Tab  *TermTab
 	Text string
+	from string // 开始改时框里的：没动过就不算起了名字（默认名、在跑的命令名都会自己变）
 }
 
 // TermRenaming 是终端标签 tab 正在改名时的状态，不在改名为 nil。
@@ -955,18 +1033,23 @@ func (tm TermMod) RenameActiveTab() {
 
 // StartRenameTerm 开始给终端标签改名：标签变成输入框，里面是现在的名字。
 func (tm TermMod) StartRenameTerm(r *Repo, tab *TermTab) {
-	tm.st().Rename = &TermRename{Tab: tab, Text: tm.Label(r, tab)}
+	name := tm.Label(tab)
+	tm.st().Rename = &TermRename{Tab: tab, Text: name, from: name}
 }
 
-// RenameTerm 给终端标签改名；空的、和默认名一样的回到默认名。
+// RenameTerm 给终端标签改名；空的、和默认名一样的回到默认名，没改动的照旧。
 func (tm TermMod) RenameTerm(r *Repo, tab *TermTab, name string) {
+	e := tm.TermRenaming(tab)
 	tm.st().Rename = nil
 	name = strings.TrimSpace(name)
+	if e != nil && name == e.from {
+		return
+	}
 	tab.Name = ""
-	if name != tm.Label(r, tab) {
+	if name != tab.defName() {
 		tab.Name = name
 	}
-	tm.syncTermDoc(r, tab)
+	tm.numberTabs(r)
 	tm.a.MarkDirty()
 }
 

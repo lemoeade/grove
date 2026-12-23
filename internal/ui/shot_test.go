@@ -112,7 +112,7 @@ func TestScreenshot(t *testing.T) {
 	if _, _, p := a.Term().ActivePane(); p != nil && uitest.Term(p) != nil {
 		term := uitest.Term(p)
 		testutil.WaitTermReady(t, tt, term, 400*time.Millisecond, 15*time.Second)
-		hdr, ok := tt.Find(a.Term().Label(r, uitest.TermTabs(r)[0]))
+		hdr, ok := tt.Find(a.Term().Label(uitest.TermTabs(r)[0]))
 		if !ok {
 			t.Fatalf("底栏没有终端标签；texts=%q", tt.Texts())
 		}
@@ -456,7 +456,7 @@ func TestScreenshotHunksHistory(t *testing.T) {
 // TestScreenshotTerminals 是终端的截图（WORKBENCH_SHOT=目录 时才跑），在临时仓库里做，shell 用 /bin/sh：
 //
 //	terminals.png  底栏：两个终端标签（改了名的"服务"和"终端 2"）、左右分屏（左边 git log 和查找条找"令牌"，
-//	               右边从左边的目录起的 git status，指针在上面所以右上角有 ×）、分屏之间 4 pt 的材质缝（通透背景开着）
+//	               右边从左边的目录起的 git status，指针在上面所以右上角有 ×）、分屏之间一条 1 pt 的线
 func TestScreenshotTerminals(t *testing.T) {
 	dir := shotDir(t)
 	shotAuthor(t)

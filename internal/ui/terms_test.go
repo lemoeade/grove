@@ -152,8 +152,8 @@ func TestTermTabs(t *testing.T) {
 	}
 	// 右键 → 向左移：顺序换了，当前跟着走
 	mustRightClick(t, tt, "构建", "向左移")
-	if a.Term().Label(r, uitest.TermTabs(r)[0]) != "构建" || uitest.TermSel(r) != 0 {
-		t.Fatalf("左移后顺序：%q %q，当前 %d", a.Term().Label(r, uitest.TermTabs(r)[0]), a.Term().Label(r, uitest.TermTabs(r)[1]), uitest.TermSel(r))
+	if a.Term().Label(uitest.TermTabs(r)[0]) != "构建" || uitest.TermSel(r) != 0 {
+		t.Fatalf("左移后顺序：%q %q，当前 %d", a.Term().Label(uitest.TermTabs(r)[0]), a.Term().Label(uitest.TermTabs(r)[1]), uitest.TermSel(r))
 	}
 
 	// 关窗口：会话里记名字、顺序和 shell 现在的目录（lsof 读的），不记内容。目录按进程号读：先等两个 shell 的都认领到，
@@ -183,7 +183,7 @@ func TestTermTabs(t *testing.T) {
 	r2 := uitest.Repos(b)[0]
 	wait2("git status", uitest.Idle(r2))
 	tt2.Frame()
-	if got := []string{b.Term().Label(r2, b.Term().TermTabs(r2)[0]), b.Term().Label(r2, b.Term().TermTabs(r2)[1])}; !slices.Equal(got, []string{"构建", "终端 2"}) { // 没起名的按重开后的先后编号
+	if got := []string{b.Term().Label(b.Term().TermTabs(r2)[0]), b.Term().Label(b.Term().TermTabs(r2)[1])}; !slices.Equal(got, []string{"构建", "终端"}) { // 没起名的只剩一个：不写编号
 		t.Fatalf("重开后的标签：%q", got)
 	}
 	if n := b.Term().StartedPanes(); n != 0 {
@@ -224,9 +224,10 @@ func TestTermCloseConfirm(t *testing.T) {
 	tt.Type("sleep 30")
 	tt.Key(0, wui.KeyEnter)
 	wait("sleep 在前台", func() bool { return p.Job() == "sleep" })
+	title := "关闭“" + a.Term().Label(uitest.TermTabs(r)[0]) + "”？" // 问的是哪个标签；跑久了它叫 sleep
 	tt.Key(wui.Cmd, wui.KeyW)
 	tt.Frame()
-	if a.Win().Confirming() == nil || !tt.HasText("关闭终端标签？") && !tt.HasText("关闭终端？") || !tt.HasText("“sleep”还在运行，关掉终端会结束它。") {
+	if a.Win().Confirming() == nil || !tt.HasText(title) || !tt.HasText("“sleep”还在运行，关掉终端会结束它。") {
 		t.Fatalf("没问：confirm=%+v texts=%q", a.Win().Confirming(), tt.Texts())
 	}
 	mustClick(t, tt, "取消")
@@ -657,4 +658,70 @@ func TestTermOpenHere(t *testing.T) {
 	}
 	p = readyPane(t, a, tt)
 	typeLine(t, tt, p, "pwd -P", "\n"+testutil.RealPath(t, filepath.Join(root, "notes")))
+}
+
+// 改名的框占着名字和 × 的地方：一改名标签不变宽，接着打才跟着字变宽；到头就不再宽，字在框里滚。
+func TestTermRenameWidth(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := termUI(t, ws, termState(t, true))
+	r := uitest.Repos(a)[0]
+	wait("git status", uitest.Idle(r))
+	readyPane(t, a, tt)
+	plus := func() float32 {
+		t.Helper()
+		b, ok := tt.Find("新建终端（⌃⇧`）")
+		if !ok {
+			t.Fatalf("找不到 +：%q", tt.Texts())
+		}
+		return b.X
+	}
+	was := plus()
+	a.Term().StartRenameTerm(r, uitest.TermTabs(r)[0])
+	tt.Frame()
+	if x := plus(); max(x-was, was-x) > 1 {
+		t.Errorf("一改名后面的按钮从 %.1f 挪到 %.1f", was, x)
+	}
+	tt.Type("一个长一点的名字")
+	tt.Frame()
+	long := plus()
+	if long <= was+20 {
+		t.Errorf("字多了标签没变宽：%.1f → %.1f", was, long)
+	}
+	tt.Type(strings.Repeat("很长", 40))
+	tt.Frame()
+	if x := plus(); x > was+panelTabMaxW {
+		t.Errorf("标签宽得没有头：%.1f", x)
+	}
+	tt.Key(0, wui.KeyEscape)
+	tt.Frame()
+	if x := plus(); x != was {
+		t.Errorf("Esc 之后是 %.1f，原来 %.1f", x, was)
+	}
+}
+
+// 标签的右键菜单：新建、分屏、标签自己的、输出、会停掉 shell 的，和格子里的右键菜单一个次序。从这里分一个不是当前的标签，切过去再分。
+func TestTermTabMenu(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := termUI(t, ws, termState(t, true))
+	r := uitest.Repos(a)[0]
+	wait("git status", uitest.Idle(r))
+	readyPane(t, a, tt)
+	a.Exec("term.new")
+	readyPane(t, a, tt)
+	if err := tt.RightClick("终端"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	want := []string{"新建终端", "左右分屏", "上下分屏", "重命名…", "向左移", "向右移", "挪到编辑器区", "把终端内容开成标签", "复制全部输出", "重新启动", "关闭终端标签"}
+	if got := shownMenu(t, tt); !slices.Equal(got, want) {
+		t.Fatalf("菜单是 %q", got)
+	}
+	if err := chooseMenu(t, tt, "上下分屏"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tab := uitest.TermTabs(r)[0]; uitest.TermSel(r) != 0 || tab.PaneCount() != 2 {
+		t.Fatalf("当前第 %d 个，%d 格", uitest.TermSel(r), tab.PaneCount())
+	}
+	readyPane(t, a, tt)
 }

@@ -113,7 +113,7 @@ func (tm TermMod) reclaimPane(p *TermPane) {
 	cl.Lock()
 	delete(cl.pids, p.pid)
 	cl.Unlock()
-	p.pid, p.job, p.runAt = 0, "", time.Time{}
+	p.pid, p.job, p.doing, p.runAt = 0, "", "", time.Time{}
 	tm.queuePid(p)
 	tm.pollPids()
 }

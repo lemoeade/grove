@@ -131,7 +131,7 @@ func TestSessionGitTabs(t *testing.T) {
 	rng := a.Ed().OpenDiff(repo, git.Change{Kind: git.InCommit, Path: "b.txt", Code: 'A', Commit: c3, Parent: c1, Range: true}, false)
 	unstaged := a.Ed().OpenDiff(repo, git.Change{Kind: git.Unstaged, Path: "a.go", Code: 'M'}, true)
 	goneVer := a.Ed().OpenVersion(repo, git.Change{Kind: git.InCommit, Path: "gone.txt", Code: 'A', Commit: c4, Parent: c3})
-	term := docs.NewTermText(r.Root, 1, "终端 · one · 终端 1")
+	term := docs.NewTermText(r.Root, 1, "终端 · one · 终端")
 	a.Ed().addDoc(term, true)
 	wait("读完", func() bool {
 		return !slices.ContainsFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Loading })

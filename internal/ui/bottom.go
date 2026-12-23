@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 
@@ -227,14 +228,15 @@ func paneItems(m menu, term app.TermMod, r *app.Repo, tab *app.TermTab, split bo
 	shortcut(m.Item(i18n.T("重新启动终端")), "term.restart").Do(func() { term.RestartPane(r, p) })
 }
 
-// termTab 是标题行里的一个终端标签：点了切过去，双击改名，× 关掉（有命令在跑先问），右键有改名、挪位置、关闭；提示里是名字、
-// shell 报的标题和目录。底栏在问题、输出页时，点回去是哪个标签底下留一道灰线。分了屏的标签名字后面写格数。narrow 时不画图标。
+// termTab 是标题行里的一个终端标签：点了切过去，双击改名，× 关掉（有命令在跑先问），右键菜单见 termTabMenu；提示里是名字、
+// shell 报的标题、目录和格数。底栏在问题、输出页时，点回去是哪个标签底下留一道灰线。分了屏的标签图标是分屏的（格数写在提示里：
+// 名字后面写个数分不清是编号还是格数）。narrow 时不画图标。
 func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, narrow func() bool) {
 	cur := func() bool { return b.term.CurTermTab(r) == tt }
 	t, active := theme(), read(func() bool { return b.win.BottomTab == app.BottomTerminal && cur() })
 	hover := wui.NewSignal(false)
 	at := func(tt *app.TermTab) int { return slices.Index(b.term.TermTabs(r), tt) }
-	label := read(func() string { return b.term.Label(r, tt) })
+	label := read(func() string { return b.term.Label(tt) })
 	el := tooltip(panelTitle(active.Get, cur).Label(label), read(func() string { return b.term.TabTip(r, tt) })).OnHover(hover.Set)
 	ctxMenu(el, func(m menu) { termTabMenu(b.term, m, r, tt) })
 	drop := stripTab(el, tt, active, at, func(twice bool) {
@@ -246,15 +248,9 @@ func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, narrow func() bool) 
 	}, func(v *app.TermTab) { b.term.MoveTermTab(r, at(v), at(tt)) })
 	el.Children(func() {
 		dropMark(drop)
-		wui.Show(func() bool { return !narrow() }, func() { wui.Icon(iconTerminal).Style(s.FontSize(iconRow)) })
+		wui.Show(func() bool { return !narrow() }, func() { termIcon(tt) })
 		panelTabText(label)
 		agentMark(func() app.AgentKind { return b.term.TabAgent(tt) }, nil)
-		remake(tt.PaneCount, func(n int) {
-			if n > 1 {
-				wui.Text(strconv.Itoa(n)).Style(s.FontSize(capFont), s.TextColor(t.TextMuted), s.SingleLine(true), s.Padding(0, 4), s.Radius(pillRadius), s.Background(gray(t, grayOn))).
-					Tooltip(i18n.Tf("分成 %d 格", n))
-			}
-		})
 		// × 占着位置，只在当前和悬停的标签上画出来，免得标签宽度跟着鼠标跳。
 		live := func() bool { return active.Get() || hover.Get() }
 		wui.Box().Style(s.Width(closeSize), s.Height(closeSize), s.Align(s.Center), s.Justify(s.Center), s.Radius(ctlRadius), s.NoShrink(true), s.Dynamic(func() s.Attr {
@@ -268,46 +264,79 @@ func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, narrow func() bool) 
 	})
 }
 
-// renameTab 是改名中的终端标签：回车或点到别处算数，Esc 不改。
+// termIcon 是终端标签名字前面的图标：一格是终端，分了屏是分屏（照最外面那一刀，左右或上下）。
+func termIcon(tt *app.TermTab) {
+	remake(func() *wui.SVG {
+		switch {
+		case tt.PaneCount() < 2:
+			return iconTerminal
+		case tt.Root.Row:
+			return iconColumns
+		}
+		return iconRows
+	}, func(ic *wui.SVG) { wui.Icon(ic).Style(s.FontSize(iconRow)) })
+}
+
+// renameTab 是改名中的终端标签：字还在原来的位置，框占着 × 的地方，标签一样宽；接着打，框和标签跟着字变宽。
+// 回车或点到别处算数，Esc 不改。
 func renameTab(tm app.TermMod, r *app.Repo, tt *app.TermTab) {
 	e := tm.TermRenaming(tt)
 	done := func() { tm.RenameTerm(r, tt, e.Text) }
-	panelTitle(func() bool { return true }, nil).Style(s.Padding(0, 6)).Children(func() {
-		wui.Icon(iconTerminal).Style(s.FontSize(iconRow), s.TextColor(theme().Text))
-		in := rowField(bound(e.Input, nil)).Placeholder(tm.Label(r, &app.TermTab{Num: tt.Num})).
-			OnSubmit(func() { done(); tm.FocusTermTab(tt) }).
-			OnTextKey(func(k wui.TextKey) bool {
-				if k.Key != wui.KeyEscape || k.Mods != 0 {
-					return false
+	text, def := bound(e.Input, nil), tm.DefaultName(tt)
+	panelTitle(func() bool { return true }, nil).Children(func() {
+		termIcon(tt)
+		wui.Box().Style(s.Height(rowToolSize), s.MinWidth(renameMinW), s.MaxWidth(panelTabMaxW)).Children(func() {
+			// 看不见的一份，只用来撑宽：右边空出 × 和它前面的空隙
+			wui.Text(func() string { return cmp.Or(text.Get(), def) }).Role(wui.RoleNone).
+				Style(s.FontSize(noteFont), s.FontWeight(500), oneLine(), s.Padding(0, 6+closeSize, 0, 0), s.TextColor(s.Transparent))
+			in := rowField(text).Placeholder(def).
+				OnSubmit(func() { done(); tm.FocusTermTab(tt) }).
+				OnTextKey(func(k wui.TextKey) bool {
+					if k.Key != wui.KeyEscape || k.Mods != 0 {
+						return false
+					}
+					tm.CancelRenameTerm()
+					return true
+				})
+			in.Label(i18n.T("终端标签的名字")).Style(s.FontSize(noteFont), s.FontWeight(500), s.Height(rowToolSize), s.MinHeight(0), s.MinWidth(0), s.Padding(0, renamePad),
+				s.Position(s.Absolute), s.Left(-renamePad-1), s.Right(0), s.Top(0)).OnFocus(act1(func(in bool) {
+				if !in && tm.TermRenaming(tt) == e { // 点到别处去了
+					done()
 				}
-				tm.CancelRenameTerm()
-				return true
-			})
-		in.Label(i18n.T("终端标签的名字")).Style(s.FontSize(noteFont), s.Width(140)).OnFocus(act1(func(in bool) {
-			if !in && tm.TermRenaming(tt) == e { // 点到别处去了
-				done()
-			}
-		})).AutoFocus()
-		in.SetTextSelection(0, len([]rune(e.Text)))
+			})).AutoFocus()
+			in.SetTextSelection(0, len([]rune(e.Text)))
+		})
 	})
 }
 
-// termTabMenu 是终端标签的右键菜单。
+// renameMinW 是改名的框最窄多少（字删光了也看得见光标、点得到），renamePad 是字离框边多远。
+const renameMinW, renamePad = 48, 4
+
+// termTabMenu 是终端标签的右键菜单，次序和格子里的右键菜单（app.TermMod.paneMenu）一样：新建，分屏，标签自己的，输出，最后是会停掉
+// shell 的。分屏、开成标签、复制、重新启动都对这个标签里有键盘的那一格；对别的格的在那一格自己的右键菜单里。
 func termTabMenu(act app.TermMod, m menu, r *app.Repo, tt *app.TermTab) {
 	ts := act.TermTabs(r)
-	i := slices.Index(ts, tt)
-	m.Item(i18n.T("重命名…")).Do(func() { act.StartRenameTerm(r, tt) })
+	i, p := slices.Index(ts, tt), tt.Current()
+	live := p.Term != nil
+	shortcut(m.Item(i18n.T("新建终端")), "term.new").Do(func() { act.NewTerminal(r, "") })
 	m.Separator()
+	shortcut(m.Item(i18n.T("左右分屏")), "term.splitRight").Do(func() { act.SplitPane(r, tt, p, true) })
+	shortcut(m.Item(i18n.T("上下分屏")), "term.splitDown").Do(func() { act.SplitPane(r, tt, p, false) })
+	m.Separator()
+	m.Item(i18n.T("重命名…")).Do(func() { act.StartRenameTerm(r, tt) })
 	m.Item(i18n.T("向左移")).Disabled(i <= 0).Do(func() { act.MoveTermTab(r, i, i-1) })
 	m.Item(i18n.T("向右移")).Disabled(i < 0 || i >= len(ts)-1).Do(func() { act.MoveTermTab(r, i, i+1) })
-	m.Separator()
-	// 开成标签、复制全部都对这个标签里有键盘的那一格；对别的格的在那一格自己的右键菜单里（app.TermMod.paneMenu）
-	p := tt.Current()
-	m.Item(i18n.T("把终端内容开成标签")).Disabled(p.Term == nil).Do(func() { act.OpenPaneText(r, tt, p) })
-	m.Item(i18n.T("复制全部输出")).Disabled(p.Term == nil).Do(func() { act.CopyPaneOutput(p) })
-	m.Separator()
 	m.Item(i18n.T("挪到编辑器区")).Do(func() { act.MoveTermToEditor(r, tt) })
-	m.Item(i18n.T("关闭终端标签")).Do(func() { act.CloseTermTab(r, tt) })
+	m.Separator()
+	shortcut(m.Item(i18n.T("把终端内容开成标签")).Disabled(!live), "term.openText").Do(func() { act.OpenPaneText(r, tt, p) })
+	m.Item(i18n.T("复制全部输出")).Disabled(!live).Do(func() { act.CopyPaneOutput(p) })
+	m.Separator()
+	m.Item(i18n.T("重新启动")).Do(func() { act.RestartPane(r, p) })
+	closing := m.Item(i18n.T("关闭终端标签"))
+	if tt.PaneCount() == 1 { // ⌘W 关的是一格：分了屏就不是这一项了
+		shortcut(closing, "term.closePane")
+	}
+	closing.Do(func() { act.CloseTermTab(r, tt) })
 }
 
 // noTerminal 是仓库的终端标签都关了时底栏的样子。
@@ -617,7 +646,7 @@ func (b *bottomPanel) termMenu(m menu, r *app.Repo) {
 	m.Separator()
 	cur := b.term.CurTermTab(r)
 	for _, tt := range b.term.TermTabs(r) {
-		m.Item(b.term.Label(r, tt)).Checked(tt == cur).Do(func() {
+		m.Item(b.term.Label(tt)).Checked(tt == cur).Do(func() {
 			if i := slices.Index(b.term.TermTabs(r), tt); i >= 0 {
 				b.term.SelectTermTab(r, i)
 			}

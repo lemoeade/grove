@@ -88,16 +88,17 @@ func TestTermInEditor(t *testing.T) {
 		t.Fatalf("关闭全部：标签 %d，提示 %q", len(termDocs()), uitest.Toast(a))
 	}
 	uitest.ClearToast(a)
+	title := "关闭“" + a.Term().Label(tab) + "”？"
 	a.Ed().CloseDoc(d)
 	tt.Frame()
-	if a.Win().Confirming() == nil || !tt.HasText("关闭终端标签？") || !tt.HasText("“sleep”还在运行，关掉终端会结束它。") {
+	if a.Win().Confirming() == nil || !tt.HasText(title) || !tt.HasText("“sleep”还在运行，关掉终端会结束它。") {
 		t.Fatalf("有命令在跑没问：%+v", a.Win().Confirming())
 	}
 	mustClick(t, tt, "取消")
 	if len(termDocs()) != 1 || uitest.Term(p) == nil {
 		t.Fatal("取消了还是关了")
 	}
-	mustClick(t, tt, "关闭 终端 2")
+	mustClick(t, tt, "关闭 "+uitest.Title(d))
 	if a.Win().Confirming() == nil {
 		t.Fatal("点 × 没问")
 	}

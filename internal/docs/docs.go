@@ -345,7 +345,7 @@ func (d *Doc) UsingGed() bool {
 	return d.DiffModel != nil && d.DiffModel.View != nil
 }
 
-// NewTerm 是仓库 root 里号为 num 的终端标签开在编辑器区的样子，title 是标签名（app.Repo.TermLabel）。
+// NewTerm 是仓库 root 里号为 num 的终端标签开在编辑器区的样子，title 是标签名（app.TermMod.EdTitle）。
 func NewTerm(root string, num int, title string) *Doc {
 	return &Doc{Kind: Term, TermNum: num, Pinned: true, Document: &Document{Root: root, Title: title}}
 }

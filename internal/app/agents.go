@@ -244,6 +244,7 @@ type agentJob struct {
 	pid   int
 	term  *terminal.Terminal // 本地终端（没有输出回调，看屏幕变没变）；termd 的格为 nil
 	job   string
+	held  bool // 上一次读到的也是 job：跑过了几秒
 	run   bool
 	local bool
 	dead  bool // 认领到的进程已经没了、终端还开着：认错了（见 reclaimDead）
@@ -277,7 +278,7 @@ func (tm TermMod) syncAgents() {
 	}
 	ap.running = true
 	up, jobsOf, note := tm.a.W.Update, tm.jobsOf(), tm.noteAgents
-	core.Spawn(func() { ap.poll(up, jobsOf, note) }) // 长期轮询，回主线程好几次：不是一来一回的 core.Go
+	core.Spawn(func() { ap.poll(agentPoll, up, jobsOf, note) }) // 长期轮询，回主线程好几次：不是一来一回的 core.Go
 }
 
 // jobsOf 是读几个 shell 前台命令的函数：foregroundJobs，测试里换掉。
@@ -299,6 +300,7 @@ func (tm TermMod) stopAgents() {
 
 type agentSeen struct {
 	job  string
+	held bool
 	run  bool
 	sig  termSig
 	dead bool
@@ -309,13 +311,13 @@ type agentSeen struct {
 // Unix 上按 tty 认，不会认错；shell 退出时进程先没、终端的 Done 后到，不在那几毫秒里白认一轮（claimPids 的 ps -A）。
 const reclaimDead = runtime.GOOS == "windows"
 
-// pollAgents 隔 agentPoll 看一次：各格前台的命令（一次 ps）、本地终端的屏幕指纹（变了算有输出；termd 的格跟着帧记），
-// 前台换了、运行中 / 空闲翻了才回主线程（note）。没有开着的终端就停，syncAgents 再起。
+// poll 隔 every（agentPoll）看一次：各格前台的命令（一次 ps）、本地终端的屏幕指纹（变了算有输出；termd 的格跟着帧记），
+// 前台换了、跑过了几秒、运行中 / 空闲翻了才回主线程（note）。没有开着的终端就停，syncAgents 再起。
 // 不碰 App：换工作区时 a.Workspace 会被换掉（switchTo）。
-func (ap *agentPoller) poll(up func(func()), jobsOf func([]int) map[int]string, note func([]agentJob)) {
+func (ap *agentPoller) poll(every time.Duration, up func(func()), jobsOf func([]int) map[int]string, note func([]agentJob)) {
 	last, seed := map[*TermPane]agentSeen{}, maphash.MakeSeed()
 	for {
-		time.Sleep(agentPoll)
+		time.Sleep(every)
 		ap.mu.Lock()
 		if ap.quit || len(ap.panes) == 0 {
 			ap.running = false
@@ -333,8 +335,9 @@ func (ap *agentPoller) poll(up func(func()), jobsOf func([]int) map[int]string, 
 		var changed []agentJob
 		seen := make(map[*TermPane]agentSeen, len(jobs))
 		for _, j := range jobs {
-			old := last[j.p]
+			old, known := last[j.p]
 			s := agentSeen{job: fg[j.pid], dead: reclaimDead && j.local && !pidAlive(j.pid)}
+			s.held = known && s.job != "" && s.job == old.job
 			agent := matchAgent(names, s.job)
 			if agent && j.term != nil {
 				s.sig = screenSig(seed, j.term)
@@ -345,8 +348,8 @@ func (ap *agentPoller) poll(up func(func()), jobsOf func([]int) map[int]string, 
 			if out := j.p.lastOutput(); agent && !out.IsZero() && now.Sub(out) < agentQuiet {
 				s.run = true
 			}
-			if _, ok := last[j.p]; !ok || s.job != old.job || s.run != old.run || s.dead != old.dead {
-				j.job, j.run, j.dead = s.job, s.run, s.dead
+			if !known || s.job != old.job || s.held != old.held || s.run != old.run || s.dead != old.dead {
+				j.job, j.held, j.run, j.dead = s.job, s.held, s.run, s.dead
 				changed = append(changed, j)
 			}
 			seen[j.p] = s
@@ -393,6 +396,12 @@ func (tm TermMod) noteAgents(jobs []agentJob) {
 			continue
 		}
 		p.job = j.job
+		switch { // 标签的名字：跑过几秒的才换上，换成别的命令之前留着，停下来马上变回去；"?" 是读不出来，不动
+		case j.job == "":
+			p.doing = ""
+		case j.held && j.job != "?":
+			p.doing = j.job
+		}
 		if j.run && tm.isAgent(j.job) {
 			if p.runAt.IsZero() {
 				p.runAt = p.lastOutput()
@@ -401,6 +410,7 @@ func (tm TermMod) noteAgents(jobs []agentJob) {
 			p.runAt = time.Time{}
 		}
 	}
+	tm.syncTermTitles()
 	tm.syncAgents()
 }
 
