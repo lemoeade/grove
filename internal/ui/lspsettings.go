@@ -59,7 +59,7 @@ const lspTrust = "任何仓库里打开了它管的文件，Grove 就照原样�
 const lspCustomTitle = "自定义服务器"
 
 // lspIdleLabel 是"空闲多久停掉"那一项的名字。
-const lspIdleLabel = "关掉文件多久后停止（分钟）"
+const lspIdleLabel = "关掉文件多久后停止"
 
 // lspFoot 是这一页底下那段说明。
 const lspFoot = "语言服务器可能在用户缓存目录里写缓存（gopls 在 ~/Library/Caches/gopls）；Grove 不让它们下载依赖（Go 关掉了模块代理和工具链下载，TypeScript 不自动取类型包）。每个打开的工作树单独加载一份，开的工作树越多内存越大。"
@@ -102,7 +102,7 @@ func (l lspSettings) page() {
 		})
 	}
 	key := func(name string) string { return name }
-	settingsCard("", func() {
+	settingsCard("内置服务器", func() {
 		first := true
 		wui.For(names(false), key, func(name string) { // 内置的不增不减
 			if !first {
@@ -120,7 +120,7 @@ func (l lspSettings) page() {
 		add := l.addRow()
 		add.Draw(l.sf.field(add, false))
 	})
-	settingsCard("", func() {
+	settingsCard("内存", func() {
 		idle := l.idleRow()
 		idle.Draw(l.sf.field(idle, false))
 	})
@@ -151,7 +151,7 @@ func (l lspSettings) addRow() settingRow {
 func (l lspSettings) idleRow() settingRow {
 	return settingRow{Page: lspPage, Label: lspIdleLabel, Desc: "一个仓库里这种语言的文件都关了，过这么久停掉它的语言服务器；再打开时重新启动", Draw: func(f settingField) {
 		f.row(func() wui.Element {
-			return numberBox(f, 1, workspace.MaxLSPIdle, 1, func() float64 {
+			return numberBox(f, workspace.NumberSetting{Unit: "分钟", Min: 1, Max: workspace.MaxLSPIdle, Step: 1}, func() float64 {
 				return float64(cmp.Or(l.t.set.LSPIdle, int(lsp.DefaultIdle/time.Minute)))
 			}, func(v float64) {
 				l.t.set.SetLSPIdle(int(v))
@@ -247,7 +247,7 @@ func (l lspSettings) header(f settingField, name string, in func() langclient.LS
 			now := read(func() lspLine { return lspShortState(t, in()) })
 			wui.Text(func() string { return now.Get().text }).Style(s.FontSize(noteFont), s.TextColor(func() s.Color { return now.Get().color }), s.SingleLine(true), s.NoShrink(true))
 		})
-		wui.Switch(boundTo(func() bool { return in().On }, func(bool) { l.act.LSPToggle(name) }), "").
+		switchBox(boundTo(func() bool { return in().On }, func(bool) { l.act.LSPToggle(name) })).
 			Label(i18n.Tf("启用 %s", name)).Tooltip(i18n.Tf("开着时打开 %s 管的文件就启动它", name))
 	})
 }

@@ -51,7 +51,8 @@ const (
 	settingsNavW    = 184         // 设置窗口左边侧栏的宽
 	settingsNavRowH = stripHeight // 侧栏一行的高
 	setPageX        = 24          // 右边一页左右的空白
-	settingCtlW     = 220         // 右边一列下拉、文字框的宽，几项的右边对齐
+	setPageW        = 720         // 一页最宽多少：窗口再宽，名字和它的控件也不离得太远
+	settingCtlW     = 240         // 右边一列下拉、数字、文字框都这么宽，左右两边都对齐；开关靠右
 )
 
 // sideWindow 是工作台以外的窗口（设置、关于）的内容：底是主题的底色；外观、语言变了 build 整个重建，别的 build 里自己跟。
@@ -64,6 +65,7 @@ func sideWindow(settings func() *workspace.Settings, zoom func() float32, build 
 // settingsForm 是开着的设置窗口的状态：SettingsView 每开一次窗口建一份，挂在 Process 的设置窗口槽上（设置窗口一个进程
 // 只有一个；测试从槽上取，看展开了哪些、表里填着什么）。换了外观、语言整个窗口重建，这里的都留着。只在主线程上用。
 type settingsForm struct {
+	rows     []settingRow // 各页的项，照画的次序（语言服务器页的在 lspSettings.rows，快捷键页是另一张表）
 	page     *wui.Signal[int]
 	query    *wui.Signal[string] // 搜索框里的字（不记：关了设置窗口再开是空的）
 	scroll   *wui.ScrollState    // 这一组滚到哪；换一组从顶上看起
@@ -142,7 +144,7 @@ func SettingsView(a *app.App) func() {
 			onBeat(wanted)
 			sideWindow(a.W.Settings, a.Prefs().ZoomFactor, func() {
 				t := settingsTable{set: a.SettingsInput(), done: a.Prefs().SettingsChanged}
-				rows := slices.Concat(
+				sf.rows = slices.Concat(
 					lookRows(t, a.Prefs().SetZoom),
 					editorRows(t, a.W.Hooks(), a.Hist()),
 					formatRows(t, a.LSP().ExtraFormatterLangs, a.Probs().ExtraLinterLangs),
@@ -157,7 +159,7 @@ func SettingsView(a *app.App) func() {
 				keys := keysPane{v: sf.keys, set: t.set, act: a.Prefs(), update: a.W.Update, toMain: toMain}
 				wui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 					sf.nav(t.set, func(m menu) { settingsMenu(m, a.W, a.Prefs(), toMain) })
-					wui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() { sf.pane(rows, a.LSP().Snippets, lsp, keys) })
+					wui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() { sf.pane(a.LSP().Snippets, lsp, keys) })
 				})
 				keys.recorder()
 			})
@@ -237,7 +239,7 @@ func settingsNavRow(solid bool, ic *wui.SVG, name string, sel func() bool, fn fu
 }
 
 // pane 是右边：这一组的标题，下面这一组的设置（搜着的时候是“搜索结果”和所有组里对得上的）。
-func (sf *settingsForm) pane(rows []settingRow, snips func() *snippets.Set, lsp lspSettings, keys keysPane) {
+func (sf *settingsForm) pane(snips func() *snippets.Set, lsp lspSettings, keys keysPane) {
 	wui.Text(func() string {
 		if at := sf.at(); !at.search {
 			return i18n.T(settingsPages[at.page])
@@ -256,11 +258,11 @@ func (sf *settingsForm) pane(rows []settingRow, snips func() *snippets.Set, lsp 
 			}
 		}
 		wui.ScrollView().TrackScroll(sf.scroll).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-			wui.Column().Style(s.Padding(4, 24, 24), s.Gap(16)).Children(func() {
+			wui.Column().Style(s.Padding(4, setPageX, 24), s.Gap(16), s.MaxWidth(setPageW+2*setPageX)).Children(func() {
 				if at.search {
-					sf.results(rows, lsp, keys)
+					sf.results(lsp, keys)
 				} else {
-					sf.group(rows, at.page, snips, lsp)
+					sf.group(at.page, snips, lsp)
 				}
 			})
 		})
@@ -268,20 +270,20 @@ func (sf *settingsForm) pane(rows []settingRow, snips func() *snippets.Set, lsp 
 }
 
 // group 是一组的设置，和底下的说明。
-func (sf *settingsForm) group(rows []settingRow, page int, snips func() *snippets.Set, lsp lspSettings) {
+func (sf *settingsForm) group(page int, snips func() *snippets.Set, lsp lspSettings) {
 	foot := func(text func() string) {
-		wui.Text(read(text)).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.Padding(0, 4))
+		wui.Text(read(text)).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted))
 	}
 	if page == lspPage {
 		lsp.page()
 		foot(func() string { return i18n.T(lspFoot) })
 		return
 	}
-	sf.cards(rows, page, false)
+	sf.cards(page, false)
 	switch page {
 	case pageFormat:
 		foot(formatterFootText)
-		sf.cards(rows, page, true)
+		sf.cards(page, true)
 		foot(lintFootText)
 	case pageTerm:
 		foot(func() string {
@@ -310,10 +312,10 @@ func (r settingRow) matches(q string) (hit, label bool) {
 }
 
 // cards 画一组（after：格式化页底下那段说明后面的检查那组，afterFoot）：一块一块圆角底，块里一行一项、细线隔开。
-func (sf *settingsForm) cards(rows []settingRow, page int, after bool) {
+func (sf *settingsForm) cards(page int, after bool) {
 	var groups [][]settingRow
 	var titles []string
-	for _, r := range rows {
+	for _, r := range sf.rows {
 		if r.Page != page || afterFoot[r.Label] != after {
 			continue
 		}
@@ -334,12 +336,12 @@ func (sf *settingsForm) cards(rows []settingRow, page int, after bool) {
 	}
 }
 
-// settingsCard 是设置里的一块：上面灰的小标题（title 是中文原文，空的不写），下面一块圆角底，body 画里面的行。
+// settingsCard 是设置里的一块：上面灰的小标题（title 是中文原文或者名字，空的不写），下面一块圆角底，body 画里面的行。
 func settingsCard(title string, body func()) {
 	t := theme()
 	wui.Column().Style(s.Gap(6)).Children(func() {
 		if title != "" {
-			wui.Text(i18n.T(title)).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(t.TextMuted), s.Padding(0, 4))
+			wui.Text(i18n.T(title)).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(t.TextMuted))
 		}
 		groupCard().Children(body)
 	})
@@ -368,8 +370,8 @@ type settingHit struct {
 
 // results 是搜着的时候的设置：所有分组里对得上的项，一个分组一块（分组名是块的小标题），后面是对得上的命令；
 // 都没有时写“没有匹配的设置”。
-func (sf *settingsForm) results(rows []settingRow, lsp lspSettings, keys keysPane) {
-	all := func() []settingRow { return append(slices.Clip(rows), lsp.rows()...) }
+func (sf *settingsForm) results(lsp lspSettings, keys keysPane) {
+	all := func() []settingRow { return append(slices.Clip(sf.rows), lsp.rows()...) }
 	hits := readList(func() []settingHit {
 		q := sf.q()
 		var out []settingHit
@@ -413,14 +415,14 @@ func (sf *settingsForm) results(rows []settingRow, lsp lspSettings, keys keysPan
 	})
 }
 
-// settingsGroups 是一页怎么分块：从这一项起另起一块，值是块上面的小标题（空的不写，中文原文）。
-// 一页的第一项没列的，第一块没有标题；只有一项的页一整块。
+// settingsGroups 是一页怎么分块：从这一项起另起一块，值是块上面的小标题（中文原文）。有几块的页每块都有标题，
+// 只有一块的页一个也不写，和页的标题说的是一件事（TestSettingsGroups）。
 var settingsGroups = map[settingKey]string{
-	{pageLook, "外观"}: "主题", {pageLook, "界面缩放（%）"}: "界面", {pageLook, "Markdown 预览里渲染 Mermaid 图和公式"}: "Markdown",
+	{pageLook, "外观"}: "主题", {pageLook, "界面缩放"}: "界面", {pageLook, "Markdown 预览里渲染 Mermaid 图和公式"}: "Markdown",
 	{pageEditor, "字体"}: "文字", {pageEditor, "软换行"}: "显示", {pageEditor, "自动保存"}: "保存", {pageEditor, "本地历史"}: "本地历史",
-	{pageFormat, "格式化命令"}: "格式化命令", {pageFormat, "检查命令"}: "检查命令",
-	{pageTree, "显示被忽略的文件"}: "列出什么",
-	{pageTerm, "Shell"}:    "启动", {pageTerm, "字体"}: "外观", {pageTerm, "回滚（MB）"}: "行为", {pageTerm, "关掉窗口后终端继续在后台运行"}: "后台", {pageTerm, "agent 命令"}: "",
+	{pageFormat, "保存时格式化"}: "格式化", {pageFormat, "保存时检查"}: "检查",
+	{pageTree, "文件树跟随当前文件"}: "显示", {pageTree, "显示被忽略的文件"}: "列出什么",
+	{pageTerm, "Shell"}: "启动", {pageTerm, "字体"}: "外观", {pageTerm, "回滚"}: "行为", {pageTerm, "关掉窗口后终端继续在后台运行"}: "后台", {pageTerm, "agent 命令"}: "Agent",
 	{pageGit, "拉取方式"}: "同步", {pageGit, "在 Git 栏显示工作树"}: "显示", {pageGit, "作者名字"}: "作者", {pageGit, "网页风格"}: "在网页打开",
 }
 

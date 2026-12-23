@@ -319,7 +319,7 @@ func newWorktreeDlg(actWt app.WtMod, o dialogOpts, cancel func(), d *app.Worktre
 		dlgField(i18n.T("目录"), read(func() string { return wtDirErr(actWt, d) }), func() {
 			pathField(bound(func() *string { return in.Dir }, actWt.WtDirEdited), i18n.T("目录"), submit)
 		})
-		wui.Checkbox(bound(func() *bool { return in.OpenAfter }, nil), i18n.T("建好后在工作区中打开")).Style(s.FontSize(noteFont))
+		checkBox(bound(func() *bool { return in.OpenAfter }, nil), i18n.T("建好后在工作区中打开")).Style(s.FontSize(noteFont))
 		dlgCommand(read(func() string { return newWorktreeCmd(d) }))
 	}, func() {
 		dlgCancel(cancel)
@@ -420,7 +420,7 @@ func removeWorktreeDlg(remove func(), o dialogOpts, cancel func(), d *app.Worktr
 		}
 		if w.Branch != "" {
 			also := bound(func() *bool { return d.Inputs().DeleteBranch }, nil)
-			wui.Checkbox(also, i18n.Tf("同时删除分支 %s", w.Branch)).Style(s.FontSize(noteFont)).Tooltip(i18n.T("git branch -d：没合并的分支会再问一次"))
+			checkBox(also, i18n.Tf("同时删除分支 %s", w.Branch)).Style(s.FontSize(noteFont)).Tooltip(i18n.T("git branch -d：没合并的分支会再问一次"))
 		}
 		dlgCommand(read(func() string {
 			cmd := "git worktree remove " + files.Tilde(w.Path)

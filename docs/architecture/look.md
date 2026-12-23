@@ -162,6 +162,22 @@ radius and a shadow. The kind only says how big it is:
 `TestDialogsFit` opens each of them in the smallest window, in both languages, with one repository and with several, and
 measures: nothing leaves the panel, no buttons overlap or wrap, the top edge holds while typing.
 
+### Settings
+
+What a page of the Settings window looks like (how it is put together is in [state.md](state.md#the-settings-window)):
+
+- **One column.** A page is at most `setPageW` 720 wide and starts at the left, so a name and its control stay together in
+  a wide window. Every dropdown, field and number is `settingCtlW` 240 wide and shares both edges; switches end on the same
+  line. `TestSettingsColumn` measures every page at three widths, in both languages.
+- **Blocks.** Rows sit in cards with a thin line between them. A page with several blocks titles each of them, a page with
+  one titles none (`settingsGroups`, `TestSettingsGroups`).
+- **Units are in the field**, gray, after the number (`13 pt`, `10 MB`), not in the setting's name.
+- **A setting that is a list** (terminal profiles, web hosts) has its description on a full line, one row per entry and the
+  button that adds one at the end (`settingField.list`). What most entries leave empty is behind "More", and written in
+  gray under the row once it is filled in.
+- **On is the primary color**: `switchBox` and `checkBox` fill with it, light with a dark knob or tick in the dark theme
+  under the Black accent, like the primary button.
+
 ### One scale, one of each control
 
 Sizes and controls come from a short list; a number or a second copy in a view fails a test.
@@ -202,7 +218,7 @@ Sizes and controls come from a short list; a number or a second copy in a view f
 - **Corner radii**: `tinyRadius` 3 (highlights inside a line), `ctlRadius` 6 (controls, rows), `cardRadius` 8, `dlgRadius` 12,
   `pillRadius` for capsules. `TestVisualConsts` fails on a literal in `FontSize(…)` or `Radius(…)`.
 - **Text buttons, inputs, dropdowns** (`ui/controls.go`): `pushButton(label, kind)` (plain, primary, danger) and its two uses
-  `dlgButton` and `bannerButton`; `linkButton` and the quieter `textButton`; `textField`, `textArea`, `searchBox`, `selectBox`,
+  `dlgButton` and `bannerButton`; `linkButton` and the quieter `textButton`; `textField`, `textArea`, `searchBox`, `selectBox`, `checkBox`, `switchBox`,
   `boxedField` for an input with small buttons inside its right end (the search box and the find bar with their three toggles, the replacement and
   "Replace All"), and `rowField` for renaming in a row. In a line of controls they are all `ctlHeight` 28 high, 22 in a bar, and an input shows
   its border without focus too (`fieldLine`). A disabled button of any kind is `buttonOff`: a 4% fill, a thin line, faint text.

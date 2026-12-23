@@ -25,7 +25,7 @@ func TestSettingsSearch(t *testing.T) {
 	sv := newTester(t, SettingsView(a), 640, 560)
 	sv.SetLocale(i18n.Locale())
 	sv.Frame()
-	mustText(t, sv, "界面缩放（%）")
+	mustText(t, sv, "界面缩放")
 	if sv.Focused("搜索设置") {
 		t.Fatal("一打开键盘就在搜索框里")
 	}
@@ -62,7 +62,7 @@ func TestSettingsSearch(t *testing.T) {
 	}
 	// “字号”在编辑器、终端两组里；外观那组的不在了
 	search("字号")
-	if !groups("编辑器", "终端") || !sv.HasText("字号") || sv.HasText("界面缩放（%）") || sv.HasText("缩进") {
+	if !groups("编辑器", "终端") || !sv.HasText("字号") || sv.HasText("界面缩放") || sv.HasText("缩进") {
 		t.Fatalf("搜“字号”：%q", sv.Texts())
 	}
 	// 英文也认（界面是中文）；说明里的字也算；分组名也算（整组都出来）
@@ -71,7 +71,7 @@ func TestSettingsSearch(t *testing.T) {
 		t.Fatalf("搜 font size：%q", sv.Texts())
 	}
 	search("回到 100%")
-	mustText(t, sv, "界面缩放（%）")
+	mustText(t, sv, "界面缩放")
 	search("GIT")
 	if !groups("文件树", "Git") { // 文件树那组是“按 Git 状态给文件名着色”
 		t.Fatalf("搜 GIT：%q", sv.Texts())
@@ -89,14 +89,14 @@ func TestSettingsSearch(t *testing.T) {
 	mustText(t, sv, "没有匹配的设置")
 	sv.Key(0, wui.KeyEscape)
 	sv.Frame()
-	if sv.HasText("没有匹配的设置") || !sv.HasText("界面缩放（%）") {
+	if sv.HasText("没有匹配的设置") || !sv.HasText("界面缩放") {
 		t.Fatalf("Esc 没清空：%q", sv.Texts())
 	}
 	// 搜着的时候点侧栏的一组：清掉搜索、去那一组
 	sv.Key(wui.Cmd, wui.KeyF)
 	search("zzzz")
 	mustClick(t, sv, "终端")
-	if sv.HasText("没有匹配的设置") || sv.HasText("搜索结果") || !sv.HasText("回滚（MB）") {
+	if sv.HasText("没有匹配的设置") || sv.HasText("搜索结果") || !sv.HasText("回滚") {
 		t.Fatalf("搜着的时候点“终端”没去终端那组：%q", sv.Texts())
 	}
 	mustClick(t, sv, "外观")

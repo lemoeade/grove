@@ -229,7 +229,7 @@ func searchGlobs(actSearch app.SearchMod) {
 		{func() *bool { return actSearch.SearchInputs().Ignored }, i18n.T("也搜被忽略的文件（.gitignore）"), i18n.T("被 .gitignore 忽略的文件一个个列出来一起搜（node_modules 那些，会慢）；不是 Git 仓库的文件夹没有这一说")},
 		{func() *bool { return actSearch.SearchInputs().Big }, i18n.T("也搜 2 MB 以上的大文件"), i18n.T("32 MB 以下的大文件也搜；再大的照旧跳过")},
 	} {
-		wui.Checkbox(bound(o.on, actSearch.SearchNow), o.text).Style(s.FontSize(noteFont)).Tooltip(o.tip)
+		checkBox(bound(o.on, actSearch.SearchNow), o.text).Style(s.FontSize(noteFont)).Tooltip(o.tip)
 	}
 }
 

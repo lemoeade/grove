@@ -174,6 +174,14 @@ What changed in each version, newest first.
     ssh's whole text. Git's error output has Copy too.
   - Quitting or switching with unsaved files asks "Save customers.go before quitting?", or says how many files. Removing a
     worktree shows its folder and the command like other dialogs, and locking one has a label over the reason.
+- Settings:
+  - A page is one column: controls are the same width with both edges in line, switches end where they do, and in a wide window
+    the page no longer pulls names and controls apart.
+  - Units are in the field after the number ("13 pt", "10 MB") instead of in the setting's name. Pages with several blocks give
+    each one a title.
+  - Terminal profiles and self-hosted Git servers take one row each, under a description of full width. A profile's arguments and
+    environment are behind "More". The snippet, formatter and linter tables have lines between their rows.
+  - In the dark theme a switch or a checkbox that is on is light, like the main button. It used to be the darker of the two.
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.

@@ -21,6 +21,7 @@ func TestTermProfileDraftResync(t *testing.T) {
 	st.Frame()
 	mustClick(t, st, "终端")
 	mustClick(t, st, "添加配置")
+	mustClick(t, st, "参数和环境变量") // 参数和环境变量收在后面
 	for _, f := range [][2]string{{"配置的名字", "dev"}, {"命令", "sh"}, {"参数", "-i"}, {"环境变量", "OLD=1"}} {
 		mustClick(t, st, f[0])
 		st.Type(f[1])

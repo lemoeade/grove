@@ -135,7 +135,7 @@ func refFields(d *app.RefDialog, nameErr func() string, submit func()) {
 		dlgField(i18n.T("分支名"), err, func() { name(in.Name).Placeholder(i18n.T("如 feature/login")).Label(i18n.T("分支名")).AutoFocus() })
 	case app.DlgDeleteTag:
 		if rm := app.TagRemote(d.Repo); rm != "" {
-			wui.Checkbox(bound(func() *bool { return in.Also }, nil), i18n.Tf("同时删除 %s 上的", rm)).Style(s.FontSize(noteFont)).
+			checkBox(bound(func() *bool { return in.Also }, nil), i18n.Tf("同时删除 %s 上的", rm)).Style(s.FontSize(noteFont)).
 				Tooltip(i18n.Tf("本地删掉后再跑 git push %s --delete", rm))
 		}
 	case app.DlgNewTag:

@@ -39,7 +39,7 @@ func cloneDialog(actOps app.OpsMod, actWin app.WinMod, d *app.CloneDialog) {
 		dlgField(i18n.T("目录名"), read(func() string { _, err := actOps.CloneErrs(); return err }), func() {
 			input(i18n.T("目录名"), in.Name).Placeholder(i18n.T("从地址推"))
 		})
-		wui.Checkbox(bound(func() *bool { return in.Sub }, nil), i18n.T("含子模块")).Style(s.FontSize(noteFont)).Tooltip("--recurse-submodules")
+		checkBox(bound(func() *bool { return in.Sub }, nil), i18n.T("含子模块")).Style(s.FontSize(noteFont)).Tooltip("--recurse-submodules")
 		dlgCommand(read(d.Command))
 	}, func() {
 		dlgCancel(cancel)

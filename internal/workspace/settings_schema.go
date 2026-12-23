@@ -43,9 +43,9 @@ type ToggleSetting struct {
 	field      func(*Settings) *bool
 }
 
-// NumberSetting 是一项数字：Get 是现在的值（存的 0 换成 Default），Set 先夹到 [Min, Max] 里。
+// NumberSetting 是一项数字：Get 是现在的值（存的 0 换成 Default），Set 先夹到 [Min, Max] 里。Unit 是写在数后面的单位（中文原文）。
 type NumberSetting struct {
-	Key, Label              string
+	Key, Label, Unit        string
 	Default, Min, Max, Step float64
 	get                     func(*Settings) float64
 	set                     func(*Settings, float64)
@@ -126,12 +126,12 @@ func textField(key, label string, f func(*Settings) *string) TextSetting {
 
 // sizeField 是编辑器、终端的字号：0 为 12.5，9–32、一步 0.5；存的就是选的（12.5 也存 12.5）。
 func sizeField(key, label string, f func(*Settings) *float32) NumberSetting {
-	return floatField(key, label, 12.5, 9, 32, 0.5, f)
+	return floatField(key, label, "pt", 12.5, 9, 32, 0.5, f)
 }
 
 // floatField 是一项存成 float32 的数，存 0 就是默认的 def。读出来去掉 float32 的尾数（1.6 不是 1.600000024）。
-func floatField(key, label string, def, lo, hi, step float64, f func(*Settings) *float32) NumberSetting {
-	return NumberSetting{key, label, def, lo, hi, step,
+func floatField(key, label, unit string, def, lo, hi, step float64, f func(*Settings) *float32) NumberSetting {
+	return NumberSetting{key, label, unit, def, lo, hi, step,
 		func(s *Settings) float64 { return math.Round(float64(cmp.Or(*f(s), float32(def)))*1000) / 1000 },
 		func(s *Settings, v float64) { *f(s) = float32(v) }}
 }
@@ -151,10 +151,10 @@ var settingsSchema = []Setting{
 	choiceField("theme", "外观", Themes, func(s *Settings) *string { return &s.Theme }),
 	choiceField("accent", "强调色", Accents, func(s *Settings) *string { return &s.Accent }),
 	invertedField("solidSelection", "选中行用淡底", func(s *Settings) *bool { return &s.SolidSelection }), // 开关是“选中行用淡底”
-	NumberSetting{"zoom", "界面缩放", 100, 50, 300, 5,
+	NumberSetting{"zoom", "界面缩放", "%", 100, 50, 300, 5,
 		func(s *Settings) float64 { return float64(s.ZoomPercent()) },
 		func(s *Settings, v float64) { s.SetZoom(int(v)) }},
-	NumberSetting{"frostOpacity", "浮层不透明度", DefaultFrost, 50, 100, 5,
+	NumberSetting{"frostOpacity", "浮层不透明度", "%", DefaultFrost, 50, 100, 5,
 		func(s *Settings) float64 { return float64(s.FrostPercent()) },
 		func(s *Settings, v float64) { s.SetFrost(int(v)) }},
 	invertedField("noDiagrams", "Markdown 预览里渲染 Mermaid 图和公式", func(s *Settings) *bool { return &s.NoDiagrams }),
@@ -165,7 +165,7 @@ var settingsSchema = []Setting{
 	// 编辑器
 	choiceField("editorFont", "编辑器字体", nil, func(s *Settings) *string { return &s.EditorFont }),
 	sizeField("editorSize", "编辑器字号", func(s *Settings) *float32 { return &s.EditorSize }),
-	floatField("lineHeight", "行高", 1.5, 1.2, 2.5, 0.1, func(s *Settings) *float32 { return &s.LineHeight }),
+	floatField("lineHeight", "行高", "倍", 1.5, 1.2, 2.5, 0.1, func(s *Settings) *float32 { return &s.LineHeight }),
 	choiceField("indent", "缩进", Indents, func(s *Settings) *string { return &s.Indent }),
 	choiceField("wrap", "软换行", Wraps, func(s *Settings) *string { return &s.Wrap }),
 	choiceField("whitespace", "显示空白字符", Whitespaces, func(s *Settings) *string { return &s.Whitespace }),
@@ -214,7 +214,7 @@ var settingsSchema = []Setting{
 			}
 			s.TermTheme = v
 		}, nil},
-	NumberSetting{"scrollback", "回滚（MB）", 10, 1, 1000, 1,
+	NumberSetting{"scrollback", "回滚", "MB", 10, 1, 1000, 1,
 		func(s *Settings) float64 { return float64(cmp.Or(s.Scrollback, 10)) },
 		func(s *Settings, v float64) { s.SetScrollback(int(v)) }},
 	toggleField("termBlink", "光标闪烁", func(s *Settings) *bool { return &s.TermBlink }),

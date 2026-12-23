@@ -49,9 +49,8 @@ type settingField struct {
 	label string
 	desc  func() string                     // nil 是没有说明
 	hit   bool                              // 搜索时名字对上了：名字加粗
-	pad   float32                           // 一行上下的空：平常 9，格式化 / 检查表里一种语言一行，挤一点（toolTable）
+	pad   float32                           // 一行上下的空：平常 8，格式化 / 检查表里一种语言一行，挤一点（toolTable）
 	off   func() bool                       // 整行灰着；nil 是从不
-	bare  func() bool                       // 名字、说明不写（一项好几行，只写在第一行）；nil 是都写
 	keep  func(part string, el wui.Element) // 窗口重建后键盘还给它（settingsForm.keep）；part 是一项里的哪一个，主要的控件是 ""
 }
 
@@ -62,12 +61,6 @@ func (sf *settingsForm) field(r settingRow, bold bool) settingField {
 		d := i18n.T(r.Desc)
 		f.desc = func() string { return d }
 	}
-	return f
-}
-
-// plain 是没有名字、说明的一行（表里第一行以外的）。
-func (f settingField) plain() settingField {
-	f.label, f.desc = "", nil
 	return f
 }
 
@@ -86,21 +79,7 @@ func (f settingField) row(control func() wui.Element) {
 		row.Disabled(read(f.off))
 	}
 	row.Children(func() {
-		var name, hint wui.Element
-		wui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-			head := wui.Column().Style(s.MinWidth(0), s.Gap(2)).Children(func() {
-				name = wui.Text(f.label).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.Text))
-				if f.hit {
-					name.Style(s.FontWeight(600))
-				}
-				if f.desc != nil {
-					hint = wui.Text(read(f.desc)).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted))
-				}
-			})
-			if f.bare != nil {
-				head.Hidden(read(f.bare))
-			}
-		})
+		name, hint := f.head()
 		var ctl wui.Element
 		box := wui.Row().Style(s.NoShrink(true), s.MaxWidth(420), s.Align(s.Center)).Children(func() { ctl = control() })
 		switch {
@@ -113,6 +92,30 @@ func (f settingField) row(control func() wui.Element) {
 		if f.desc != nil {
 			ctl.DescribedBy(hint)
 		}
+	})
+}
+
+// head 是一项的名字和下面灰的说明，占满剩下的宽。
+func (f settingField) head() (name, hint wui.Element) {
+	wui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+		name = wui.Text(f.label).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.Text))
+		if f.hit {
+			name.Style(s.FontWeight(600))
+		}
+		if f.desc != nil {
+			hint = wui.Text(read(f.desc)).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted))
+		}
+	})
+	return
+}
+
+// list 画一项里能加能减的一列东西（终端的其他配置、网页风格）：名字和说明占满一行，下面一个一行、和这一块一样宽，
+// 最后一行右边是添加的按钮 add。
+func (f settingField) list(n func() int, row func(i int), add func()) {
+	wui.Column().Style(s.Padding(f.pad, setPadX), s.Gap(8)).Children(func() {
+		f.head()
+		eachRow(n, row)
+		wui.Row().Style(s.Justify(s.End)).Children(add)
 	})
 }
 
@@ -129,10 +132,10 @@ func (t settingsTable) toggle(page int, key, desc string) settingRow {
 	sw := workspace.Toggle(key)
 	return settingRow{Page: page, Label: workspace.SettingLabel(key), Desc: desc, Draw: func(f settingField) {
 		f.row(func() wui.Element {
-			return wui.Switch(boundTo(func() bool { return sw.Get(t.set) }, func(on bool) {
+			return switchBox(boundTo(func() bool { return sw.Get(t.set) }, func(on bool) {
 				sw.Set(t.set, on)
 				t.done()
-			}), "")
+			}))
 		})
 	}}
 }
@@ -163,7 +166,7 @@ func (t settingsTable) number(page int, key, desc string) settingRow {
 	n := workspace.Number(key)
 	return settingRow{Page: page, Label: workspace.SettingLabel(key), Desc: desc, Draw: func(f settingField) {
 		f.row(func() wui.Element {
-			return numberBox(f, n.Min, n.Max, n.Step, func() float64 { return n.Get(t.set) }, func(v float64) {
+			return numberBox(f, n, func() float64 { return n.Get(t.set) }, func(v float64) {
 				n.Set(t.set, v)
 				t.done()
 			})
@@ -207,12 +210,14 @@ func pickBox(cur *wui.Signal[string], values func() []string, name func(v string
 			vs = append(slices.Clone(vs), v)
 		}
 		return vs
-	}, name)
+	}, name).Style(s.Width(settingCtlW)) // 选中的名字再长也不撑宽
 }
 
-// numberBox 是 f 那一项的数字框：输入框（敲完对得上范围的数就算，↑↓ 加减 step）和 −、+ 两个按钮；返回输入框。
-// 和 wui.NumberInput 一样，只是自己拼：它的两个按钮都叫 Increase / Decrease，一页上分不清是哪一项的。
-func numberBox(f settingField, lo, hi, step float64, get func() float64, set func(v float64)) wui.Element {
+// numberBox 是 f 那一项的数字框：输入框（敲完对得上范围的数就算，↑↓ 加减一步）里右边灰着写单位，后面 −、+ 两个按钮；
+// 返回输入框。范围、一步多少、单位照 n，读写走 get / set。和 wui.NumberInput 一样，只是自己拼：它的两个按钮都叫
+// Increase / Decrease，一页上分不清是哪一项的。
+func numberBox(f settingField, n workspace.NumberSetting, get func() float64, set func(v float64)) wui.Element {
+	lo, hi, step := n.Min, n.Max, n.Step
 	decimals := 0
 	if x := strconv.FormatFloat(step, 'f', -1, 64); strings.Contains(x, ".") {
 		decimals = len(x) - strings.IndexByte(x, '.') - 1
@@ -231,28 +236,32 @@ func numberBox(f settingField, lo, hi, step float64, get func() float64, set fun
 		text.Set(format(get()))
 	}
 	var in wui.Element
-	wui.Row().Style(s.Gap(4), s.NoShrink(true), s.Align(s.Center)).Children(func() {
-		in = textField(text).Keyboard(wui.KeyboardDecimal).OnChange(func() {
-			if x, err := strconv.ParseFloat(strings.TrimSpace(text.Peek()), 64); err == nil && x >= lo && x <= hi {
-				put(x)
-			}
-		}).Style(s.Width(56), s.MinWidth(0)).OnKey(func(k wui.KeyEvent) bool {
-			switch {
-			case k.Mods != 0:
-				return false
-			case k.Key == wui.KeyUp:
-				by(step)
-			case k.Key == wui.KeyDown:
-				by(-step)
-			default:
-				return false
-			}
-			return true
-		}).OnFocus(func(on bool) {
-			if !on { // 敲到一半的、超出范围的换回现在的值
-				text.Set(format(get()))
-			}
-		})
+	wui.Row().Style(s.Width(settingCtlW), s.Gap(4), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+		boxedField(func() {
+			in = textField(text).Keyboard(wui.KeyboardDecimal).OnChange(func() {
+				if x, err := strconv.ParseFloat(strings.TrimSpace(text.Peek()), 64); err == nil && x >= lo && x <= hi {
+					put(x)
+				}
+			}).Style(inBox(), s.Grow(1), s.MinWidth(0)).OnKey(func(k wui.KeyEvent) bool {
+				switch {
+				case k.Mods != 0:
+					return false
+				case k.Key == wui.KeyUp:
+					by(step)
+				case k.Key == wui.KeyDown:
+					by(-step)
+				default:
+					return false
+				}
+				return true
+			}).OnFocus(func(on bool) {
+				if !on { // 敲到一半的、超出范围的换回现在的值
+					text.Set(format(get()))
+				}
+			})
+		}, func() {
+			wui.Text(i18n.T(n.Unit)).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.Padding(0, 4)).PassThrough(true)
+		}).Style(s.Grow(1), s.MinWidth(0))
 		wui.Watch(now.Get, func(v, _ float64) {
 			if !wui.Untrack(in.Focused) {
 				text.Set(format(v))
@@ -310,31 +319,21 @@ func removeButton(fn func()) wui.Element {
 // webHosts 是 Git 页的"网页风格"表：一行一台主机 → 风格（下拉五种）、"移除"；最后"添加主机"，
 // 当前仓库的主机还没列就先填它。没列的主机按名字认（git.KindOf）。
 func (t settingsTable) webHosts(f settingField, current func() *app.Repo) {
-	n := func() int { return len(t.set.WebHosts) }
-	eachRow(n, func(i int) {
+	f.list(func() int { return len(t.set.WebHosts) }, func(i int) {
 		host := func() workspace.WebHost { return rowAt(t.set.WebHosts, i) }
-		f := f
-		if i > 0 {
-			f = f.plain()
-		}
-		f.row(func() (none wui.Element) {
-			buttonRow(8, func() {
-				t.input(func() string { return host().Host }, func(v string) { t.set.SetWebHost(i, v) }). // 存的是整理过的（去空白、小写），框里也是
-																Placeholder("git.example.com").Label(i18n.T("主机")).Style(s.Width(170))
-				pickBox(boundTo(func() string { return host().Kind }, func(v string) {
-					t.set.SetWebHostKind(i, v)
-					t.done()
-				}), func() []string { return workspace.WebKinds }, named(webKindNames)).Style(s.MinWidth(150))
-				removeButton(func() {
-					t.set.RemoveWebHost(i)
-					t.done()
-				}).Tooltip(read(func() string { return i18n.Tf("从网页风格表里拿掉 %s", host().Host) }))
-			})
-			return
+		buttonRow(8, func() {
+			t.input(func() string { return host().Host }, func(v string) { t.set.SetWebHost(i, v) }). // 存的是整理过的（去空白、小写），框里也是
+															Placeholder("git.example.com").Label(i18n.T("主机")).Style(s.Grow(1), s.MinWidth(0))
+			pickBox(boundTo(func() string { return host().Kind }, func(v string) {
+				t.set.SetWebHostKind(i, v)
+				t.done()
+			}), func() []string { return workspace.WebKinds }, named(webKindNames)).Style(s.MinWidth(listCtlW), s.Width(listCtlW))
+			removeButton(func() {
+				t.set.RemoveWebHost(i)
+				t.done()
+			}).Tooltip(read(func() string { return i18n.Tf("从网页风格表里拿掉 %s", host().Host) }))
 		})
-	})
-	f.bare = func() bool { return n() > 0 }
-	f.row(func() (none wui.Element) {
+	}, func() {
 		pushButton(i18n.T("添加主机"), btnPlain).OnClick(func() {
 			host, kind := "", "gitlab"
 			if r := current(); r != nil && r.Extra.Web.OK() && t.set.WebKindFor(r.Extra.Web.Host) == "" {
@@ -343,9 +342,11 @@ func (t settingsTable) webHosts(f settingField, current func() *app.Repo) {
 			t.set.AddWebHost(host, kind)
 			t.done()
 		})
-		return
 	})
 }
+
+// listCtlW 是一列东西里一行上不跟着变宽的那一格：配置的名字、主机的风格。
+const listCtlW = 160
 
 // joined 是绑着一列字（终端配置的参数、环境）的信号：存的是拆好的 []string，边敲边拆了再拼会吃掉空格和引号，所以框里的
 // 字存成的还是那几个时不动它；存的变得和它不一样（别的窗口、JSON、导入改了）才按存的重新拼。
@@ -369,48 +370,27 @@ func (t settingsTable) joined(get func() []string, join func([]string) string, s
 	return sig
 }
 
-// termProfiles 是终端页的"其他配置"表：一行一个终端配置——名字、命令、"移除"，下面参数
-// （空格分开，引号照 shell 的）和环境变量（每行一个 K=V）；最后"添加配置"。上面的 Shell 是默认。
+// termProfiles 是终端页的"其他配置"表：一行一个终端配置——名字、命令、"更多"、"移除"；最后"添加配置"。上面的 Shell 是默认。
 func (t settingsTable) termProfiles(f settingField) {
 	n := func() int { return len(t.set.TermProfiles) }
-	eachRow(n, func(i int) {
-		f := f
-		if i > 0 {
-			f = f.plain()
-		}
-		f.row(func() (none wui.Element) {
-			wui.Column().Style(s.Gap(6)).Children(func() { t.termProfile(i) })
-			return
-		})
-	})
-	f.bare = func() bool { return n() > 0 }
-	f.row(func() (none wui.Element) {
-		pushButton(i18n.T("添加配置"), btnPlain).Style(s.AlignSelf(s.Start)).Disabled(read(func() bool { return n() >= workspace.MaxTermProfiles })).OnClick(func() { // 按钮不跟着撑满一行
+	f.list(n, func(i int) { wui.Column().Style(s.Gap(8)).Children(func() { t.termProfile(i) }) }, func() {
+		pushButton(i18n.T("添加配置"), btnPlain).Disabled(read(func() bool { return n() >= workspace.MaxTermProfiles })).OnClick(func() {
 			if t.set.AddTermProfile() {
 				t.done()
 			}
 		})
-		return
 	})
 }
 
 // envBoxH 是任务的环境变量那个框的高：两三行，再多就滚。
 const envBoxH = 48
 
-// termProfile 是"其他配置"表的第 i 个。
+// termProfile 是"其他配置"表的第 i 个。参数（空格分开，引号照 shell 的）和环境变量（每行一个 K=V）平常收在"更多"后面，
+// 填过的在下面写一行灰字；点开是两个框。
 func (t settingsTable) termProfile(i int) {
 	get := func() workspace.TermProfile { return rowAt(t.set.TermProfiles, i) }
 	name := func() string { return strings.TrimSpace(get().Name) }
-	buttonRow(8, func() {
-		t.input(func() string { return get().Name }, func(v string) { t.set.SetProfileName(i, v) }).
-			Placeholder(i18n.T("名字")).Label(i18n.T("配置的名字")).Style(s.Width(100))
-		t.input(func() string { return get().Shell }, func(v string) { t.set.SetProfileShell(i, v) }).
-			Keyboard(wui.KeyboardASCII).Placeholder("/opt/homebrew/bin/fish").Label(i18n.T("命令")).Style(s.Width(152))
-		removeButton(func() {
-			t.set.RemoveTermProfile(i)
-			t.done()
-		}).Tooltip(read(func() string { return i18n.Tf("从其他配置里拿掉 %s", name()) }))
-	})
+	open := wui.NewSignal(false)
 	args := t.joined(func() []string { return get().Args }, func(args []string) string {
 		out := make([]string, len(args))
 		for j, a := range args {
@@ -418,15 +398,36 @@ func (t settingsTable) termProfile(i int) {
 		}
 		return strings.Join(out, " ")
 	}, func(text string) { t.set.SetProfileArgs(i, git.SplitWords(text)) })
-	textField(args).Keyboard(wui.KeyboardASCII).Placeholder(i18n.T("参数，空格分开；空着是 -l")).Label(i18n.T("参数")).Style(s.Width(260))
 	env := t.joined(func() []string { return get().Env }, func(env []string) string { return strings.Join(env, "\n") },
 		func(text string) { t.set.SetProfileEnv(i, text) })
-	textArea(env).Placeholder(i18n.T("环境变量，每行一个 KEY=value")).Label(i18n.T("环境变量")).Style(s.Width(260), s.Height(envBoxH))
+	buttonRow(8, func() {
+		t.input(func() string { return get().Name }, func(v string) { t.set.SetProfileName(i, v) }).
+			Placeholder(i18n.T("名字")).Label(i18n.T("配置的名字")).Style(s.Width(listCtlW))
+		t.input(func() string { return get().Shell }, func(v string) { t.set.SetProfileShell(i, v) }).
+			Keyboard(wui.KeyboardASCII).Placeholder("/opt/homebrew/bin/fish").Label(i18n.T("命令")).Style(s.Grow(1), s.MinWidth(0))
+		more := func(label string, on bool) {
+			pushButton(label, btnPlain).Label(i18n.T("参数和环境变量")).Tooltip(i18n.T("参数和环境变量")).Expanded(on).OnClick(func() { open.Set(!on) })
+		}
+		when(open.Get, func() { more(i18n.T("收起"), true) }, func() { more(i18n.T("更多"), false) })
+		removeButton(func() {
+			t.set.RemoveTermProfile(i)
+			t.done()
+		}).Tooltip(read(func() string { return i18n.Tf("从其他配置里拿掉 %s", name()) }))
+	})
+	when(open.Get, func() {
+		textField(args).Keyboard(wui.KeyboardASCII).Placeholder(i18n.T("参数，空格分开；空着是 -l")).Label(i18n.T("参数"))
+		textArea(env).Placeholder(i18n.T("环境变量，每行一个 KEY=value")).Label(i18n.T("环境变量")).Style(s.Height(envBoxH))
+	}, func() {
+		set := read(func() string {
+			return strings.Join(slices.DeleteFunc([]string{args.Get(), strings.ReplaceAll(env.Get(), "\n", " ")}, func(x string) bool { return x == "" }), " · ")
+		})
+		wui.Text(set).Style(s.Font(mono()), s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0)).TooltipTruncated().Hidden(func() bool { return set.Get() == "" })
+	})
 	why := read(func() string {
 		switch {
 		case name() == "" || strings.TrimSpace(get().Shell) == "":
 			return i18n.T("名字和命令都填了才用")
-		case slices.ContainsFunc(t.set.TermProfiles[:i], func(p workspace.TermProfile) bool { return strings.TrimSpace(p.Name) == name() }):
+		case slices.ContainsFunc(t.set.TermProfiles[:min(i, len(t.set.TermProfiles))], func(p workspace.TermProfile) bool { return strings.TrimSpace(p.Name) == name() }):
 			return i18n.T("和前面的重名，不用")
 		}
 		return ""
@@ -468,8 +469,12 @@ func (tt toolTable) draw(f settingField) {
 	f.pad = 4
 	for _, l := range tt.langs {
 		tt.row(f, l)
+		settingsSep()
 	}
-	wui.For(readList(tt.extra), func(l string) string { return l }, func(l string) { tt.row(f, l) })
+	wui.For(readList(tt.extra), func(l string) string { return l }, func(l string) {
+		tt.row(f, l)
+		settingsSep()
+	})
 	tt.add(f)
 }
 
@@ -480,9 +485,9 @@ func (tt toolTable) row(f settingField, lang string) {
 		def = tt.hint
 	}
 	f.titled(lang).row(func() (none wui.Element) {
-		buttonRow(8, func() {
+		wui.Row().Style(s.Width(settingCtlW), s.Gap(8), s.Align(s.Center)).Children(func() { // 有“移除”的框窄一点，左边还是一条线
 			tt.t.input(func() string { return tt.cmds()[lang] }, func(v string) { tt.set(lang, v, builtin) }). // 有内置默认的空着是回到默认（拿掉这一项）
-																Placeholder(def).Label(tt.what(lang)).Style(s.Width(260)) // 自己有名字（"Go 的格式化命令"），不拿语言名当标签
+																Placeholder(def).Label(tt.what(lang)).Style(s.Grow(1), s.MinWidth(0)) // 自己有名字（"Go 的格式化命令"），不拿语言名当标签
 			if !builtin {
 				removeButton(func() {
 					tt.remove(lang)

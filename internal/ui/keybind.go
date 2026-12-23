@@ -95,7 +95,7 @@ func (k keysPane) items(q func() string) *wui.Memo[[]keyItem] {
 // 条目时一块提示，下面所有命令的表（KeyGroups 的顺序，没有键的也在）。双击一行、选中后回车或点"改…"开录键卡片。
 func (k keysPane) page() {
 	items := k.items(func() string { return strings.ToLower(strings.TrimSpace(k.v.query.Get())) })
-	wui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(4, setPageX, 0), s.Gap(8)).Children(func() {
+	wui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(4, setPageX, 0), s.Gap(8), s.MaxWidth(setPageW+2*setPageX)).Children(func() {
 		wui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			searchBox(k.v.query, i18n.T("搜索快捷键"), i18n.T("命令、id 或键（⇧⌘P、cmd+shift+p）"))
 			menuButton(iconButton(iconMore, i18n.T("更多"), func() {}), k.menu)
@@ -110,7 +110,7 @@ func (k keysPane) page() {
 		}, func() {
 			k.table(items)
 			wui.Text(i18n.T("同一处（窗口、终端、文件树……）两条命令同一个键，后改的那条赢，被顶掉的没有快捷键。不支持和弦。")).
-				Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.Padding(2, 4, 12), s.NoShrink(true))
+				Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.Padding(2, 0, 12), s.NoShrink(true))
 		})
 	})
 }

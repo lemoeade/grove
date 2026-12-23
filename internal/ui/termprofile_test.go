@@ -33,6 +33,7 @@ func TestTermProfileUI(t *testing.T) {
 		t.Fatalf("添加配置后 %d 行", len(uitest.Settings(a).TermProfiles))
 	}
 	mustText(t, st, "名字和命令都填了才用")
+	mustClick(t, st, "参数和环境变量") // 收在“更多”后面
 	for _, f := range [][2]string{{"配置的名字", "sh-i"}, {"命令", "sh"}, {"参数", "-i"}, {"环境变量", "PROF_X=hi"}} {
 		mustClick(t, st, f[0])
 		st.Type(f[1])

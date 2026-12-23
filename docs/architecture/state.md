@@ -90,7 +90,8 @@ Settings can be changed in three ways, all of which end up updating the same `Se
 - Each option is one row in the `settingRow` table; the search box filters every page by name and description
   (`settingsForm.results`, titled "Search Results"). Clicking a page in the sidebar while searching clears the search
   and opens that page.
-- Drop-downs and text fields in the right column share one width (`settingCtlW`) so their right edges line up.
+- Drop-downs, fields and numbers in the right column share one width (`settingCtlW`) so both their edges line up; the
+  rules for the look are in [look.md](look.md#settings).
 - A page is split into blocks by `settingsGroups` (page number + name of the first option in the block → subheading);
   `settingsForm.cards` builds each block as a rounded card (`settingsCard`), with a thin line between rows
   (`settingsSep`).

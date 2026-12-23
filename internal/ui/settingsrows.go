@@ -52,11 +52,11 @@ func lookRows(t settingsTable, setZoom func(percent int)) []settingRow {
 		t.choice(pageLook, "theme", "", themeNames),
 		t.choice(pageLook, "accent", "按钮、选中的行、焦点环和选中的文字用的颜色；跟随系统是系统设置里的强调色", accentNames),
 		t.toggle(pageLook, "solidSelection", "列表里选中的行是一层中性的灰、左边一道竖条，字不换色；关着是强调色的实心块"),
-		t.number(pageLook, "frostOpacity", "菜单、命令面板、对话框、悬停提示的底色盖多少：越小越透，底下的内容糊开透出来；100 是不透明的。系统开了“减少透明度”时总是不透明").as("浮层不透明度（%）"),
-		settingRow{Page: pageLook, Label: "界面缩放（%）", Desc: "放大、缩小、回到 100% 的快捷键；所有窗口一起", Draw: func(f settingField) {
+		t.number(pageLook, "frostOpacity", "菜单、命令面板、对话框、悬停提示的底色盖多少：越小越透，底下的内容糊开透出来；100 是不透明的。系统开了“减少透明度”时总是不透明"),
+		settingRow{Page: pageLook, Label: workspace.SettingLabel("zoom"), Desc: "放大、缩小、回到 100% 的快捷键；所有窗口一起", Draw: func(f settingField) {
 			z := workspace.Number("zoom") // 改了走 Prefs().SetZoom：所有窗口一起，提示一行百分数
 			f.row(func() wui.Element {
-				return numberBox(f, z.Min, z.Max, z.Step, func() float64 { return z.Get(t.set) }, func(v float64) { setZoom(int(v)) })
+				return numberBox(f, z, func() float64 { return z.Get(t.set) }, func(v float64) { setZoom(int(v)) })
 			})
 		}}.now(zoomDesc),
 		t.toggle(pageLook, "noDiagrams", "关了只显示代码块和公式的 TeX 原文；渲染用一个看不见的网页视图，60 秒不用就关掉"),
@@ -303,41 +303,34 @@ func snippetRows(act langclient.Mod) []settingRow {
 	}}}
 }
 
-// snippetTables 是"片段"页底下的表：一种语言一节（所有语言的在最前），每行前缀、名字、来源（内置 / 文件名）、说明。只看不改：
-// 改在片段目录的 JSON 里。
+// snippetTables 是"片段"页底下的表：一种语言一块（所有语言的在最前），每行前缀和说明；名字和前缀不一样的写在说明前面，
+// 自己写的在行尾写着哪个文件，内置的不写。只看不改：改在片段目录的 JSON 里。
 func snippetTables(set *snippets.Set) {
 	t := theme()
-	cols := [3]float32{96, 120, 96} // 前缀、名字、来源；说明占剩下的
-	row := func(cells [4]string, head bool) {
-		wui.Row().Style(s.Gap(8), s.Padding(4, 0), s.Align(s.Start), s.BorderWidth(0, 0, 1, 0), s.BorderColor(t.Border)).Children(func() {
-			for i, c := range cells {
-				x := wui.Text(c).Style(s.FontSize(noteFont), s.MinWidth(0))
-				switch {
-				case head:
-					x.Style(s.FontSize(capFont), s.FontWeight(600), s.TextColor(t.TextMuted))
-				case i == 0:
-					x.Style(s.Font(mono()))
-				case i == 2 || i == 3:
-					x.Style(s.TextColor(t.TextMuted))
-				}
-				if i < 3 {
-					x.Style(s.Width(cols[i]), s.NoShrink(true), s.SingleLine(true))
-				} else {
-					x.Style(s.Grow(1))
-				}
-			}
-		})
-	}
 	for _, lang := range set.Langs() {
-		wui.Column().Style(s.Margin(12, 0, 0, 0)).Children(func() {
-			wui.Text(snippetLangName(lang)).Style(s.FontSize(bodyFont), s.FontWeight(600), s.Margin(0, 0, 4, 0))
-			row([4]string{i18n.T("前缀"), i18n.T("名字"), i18n.T("来源"), i18n.T("说明")}, true)
-			for _, sn := range set.Of(lang) {
-				row([4]string{sn.Prefix, sn.Name, langclient.SnippetFileOf(sn), sn.Description()}, false)
+		settingsCard(snippetLangName(lang), func() {
+			for i, sn := range set.Of(lang) {
+				if i > 0 {
+					settingsSep()
+				}
+				wui.Row().Style(s.Gap(16), s.Padding(6, setPadX), s.Align(s.Center)).Children(func() {
+					wui.Text(sn.Prefix).Style(s.Font(mono()), s.FontSize(noteFont), s.Width(snippetPrefixW), s.NoShrink(true), s.SingleLine(true)).TooltipTruncated()
+					what := sn.Description()
+					if sn.Name != sn.Prefix && sn.Name != what {
+						what = sn.Name + " · " + what
+					}
+					wui.Text(what).Style(s.FontSize(noteFont), s.Grow(1), s.MinWidth(0))
+					if sn.File {
+						wui.Text(langclient.SnippetFileOf(sn)).Style(s.FontSize(capFont), s.TextColor(t.TextMuted), s.NoShrink(true))
+					}
+				})
 			}
 		})
 	}
 }
+
+// snippetPrefixW 是片段表里前缀那一列的宽。
+const snippetPrefixW = 96
 
 // snippetLangName 是片段文件名对应的语言名（go → Go）；global 是"所有语言"，编辑器不认识的照写文件名。
 func snippetLangName(lang string) string {
@@ -370,11 +363,11 @@ func updateRows(proc *app.Process, update func(func()), checkUpdates func()) []s
 		return settingRow{Page: pageUpdates, Label: label, Desc: desc, Draw: func(f settingField) {
 			f.off = func() bool { return !usable() || !need() }
 			f.row(func() wui.Element {
-				return wui.Switch(boundTo(on, func(v bool) {
+				return switchBox(boundTo(on, func(v bool) {
 					if usable() {
 						set(hooks())(v)
 					}
-				}), "")
+				}))
 			})
 		}}
 	}

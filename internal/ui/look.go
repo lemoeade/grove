@@ -136,6 +136,11 @@ func applyLook(t *wui.Theme) {
 	t.Inverse, t.InverseText = overlayBg(t), t.Text
 }
 
+// 开关：关着的轨道（线色掺一点字色）、圆钮和它的影子。开着的轨道是主按钮的颜色（switchBox）。
+func switchOff(t *wui.Theme) style.Color { return t.Border.Mix(t.Text, 0.15) }
+
+var switchKnob, knobShadow = style.RGB(255, 255, 255), style.RGBA(0, 0, 0, 0.25)
+
 // scrollbarLook 是滚动条，照 VS Code：方的、贴着两头、10 宽（列表和编辑器；Diff 自己的概览条 14 宽），
 // 轨道透明，滑块是淡淡的灰：不照 2026 主题那块几乎不透的（#646464 的 75%），比 VS Code 以前的默认主题（Light+ / Dark+，40%）
 // 还淡：#646464（深色 #797979）的 25%，悬停 40%、拖着 55%，盖在代码上底下的字看得清。

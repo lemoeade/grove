@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
@@ -11,7 +13,8 @@ import (
 //
 //   - pushButton：带底的按钮（次要 / 主 / 危险），对话框底下的 dlgButton 和横幅里矮一点的 bannerButton 也是它的样子；
 //   - linkButton：横幅、面板里没有底的动作，正文色；textButton 更轻，次级色，跟在一行字后面；
-//   - textField / textArea / searchBox / selectBox：同一种底、边和高；boxedField 是里面右边带小按钮的。
+//   - textField / textArea / searchBox / selectBox：同一种底、边和高；boxedField 是里面右边带小按钮的；
+//   - switchBox / checkBox：开关和勾选框，开着和主按钮一个颜色。
 //
 // 图标按钮在 widgets.go（toolStyle）。
 
@@ -277,6 +280,63 @@ func boxedField(field, tools func()) wui.Element {
 
 // boxedLineH 是 boxedField 里一行的高：上下的边画在外面那一层。
 const boxedLineH = ctlHeight - 2
+
+// 开关的轨道和勾选框的大小。
+const (
+	switchW, switchH = 36, 20
+	checkSize        = 16
+	switchTime       = 140 * time.Millisecond // 开关滑过去要多久
+)
+
+// switchBox 是开关。开着和主按钮一个颜色（primaryFace）：mygo 的 Switch 用强调色，深色主题里默认的黑是中灰，
+// 开着、关着只差一点灰。名字由调的人接着设（Label，或设置行的 LabelledBy）。
+func switchBox(on *wui.Signal[bool]) wui.Element {
+	t := theme()
+	fill, _, _, ink := primaryFace(t)
+	off, knob := switchOff(t), switchKnob
+	at := wui.AnimateTo(func() float32 {
+		if on.Get() {
+			return 1
+		}
+		return 0
+	}, wui.Animation{Duration: switchTime, Ease: wui.EaseInOut})
+	el := wui.SwitchBase(on).Style(style.Width(switchW), style.Height(switchH), style.Radius(pillRadius), style.NoShrink(true))
+	el.Draw(func(p *wui.Painter, r wui.Rect) {
+		const in = 2
+		x, d := at.Peek(), r.H-2*in
+		p.Fill(r, off.Mix(fill, x), r.H/2)
+		k := wui.Rect{X: r.X + in + x*(r.W-r.H), Y: r.Y + in, W: d, H: d}
+		p.Shadow(k, d/2, 0, 1, 3, 0, knobShadow)
+		p.Fill(k, knob.Mix(ink, x), d/2)
+	})
+	wui.Effect(func() { at.Get(); el.Repaint() })
+	return el
+}
+
+// checkBox 是带一句话的勾选框，点字也算；勾上和主按钮一个颜色，和 switchBox 一样。
+func checkBox(checked *wui.Signal[bool], label string) wui.Element {
+	t := theme()
+	fill, _, _, ink := primaryFace(t)
+	el := wui.CheckboxBase(checked).Label(label).Group().Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(8), style.NoShrink(true), style.Radius(tinyRadius))
+	el.Children(func() {
+		box := wui.Box().Style(style.Width(checkSize), style.Height(checkSize), style.Radius(tinyRadius), style.BorderWidth(1), style.NoShrink(true), style.Dynamic(func() style.Attr {
+			if checked.Get() {
+				return style.Of(style.Background(fill), style.BorderColor(style.Transparent))
+			}
+			return style.Of(style.Background(style.Palette.Background), style.BorderColor(style.Palette.BorderStrong), style.GroupHover(style.BorderColor(style.Palette.TextMuted)))
+		}))
+		box.Draw(func(p *wui.Painter, r wui.Rect) {
+			if checked.Peek() {
+				var tick wui.Path
+				tick.MoveTo(r.X+r.W*0.22, r.Y+r.H*0.52).LineTo(r.X+r.W*0.42, r.Y+r.H*0.71).LineTo(r.X+r.W*0.78, r.Y+r.H*0.31)
+				p.StrokePath(&tick, 2, ink)
+			}
+		})
+		wui.Effect(func() { checked.Get(); box.Repaint() })
+		wui.Text(label)
+	})
+	return el
+}
 
 // inBox 是 boxedField 里的输入框：没有自己的底和边。
 func inBox() style.Attr {
