@@ -193,7 +193,7 @@ follow text), `iconRow` (13, list rows, tabs, input fields) and `iconTool` (16, 
 of empty states use `iconEmpty`. Pass the constant, as in `wui.Icon(ic).Style(style.FontSize(iconRow))`: `TestIconSizes`
 scans the source and fails if that `FontSize` is given a number. Icon buttons use `toolButton(ic, tip, disabled, fn)` /
 `iconButton(ic, tip, fn)` (`toolSize`, 28 square), `rowButton(ic, label, tip, fn)` (20) and
-`toggleButton(ic, tip, on, fn)`; hand-built buttons get their look from `toolStyle(on)`, and their hover fill is
+`toggleButton(ic, tip, on, fn)` (`panelToggle` for a panel of the window: its icon fills, no gray); hand-built buttons get their look from `toolStyle(on)`, and their hover fill is
 `gray(t, grayHover)`, not `SurfaceHover`. Button hit areas (side length of the square) only come from the sizes in `widgets.go`:
 new buttons use `toolSize` (28; title bar, panel headers) or `rowToolSize` (20; inside list rows and input fields). The
 other sizes are reserved for a few existing spots: `midToolSize` 24 (the buttons of a sidebar page, Pull / Push in Git

@@ -172,8 +172,20 @@ func squareButton[L, T wui.StringValue](ic *wui.SVG, label L, tip T, size, iconS
 	})
 }
 
-// toggleButton 是区域开关（侧栏 / 右栏 / 底栏）：开着的是一块浅底、图标是字色，关着的没有底、图标是次级色
-// （Claude 桌面端的面板开关那样；不用强调色，标题栏上不会有一排蓝的）。
+// panelToggle 是标题栏上一个面板（侧栏 / 底栏 / 右栏）的开关：开着的把图标里那一块填实（icOn），关着的只有轮廓（ic）。
+// 底色和旁边的按钮一样只在悬停、按下时有：侧栏一直开着，垫一块灰底它就一直是标题栏上最重的东西。
+func panelToggle[V wui.StringValue](ic, icOn *wui.SVG, tip V, on func() bool, fn func()) wui.Element {
+	b := wui.Box().Style(style.Width(toolSize), style.Height(toolSize), toolStyle(false)).Label(tip).OnClick(fn)
+	tooltip(b, tip)
+	open := read(on)
+	size := style.FontSize(iconTool)
+	return b.Children(func() {
+		wui.Show(open.Get, func() { wui.Icon(icOn).Style(size) }, func() { wui.Icon(ic).Style(size) })
+	})
+}
+
+// toggleButton 是一个面板里的开关（问题页只看错误、diff 只看改动附近）：开着的是一块浅底、图标是字色，关着的没有底、
+// 图标是次级色（不用强调色）。面板本身的开关是 panelToggle。
 func toggleButton[V wui.StringValue](ic *wui.SVG, tip V, on func() bool, fn func()) wui.Element {
 	b := wui.Box().Style(style.Width(toolSize), style.Height(toolSize), look(func() style.Attr { return toolStyle(on()) })).Label(tip).OnClick(fn)
 	tooltip(b, tip)
@@ -255,7 +267,7 @@ func action[L wui.StringValue](label L, tip string, why func() string, fg style.
 }
 
 // filterToggle 是搜索框里的筛选开关（Aa ab .*）：rowToolSize 见方、没有边，
-// 开着是强调色的浅底和强调色（面板开关 toggleButton 是浅底 + 字色，不动），关着是次级色、悬停一层淡底。
+// 开着是强调色的浅底和强调色（toggleButton 是浅底 + 字色，不动），关着是次级色、悬停一层淡底。
 // 还是切换按钮（读屏念"开 / 关"）；点它键盘留在框里，接着打字（Tab 照样停得到）。fn 画里面（图标，或几个等宽字，颜色照这里的，不用自己设）。on 一般是 bound 的。
 func filterToggle(on *wui.Signal[bool], label, tip string, fn func()) wui.Element {
 	t := theme()

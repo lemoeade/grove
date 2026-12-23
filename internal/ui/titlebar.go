@@ -25,8 +25,10 @@ import (
 //
 //	左：侧栏开关、工作区菜单、‹ ›、面包屑（组和组之间 8 pt）
 //	中：快速打开（⌘P）
-//	右：最后碰过的仓库（GitRepo）的分支胶囊、抓取 / 拉取 / 推送、⋯ Git 操作，右栏和底栏开关
+//	右：最后碰过的仓库（GitRepo）的分支、拉取 / 推送、抓取、⋯ Git 操作，底栏和右栏开关（右栏的在最右，和它在窗口里一样）
 //
+// 能点的都是 toolSize 高，悬停、按下是同一档灰（titleButton、toolStyle），平时没有底；单独的图标 iconTool，
+// 跟着字的 iconRow，小箭头 iconInline；工作区名 bodyFont，别的字都是 noteFont。窗口在后台时整条淡一档（offWindow）。
 // 左右两组都 Grow(1)（基准宽 0），所以中间的按钮正好居中；右边一组的按钮加分支名超过一半时才多占一点。
 // 窗口窄了先收什么见 titleFit。行高固定 barHeight，红绿灯（TrafficLights）
 // 和图标的中心都在 barHeight/2；字的墨迹比图标低半点，标题栏上的字都加 textNudge 往上挪回来。
@@ -41,12 +43,19 @@ func titleBar(a *app.App, mn *ctxMenus) {
 		b := bar.Get()
 		return style.Padding(0, b.Right+8, 0, b.Left+8)
 	}))
+	active := c.WindowActive()
+	row.Style(style.Opacity(func() float32 {
+		if active.Get() {
+			return 1
+		}
+		return offWindow
+	}))
 	width := row.Size()
 	tb.fit = wui.NewMemo(func() titleFit { return titleFitFor(width.Get().Width) })
 	atLeast := func(f titleFit) func() bool { return func() bool { return tb.fit.Get() >= f } }
 	row.DragWindow().Children(func() {
 		wui.Row().Style(style.Grow(1), style.Basis(0), style.Gap(8), style.Align(style.Center)).Children(func() {
-			toggleButton(iconSidebar, app.Tip(i18n.T("侧栏"), "view.sidebar"), func() bool { return a.W.Lay.Sidebar }, func() { a.Exec("view.sidebar") })
+			panelToggle(iconSidebar, iconSidebarOn, app.Tip(i18n.T("侧栏"), "view.sidebar"), func() bool { return a.W.Lay.Sidebar }, func() { a.Exec("view.sidebar") })
 			tb.wsButton()
 			wui.Show(atLeast(titleNarrow), func() {
 				// ‹ › 挨着，看着是一对
@@ -67,11 +76,22 @@ func titleBar(a *app.App, mn *ctxMenus) {
 			})
 			wui.Show(atLeast(titleSmall), func() {
 				when(func() bool { return a.Ws.GitRepo() != nil }, divider)
-				toggleButton(iconRightbar, app.Tip(i18n.T("右栏（历史）"), "view.right"), func() bool { return a.W.Lay.RightBar }, func() { a.Exec("view.right") })
-				toggleButton(iconBottombar, app.Tip(i18n.T("底栏"), "view.bottom"), func() bool { return a.W.Lay.BottomBar }, func() { a.Exec("view.bottom") })
+				panelToggle(iconBottombar, iconBottombarOn, app.Tip(i18n.T("底栏"), "view.bottom"), func() bool { return a.W.Lay.BottomBar }, func() { a.Exec("view.bottom") })
+				panelToggle(iconRightbar, iconRightbarOn, app.Tip(i18n.T("右栏（历史）"), "view.right"), func() bool { return a.W.Lay.RightBar }, func() { a.Exec("view.right") })
 			})
 		})
 	})
+}
+
+// offWindow 是窗口在后台（键盘在别的窗口、别的应用里）时标题栏的不透明度：几个窗口叠着时看得出哪个是前面的。
+const offWindow = 0.55
+
+// titleButton 是标题栏上带字的按钮（工作区名、面包屑的一段、分支）的样子：和旁边的图标按钮一样高、一样圆角、
+// 一样的悬停和按下，挤的时候能缩（按钮默认不缩）。左右留白由各自定。
+func titleButton() style.Attr {
+	t := theme()
+	return style.Of(style.Height(toolSize), style.Align(style.Center), style.Gap(4), style.Radius(ctlRadius), style.Shrink(1),
+		style.Cursor(style.CursorPointer), style.Hover(style.Background(gray(t, grayHover))), style.Pressed(style.Background(gray(t, grayPress))))
 }
 
 // titleFit 是标题栏按窗口多宽收（缩放后的点）：先让按钮和搜索框，文件名和分支名留到最后。只看窗口的宽，
@@ -126,9 +146,8 @@ func (tb *titleItems) wsButton() {
 		}
 		return name.Get()
 	}
-	b := wui.ButtonBase().Label(label).Tooltip(read(func() string { return tb.wsp.WsPath })).Style(style.Gap(4), style.Align(style.Center), style.Padding(4, 6), style.Radius(ctlRadius),
-		style.Cursor(style.CursorPointer), style.MaxWidth(200), style.Shrink(1), // 面包屑缩到最窄（crumbsMin）才轮到它
-		style.Hover(style.Background(gray(theme(), grayHover))))
+	b := wui.ButtonBase().Label(label).Tooltip(read(func() string { return tb.wsp.WsPath })).
+		Style(titleButton(), style.Padding(0, 6), style.MaxWidth(200)) // 面包屑缩到最窄（crumbsMin）才轮到它让
 	b.Children(func() {
 		wui.Show(tb.roomy, func() {
 			wui.Icon(iconLayers).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
@@ -351,8 +370,7 @@ func crumb(text, label string, last bool, ready func()) wui.Element {
 	if last {
 		color = style.Palette.Text
 	}
-	b := wui.ButtonBase().Label(label).Style(style.Padding(2, 4), style.Radius(ctlRadius), style.MinWidth(0), style.Shrink(1), style.MaxWidth(crumbDirMax), style.Cursor(style.CursorPointer),
-		style.Hover(style.Background(gray(theme(), grayHover))))
+	b := wui.ButtonBase().Label(label).Style(titleButton(), style.Padding(0, crumbPad/2), style.MinWidth(0), style.MaxWidth(crumbDirMax))
 	b.OnHover(act1(func(in bool) {
 		if in {
 			ready()
@@ -429,7 +447,7 @@ func (tb *titleItems) quickOpen(fit titleFit) {
 		width = 260
 	}
 	// MinWidth：两边的名字都长、推送和拉取又都在时它再让一点
-	b := wui.ButtonBase().Label(i18n.T("快速打开")).Tooltip(tip).Style(style.Gap(6), style.Align(style.Center), style.Padding(4, 8),
+	b := wui.ButtonBase().Label(i18n.T("快速打开")).Tooltip(tip).Style(style.Height(toolSize), style.Gap(6), style.Align(style.Center), style.Padding(0, 8),
 		style.Radius(ctlRadius), style.Width(width), style.MinWidth(120), style.Shrink(1), style.BorderWidth(1), style.Cursor(style.CursorPointer))
 	// 和输入框一样的底和框，悬停淡淡一层灰
 	b.Style(style.Background(t.Surface), style.BorderColor(fieldLine(t)), style.Hover(style.Background(gray(t, grayHover).Over(t.Surface))))
@@ -484,13 +502,11 @@ func (tb *titleItems) repoControls(r *app.Repo) {
 	})
 }
 
-// branchButton 是分支名：平放的字，悬停才垫底（同标题栏的图标按钮）。点开是本地分支和远程分支的菜单，可以切换和新建。
+// branchButton 是分支名：平放的字，悬停才垫底（titleButton）。点开是本地分支和远程分支的菜单，可以切换和新建。
 // 面包屑里写的不是这个仓库（侧栏里点了别的仓库、没开标签）时前面带上仓库名：旁边的推送推的是它。
 func (tb *titleItems) branchButton(r *app.Repo) {
-	t := theme()
 	b := wui.ButtonBase().Label(read(func() string { return i18n.Tf("分支 %s", r.Status.Branch) })).Tooltip(i18n.Tf("切换 %s 的分支", r.Name)).
-		Style(style.Gap(6), style.Align(style.Center), style.Padding(2, 6, 2, 8), style.Cursor(style.CursorPointer), style.Margin(0, 4, 0, 0), style.Shrink(1),
-			style.Radius(ctlRadius), style.Hover(style.Background(gray(t, grayOn))))
+		Style(titleButton(), style.Padding(0, 6))
 	name := read(func() string {
 		text := r.Status.Branch
 		if len(tb.wsp.Repos) > 1 && tb.crumbOf().repo != r {
@@ -500,9 +516,9 @@ func (tb *titleItems) branchButton(r *app.Repo) {
 	})
 	b.Children(func() {
 		wui.Show(tb.roomy, func() {
-			wui.Icon(iconBranch).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+			wui.Icon(iconBranch).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 		})
-		wui.Text(name).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), nameLine(name.Get, branchMin, style.FontSize(capFont)), style.Margin(0, 0, textNudge, 0))
+		wui.Text(name).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), nameLine(name.Get, branchMin, style.FontSize(noteFont)), style.Margin(0, 0, textNudge, 0))
 		wui.Icon(iconChevron).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 	})
 	menuButton(b, func(m menu) { tb.menus.branchMenu(m, r) })

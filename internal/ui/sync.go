@@ -105,8 +105,13 @@ func syncPair(set *workspace.Settings, ops app.OpsMod, r *app.Repo, h float32, n
 const syncPad = 4
 
 // syncButton 是一个拉取 / 推送按钮：图标后面跟着几个提交（0 不写），busy（这一条在跑或在排队）时图标换成转圈。
+// 图标和数字跟着 h：标题栏上（toolSize）和旁边的图标、分支名一样大，段头里小一号。
 // off 时画灰、点了没反应，但照样接住这一下：不然落到段头上，把这一段收起来了。
 func syncButton(ic *wui.SVG, h float32, label, tip func() string, n func() int, off, busy func() bool, fn func()) wui.Element {
+	icon, count, spin := s.FontSize(iconRow), s.FontSize(capFont), float32(iconInline)
+	if h == toolSize {
+		icon, count, spin = s.FontSize(iconTool), s.FontSize(noteFont), iconRow
+	}
 	b := wui.Row().Label(label).Style(s.Height(h), s.MinWidth(h), s.Padding(0, syncPad), s.Gap(2), s.NoShrink(true), s.Dynamic(func() s.Attr {
 		if off() {
 			return toolOff()
@@ -119,10 +124,10 @@ func syncButton(ic *wui.SVG, h float32, label, tip func() string, n func() int, 
 			fn()
 		}
 	}).Children(func() {
-		wui.Show(busy, func() { spinner(iconInline) }, func() { wui.Icon(ic).Style(s.FontSize(iconRow)) })
+		wui.Show(busy, func() { spinner(spin) }, func() { wui.Icon(ic).Style(icon) })
 		wui.Show(func() bool { return n() > 0 }, func() {
 			// NoWrap 而不是 SingleLine：SingleLine 的字算成能缩到 0，标题栏挤的时候就少给它留一截
-			wui.Text(func() string { return strconv.Itoa(n()) }).Style(s.FontSize(capFont), s.FontWeight(500), s.NoWrap(true), s.FontFeatures("tnum"), s.Margin(0, 0, textNudge, 0))
+			wui.Text(func() string { return strconv.Itoa(n()) }).Style(count, s.FontWeight(500), s.NoWrap(true), s.FontFeatures("tnum"), s.Margin(0, 0, textNudge, 0))
 		})
 	})
 }

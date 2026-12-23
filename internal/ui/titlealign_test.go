@@ -7,6 +7,7 @@ import (
 	"math"
 	"path/filepath"
 	"testing"
+	"time"
 
 	wui "github.com/egoist/mygo/ui"
 
@@ -60,7 +61,7 @@ func TestTitleBarAlign(t *testing.T) {
 		t.Errorf("红绿灯的中心 %.1f 不在标题栏的中线 %.1f 上", mid, barHeight/2.0)
 	}
 	for _, label := range []string{"侧栏（⌘B）", "工作区 demo", "后退（⌃-）", "前进（⌃⇧-）", "位置 demo/a.txt", "快速打开",
-		"分支 main", "推送并设置上游（git push -u origin）", "抓取（git fetch --prune）", "Git 操作", "右栏（历史）（⌥⌘B）", "底栏（⌘J）"} {
+		"分支 main", "推送并设置上游（git push -u origin）", "抓取（git fetch --prune）", "Git 操作", "底栏（⌘J）", "右栏（历史）（⌥⌘B）"} {
 		rect, ok := tt.Find(label)
 		if !ok {
 			t.Errorf("找不到 %q", label)
@@ -124,6 +125,96 @@ func TestTitleBarAlign(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	crumbGap(tt.Image(), 90)
+}
+
+// 标题栏的底色只表示指针在上面：三个面板开着时只把图标里那一块填实，按钮底下和标题栏一样；悬停时工作区名、面包屑、
+// 分支、图标按钮垫的是同一档灰。窗口到后台去整条淡下来，回来恢复，停着时不要下一帧。
+func TestTitleBarHoverAndPanels(t *testing.T) {
+	root, _ := testutil.TempRepo(t)
+	a, tt, wait := newUI(t, testutil.Workspace(t, root, testutil.NewRepo(t, "other").Root), "")
+	tt.SetScale(2)
+	tt.SetTitleBar(shotBar)
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	a.Ed().OpenFile(r, "a.txt", true)
+	wait("a.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
+	settle := func() { // 悬停的底色是淡进来的
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
+	bar := tt.Image().RGBAAt(40*2, 4*2)
+	find := func(label string) wui.Rect {
+		t.Helper()
+		rc, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("找不到 %q：%q", label, tt.Texts())
+		}
+		return rc
+	}
+	ground := func(rc wui.Rect) color.RGBA { // 按钮的底：左边缘往里 1.5 pt，躲开圆角和里面的东西
+		return tt.Image().RGBAAt(int((rc.X+1.5)*2), int((rc.Y+rc.H/2)*2))
+	}
+	ink := func(label string) (sum int) { // 按钮里的墨：每个像素和底差多少
+		t.Helper()
+		rc, img := find(label), tt.Image()
+		for y := int(rc.Y * 2); y < int((rc.Y+rc.H)*2); y++ {
+			for x := int(rc.X * 2); x < int((rc.X+rc.W)*2); x++ {
+				d := int(bar.G) - int(img.RGBAAt(x, y).G)
+				sum += max(d, -d)
+			}
+		}
+		return sum
+	}
+	for _, p := range []struct {
+		label string
+		set   func(*app.App, bool)
+	}{{"侧栏（⌘B）", uitest.SetSidebar}, {"底栏（⌘J）", uitest.SetBottomBar}, {"右栏（历史）（⌥⌘B）", uitest.SetRightBar}} {
+		p.set(a, false)
+		settle()
+		shut := ink(p.label)
+		p.set(a, true)
+		settle()
+		if g := ground(find(p.label)); g != bar {
+			t.Errorf("%s 开着时按钮的底是 %v，标题栏是 %v", p.label, g, bar)
+		}
+		if open := ink(p.label); open < shut*5/4 {
+			t.Errorf("%s 开着时图标的墨 %d，关着 %d：看不出开没开", p.label, open, shut)
+		}
+	}
+
+	var hover color.RGBA
+	for i, label := range []string{"Git 操作", "工作区 demo", "位置 demo/a.txt", "分支 main", "右栏（历史）（⌥⌘B）"} {
+		rc := find(label) // 悬停之前找：出来的提示和图标按钮同名
+		tt.Move(rc.X+rc.W/2, rc.Y+rc.H/2)
+		settle()
+		if g := ground(rc); i == 0 {
+			hover = g
+		} else if g != hover {
+			t.Errorf("悬停在 %s 上时底是 %v，别的按钮是 %v", label, g, hover)
+		}
+	}
+	if hover == bar {
+		t.Errorf("悬停没有底色（%v）", bar)
+	}
+	tt.Move(700, 400)
+	settle()
+
+	front := ink("工作区 demo")
+	tt.SetWindowActive(false)
+	settle()
+	if back := ink("工作区 demo"); back > front*2/3 || back < front/3 {
+		t.Errorf("窗口在后台时工作区名的墨 %d，在前面时 %d：要淡一档", back, front)
+	}
+	if tt.FramePending() {
+		t.Error("窗口在后台停着不动，还要下一帧")
+	}
+	tt.SetWindowActive(true)
+	settle()
+	if again := ink("工作区 demo"); again != front {
+		t.Errorf("窗口回到前面，工作区名的墨 %d，原来 %d", again, front)
+	}
 }
 
 // 状态栏两头和上面那一列的内容齐：左边第一个字在侧栏里说明文字的左边（sideTextX），右边最后一个字的右缘和右栏里

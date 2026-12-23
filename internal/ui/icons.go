@@ -11,7 +11,7 @@ import (
 // 四周加了和 Phosphor 差不多的空；各自的许可见 resources/licenses/simple-icons.txt，加新的要先查那个 logo 自己的
 // 许可（Vue 的不许商用，所以是自己画的 V，不是官方那个）。
 // 别的文件名就是 Phosphor 的图标名。不是 Phosphor 原样的有这几个：sidebar-right / sidebar-bottom 是 sidebar-simple
-// 翻过去、转过去的（三个区域开关要一样的画法）；globe-simple、keyboard（设置窗口侧栏的“语言”“快捷键”）照 Phosphor Regular
+// 翻过去、转过去的（三个区域开关要一样的画法），带 -on 的三个把面板那一块填实了（开着的样子，panelToggle）；globe-simple、keyboard（设置窗口侧栏的“语言”“快捷键”）照 Phosphor Regular
 // 的画法用描边自己写的。
 //
 //go:embed icons/*.svg
@@ -96,6 +96,9 @@ var (
 	iconSidebar     = icon("sidebar-simple")
 	iconRightbar    = icon("sidebar-right")
 	iconBottombar   = icon("sidebar-bottom")
+	iconSidebarOn   = icon("sidebar-simple-on")
+	iconRightbarOn  = icon("sidebar-right-on")
+	iconBottombarOn = icon("sidebar-bottom-on")
 	iconChevronLeft = icon("caret-left")
 	iconAllTabs     = icon("list") // 标签条挤不下时的“全部标签”
 	iconOutput      = icon("text-align-left")

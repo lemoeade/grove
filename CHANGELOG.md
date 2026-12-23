@@ -133,6 +133,10 @@ What changed in each version, newest first.
     shorter and then becomes a magnifier, Fetch moves into the "…" menu, and only then do Back, Forward and the path go. The
     branch keeps at least its first letters, and a file name that doesn't fit is cut in the middle, so its ending stays
     ("retry_fai…ents.go"). Buttons no longer lie on top of each other or leave the window.
+  - Everything you can click in the title bar has the same height, the same light gray under the pointer and icons of one
+    size, and the branch is written as large as the path. An open panel is the filled part of its icon instead of a gray
+    square, and the right panel's button is the last one, where the panel is.
+  - The title bar of a window in the background is dimmed.
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.
