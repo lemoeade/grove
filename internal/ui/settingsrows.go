@@ -15,6 +15,7 @@ import (
 	"github.com/lemoeade/grove/internal/fonts"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/shellrun"
 	"github.com/lemoeade/grove/internal/snippets"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/version"
@@ -50,19 +51,19 @@ func withDefault(names map[string]string, def string) map[string]string {
 func lookRows(t settingsTable, setZoom func(percent int)) []settingRow {
 	return []settingRow{
 		t.choice(pageLook, "theme", "", themeNames),
-		t.choice(pageLook, "accent", "按钮、选中的行、焦点环和选中的文字用的颜色；跟随系统是系统设置里的强调色", accentNames),
-		t.toggle(pageLook, "solidSelection", "列表里选中的行是一层中性的灰、左边一道竖条，字不换色；关着是强调色的实心块"),
-		t.number(pageLook, "frostOpacity", "菜单、命令面板、对话框、悬停提示的底色盖多少：越小越透，底下的内容糊开透出来；100 是不透明的。系统开了“减少透明度”时总是不透明"),
+		t.choice(pageLook, "accent", "按钮、选中的行、焦点环和选中的文字；跟随系统是系统设置里的强调色", accentNames),
+		t.toggle(pageLook, "solidSelection", "关着时，选中的行是强调色的实心块"),
+		t.number(pageLook, "frostOpacity", "菜单、命令面板、对话框和提示；越小越透，系统开了“减少透明度”时总是不透明"),
 		settingRow{Page: pageLook, Key: "zoom", Label: workspace.SettingLabel("zoom"), Desc: "放大、缩小、回到 100% 的快捷键；所有窗口一起", Draw: func(f settingField) {
 			z := workspace.Number("zoom") // 改了走 Prefs().SetZoom：所有窗口一起，提示一行百分数
 			f.row(func() wui.Element {
 				return numberBox(f, z, func() float64 { return z.Get(t.set) }, func(v float64) { setZoom(int(v)) })
 			})
 		}}.now(zoomDesc),
-		t.toggle(pageLook, "noDiagrams", "关了只显示代码块和公式的 TeX 原文；渲染用一个看不见的网页视图，60 秒不用就关掉"),
-		t.toggle(pageLook, "noRemoteImages", "README 里 https 地址的徽章、截图；只取图片本身，不带 Cookie。关了显示图片的说明文字"),
-		t.toggle(pageLook, "noPreviewScrollSync", "滚源文件时并排的 Markdown 预览滚到对应的地方（VS Code 的 scrollPreviewWithEditor）"),
-		t.toggle(pageLook, "noEditorScrollSync", "在并排的 Markdown 预览上滚时源文件跟过去（VS Code 的 scrollEditorWithPreview）"),
+		t.toggle(pageLook, "noDiagrams", "关了显示代码块和 TeX 原文").as("渲染 Mermaid 图和公式"),
+		t.toggle(pageLook, "noRemoteImages", "README 里的徽章、截图；只取图片，不带 Cookie").as("显示网上的图片"),
+		t.toggle(pageLook, "noPreviewScrollSync", "滚源文件时，并排的预览滚到对应的地方"),
+		t.toggle(pageLook, "noEditorScrollSync", "滚并排的预览时，源文件跟过去"),
 	}
 }
 
@@ -71,48 +72,49 @@ func editorRows(t settingsTable, host *app.Host, hist app.HistMod) []settingRow 
 	return []settingRow{
 		t.pick(pageEditor, "editorFont", "", monoFonts, func(f string) string { return cmp.Or(f, i18n.Tf("默认（%s）", fonts.Mono())) }).as("字体"),
 		t.number(pageEditor, "editorSize", "").as("字号"),
-		t.number(pageEditor, "lineHeight", "字号的几倍；Diff 也用它"),
+		t.number(pageEditor, "lineHeight", "Diff 也用它"),
 		t.choice(pageEditor, "indent", "文件里还看不出来时按语言的习惯", indentNames),
-		t.choice(pageEditor, "wrap", "长行折到窗口宽度；快捷键只切换当前文件", wrapNames).now(func() string {
-			return app.Tip(i18n.T("长行折到窗口宽度；快捷键只切换当前文件"), "view.softWrap")
+		t.choice(pageEditor, "wrap", "快捷键只切换当前文件", wrapNames).now(func() string {
+			return app.Tip(i18n.T("快捷键只切换当前文件"), "view.softWrap")
 		}),
-		t.toggle(pageEditor, "minimap", "编辑器右边整个文件的缩略图；改动、查找到的和问题不用它也标在滚动条上"),
-		t.choice(pageEditor, "problemText", "错误和警告的消息写在那一行后面；指针停上去看全文", problemNames),
-		t.toggle(pageEditor, "noStickyScroll", "滚动时把当前函数 / 类 / 标题吸在编辑器顶上"),
-		t.toggle(pageEditor, "noWordComplete", "代码文件里敲字就列出这个文件、开着的文件和符号索引里的词；⌃Space 随时手动提示"),
-		t.toggle(pageEditor, "noHoverDefinition", "指针停在代码里的名字上，给出它的声明、注释和在哪个仓库哪一行；看光标处的用命令面板里的“显示悬停提示”"),
+		t.toggle(pageEditor, "minimap", "编辑器右边整个文件的缩略图"),
+		t.choice(pageEditor, "problemText", "指针停上去看全文", problemNames),
+		t.toggle(pageEditor, "noStickyScroll", "滚动时把当前函数、类、标题吸在编辑器顶上"),
+		t.toggle(pageEditor, "noWordComplete", "从这个文件、开着的文件和符号索引里找词；⌃Space 随时提示"),
+		t.toggle(pageEditor, "noHoverDefinition", "指针停在名字上，给出它的声明、注释和在哪一行"),
 		t.choice(pageEditor, "whitespace", "", whitespaceNames),
 		t.choice(pageEditor, "autoSave", "", autoSaveNames),
-		t.toggle(pageEditor, "trimTrailing", "光标所在的行不动；Markdown 里正好两个空格的硬换行留着"),
+		t.toggle(pageEditor, "trimTrailing", "光标所在的行不动，Markdown 的硬换行留着"),
 		t.toggle(pageEditor, "finalNewline", ""),
-		t.toggle(pageEditor, "noLocalHistory", "每次保存在状态目录里留一份（大于 256 KB、二进制、图片、隐藏的文件不记）；文件历史里和提交按时间排在一起，能比较、恢复。删掉的文件用“从本地历史恢复文件…”拿回来"),
+		t.toggle(pageEditor, "noLocalHistory", "能比较、恢复；大于 256 KB 的和二进制文件不记").as("记下每次保存"),
 		localHistoryRow(t, host, hist),
 	}
 }
 
-// formatRows 是“格式化”一组；检查那两项画在格式化那段说明后面另起的一组（afterFoot）。
-func formatRows(t settingsTable, extraFormatters, extraLinters func() []string) []settingRow {
+// formatRows 是“格式化和检查”一组；检查那两项画在格式化那段说明后面另起的一组（afterFoot）。tree 知道工作区里有哪些语言，
+// open 是按设置键取的“展没展开别的语言”。
+func formatRows(t settingsTable, extraFormatters, extraLinters func() []string, tree app.TreeMod, open func(key string) *wui.Signal[bool]) []settingRow {
 	return []settingRow{
-		t.toggle(pageFormat, "formatOnSave", "保存时先跑这种语言的格式化命令再存；失败了照样存，提示一次").now(formatOnSaveDesc),
-		formatterTable(t, extraFormatters).setting(pageFormat, "formatters", formatterFoot),
-		t.toggle(pageFormat, "lintOnSave", "保存后跑这种语言的检查命令，问题标进编辑器（波浪线）、列进底栏的问题面板；没装、失败提示一次"),
-		linterTable(t, extraLinters).setting(pageFormat, "linters", lintFoot),
+		t.toggle(pageFormat, "formatOnSave", "失败了照样存，提示一次"),
+		formatterTable(t, extraFormatters, tree, open("formatters")).setting(pageFormat, "formatters", formatterFoot),
+		t.toggle(pageFormat, "lintOnSave", "问题标进编辑器，列进底栏的问题面板"),
+		linterTable(t, extraLinters, tree, open("linters")).setting(pageFormat, "linters", lintFoot),
 	}
 }
 
 // treeRows 是“文件树”一组。
 func treeRows(t settingsTable) []settingRow {
 	return []settingRow{
-		t.toggle(pageTree, "treeNoFollow", "换了标签，文件树展开到那个文件、选中它（不抢焦点）；关着时用文件树头上的“定位当前文件”").now(func() string {
-			return app.Tip(i18n.T("换了标签，文件树展开到那个文件、选中它（不抢焦点）；关着时用文件树头上的“定位当前文件”"), "file.revealCurrent")
+		t.toggle(pageTree, "treeNoFollow", "换了标签就展开到那个文件；关着时用“定位当前文件”").now(func() string {
+			return app.Tip(i18n.T("换了标签就展开到那个文件；关着时用“定位当前文件”"), "file.revealCurrent")
 		}),
-		t.toggle(pageTree, "treeNoCompact", "只有一个子目录、没有文件的目录跟它的子目录显示成一行，如 internal / ui"),
-		t.toggle(pageTree, "treeNoGuides", "每一层缩进画一道细竖线，光标所在的那一层深一点"),
-		t.toggle(pageTree, "treeNoStatusColors", "文件树和 Git 栏里，改了的蓝、新的和没跟踪的绿、删了的灰加删除线，冲突的名字不变色；关着时只有名字后面的字母带色"),
-		t.choice(pageTree, "treeIconsPlain", "彩色是按类别上色的图标，目录按名字上色、带用途符号，标签和标题栏路径里的多一块同色的淡底；线形是单色的线框图标。文件树、标签、快速打开、搜索结果都跟着换", iconStyleNames),
-		t.toggle(pageTree, "showIgnored", "被 .gitignore 忽略的文件和目录灰显在文件树里；搜索和快速打开仍不含它们"),
-		t.toggle(pageTree, "showOpenEditors", "文件树上面一段，所有编辑器组的标签各一行；拆分了按组分开。视图菜单里也能开关"),
-		t.text(pageTree, "exclude", "glob，逗号分开，从每个仓库的根算起（**/ 开头的哪一级都算）；和工作区文件、仓库 .vscode/settings.json 的 files.exclude 并在一起。文件树、快速打开、搜索都看不到，Git 栏的改动照常列", "**/node_modules, **/*.log"),
+		t.toggle(pageTree, "treeNoCompact", "显示成一行，如 internal / ui"),
+		t.toggle(pageTree, "treeNoGuides", "光标所在的那一层深一点"),
+		t.toggle(pageTree, "treeNoStatusColors", "关着时只有名字后面的字母带色"),
+		t.choice(pageTree, "treeIconsPlain", "文件树、标签、快速打开和搜索结果都用它", iconStyleNames),
+		t.toggle(pageTree, "showIgnored", "灰着显示；搜索和快速打开还是不含它们"),
+		t.toggle(pageTree, "showOpenEditors", "文件树上面一段，每个标签一行"),
+		t.text(pageTree, "exclude", "glob，逗号分开，和仓库里的 files.exclude 一起算。文件树、快速打开和搜索里没有，Git 栏照常列", fixed("**/node_modules, **/*.log")),
 	}
 }
 
@@ -121,35 +123,74 @@ func termRows(t settingsTable, win *app.Window, term app.TermMod, daemonChanged 
 	daemon := t
 	daemon.done = func() { t.done(); daemonChanged() }
 	return []settingRow{
-		t.text(pageTerm, "shell", "默认是 $SHELL；新开的终端生效，格式化命令也用它", ""),
+		t.text(pageTerm, "shell", "格式化和检查命令也用它", shellrun.Default),
 		settingRow{Page: pageTerm, Key: "termProfiles", Label: workspace.SettingLabel("termProfiles"), Desc: termProfilesDesc, Draw: t.termProfiles}.now(func() string { return i18n.Tf(termProfilesDesc, workspace.MaxTermProfiles) }),
 		t.pick(pageTerm, "termFont", "", monoFonts, func(f string) string { return cmp.Or(f, i18n.T("跟编辑器一样")) }).as("字体"),
 		t.number(pageTerm, "termSize", "").as("字号"),
 		t.pick(pageTerm, "termTheme", "", func() []string { return append(slices.Clone(workspace.TermThemes), terminal.GhosttyThemes()...) }, named(termThemeNames)).as("配色"),
-		t.number(pageTerm, "scrollback", ""),
-		t.toggle(pageTerm, "termBlink", "默认不闪（闪烁的光标让窗口一直在画，多占内存）；新开的终端生效"),
-		t.toggle(pageTerm, "termOptionAsAlt", "⌥ 加一个键发 Esc 加那个键（Emacs、shell 里的 ⌥B / ⌥F 跳词），⌥ 就打不出特殊字符了；新开的终端生效"),
-		t.toggle(pageTerm, "termCopyOnSelect", "在终端里拖选文字，松手就复制到剪贴板"),
 		t.choice(pageTerm, "termDock", "", termDockNames).as("位置"),
+		t.number(pageTerm, "scrollback", ""),
+		t.toggle(pageTerm, "termBlink", "闪着的光标让窗口一直在画，多占内存"),
+		t.toggle(pageTerm, "termOptionAsAlt", "⌥B、⌥F 在 shell 里跳词，⌥ 就打不出特殊字符了"),
+		t.toggle(pageTerm, "termCopyOnSelect", ""),
 		daemon.toggle(pageTerm, "termDaemon", termdDesc).now(func() string { return i18n.Tf(termdDesc, termdMB) }),
-		{Page: pageTerm, Label: "后台", Desc: "终端后台进程在不在跑、几个会话；停止…", Draw: func(f settingField) { termdField(f.titled(f.label), win, term) }},
-		t.text(pageTerm, "agentNames", "终端前台是这些命令而且在输出时，标签上写“运行中”；claude、codex、gemini、aider、opencode 不用写。逗号分开", "goose, amp"),
+		{Page: pageTerm, Label: "后台进程", Desc: "终端后台进程在不在跑、几个会话；停止…", Draw: func(f settingField) { termdField(f, win, term) }},
+		t.text(pageTerm, "agentNames", "这些命令在输出时，标签上写“运行中”；claude、codex、gemini、aider、opencode 不用写。逗号分开", fixed("goose, amp")),
 	}
 }
 
-// gitRows 是“Git”一组；current 是当前仓库。
-func gitRows(t settingsTable, current func() *app.Repo) []settingRow {
+// gitRows 是“Git”一组；current 是当前仓库，author 去读 git 配置里的作者（App.Prefs().GitAuthor）。
+func gitRows(t settingsTable, current func() *app.Repo, author func(got func(names, emails []string))) []settingRow {
+	who := gitAuthor{ask: author}
 	return []settingRow{
 		t.choice(pageGit, "pullMode", "", pullModeNames),
-		t.toggle(pageGit, "autoPush", "提交成功后马上推送当前分支（默认关）"),
-		t.toggle(pageGit, "showWorktrees", "工作树组和段头的工作树数；关着时都不出现，也不再盯各工作树的目录（默认关）"),
-		t.toggle(pageGit, "showStashes", "贮藏组和段头的贮藏数；关着时贮藏还在，贮藏、弹出贮藏照常能用（默认关）"),
-		t.toggle(pageGit, "noInlineBlame", "光标所在行的行尾显示作者、多久前和提交摘要（改了没保存时不显示）"),
-		t.toggle(pageGit, "noBlameStatus", "状态栏写光标所在行是谁、多久前改的；点了在右栏历史里看那次提交（改了没保存时不显示）"),
-		t.text(pageGit, "authorName", "名字和邮箱都填了才用，否则用 git 自己的配置", ""),
-		t.text(pageGit, "authorEmail", "", ""),
+		t.toggle(pageGit, "autoPush", ""),
+		t.toggle(pageGit, "showWorktrees", "关着时也不盯各工作树的目录"),
+		t.toggle(pageGit, "showStashes", "关着时贮藏、弹出贮藏照常能用"),
+		t.toggle(pageGit, "noInlineBlame", "光标所在行的行尾写谁、多久前、什么提交；改了没保存时不写"),
+		t.toggle(pageGit, "noBlameStatus", "光标所在行是谁、多久前改的；点了在右栏历史里看那次提交"),
+		who.row(t.text(pageGit, "authorName", "名字和邮箱都填了才用，不然用 git 的配置", func() string { return who.place(who.names) })),
+		who.row(t.text(pageGit, "authorEmail", "", func() string { return who.place(who.emails) })),
 		{Page: pageGit, Key: "webHosts", Label: workspace.SettingLabel("webHosts"), Desc: webHostsDesc, Draw: func(f settingField) { t.webHosts(f, current) }},
 	}
+}
+
+// gitAuthor 是 git 自己的配置里的作者：设置里没填时写在框里当灰字，看得出提交会用谁。画到这两行时去读，读一次给两行用。
+type gitAuthor struct {
+	ask           func(got func(names, emails []string))
+	names, emails []string // 各仓库里有哪几种；还没读到是 nil
+	asking        bool
+}
+
+// place 是框里的灰字：一样的写出来，各仓库不一样、没设的说一声；还没读到是空的。
+func (g *gitAuthor) place(vs []string) string {
+	switch {
+	case len(vs) == 0:
+		return ""
+	case len(vs) > 1:
+		return i18n.T("每个仓库不一样")
+	case vs[0] == "":
+		return i18n.T("git 里还没设")
+	}
+	return vs[0]
+}
+
+// row 是 r，画的时候先去读一次。
+func (g *gitAuthor) row(r settingRow) settingRow {
+	draw := r.Draw
+	r.Draw = func(f settingField) {
+		h := hook()
+		if !g.asking {
+			g.asking = true
+			wui.OnCleanup(func() { g.asking = false }) // 换了工作区的话不会来回话了
+			g.ask(func(names, emails []string) {
+				g.names, g.emails, g.asking = names, emails, false
+				h.c.Post(h.changed) // 读好了只告诉工作台窗口
+			})
+		}
+		draw(f)
+	}
+	return r
 }
 
 // 说明里讲到快捷键的几项：Desc 是不带键的一句（给搜索用），画的时候拼上命令现在的键（app.Tip / 下面几个），
@@ -161,14 +202,6 @@ func zoomDesc() string {
 		return i18n.Tf("%s；所有窗口一起", i18n.List(keys))
 	}
 	return i18n.T("所有窗口一起")
-}
-
-// formatOnSaveDesc 是“保存时格式化”的说明：保存、全部保存现在的键。
-func formatOnSaveDesc() string {
-	if k := app.KeyList("file.save", "file.saveAll"); k != "" {
-		return i18n.Tf("%s 先跑这种语言的格式化命令再存；失败了照样存，提示一次", k)
-	}
-	return i18n.T("保存时先跑这种语言的格式化命令再存；失败了照样存，提示一次")
 }
 
 // formatterFootText 是格式化命令那张表底下那段；最后一行说怎么手动格式化，键跟着 editor.format。
@@ -183,61 +216,58 @@ func lintFootText() string {
 
 // 几项的说明在别处也要用（这一页底下那段、带数的那句），单独放着。
 const (
-	lintFoot         = "命令读磁盘上存好的文件，用 login shell 在仓库根目录（仓库外的文件：文件所在的目录）跑，60 秒超时；输出（标准输出、标准错误都看）里认 路径:行:列: 信息 和 tsc 的 路径(行,列): error TS…: 信息 两种行，error / warning / note 这些级别词认得，没写算错误。{file} 换成文件的完整路径（只换掉这个文件的问题），{dir} 换成文件所在的目录（仓库里的路径，根目录是 .；换掉这个目录的），都不带时换掉这个仓库这种语言的全部。空着用内置默认（灰字），写 - 就不检查这种语言。"
-	formatterFoot    = "命令从标准输入读文件内容、把格式化好的写到标准输出，用 login shell 在仓库根目录（仓库外的文件：文件所在的目录）跑，10 秒超时；{file} 换成文件的完整路径。空着用内置默认（灰字），写 - 就不格式化这种语言，写 lsp 让这种语言的语言服务器格式化（要先在“语言服务器”页打开它；服务器没就绪、不支持时不格式化，也不退回命令，保存时格式化照样保存）。"
-	termdDesc        = "shell 跑在一个独立的后台进程里，关窗口、退出 Grove 都不断；再打开同一个工作区接回去。多一个常驻进程（约 %d MB）。新开的终端生效"
-	webHostsDesc     = "“在网页打开”的地址怎么拼：github.com、bitbucket.org，主机名里带 gitlab、gitea、forgejo、codeberg 的自己认得；自建的主机名不带这些字时在这里指定，别的按 GitHub 的路径拼"
-	snippetDirDesc   = "一种语言一个 JSON（go.json、python.json…；global.json 所有语言都有），VS Code 的片段格式：认 $1、${1:默认}、$0，不认变量和选择项。文件里的同名片段覆盖内置的；改了自动重读。敲前缀时补全里有，Tab 插入后 Tab / ⇧Tab 在跳位之间走；命令面板“插入片段…”"
-	termProfilesDesc = "别的 shell、带参数、加环境变量开终端，最多 %d 个：底栏「+」旁边的箭头、终端菜单、“用配置新建终端…”里挑。新开的终端生效"
+	lintFoot         = "命令读磁盘上的文件，在仓库根目录里用登录 shell 跑，60 秒超时；输出里认 路径:行:列: 信息 这样的行。{file} 换成文件的完整路径，{dir} 换成它所在的目录。空着用灰字那条，写 - 不检查。"
+	formatterFoot    = "命令从标准输入读文件内容，把格式化好的写到标准输出；在仓库根目录里用登录 shell 跑，10 秒超时，{file} 换成文件的完整路径。空着用灰字那条，写 - 不格式化，写 lsp 交给语言服务器（要先在“语言服务器”页打开）。"
+	termdDesc        = "退出 Grove 也不断，再打开同一个工作区接回去；多一个常驻进程（约 %d MB）"
+	webHostsDesc     = "主机名里看不出是哪一种时，在这里指定"
+	snippetDirDesc   = "一种语言一个 JSON（go.json、global.json…），用 VS Code 的片段格式；同名的盖住内置的，改了自动重读"
+	termProfilesDesc = "别的 shell 或带参数的终端，在“+”旁边的箭头里挑，最多 %d 个"
 )
 
 // termdMB 是终端后台进程自己大约占多少内存（MB，不算里面的 shell），是实测的数。
 const termdMB = 10
 
-// termdField 是终端设置里"后台"一项：终端后台进程在不在跑、几个会话、几个没在任何窗口里，和"停止…"。
-// 停止要问一声。
+// termdField 是终端设置里“后台进程”一项：在不在跑、几个会话、几个没在任何窗口里，和“停止…”（停止要问一声）。
 func termdField(f settingField, win *app.Window, term app.TermMod) {
 	h := hook()
 	st := read(func() app.TermdState { return term.TermdStatus(func() { h.c.Post(h.changed) }) })
+	f.desc = func() string {
+		if st := st.Get(); st.Running {
+			return i18n.Tn("%d 个会话（%d 个没在任何窗口里）", st.Total, st.Loose)
+		}
+		return i18n.T("没在运行")
+	}
 	f.row(func() (none wui.Element) {
-		buttonRow(10, func() {
-			wui.Text(func() string {
-				if st := st.Get(); st.Running {
-					return i18n.Tn("%d 个会话（%d 个没在任何窗口里）", st.Total, st.Loose)
-				}
-				return i18n.T("没在运行")
-			}).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.TextMuted))
-			pushButton(i18n.T("停止…"), btnPlain).Disabled(func() bool { return !st.Get().Running || st.Get().Total == 0 }).Tooltip(i18n.T("停止终端后台进程…")).OnClick(func() {
-				win.Update(term.StopTermDaemon)
-			})
+		pushButton(i18n.T("停止…"), btnPlain).Disabled(func() bool { return !st.Get().Running || st.Get().Total == 0 }).Tooltip(i18n.T("停止终端后台进程…")).OnClick(func() {
+			win.Update(term.StopTermDaemon)
 		})
 		return
 	})
 }
 
-// localHistoryRow 是“本地历史保留”：几天，下面一行灰字——现在占多少、几个文件（后台算），和“在 Finder 中显示”。
+// localHistoryRow 是本地历史留几天；说明里写着现在占多少、几个文件（后台算），后面是“在 Finder 中显示”。不记了也能改：
+// 记过的到了日子照样在启动时清掉。
 func localHistoryRow(t settingsTable, host *app.Host, hist app.HistMod) settingRow {
-	r := t.pick(pageEditor, "historyDays", "", nil, func(v string) string { return i18n.Tf("%s 天", v) })
+	r := t.pick(pageEditor, "historyDays", "", nil, func(v string) string { return i18n.Tf("%s 天", v) }).as("保留")
 	days := r.Draw
 	r.Draw = func(f settingField) {
-		f.off = func() bool { return !workspace.Toggle("noLocalHistory").Get(t.set) }
-		days(f)
 		h := hook()
-		wui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(0, setPadX, 12, setPadX)).Children(func() {
-			wui.Text(read(func() string {
-				b, n, ok := hist.LocalUsage()
-				if !ok {
-					h.wakeIn(200 * time.Millisecond) // 算好了只告诉工作台窗口
-					return i18n.T("正在算…")
-				}
-				return i18n.Tn("现在 %s · %d 个文件", docs.HumanSize(b), n)
-			})).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted))
-			linkButton(i18n.T("在 Finder 中显示"), i18n.T("本地历史的目录")).OnClick(func() {
+		f.desc = func() string {
+			b, n, ok := hist.LocalUsage()
+			if !ok {
+				h.wakeIn(200 * time.Millisecond) // 算好了只告诉工作台窗口
+				return i18n.T("正在算…")
+			}
+			return i18n.Tn("现在 %s · %d 个文件", docs.HumanSize(b), n)
+		}
+		f.tail = func() {
+			linkButton(i18n.T("在 Finder 中显示"), i18n.T("本地历史的目录")).Style(s.Margin(-2, 0)).OnClick(func() {
 				if d := hist.LocalHistDir(); d != "" {
 					host.InFinder(d)
 				}
 			})
-		})
+		}
+		days(f)
 	}
 	return r
 }

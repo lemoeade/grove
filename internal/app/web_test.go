@@ -9,7 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 设置 → Git 的"网页风格"表盖过按主机名认的风格：自建主机先按通用（GitHub 的路径）拼，指成 GitLab 后
+// 设置 → Git 的"自建的 Git 网站"表盖过按主机名认的风格：自建主机先按通用（GitHub 的路径）拼，指成 GitLab 后
 // 提交和文件的地址跟着变、主机名不分大小写；编辑器右键"在 … 打开这几行"：选区的行号，文件有改动时灰。
 func TestWebHostSetting(t *testing.T) {
 	root, ws := testutil.TempRepo(t)

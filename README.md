@@ -75,7 +75,7 @@ about 79 MiB of memory when idle.
 - **Rename Symbol** (`F2`) and **Code Actions** (`⌘.`) apply single-file edits directly in the open editor (`⌘Z` to
   undo) and open a multi-repo **refactor preview** for wider changes — nothing changes until you click **Apply**. Open
   files update in the editor without saving; other files are written atomically to disk, recorded in local history and
-  restorable via **Undo Last Replace or Refactor…**. Setting a language's formatter to `lsp` under Settings → Formatting
+  restorable via **Undo Last Replace or Refactor…**. Setting a language's formatter to `lsp` under Settings → Format & Lint
   formats through its server.
 - One shared server process serves every repo (`clangd` and custom servers run one process per repo). The status bar
   shows the active server, loading progress, and a menu to restart, stop or view its log.

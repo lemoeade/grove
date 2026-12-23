@@ -19,7 +19,8 @@ import (
 var sourceDirs = []string{"../app", "../docs", "../files", "../fuzzy", "../git", "../globs", "../keys", "../outline", "../render", "../search", "../snippets", "../textenc", "../ui", "../uikit", "../watch", "../workspace", "../../cmd"}
 
 // TestCatalog：en.json 的键正好是代码里全部的中文文案（collect 现收集，不另存一份），
-// 每条都有译文、没有多余的、占位符和中文一样（个数、顺序、种类），译文里没有中文；复数变体见 variantSuffixes。
+// 每条都有译文、没有多余的、占位符和中文一样（个数、顺序、种类），译文里没有中文、没有直引号（straightQuote）；复数变体见
+// variantSuffixes。
 // 报错时照着改 en.json：少了的加上（键是报出来的中文，值写英文），多了的删掉。
 func TestCatalog(t *testing.T) {
 	got := collect(t)
@@ -38,6 +39,9 @@ func TestCatalog(t *testing.T) {
 		}
 	}
 	for s, e := range en {
+		if straightQuote(e) {
+			t.Errorf("en.json 里 %q 的译文 %q 有直引号：引号写 “ ”，撇号写 ’", s, e)
+		}
 		base, suf, variant := strings.Cut(s, "|")
 		switch {
 		case !variant && !slices.Contains(got, s):
@@ -56,6 +60,11 @@ func TestCatalog(t *testing.T) {
 			t.Errorf("en.json 有 %q 和 %q，也要有都是 1 的 %q", s, base+"||1", base+"|1|1")
 		}
 	}
+}
+
+// straightQuote 是译文 e 里有直引号。JSON 的写法（{"command": string}）照原样。
+func straightQuote(e string) bool {
+	return strings.ContainsAny(regexp.MustCompile(`\{"[^}]*\}`).ReplaceAllString(e, ""), `"'`)
 }
 
 // variantSuffixes 是格式串 s 能有的复数变体后缀（见 Tn）：一个 %d 的只有 "|1"，两个以上的是 "|1|"、"||1"、"|1|1"。

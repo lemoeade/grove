@@ -275,7 +275,7 @@ func TestProblemsErrorsOnly(t *testing.T) {
 	uitest.SetBottomBar(a, true)
 	tt.Frame()
 
-	// 空的：没有文件时检查不了；打开设置到“格式化”
+	// 空的：没有文件时检查不了；打开设置到“格式化和检查”
 	mustText(t, tt, "没有问题")
 	if n, ok := tt.Access("检查当前文件"); !ok || !n.Disabled {
 		t.Errorf("没开文件时“检查当前文件”该是灰的：%+v %v", n, ok)
@@ -284,7 +284,7 @@ func TestProblemsErrorsOnly(t *testing.T) {
 	uitest.OnOpenSettings(a, func() { opened = a.W.Proc.TakeSettingsPage() })
 	mustClick(t, tt, "打开设置")
 	if opened != formatPageName {
-		t.Errorf("打开设置该翻到“格式化”：%q", opened)
+		t.Errorf("打开设置该翻到“格式化和检查”：%q", opened)
 	}
 	if tt.HasText("只看错误") {
 		t.Error("一条问题也没有，不该有“只看错误”")

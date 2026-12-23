@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -78,5 +79,13 @@ func TestAppName(t *testing.T) {
 	}
 	if cfg.Name != "Grove" || cfg.Identifier != "io.github.lemoeade.grove" || !strings.HasPrefix(String(), "Grove ") {
 		t.Errorf("mygo.json %+v、String() %q，应是 Grove / io.github.lemoeade.grove", cfg, String())
+	}
+}
+
+// TestSystem：关于窗口里的“系统”那一行读得到（macOS 上是版本和芯片）。
+func TestSystem(t *testing.T) {
+	s := System()
+	if a, b, ok := strings.Cut(s, " · "); !ok || a == "" || b == "" || runtime.GOOS == "darwin" && !strings.HasPrefix(s, "macOS 1") && !strings.HasPrefix(s, "macOS 2") {
+		t.Errorf("系统：%q", s)
 	}
 }

@@ -35,7 +35,7 @@ func TestScreenshotAppearance(t *testing.T) {
 		}
 	}
 
-	ab := newTester(t, AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, ""), 460, 600)
+	ab := newTester(t, AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, "", a.W.Proc.CopyText), 460, 600)
 	ab.SetScale(2)
 	ab.SetLocale(i18n.Locale())
 	shots(ab, "about")

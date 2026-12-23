@@ -871,17 +871,6 @@ func KeyHint(id, with, without string, args ...any) string {
 	return i18n.Tf(without, args...)
 }
 
-// KeyList 是几个命令现在的快捷键连成的一句列举（⌘S、⌥⌘S），没绑键的不列；都没有是空串。
-func KeyList(ids ...string) string {
-	var keys []string
-	for _, id := range ids {
-		if k := KeyText(id); k != "" {
-			keys = append(keys, k)
-		}
-	}
-	return i18n.List(keys)
-}
-
 // Label 是命令在菜单和命令面板里显示的名字（当前语言的）。
 func (c *Command) Label() string {
 	if n, ok := strings.CutPrefix(c.ID, "repo."); ok && len(n) == 1 && n[0] >= '1' && n[0] <= '9' {

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -156,6 +157,50 @@ func TestKeyRecordingResetOnReopen(t *testing.T) {
 	st2.Frame()
 	if a.W.Proc.Keys().Recording() {
 		t.Error("再开设置还录着键，菜单栏的快捷键回不来")
+	}
+}
+
+// 快捷键页的一行右键：和悬停时一样的三样，加上复制命令名（写 keybindings.json 用）；没改过的不能重置。
+func TestKeyRowMenu(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, _, _ := newUI(t, ws, t.TempDir())
+	var copied string
+	a.W.Proc.CopyText = func(s string) { copied = s }
+	st := newTester(t, SettingsView(a), 720, 520)
+	st.Frame()
+	mustClick(t, st, "快捷键")
+	pick := func(item string) error {
+		t.Helper()
+		b, ok := st.Find("命令面板…")
+		if !ok {
+			t.Fatalf("没有“命令面板…”那一行：%q", st.Texts())
+		}
+		st.RightClickAt(b.X+4, b.Y+b.H/2)
+		st.Frame()
+		if m := st.Menu(); !slices.Equal(m, []string{"改…", "去掉快捷键", "重置", "-", "复制命令名"}) {
+			t.Fatalf("菜单是 %q", m)
+		}
+		defer st.CloseMenu()
+		return chooseMenu(t, st, item)
+	}
+	if err := pick("重置"); err == nil {
+		t.Error("没改过也能重置")
+	}
+	if err := pick("复制命令名"); err != nil || copied != "palette.commands" {
+		t.Errorf("复制了 %q（%v）", copied, err)
+	}
+	if err := pick("去掉快捷键"); err != nil || app.KeyText("palette.commands") != "" {
+		t.Errorf("去掉快捷键：%v，现在是 %q", err, app.KeyText("palette.commands"))
+	}
+	st.Frame()
+	if err := pick("去掉快捷键"); err == nil {
+		t.Error("没有键也能去掉")
+	}
+	if err := pick("重置"); err != nil || app.KeyText("palette.commands") == "" {
+		t.Errorf("重置后没有键：%v", err)
+	}
+	if err := pick("改…"); err != nil || !a.W.Proc.Keys().Recording() {
+		t.Errorf("“改…”没开录键卡片：%v", err)
 	}
 }
 

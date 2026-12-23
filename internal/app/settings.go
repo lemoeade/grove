@@ -1,9 +1,14 @@
 package app
 
 import (
+	"context"
+	"slices"
+
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/style"
 
+	"github.com/lemoeade/grove/internal/core"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -174,6 +179,35 @@ func (ps PrefsMod) commitArgs(msg string) []string {
 		args = append(args, "--author="+s.AuthorName+" <"+s.AuthorEmail+">")
 	}
 	return args
+}
+
+// GitAuthor 在后台读各仓库的 git 配置里的作者（只读；一个仓库也没有时读全局的），读到了在主线程上交给 got：名字、邮箱
+// 各有哪几种，没设的是空的。设置里没填作者时框里的灰字用它。
+func (ps PrefsMod) GitAuthor(got func(names, emails []string)) {
+	var roots []string
+	for _, r := range ps.a.Ws.Repos {
+		if !r.Plain {
+			roots = append(roots, r.Root)
+		}
+	}
+	if len(roots) == 0 {
+		roots = []string{""}
+	}
+	core.Go(wsScope(ps.a), func(ctx context.Context) (kinds [2][]string, err error) {
+		for _, root := range roots {
+			name, email := git.Author(ctx, root)
+			for i, v := range [2]string{name, email} {
+				if !slices.Contains(kinds[i], v) {
+					kinds[i] = append(kinds[i], v)
+				}
+			}
+		}
+		return kinds, ctx.Err()
+	}, func(kinds [2][]string, err error) {
+		if err == nil {
+			got(kinds[0], kinds[1])
+		}
+	})
 }
 
 // OnBlur 在窗口切走时调：存标签和展开状态，自动保存是"切走时"就保存改过的文件。

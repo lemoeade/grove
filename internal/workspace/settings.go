@@ -154,7 +154,7 @@ const (
 	maxLangServerKey = 4 * langserver.MaxCustomName // 名字最长几字节（自定义的名字最多 MaxCustomName 个字符）
 )
 
-// WebHost 是设置里"网页风格"表的一行：这台主机（远程地址里的主机名，https 的带端口）的网页按 Kind 拼。
+// WebHost 是设置里"自建的 Git 网站"表的一行：这台主机（远程地址里的主机名，https 的带端口）的网页按 Kind 拼。
 type WebHost struct {
 	Host string `json:"host"`
 	Kind string `json:"kind"` // WebKinds 之一
@@ -253,7 +253,7 @@ func (s *Settings) Profile(name string) *TermProfile {
 	return nil
 }
 
-// WebKinds 是"网页风格"可选的值，和 git 的 WebKind 常量一一对应（这个包不引 git），设置里的下拉按这个顺序。
+// WebKinds 是"自建的 Git 网站"可选的值，和 git 的 WebKind 常量一一对应（这个包不引 git），设置里的下拉按这个顺序。
 var WebKinds = []string{"github", "gitlab", "bitbucket", "gitea", "generic"}
 
 // WebKindFor 是设置里给 host 指定的风格，没指定为空。主机名不分大小写。
@@ -386,7 +386,7 @@ func (s *Settings) zeroDefaults() {
 }
 
 // ClampedKeys 是 raw（还没 Clamp 的）里值读不懂、Clamp 会换回默认的键（json 名）：设置文档保存时告诉用户哪些手写的值没用上。
-// 只看字符串、数字这些单个的值；终端配置、语言服务器、网页风格这几张表 Clamp 是整理里面的项，不算。
+// 只看字符串、数字这些单个的值；终端配置、语言服务器、自建的 Git 网站这几张表 Clamp 是整理里面的项，不算。
 // 写明的默认值（accent、zoom 100……）Clamp 记成零值，意思没变，也不算。不改 raw。
 func ClampedKeys(raw Settings) []string {
 	raw.TermProfiles, raw.LangServers, raw.WebHosts = nil, nil, nil // 拷贝和 raw 共用这几张表：Clamp 会就地改（WebHosts）

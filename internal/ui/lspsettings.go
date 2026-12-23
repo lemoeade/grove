@@ -20,28 +20,35 @@ import (
 )
 
 // 这个文件是设置窗口的"语言服务器"那一页（和界面语言的"语言"页不是一回事），排成一张紧凑的表：
-//   - 第一块是内置的服务器，一个一行：箭头、名字、服务的语言，右边一个短的状态（关着 / 等待文件 / 运行中 / 出错 / 未找到）和开关。
-//     点这一行展开：说明、命令框（空着用内置的，灰字是内置的命令）、找不到时的安装命令（能复制，Grove 不替你装）、
-//     状态行和停止 / 重启、被别的服务器接手的扩展名、每个仓库一个进程的每个进程一行。
+//   - 第一块是内置的服务器，一个一行：箭头、名字、服务的语言，右边一个短的状态（运行中 / 出错 / 未找到……，关着、还没启动时不写）和开关。
+//     点这一行展开：会运行仓库里的代码的先提醒，再是说明、命令框（空着用内置的，灰字是内置的命令）、找不到时的安装命令
+//     （能复制，Grove 不替你装）、状态行和停止 / 重启（启动过才有）、被别的服务器接手的扩展名、每个仓库一个进程的每个进程一行。
 //   - 第二块"自定义服务器"：设置里加的（lspcustom），一个一行，副标题是扩展名；展开后是名字 / 扩展名 / languageId / 命令
 //     几个框和还原 / 移除 / 保存，下面和内置的一样的状态。最底下是"添加语言服务器…"按钮，点开是一张小表（加上后收起，
 //     新的一行就在按钮上面）。
 //   - 第三块是关掉文件多久后停止；最后一段说明。
 // 内存只在这一页画着时量，5 秒一次，量整个进程组（app.LSPMemory）。
-// 移除自定义服务器不问：和网页风格、终端配置、格式化 / 检查表的"移除"一样，是改设置，不丢数据（danger_test 的名单里没有）。
+// 移除自定义服务器不问：和自建的 Git 网站、终端配置、格式化 / 检查表的"移除"一样，是改设置，不丢数据（danger_test 的名单里没有）。
 
 // lspPageName 是这一页的名字（中文原文）。
 const lspPageName = "语言服务器"
 
-// lspDescs 是每个内置服务器展开后的说明（中文原文，搜索时中英文都认）。
-var lspDescs = map[string]string{
-	langserver.Gopls:        "Go：跳到定义、悬停时的类型和文档、诊断（问题面板）、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、代码操作；格式化设置里写 lsp 时也由它格式化",
-	langserver.TSServer:     "TypeScript、JavaScript：跳到定义、悬停时的类型和文档、诊断（问题面板）、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、代码操作；格式化设置里写 lsp 时也由它格式化。工作区符号只搜最近打开的文件所在的项目。要 TypeScript 6 或更早（TypeScript 7 没有它要的 tsserver.js）。注意：第一个仓库里有 node_modules/typescript 时，它用 node 运行里面的 tsserver.js，也就是运行仓库里的代码；只对信得过的仓库打开",
-	langserver.Clangd:       "C、C++、Objective-C：跳到定义、悬停、诊断、补全、签名帮助、大纲、查找引用、重命名符号、快速修复和重构；格式化设置里写 lsp 时也由它格式化（没有 .clang-format 也行）。每个仓库一个进程；后台索引关着，所以查找引用、重命名只看得到打开着的文件。随 Xcode 命令行工具提供（xcode-select --install）",
-	langserver.RustAnalyzer: "Rust：跳到定义、悬停、诊断、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、代码操作；格式化设置里写 lsp 时也由它格式化（rustfmt）。关掉了构建脚本、过程宏、保存时检查和缓存预热，cargo 离线运行，所以宏生成的代码看不到。注意：它一打开项目就运行 cargo；仓库 .cargo/config.toml 里指定的 rustc 和 rustc-wrapper 已被 Grove 挡住，但仓库的 cargo 配置和 rust-toolchain.toml 还有别的办法让它运行程序；只对信得过的仓库打开",
-	langserver.TyServer:     "Python（Astral 的 ty）：跳到定义、悬停、诊断、补全、签名帮助、大纲和工作区符号、查找引用、重命名符号、快速修复；只给打开着的文件报诊断。它不格式化：Python 的格式化用命令行的 ruff（在“格式化”设置页里），或打开下面的 ruff。以不信任仓库的方式运行，实测不执行仓库虚拟环境里的 Python，也不跑 uv。安装：uv tool install ty@latest",
-	langserver.Ruff:         "Python 的检查和修复（Astral 的 ruff server）：和 ty（或管 .py 的自定义服务器）一起拿到 Python 文件，报 ruff 的诊断（问题面板里写着 ruff），给快速修复、整理 import、修复全部；格式化设置里写 lsp、ty 又不格式化时由它格式化。悬停、跳到定义这些还是问 ty。它接上的文件不再跑内置的 ruff check 检查命令（设置里自己填了检查命令的照跑）；ty 开着时它不报语法错误（ty 已经报了）。以不信任仓库的方式运行，仓库配置里的 uv 格式化后端不会启用。安装：uv tool install ruff@latest",
-}
+// lspWarns 是会运行仓库里的代码的内置服务器展开后的第一句（中文原文）；lspDescs 是每个内置服务器和别的不一样在哪，都能做什么写在
+// 这一页底下（lspFoot）。搜索时中英文都认。
+var (
+	lspWarns = map[string]string{
+		langserver.TSServer:     "只对信得过的仓库打开：第一个仓库里有 node_modules/typescript 时，它会用 node 运行里面的代码。",
+		langserver.RustAnalyzer: "只对信得过的仓库打开：它一打开项目就运行 cargo，仓库的 cargo 配置和 rust-toolchain.toml 能让它运行别的程序。",
+	}
+	lspDescs = map[string]string{
+		langserver.Gopls:        "缓存写在 ~/Library/Caches/gopls。",
+		langserver.TSServer:     "要 TypeScript 6 或更早。工作区符号只搜最近打开的文件所在的项目。",
+		langserver.Clangd:       "每个仓库一个进程，后台索引关着：查找引用、重命名只看得到打开着的文件。随 Xcode 命令行工具提供。",
+		langserver.RustAnalyzer: "构建脚本和过程宏关着，cargo 离线运行：宏生成的代码看不到。",
+		langserver.TyServer:     "只给打开着的文件报诊断，以不信任仓库的方式运行。它不格式化：用“格式化和检查”里的 ruff，或打开下面的 ruff。",
+		langserver.Ruff:         "和 ty 一起管 Python：报 ruff 的诊断，给修复和整理 import。它接上的文件不再跑内置的 ruff check。",
+	}
+)
 
 // lspAddLabel 是"添加语言服务器"那一项的名字；lspAddButton 是收起时那个按钮上的字。
 const (
@@ -65,7 +72,7 @@ const (
 const lspIdleLabel = "关掉文件多久后停止"
 
 // lspFoot 是这一页底下那段说明。
-const lspFoot = "语言服务器可能在用户缓存目录里写缓存（gopls 在 ~/Library/Caches/gopls）；Grove 不让它们下载依赖（Go 关掉了模块代理和工具链下载，TypeScript 不自动取类型包）。每个打开的工作树单独加载一份，开的工作树越多内存越大。"
+const lspFoot = "打开以后有跳到定义、悬停时的类型和文档、诊断、补全、签名帮助、大纲、查找引用、重命名和代码操作；格式化命令写 lsp 时也由它格式化。Grove 不让它们下载依赖，缓存写在它们自己的缓存目录里。每个打开的工作树单独加载一份，开得越多内存越大。"
 
 // lspSettings 是画语言服务器页（和搜索结果里它的几项）要的东西。
 type lspSettings struct {
@@ -134,6 +141,7 @@ func (l lspSettings) rows() []settingRow {
 	var out []settingRow
 	for _, in := range l.act.LSPServers() {
 		r := l.row(in.Name)
+		r.Words = append(slices.Clone(in.Langs), lspWarns[in.Name])
 		if in.Custom {
 			r.Block, r.Desc = lspCustomTitle, strings.Join(in.Exts, " ")
 		}
@@ -156,7 +164,7 @@ func (l lspSettings) addRow() settingRow {
 }
 
 func (l lspSettings) idleRow() settingRow {
-	return settingRow{Page: lspPage, Block: "内存", Key: "languageServerIdleMinutes", Label: lspIdleLabel, Desc: "一个仓库里这种语言的文件都关了，过这么久停掉它的语言服务器；再打开时重新启动", Draw: func(f settingField) {
+	return settingRow{Page: lspPage, Block: "内存", Key: "languageServerIdleMinutes", Label: lspIdleLabel, Desc: "一个仓库里这种语言的文件都关了才开始数；再打开时重新启动", Draw: func(f settingField) {
 		f.row(func() wui.Element {
 			return numberBox(f, workspace.NumberSetting{Unit: "分钟", Min: 1, Max: workspace.MaxLSPIdle, Step: 1}, func() float64 {
 				return float64(cmp.Or(l.t.set.LSPIdle, int(lsp.DefaultIdle/time.Minute)))
@@ -221,9 +229,14 @@ func (l lspSettings) server(f settingField, name string) {
 	l.header(f, name, in)
 	when(func() bool { return l.sf.lsp.open[name] }, func() {
 		wui.Column().Style(s.Padding(0, setPadX, f.pad+4, setPadX+lspIndent), s.Gap(8)).Children(func() {
-			if d := lspDescs[name]; d != "" {
-				wui.Text(i18n.T(d)).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
-			}
+			wui.Column().Style(s.Gap(4)).Children(func() {
+				if w := lspWarns[name]; w != "" {
+					wui.Text(i18n.T(w)).Style(s.FontSize(noteFont), s.TextColor(s.Palette.Text), s.MinWidth(0))
+				}
+				if d := lspDescs[name]; d != "" {
+					wui.Text(i18n.T(d)).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
+				}
+			})
 			if in().Custom {
 				l.customForm(name)
 			} else {
@@ -269,11 +282,10 @@ type lspLine struct {
 	color s.Color
 }
 
-// lspShortState 是一项头上的短状态。
+// lspShortState 是一项头上的短状态。关着、开着还没启动的不写：开关已经说了，后一种展开看得到。
 func lspShortState(t *wui.Theme, in langclient.LSPServerInfo) lspLine {
 	switch {
 	case !in.On:
-		return lspLine{i18n.T("关着"), t.TextMuted}
 	case in.State == lsp.Missing:
 		return lspLine{i18n.T("未找到"), t.TextMuted}
 	case in.State == lsp.Failed:
@@ -296,7 +308,7 @@ func lspShortState(t *wui.Theme, in langclient.LSPServerInfo) lspLine {
 		}
 		return lspLine{i18n.T("运行中"), t.TextMuted}
 	}
-	return lspLine{i18n.T("等待文件"), t.TextMuted} // 开着、还没起：显示它管的文件时才起，不是出了错
+	return lspLine{color: t.TextMuted}
 }
 
 // lspCaption 是表里一个框上面的小字（名字和一句提示）。
@@ -354,38 +366,34 @@ func lspServerInfo(lspServers func() []langclient.LSPServerInfo, name string) la
 	return langclient.LSPServerInfo{}
 }
 
-// status 是展开后的状态：状态行（错误、一起来就退出的那行 stderr）和停止 / 重启，找不到时的安装命令，
+// status 是展开后的状态：开着时的状态行（错误、一起来就退出的那行 stderr）和停止 / 重启，找不到时的安装命令，
 // 下面是被别的服务器接手的扩展名、每个进程一行。
 func (l lspSettings) status(name string, in func() langclient.LSPServerInfo) {
 	t, h := theme(), hook()
-	remeasured := func() { h.c.Post(h.changed) }
 	wui.Column().Style(s.Gap(4)).Children(func() {
-		wui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
-			now := read(func() lspLine {
-				in := in()
-				var mem langclient.LSPMem
-				if in.Pid > 0 {
-					mem = l.act.LSPMemory(remeasured)[name]
-				}
-				return lspStatusLine(t, in, mem)
-			})
-			up := read(func() bool { return in().Pid > 0 }) // 运行中的一行（带着进度）不换行：进度来来去去，下面不跳；放不下截断，全文在悬停提示里
-			wui.Text(func() string { return now.Get().text }).Style(s.FontSize(bodyFont), s.Grow(1), s.MinWidth(0), s.TextColor(func() s.Color { return now.Get().color }), s.Dynamic(func() s.Attr {
-				if up.Get() {
-					return s.Of(s.SingleLine(true), s.Ellipsis("…"))
-				}
-				return s.Attr{}
-			})).Selectable().Tooltip(func() string {
-				if up.Get() {
-					return now.Get().text
-				}
-				return ""
-			})
-			wui.Row().Style(s.Gap(8), s.NoShrink(true), s.Align(s.Center)).Children(func() {
-				pushButton(i18n.T("停止"), btnPlain).Label(i18n.Tf("停止 %s", name)).Tooltip(i18n.Tf("停掉 %s，到重启之前不再起", name)).
-					Disabled(read(func() bool { return in().Pid == 0 && in().State != lsp.Starting })).OnClick(func() { l.act.LSPStop(name) })
-				pushButton(i18n.T("重启"), btnPlain).Label(i18n.Tf("重启 %s", name)).Tooltip(i18n.Tf("重新启动 %s（装好了以后也按这个）", name)).
-					Disabled(read(func() bool { return !in().On })).OnClick(func() { l.act.LSPRestart(name) })
+		when(func() bool { return in().On }, func() {
+			wui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+				now := read(func() lspLine {
+					in := in()
+					var mem langclient.LSPMem
+					if in.Pid > 0 {
+						mem = l.act.LSPMemory(func() { h.c.Post(h.changed) })[name]
+					}
+					return lspStatusLine(t, in, mem)
+				})
+				up := read(func() bool { return in().Pid > 0 }) // 运行中的一行（带着进度）不换行：进度来来去去，下面不跳；放不下截断，全文在悬停提示里
+				wui.Text(func() string { return now.Get().text }).Style(s.FontSize(bodyFont), s.Grow(1), s.MinWidth(0), s.TextColor(func() s.Color { return now.Get().color }), s.Dynamic(func() s.Attr {
+					if up.Get() {
+						return s.Of(s.SingleLine(true), s.Ellipsis("…"))
+					}
+					return s.Attr{}
+				})).Selectable().Tooltip(func() string {
+					if up.Get() {
+						return now.Get().text
+					}
+					return ""
+				})
+				l.buttons(name, in)
 			})
 		})
 		remake(func() string { // 找不到时的安装命令
@@ -408,6 +416,28 @@ func (l lspSettings) status(name string, in func() langclient.LSPServerInfo) {
 		notes := readList(func() []string { return lspNotes(l.app.RepoFor, in()) })
 		eachRow(func() int { return len(notes.Get()) }, func(i int) {
 			wui.Text(func() string { return rowAt(notes.Get(), i) }).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.MinWidth(0)).Selectable()
+		})
+	})
+}
+
+// buttons 是状态行右边的停止、重启：在跑才有停止，启动过（找不到、停了、出错都算）才有重启。重启时会有一小会儿哪个进程也
+// 没有，所以有过就一直留着，按钮不闪、键盘不丢；停了以后停止没了，键盘给重启。
+func (l lspSettings) buttons(name string, in func() langclient.LSPServerInfo) {
+	started := false
+	wui.Row().Style(s.Gap(8), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+		var again wui.Element
+		when(func() bool { in := in(); return in.Pid > 0 || in.State == lsp.Starting }, func() {
+			b := pushButton(i18n.T("停止"), btnPlain).Label(i18n.Tf("停止 %s", name)).Tooltip(i18n.Tf("停掉 %s，到重启之前不再起", name))
+			b.OnClick(func() {
+				if b.FocusWithin() && again.Valid() {
+					again.Focus()
+				}
+				l.act.LSPStop(name)
+			})
+		})
+		when(func() bool { started = started || in().State != lsp.Idle; return started }, func() {
+			again = pushButton(i18n.T("重启"), btnPlain).Label(i18n.Tf("重启 %s", name)).Tooltip(i18n.Tf("重新启动 %s（装好了以后也按这个）", name)).
+				OnClick(func() { l.act.LSPRestart(name) })
 		})
 	})
 }
@@ -482,11 +512,9 @@ func lspDefaultCmd(name string) string {
 	return ""
 }
 
-// lspStatusLine 是展开后的状态行："运行中 · 进程 123 · 180 MB · 2 个文件夹"、"没找到 gopls…"……mem 是量到的内存（没量到是零值）。
+// lspStatusLine 是开着的服务器展开后的状态行："运行中 · 进程 123 · 180 MB · 2 个文件夹"、"没找到 gopls…"……mem 是量到的内存（没量到是零值）。
 func lspStatusLine(t *wui.Theme, in langclient.LSPServerInfo, mem langclient.LSPMem) lspLine {
 	switch {
-	case !in.On:
-		return lspLine{i18n.T("关着"), t.TextMuted}
 	case in.State == lsp.Missing:
 		cmd, _, _ := strings.Cut(in.Cmd, " ")
 		if in.Install == "" {
@@ -588,7 +616,6 @@ func lspFormInputs(form func() *lspForm, who string) {
 			textField(bound(p, nil)).Keyboard(wui.KeyboardASCII).Placeholder(place).Style(attrs...).Label(i18n.Tf("%s的%s", who, title)).Tooltip(hint)
 		})
 	}
-	fixed := func(text string) func() string { return func() string { return text } }
 	wui.Row().Style(s.Gap(8)).Children(func() {
 		field(i18n.T("名字"), i18n.T("不能和内置的重名"), func() *string { return &form().name }, fixed("zls"), 1)
 		field(i18n.T("扩展名"), i18n.T("空格分开，如 .zig .zon"), func() *string { return &form().exts }, fixed(".zig .zon"), 1.3, s.Font(mono()))

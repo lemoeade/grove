@@ -315,10 +315,12 @@ to external commands (Format on save still saves).
 ## Settings and status bar
 
 - **Settings → Language Servers** (`ui/lspsettings.go`): lists the six built-ins followed by Custom Servers and `"Add
-  Language Server…"`. Expanding a row shows its description/trust note, command override (saved on Return, blur or window
+  Language Server…"`. A row's short state is empty while the server is off or has no file to serve
+  (`lspShortState`). Expanding a row shows its trust note first (`lspWarns`), what differs from the other servers
+  (`lspDescs`; what they all do is written once at the bottom of the page), command override (saved on Return, blur or window
   close via `lspPageState.cmds` — never mid-typing), status line with progress / PID / 5-second background RSS
   (`LSPMemory` via `ps -A -o pgid=,rss=`) / install command + Copy when missing, taken-over extensions, and per-root
-  process rows.
+  process rows. Stop is there only while a process runs, Restart once it has been started, or when the command is missing.
 - **Status bar & commands** (`ui/lspstatus.go`, `app/lspcommands.go`): appears when an enabled server covers the current
   tab (`"ty, ruff"` when multiple attach), with spinner on startup/progress, red dot on failure, tooltip details, and
   menu for Restart / Stop / Show Language Server Log / Language Server Settings…. Palette commands cover Restart All,

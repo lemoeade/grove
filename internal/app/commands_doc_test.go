@@ -86,7 +86,7 @@ func ShortcutDoc() string {
   {"command": "git.command", "key": "ctrl+cmd+g"},
   {"command": "git.pullAll", "key": ""}
 ]` + "\n```\n\n" +
-		"- `command` is the command id: hover a command name on the shortcuts page to see it, and that page's search field " +
+		"- `command` is the command id: right-click a command on the shortcuts page and choose “Copy Command ID”; that page's search field " +
 		"also matches ids. An empty `key` removes the command's shortcut; deleting the entry (or clicking \"Reset\" on the " +
 		"shortcuts page) restores the default.\n" +
 		"- `key` is modifiers plus a key joined by `+`, case-insensitive: modifiers `cmd` (`command`, `meta`, `⌘`), " +

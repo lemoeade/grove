@@ -63,10 +63,12 @@ func buttonOff() style.Attr {
 }
 
 // pushButton 是带底的文字按钮（高 ctlHeight）。接着调 OnClick、Tooltip、Disabled；禁用时变淡。
-func pushButton(label string, k btnKind) wui.Element { return pushButtonWith(label, k, nil) }
+func pushButton[V wui.StringValue](label V, k btnKind) wui.Element {
+	return pushButtonWith(label, k, nil)
+}
 
 // pushButtonWith 是字后面还画着 tail 的 pushButton。
-func pushButtonWith(label string, k btnKind, tail func()) wui.Element {
+func pushButtonWith[V wui.StringValue](label V, k btnKind, tail func()) wui.Element {
 	return wui.ButtonBase().Label(label).Style(style.Height(ctlHeight), style.Padding(0, 12), style.Gap(6), buttonLook(k), style.Disabled(buttonOff())).Children(func() {
 		wui.Text(label).Style(style.FontSize(bodyFont), style.FontWeight(500), style.SingleLine(true))
 		if tail != nil {

@@ -84,12 +84,13 @@ Settings can be changed in three ways, all of which end up updating the same `Se
 - The pages are listed in a sidebar on the left (`settingsPages`, one icon each in `settingsPageIcons`, drawn by
   `settingsNavRow`; the selected row follows the "Faint selected rows" setting). The search box and "More" sit at the
   top of the sidebar; the right side shows the page title and its options, from the top each time another page is
-  chosen. What the window shows (page, search text, scroll position, which control has the keyboard) is kept in
+  chosen. The order is by what they are about: how Grove looks, the editor and its tools, the sidebar, terminals, then
+  shortcuts and updates. What the window shows (page, search text, scroll position, which control has the keyboard) is kept in
   `settingsForm`, so it survives the rebuild after a change of appearance or language; opening the window again starts
   afresh.
-- Each option is one row in the `settingRow` table; the search box filters every page by name and description
-  (`settingsForm.results`, titled "Search Results"). Clicking a page in the sidebar while searching clears the search
-  and opens that page.
+- Each option is one row in the `settingRow` table; the search box filters every page by name, description and
+  `settingRow.Words`, what is only written further down, such as the languages of a language server (`settingsForm.results`,
+  titled "Search Results"). Clicking a page in the sidebar while searching clears the search and opens that page.
 - A row whose setting differs from the default is marked and can be restored on its own (`PrefsMod.ResetSetting(key)`, with
   Undo). `workspace.SettingChanged(set, key)` decides: what the setting reads as, not what is stored, so a value equal to the default
   isn't a change (an empty list or map isn't one either). A row that isn't one key sets `settingRow.Changed` itself; a row of a table (a language's
@@ -102,6 +103,12 @@ Settings can be changed in three ways, all of which end up updating the same `Se
 - A row is a `settingField`: name and description on the left, control on the right. The control that the function given
   to `settingField.row` returns gets `LabelledBy` the name and `DescribedBy` the description (clicking the name is the
   same as clicking the control, and screen readers can read it).
+- The tables of Format & Lint need the languages of the workspace (`TreeMod.Languages`, from the file lists). Collapsed
+  repositories have none read, so drawing a table asks for them (`TreeMod.EnsureAllFiles`, as Quick Open does) and the table is
+  built again once they are there (`AllListed`).
+- The author fields of the Git page show in gray what Git uses while they are empty (`PrefsMod.GitAuthor`, read in the
+  background from every repository's configuration), or that it differs between repositories.
+- A row of the Shortcuts page has a context menu: change, remove, reset, and Copy Command ID for `keybindings.json`.
 - Numeric options use a hand-built `numberBox`: the two buttons of `wui.NumberInput` are labelled only Increase and
   Decrease, which doesn't say which option they belong to.
 

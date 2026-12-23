@@ -23,7 +23,7 @@ import (
 //	lsp-preview-narrowest-{zh,en}          更窄（760 宽，编辑器区只剩一百多）：列表缩、标签只画图标
 //	lsp-actions-{zh,en}-{light,dark}       ⌘. 的代码操作列表：推荐的在前、按种类分组、禁用的灰着写原因
 //	lsp-undo-refactor-{zh,en}              应用之后搜索页摘要行的“撤销上次重构”
-//	lsp-settings-format-{zh,en}            设置“格式化”页：说明里讲 lsp
+//	lsp-settings-format-{zh,en}            设置“格式化和检查”页：说明里讲 lsp
 //	lsp-settings-descs-{zh,en}             设置“语言服务器”页：两种服务器的说明带上重命名符号、代码操作、格式化
 func TestScreenshotLSPWrite(t *testing.T) {
 	dir := shotDir(t)
@@ -143,7 +143,7 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 	st.SetScale(2)
 	st.SetLocale(i18n.Locale())
 	st.Frame()
-	mustClick(t, st, i18n.T("格式化"))
+	mustClick(t, st, i18n.T(formatPageName))
 	writeShot(t, st, dir, "lsp-settings-format-"+lang+".png")
 	mustClick(t, st, i18n.T(lspPageName))
 	writeShot(t, st, dir, "lsp-settings-descs-"+lang+".png")

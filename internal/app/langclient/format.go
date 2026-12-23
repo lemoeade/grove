@@ -13,7 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/shellrun"
 )
 
-// 外部格式化：格式化文档（⇧⌥F、编辑器右键、命令面板）和保存时格式化（设置"格式化"页）都是把缓冲区的
+// 外部格式化：格式化文档（⇧⌥F、编辑器右键、命令面板）和保存时格式化（设置“格式化和检查”页）都是把缓冲区的
 // UTF-8 文字喂给一条命令（stdin → stdout），输出和原文按行比，只把改了的地方一步套上（docs.LineEdits，收窄到不同的那几个字，一步撤销），
 // 光标、折叠、滚动留着。命令在 login shell 里跑（Shell 设置或 $SHELL，-lc），Homebrew 那些装的工具就在 PATH 上；
 // 工作目录是仓库根（仓库外的文件：文件所在的目录），FormatTimeout 超时。跑的时候文字又改了就不套。

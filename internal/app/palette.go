@@ -214,9 +214,7 @@ func (pa PaletteMod) OpenPalette(prefix string) {
 	p.Open, p.Text, p.Sel, p.sig, p.moved = true, prefix, 0, "\x00", false
 	p.resetAsk()
 	pa.a.Hist().forgetDeleted()
-	for _, r := range pa.a.Ws.Repos {
-		pa.a.Tree().EnsureFiles(r)
-	}
+	pa.a.Tree().EnsureAllFiles()
 }
 
 // ClosePalette 关掉面板。

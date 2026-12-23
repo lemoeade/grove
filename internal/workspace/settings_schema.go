@@ -17,7 +17,7 @@ import (
 //
 // 存反面的开关（noDiagrams、solidSelection…，零值 = 默认）在这里翻过来：ToggleSetting.Get 就是设置窗口里那个开关的样子，
 // 开 = 功能开着。Set 跟 settings_edit.go 里有名字的改法一样会整理（夹到范围里、等于默认的存 0、不认的值换回默认）。
-// 表格一样的几项（网页风格、其他配置、格式化 / 检查命令、语言服务器）不在表里：它们一行一行地改，走 settings_edit.go
+// 表格一样的几项（自建的 Git 网站、其他配置、格式化 / 检查命令、语言服务器）不在表里：它们一行一行地改，走 settings_edit.go
 // 里带下标（或语言名）的方法。
 
 // Setting 是表里的一项：ChoiceSetting、ToggleSetting、NumberSetting、TextSetting 之一。
@@ -148,7 +148,7 @@ func historyDayValues() []string {
 // settingsSchema 是表，照 Settings 字段的顺序。
 var settingsSchema = []Setting{
 	// 外观
-	choiceField("theme", "外观", Themes, func(s *Settings) *string { return &s.Theme }),
+	choiceField("theme", "主题", Themes, func(s *Settings) *string { return &s.Theme }),
 	choiceField("accent", "强调色", Accents, func(s *Settings) *string { return &s.Accent }),
 	invertedField("solidSelection", "选中行用淡底", func(s *Settings) *bool { return &s.SolidSelection }), // 开关是“选中行用淡底”
 	NumberSetting{"zoom", "界面缩放", "%", 100, 50, 300, 5,
@@ -245,7 +245,7 @@ var settingsSchema = []Setting{
 // tableLabels 是不在表里的那几项（一行一行改的表，和语言服务器的空闲时间）的名字。
 var tableLabels = map[string]string{
 	"termProfiles":              "其他配置",
-	"webHosts":                  "网页风格",
+	"webHosts":                  "自建的 Git 网站",
 	"formatters":                "格式化命令",
 	"linters":                   "检查命令",
 	"languageServers":           "语言服务器",

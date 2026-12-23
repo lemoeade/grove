@@ -25,12 +25,13 @@ import (
 
 // settingRow 是设置窗口里的一项：Label、Desc 是中文原文（显示时过 i18n.T；搜索时中文、英文都认），Draw 画这一项。
 // 一项一个值的设置，Label 是 workspace 设置表里的名字（settingsTable 的 toggle / choice / … 按键取）。
-// 一项可以画好几行（格式化表、其他配置、网页风格）。
+// 一项可以画好几行（格式化表、其他配置、自建的 Git 网站）。
 type settingRow struct {
 	Page        int
 	Block       string // 在这一页的哪一块（块的小标题，中文原文）；只有一块的页是空的
 	Key         string // 设置键：认得出改没改过、能单独恢复默认；没有的（后台、片段目录、更新的几项）是空的
 	Label, Desc string
+	Words       []string      // 名字、说明以外，搜索时也算的（一个语言服务器的语言、提醒）
 	Now         func() string // 说明里带着快捷键、数的：画出来的说明（跟着变）；nil 就是 Desc
 	Changed     func() bool   // 没有设置键、但也说得出改没改过的（一个语言服务器）；nil 是照 Key
 	Table       *toolTable    // 是一张每种语言一行的表：搜索时一行一行地挑（settingsForm.hits）
@@ -53,6 +54,7 @@ func (r settingRow) now(desc func() string) settingRow {
 type settingField struct {
 	label   string
 	desc    func() string                     // nil 是没有说明
+	tail    func()                            // 跟在说明后面的（一个链接）；nil 是没有
 	hit     bool                              // 搜索时名字对上了：名字加粗
 	pad     float32                           // 一行上下的空：平常 8，格式化 / 检查表里一种语言一行，挤一点（toolTable）
 	off     func() bool                       // 整行灰着；nil 是从不
@@ -161,13 +163,20 @@ func (f settingField) head(row wui.Element, back func()) (name, hint wui.Element
 			f.mark((nameLineH - changedMarkH) / 2)
 		})
 		if f.desc != nil {
-			hint = wui.Text(read(f.desc)).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted))
+			line := func() {
+				hint = wui.Text(read(f.desc)).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
+			}
+			if f.tail == nil {
+				line()
+			} else {
+				wui.Row().Style(s.Gap(8), s.Align(s.Center), s.MinWidth(0)).Children(func() { line(); f.tail() })
+			}
 		}
 	})
 	return
 }
 
-// list 画一项里能加能减的一列东西（终端的其他配置、网页风格）：名字和说明占满一行，下面一个一行、和这一块一样宽，
+// list 画一项里能加能减的一列东西（终端的其他配置、自建的 Git 网站）：名字和说明占满一行，下面一个一行、和这一块一样宽，
 // 最后一行右边是添加的按钮 add。
 func (f settingField) list(n func() int, row func(i int), add func() wui.Element) {
 	box := wui.Column().Style(s.Padding(f.pad, setPadX), s.Gap(8))
@@ -241,15 +250,18 @@ func (t settingsTable) number(page int, key, desc string) settingRow {
 	}}
 }
 
-// text 是键为 key 的一项文字；place 是空着时的灰字。
-func (t settingsTable) text(page int, key, desc, place string) settingRow {
+// text 是键为 key 的一项文字；place 是空着时的灰字，跟着变。
+func (t settingsTable) text(page int, key, desc string, place func() string) settingRow {
 	x := workspace.Text(key)
 	return settingRow{Page: page, Key: key, Label: workspace.SettingLabel(key), Desc: desc, Draw: func(f settingField) {
 		f.row(func() wui.Element {
-			return t.input(func() string { return x.Get(t.set) }, func(v string) { x.Set(t.set, v) }).Placeholder(place).Style(s.Width(settingCtlW))
+			return t.input(func() string { return x.Get(t.set) }, func(v string) { x.Set(t.set, v) }).Placeholder(read(place)).Style(s.Width(settingCtlW))
 		})
 	}}
 }
+
+// fixed 是不会变的灰字。
+func fixed(text string) func() string { return func() string { return text } }
 
 // input 是一个文字框：边敲边存，存的是 set 整理过的，框里跟着变。
 func (t settingsTable) input(get func() string, set func(v string)) *wui.TextInputElement {
@@ -383,7 +395,7 @@ func removeButton(fn func()) wui.Element {
 	})
 }
 
-// webHosts 是 Git 页的"网页风格"表：一行一台主机 → 风格（下拉五种）、"移除"；最后"添加主机"，
+// webHosts 是 Git 页的"自建的 Git 网站"表：一行一台主机 → 风格（下拉五种）、"移除"；最后"添加主机"，
 // 当前仓库的主机还没列就先填它。没列的主机按名字认（git.KindOf）。
 func (t settingsTable) webHosts(f settingField, current func() *app.Repo) {
 	f.list(func() int { return len(t.set.WebHosts) }, func(i int) {
@@ -398,7 +410,7 @@ func (t settingsTable) webHosts(f settingField, current func() *app.Repo) {
 			removeButton(func() {
 				t.set.RemoveWebHost(i)
 				t.done()
-			}).Tooltip(read(func() string { return i18n.Tf("从网页风格表里拿掉 %s", host().Host) }))
+			}).Tooltip(read(func() string { return i18n.Tf("从自建的 Git 网站里拿掉 %s", host().Host) }))
 		})
 	}, func() wui.Element {
 		return pushButton(i18n.T("添加主机"), btnPlain).OnClick(func() {
@@ -503,7 +515,7 @@ func (t settingsTable) termProfile(i int) {
 }
 
 // toolTable 是格式化表和检查表共用的一张表：每种语言一行命令输入框，空着时灰字是内置默认；
-// 先列有内置默认的几种（langs），再是设置里另加的（后面有“移除”），最后“添加一种语言”。
+// 先列有内置默认的几种（langs，这个工作区里没有的收着，见 split），再是设置里另加的（后面有“移除”），最后“添加一种语言”。
 type toolTable struct {
 	t         settingsTable
 	cmds      func() map[string]string                // s.Formatters / s.Linters（只读：改走下面两个）
@@ -512,21 +524,23 @@ type toolTable struct {
 	defaults  map[string]string                       // 内置默认
 	langs     []string                                // 先列的（都有内置默认），按这个顺序
 	extra     func() []string                         // 设置里另加的
+	tree      app.TreeMod                             // 问这个工作区里有哪些语言的文件
+	open      *wui.Signal[bool]                       // 收着的那几种展开了
 	what      func(lang string) string
 	hint      string // 没有内置默认的语言空着时的灰字
 	removeTip func(lang string) string
 }
 
 // formatterTable 是格式化表。
-func formatterTable(t settingsTable, extra func() []string) *toolTable {
-	return &toolTable{t, func() map[string]string { return t.set.Formatters }, t.set.SetFormatter, t.set.RemoveFormatter, langclient.DefaultFormatters, langclient.FormatterLangs, extra,
+func formatterTable(t settingsTable, extra func() []string, tree app.TreeMod, open *wui.Signal[bool]) *toolTable {
+	return &toolTable{t, func() map[string]string { return t.set.Formatters }, t.set.SetFormatter, t.set.RemoveFormatter, langclient.DefaultFormatters, langclient.FormatterLangs, extra, tree, open,
 		func(l string) string { return i18n.Tf("%s 的格式化命令", l) }, i18n.T("从标准输入读、写到标准输出的命令"),
 		func(l string) string { return i18n.Tf("从格式化表里拿掉 %s", l) }}
 }
 
 // linterTable 是检查表。
-func linterTable(t settingsTable, extra func() []string) *toolTable {
-	return &toolTable{t, func() map[string]string { return t.set.Linters }, t.set.SetLinter, t.set.RemoveLinter, problems.DefaultLinters, problems.LinterLangs, extra,
+func linterTable(t settingsTable, extra func() []string, tree app.TreeMod, open *wui.Signal[bool]) *toolTable {
+	return &toolTable{t, func() map[string]string { return t.set.Linters }, t.set.SetLinter, t.set.RemoveLinter, problems.DefaultLinters, problems.LinterLangs, extra, tree, open,
 		func(l string) string { return i18n.Tf("%s 的检查命令", l) }, i18n.T("输出 路径:行:列: 信息 的命令"),
 		func(l string) string { return i18n.Tf("从检查表里拿掉 %s", l) }}
 }
@@ -534,15 +548,61 @@ func linterTable(t settingsTable, extra func() []string) *toolTable {
 // draw 画整张表。
 func (tt *toolTable) draw(f settingField) {
 	f.pad = 4
-	for _, l := range tt.langs {
+	row := func(l string) {
 		tt.row(f, l)
 		settingsSep()
 	}
-	wui.For(readList(tt.extra), func(l string) string { return l }, func(l string) {
-		tt.row(f, l)
-		settingsSep()
+	tt.tree.EnsureAllFiles()
+	remake(tt.tree.AllListed, func(bool) { // 收着的仓库这时才读文件列表，读好了重分一次
+		first, rest := tt.split()
+		for _, l := range first {
+			row(l)
+		}
+		wui.For(readList(tt.extra), func(l string) string { return l }, row)
+		if len(rest) > 0 {
+			tt.others(f, len(rest))
+			settingsSep()
+			when(tt.open.Get, func() {
+				for _, l := range rest {
+					row(l)
+				}
+			})
+		}
 	})
 	tt.add(f)
+}
+
+// foldLangs 是至少几种语言才值得收起来：收一两种省不了地方。
+const foldLangs = 3
+
+// split 把有内置默认的几种分成两拨：这个工作区里有的、改过的照常列着（first），别的收在“另外几种语言”后面（rest）。工作区里
+// 一种都没有时全列着。文件列表读齐以后分一次：命令改回默认、多了一种文件，正看着的行不会跳走。
+func (tt *toolTable) split() (first, rest []string) {
+	here := tt.tree.Languages()
+	for _, l := range tt.langs {
+		if here[l] || tt.changed(l) {
+			first = append(first, l)
+		} else {
+			rest = append(rest, l)
+		}
+	}
+	if len(first) == 0 || len(rest) < foldLangs {
+		return tt.langs, nil
+	}
+	return first, rest
+}
+
+// others 是“另外 n 种语言”那一行，按一下展开、收起。
+func (tt *toolTable) others(f settingField, n int) {
+	t, name := theme(), i18n.Tn("另外 %d 种语言", n)
+	wui.ButtonBase().Label(foldName(name, tt.open.Get)).Style(s.Padding(f.pad, setPadX), s.Gap(6), s.Align(s.Center), s.Justify(s.Start),
+		s.Cursor(s.CursorPointer), s.TextColor(t.TextMuted), s.Hover(s.TextColor(t.Text))).
+		OnClick(func() { tt.open.Set(!tt.open.Peek()) }).Children(func() {
+		wui.Row().Style(s.Height(ctlHeight), s.Gap(6), s.Align(s.Center)).Children(func() {
+			foldArrow(iconInline, tt.open.Get)
+			wui.Text(name).Style(s.FontSize(bodyFont))
+		})
+	})
 }
 
 // setting 是设置里的一项：整张表，名字不画（每行是语言名），说明 desc 在这一页底下。

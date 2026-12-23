@@ -8,6 +8,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 这个文件是设置窗口里挑出来的几项：搜索对得上的，和“只看改过的”。标题里的总数、左边每组的数、右边的结果用的是同一份（settingsFound）。
@@ -66,10 +67,11 @@ func has(text, q string) bool {
 }
 
 // matches 是这一项对不对得上 q：名字、说明、所在分组的名字里有就算，没有搜索词都算。表的说明不算，那是讲怎么写命令的一大段。
-// label 是名字对上了（名字加粗）。
+// 页里写短了的（as），表里的全名也算：搜“终端字体”、“Markdown”照样找得到。label 是名字对上了（名字加粗）。
 func (r settingRow) matches(q string) (hit, label bool) {
 	label = has(r.Label, q)
-	return q == "" || label || r.Table == nil && has(r.Desc, q) || has(settingsPages[r.Page], q), label
+	full := r.Key != "" && has(workspace.SettingLabel(r.Key), q)
+	return q == "" || label || full || slices.ContainsFunc(r.Words, func(w string) bool { return has(w, q) }) || r.Table == nil && has(r.Desc, q) || has(settingsPages[r.Page], q), label
 }
 
 // hits 是挑出来的项，照各组画的次序。每种语言一行的表：表名、组名对上了是整张表（一项），不然只有语言名、命令对得上的那几行；
@@ -104,9 +106,11 @@ func (sf *settingsForm) hits(lsp lspSettings) *wui.Memo[[]settingHit] {
 	})
 }
 
-// all 是各组的项（快捷键除外），照画的次序。
+// all 是各组的项（快捷键除外），照侧栏和页里的次序。
 func (sf *settingsForm) all(lsp lspSettings) []settingRow {
-	return append(slices.Clip(sf.rows), lsp.rows()...)
+	rows := slices.Concat(sf.rows, lsp.rows())
+	slices.SortStableFunc(rows, func(a, b settingRow) int { return a.Page - b.Page })
+	return rows
 }
 
 // results 是挑出来的设置：一块一张卡片，上面写着是哪一组的哪一块，后面是命令；都没有时说一声。

@@ -65,16 +65,16 @@ func TestSettingsSearch(t *testing.T) {
 		}
 		return n
 	}
-	// “字号”在编辑器（行高的说明里也有）、终端两组里；外观那组的不在了
+	// “字号”在编辑器、终端两组里；外观那组的不在了
 	search("字号")
-	mustText(t, sv, "“字号”：3 项")
+	mustText(t, sv, "“字号”：2 项")
 	blocks("编辑器 › 文字", "终端 › 外观")
-	if hits("编辑器") != 2 || hits("终端") != 1 || hits("外观") != 0 || sv.HasText("界面缩放") || sv.HasText("缩进") {
+	if hits("编辑器") != 1 || hits("终端") != 1 || hits("外观") != 0 || sv.HasText("界面缩放") || sv.HasText("缩进") {
 		t.Fatalf("搜“字号”：%q", sv.Texts())
 	}
 	// 英文也认（界面是中文）；说明里的字也算；分组名也算（整组都出来）
 	search("Font Size")
-	mustText(t, sv, "“Font Size”：3 项")
+	mustText(t, sv, "“Font Size”：2 项")
 	blocks("编辑器 › 文字", "终端 › 外观")
 	search("回到 100%")
 	mustText(t, sv, "界面缩放")
@@ -113,9 +113,9 @@ func TestSettingsSearch(t *testing.T) {
 	sv.Frame()
 	sv.Key(wui.Cmd, wui.KeyF)
 	search("font size")
-	mustText(t, sv, "“font size”: 3 results")
+	mustText(t, sv, "“font size”: 2 results")
 	search("字号")
-	mustText(t, sv, "“字号”: 3 results")
+	mustText(t, sv, "“字号”: 2 results")
 	search("nothing like this")
 	mustText(t, sv, "No matching settings")
 }
@@ -218,7 +218,7 @@ func TestZoomKeys(t *testing.T) {
 	}
 
 	// 设置窗口、关于窗口每帧自己设一次（mygo 的缩放按窗口）：布局用的宽是窗口的 1/1.5
-	for name, view := range map[string]func(){"设置窗口": SettingsView(a), "关于窗口": AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, "")} {
+	for name, view := range map[string]func(){"设置窗口": SettingsView(a), "关于窗口": AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, "", a.W.Proc.CopyText)} {
 		var z float32
 		var size wui.Reader[wui.Size]
 		st := newTester(t, func() {

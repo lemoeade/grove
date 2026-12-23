@@ -8,12 +8,12 @@ import (
 // TestSettingsEditTables：表格一样的几项带下标（语言名）的改法。
 func TestSettingsEditTables(t *testing.T) {
 	var s Settings
-	// 网页风格：主机名整理成小写、去空白；越界不动
+	// 自建的 Git 网站：主机名整理成小写、去空白；越界不动
 	s.AddWebHost("", "gitlab")
 	s.SetWebHost(0, "  Git.Example.COM ")
 	s.SetWebHost(3, "x")
 	if s.WebHosts[0].Host != "git.example.com" || len(s.WebHosts) != 1 {
-		t.Errorf("网页风格表 %+v", s.WebHosts)
+		t.Errorf("自建的 Git 网站表 %+v", s.WebHosts)
 	}
 	// 其他配置：名字、命令存敲的
 	s.AddTermProfile()

@@ -136,7 +136,7 @@ func (x *auxWindows) showAbout(a *app.App) {
 		StateKey:        "about",
 		DisableMaximize: true,
 		Hidden:          true,
-		Content:         wui.View(ui.AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, licenses)),
+		Content:         wui.View(ui.AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, licenses, func(s string) { a.W.Proc.CopyText(s) })),
 	})
 	showOver(x.about, a.W.Win)
 }

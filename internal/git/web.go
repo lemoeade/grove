@@ -21,7 +21,7 @@ const (
 // Web 是一个仓库的网页（从远程地址推出来）。零值表示没有远程，或远程不是网页能开的地址（本地路径、file://）。
 type Web struct {
 	Kind WebKind
-	Host string // 小写主机名（https 远程带着端口），设置里"网页风格"按它查
+	Host string // 小写主机名（https 远程带着端口），设置里"自建的 Git 网站"按它查
 	Base string // https://github.com/owner/repo
 }
 

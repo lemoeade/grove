@@ -330,7 +330,7 @@ func TestLSPErrText(t *testing.T) {
 		err  error
 		want string
 	}{
-		{context.DeadlineExceeded, "the language server didn't reply in time"},
+		{context.DeadlineExceeded, "the language server didn’t reply in time"},
 		{lsp.ErrNotReady, "the language server stopped or is restarting"},
 		{lsp.ErrClosed, "the language server stopped or is restarting"},
 		{fmt.Errorf("%w：%s", lsp.ErrEditVersion, "/r/a.go"), "the file changed while waiting for the language server"},

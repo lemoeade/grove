@@ -323,7 +323,7 @@ func (ps PrefsMod) ResetSettings() {
 }
 
 // ResetSetting 把设置键 key 一项放回默认（设置窗口里那一项的“恢复默认”），不问，提示上有“撤销”。表格一样的几项（其他配置、
-// 网页风格）是整张表。
+// 自建的 Git 网站）是整张表。
 func (ps PrefsMod) ResetSetting(key string) {
 	s := ps.a.W.Shared.Settings
 	if !workspace.SettingChanged(&s, key) {

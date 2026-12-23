@@ -84,7 +84,7 @@ func TestScreenshotProblems(t *testing.T) {
 	sv := newTester(t, SettingsView(a), 720, 640)
 	sv.SetScale(2)
 	sv.SetLocale(i18n.Locale())
-	mustClick(t, sv, "格式化")
+	mustClick(t, sv, formatPageName)
 	if at, ok := sv.Find("保存时检查"); ok {
 		sv.Scroll(360, 320, 0, at.Y-90)
 	}

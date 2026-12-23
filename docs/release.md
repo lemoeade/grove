@@ -11,7 +11,8 @@ The version number always comes from `version` in `mygo.json`; public versions s
 - `mygo build` writes it into Info.plist (`CFBundleShortVersionString` / `CFBundleVersion`) and compiles it into the
   binary with `-ldflags -X github.com/egoist/mygo.packageVersion=…`; at startup `main` sets
   `version.App = mygo.App.Version()`. `go run` and tests don't inject a version, so it shows as `dev`.
-- The About window shows "Version x.y.z", with the mygo and Go versions it was built with below. On first launch or
+- The About window shows "Version x.y.z", with the mygo and Go versions it was built with and the macOS version and chip below;
+  "Copy Version Info" copies all of it for a bug report (`aboutInfo`, `version.System`). On first launch or
   after an update, the status bar shows "Welcome to Grove x.y.z" / "Updated to Grove x.y.z" (recorded as `appVersion`
   in state.json, so the same version isn't announced twice). The first line of crash logs and `workbench.log` also
   records the version.

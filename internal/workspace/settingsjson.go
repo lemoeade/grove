@@ -98,7 +98,7 @@ func (e *SettingsError) Error() string {
 	return cmp.Or(e.Msg, e.Kind)
 }
 
-// ParseSettings 严格地解设置的 JSON（设置文档保存时）：不认识的键（终端配置、网页风格表里的也算）、值的类型不对、
+// ParseSettings 严格地解设置的 JSON（设置文档保存时）：不认识的键（终端配置、自建的 Git 网站表里的也算）、值的类型不对、
 // 最外面不是对象、对象后面还有东西都报错（*SettingsError，带行列）。没 Clamp。
 func ParseSettings(data []byte) (Settings, error) {
 	var s Settings

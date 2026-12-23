@@ -26,8 +26,10 @@ func TestScreenshotSettingsPages(t *testing.T) {
 		mustClick(t, st, settingsPages[page])
 		writeShot(t, st, dir, name)
 	}
-	for p := range keysPage {
-		shot("settings-page-"+strconv.Itoa(p)+".png", p)
+	for p := range settingsPages {
+		if p != keysPage { // 太长，另有一张
+			shot("settings-page-"+strconv.Itoa(p)+".png", p)
+		}
 	}
 }
 

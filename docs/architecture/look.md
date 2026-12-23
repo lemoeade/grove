@@ -175,6 +175,11 @@ What a page of the Settings window looks like (how it is put together is in [sta
 - **A setting that is a list** (terminal profiles, web hosts) has its description on a full line, one row per entry and the
   button that adds one at the end (`settingField.list`). What most entries leave empty is behind "More", and written in
   gray under the row once it is filled in.
+- **A description says what the name doesn't**: what it affects, when it applies, the default where that isn't visible. One
+  sentence without a period; how it works inside goes into these pages, not into the window.
+- **A long table starts with what you use**: the formatter and linter tables show the languages of the workspace and those you
+  changed, the others behind "%d more languages" (`toolTable`, `others`). What is running code of a repository is said first and
+  in full ink (`lspWarns`).
 - **What you changed is marked**: a short bar (`settingField.mark`) in the card's left padding, gray, because it says "not the
   default", not "look here". "Restore Default" is on the line of the name, gray too, and only while the pointer is on the row
   or the keyboard on the button (`resetButton`). A table marks and restores each of its rows by itself.

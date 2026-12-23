@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// 改设置时用的有名字的改法：值要换算、要整理（去空白、拆行）、表格一样的几项（网页风格、其他配置、格式化 / 检查命令）
+// 改设置时用的有名字的改法：值要换算、要整理（去空白、拆行）、表格一样的几项（自建的 Git 网站、其他配置、格式化 / 检查命令）
 // 一行一行地改，都在这里。设置窗口不碰 Settings 的字段：一项一个值的走设置表（settings_schema.go，那里的 Set 也调这些），
 // 表格走这些带下标（或语言名）的方法；改完照样调 SettingsChanged。
 
@@ -60,12 +60,12 @@ func (s *Settings) SetLSPIdle(min int) {
 	s.LSPIdle = min
 }
 
-// AddWebHost 在“网页风格”表末尾加一行。
+// AddWebHost 在“自建的 Git 网站”表末尾加一行。
 func (s *Settings) AddWebHost(host, kind string) {
 	s.WebHosts = append(s.WebHosts, WebHost{Host: host, Kind: kind})
 }
 
-// RemoveWebHost 拿掉“网页风格”表第 i 行；越界不动。
+// RemoveWebHost 拿掉“自建的 Git 网站”表第 i 行；越界不动。
 func (s *Settings) RemoveWebHost(i int) {
 	if i >= 0 && i < len(s.WebHosts) {
 		s.WebHosts = slices.Delete(s.WebHosts, i, i+1)

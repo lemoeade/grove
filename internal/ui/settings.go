@@ -19,21 +19,21 @@ import (
 // 设置窗口的分组（settingsPages 的下标）。
 const (
 	pageLook = iota
-	pageEditor
-	pageFormat
-	pageTree
-	pageTerm
-	pageGit
-	pageSnippets
 	pageLang
+	pageEditor
 	lspPage // 语言服务器（lspsettings.go）
-	pageUpdates
+	pageFormat
+	pageSnippets
+	pageTree
+	pageGit
+	pageTerm
 	keysPage // 快捷键（keybind.go）
+	pageUpdates
 )
 
 // 别处要翻到的几页的名字（中文原文）；“语言服务器”那页是 lspPageName。
 const (
-	formatPageName = "格式化"
+	formatPageName = "格式化和检查"
 	termPageName   = "终端"
 )
 
@@ -43,10 +43,11 @@ func openSettings(proc *app.Process, act execActs, page string) {
 	act.Exec("app.settings")
 }
 
-// settingsPages 是设置窗口左边侧栏的分组；settingsPageIcons 是每组前面的图标，一一对应。
+// settingsPages 是设置窗口左边侧栏的分组：先是整个窗口的，再是写代码的几组挨着，然后是工作台的各块，最后是快捷键和更新。
+// settingsPageIcons 是每组前面的图标，一一对应。
 var (
-	settingsPages     = []string{"外观", "编辑器", formatPageName, "文件树", termPageName, "Git", "片段", "语言", lspPageName, "更新", "快捷键"}
-	settingsPageIcons = []*wui.SVG{iconPalette, iconType, iconOutput, iconFiles, iconTerminal, iconBranch, iconBraces, iconGlobe, iconCode, iconFetch, iconKeyboard}
+	settingsPages     = []string{"外观", "语言", "编辑器", lspPageName, formatPageName, "片段", "文件树", "Git", termPageName, "快捷键", "更新"}
+	settingsPageIcons = []*wui.SVG{iconPalette, iconGlobe, iconType, iconCode, iconOutput, iconBraces, iconFiles, iconBranch, iconTerminal, iconKeyboard, iconFetch}
 )
 
 const (
@@ -75,9 +76,18 @@ type settingsForm struct {
 	scroll   *wui.ScrollState    // 这一组滚到哪；换一组从顶上看起
 	scrollAt settingsAt
 	found    settingsFound
-	focus    string       // 键盘在哪个控件上（keep 的 key，搜索框是 "search"），窗口重建后还给它
-	keys     keysView     // 快捷键页
-	lsp      lspPageState // 语言服务器页
+	focus    string                       // 键盘在哪个控件上（keep 的 key，搜索框是 "search"），窗口重建后还给它
+	keys     keysView                     // 快捷键页
+	lsp      lspPageState                 // 语言服务器页
+	tables   map[string]*wui.Signal[bool] // 每种语言一行的那两张表（按设置键）展没展开这个工作区里没有的语言
+}
+
+// tableOpen 是键为 key 的那张表展没展开。
+func (sf *settingsForm) tableOpen(key string) *wui.Signal[bool] {
+	if sf.tables[key] == nil {
+		sf.tables[key] = wui.NewSignal(false)
+	}
+	return sf.tables[key]
 }
 
 // settingsAt 是右边现在是什么：一组，或者各组里挑出来的（搜索结果、改过的）。
@@ -90,7 +100,7 @@ type settingsAt struct {
 func (at settingsAt) picked() bool { return at.search || at.only }
 
 func newSettingsForm() *settingsForm {
-	return &settingsForm{page: wui.NewSignal(0), query: wui.NewSignal(""), only: wui.NewSignal(false), keys: newKeysView(),
+	return &settingsForm{page: wui.NewSignal(0), query: wui.NewSignal(""), only: wui.NewSignal(false), keys: newKeysView(), tables: map[string]*wui.Signal[bool]{},
 		lsp: lspPageState{open: map[string]bool{}, forms: map[string]*lspForm{}, cmds: map[string]*lspCmdDraft{}}}
 }
 
@@ -136,7 +146,7 @@ func (sf *settingsForm) keep(key string, el wui.Element) {
 
 // SettingsView 是设置窗口（⌘,）的内容：左边侧栏是搜索框（⌘F 到框里，Esc 清空）和一组一行的分组，右边是这一组的标题和
 // 设置；搜着的时候是所有组里对得上的几项，按组分开。改了马上生效（主窗口、开着的终端跟着变），并存进 state.json。
-// 搜索框旁边的 ⋯ 是只看改过的、编辑 JSON、导出、导入、恢复默认。最后一页是快捷键（keybind.go），搜索时对得上的命令也列出来。
+// 搜索框旁边的 ⋯ 是只看改过的、编辑 JSON、导出、导入、恢复默认。快捷键那一页在 keybind.go，搜索时对得上的命令也列出来。
 // 在这里问的、出的错和提示都画在这个窗口里（app 的 settingsWin）。
 func SettingsView(a *app.App) func() {
 	sf := newSettingsForm()
@@ -159,25 +169,26 @@ func SettingsView(a *app.App) func() {
 				sf.t = t
 				sf.rows = slices.Concat(
 					lookRows(t, a.Prefs().SetZoom),
-					editorRows(t, a.W.Hooks(), a.Hist()),
-					formatRows(t, a.LSP().ExtraFormatterLangs, a.Probs().ExtraLinterLangs),
-					treeRows(t),
-					termRows(t, a.W, a.Term(), a.Prefs().TermDaemonChanged),
-					gitRows(t, func() *app.Repo { return a.Ws.Current() }),
-					snippetRows(a.LSP()),
 					langRows(t),
+					editorRows(t, a.W.Hooks(), a.Hist()),
+					formatRows(t, a.LSP().ExtraFormatterLangs, a.Probs().ExtraLinterLangs, a.Tree(), sf.tableOpen),
+					snippetRows(a.LSP()),
+					treeRows(t),
+					gitRows(t, func() *app.Repo { return a.Ws.Current() }, a.Prefs().GitAuthor),
+					termRows(t, a.W, a.Term(), a.Prefs().TermDaemonChanged),
 					updateRows(a.W.Proc, a.W.Update, a.Space().CheckUpdates),
 				)
 				inBlocks(sf.rows)
 				lsp := lspSettings{sf: sf, t: t, proc: a.W.Proc, act: a.LSP(), app: a}
-				keys := keysPane{v: sf.keys, set: t.set, act: a.Prefs(), update: a.W.Update, toMain: toMain}
+				say := copyAndSay(a.W.Proc, a)
+				keys := keysPane{v: sf.keys, set: t.set, act: a.Prefs(), update: a.W.Update, toMain: toMain, copy: say}
 				sf.found = settingsFound{hits: sf.hits(lsp), cmds: keys.hits(sf.q, sf.only.Get)}
 				wui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 					sf.nav(t.set, func(m menu) { sf.menu(m, a.W, a.Prefs(), toMain) })
 					wui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() { sf.pane(a.LSP().Snippets, lsp, keys) })
 				})
 				keys.recorder()
-				settingsDialogs(a.Win(), copyAndSay(a.W.Proc, a))
+				settingsDialogs(a.Win(), say)
 			})
 			sayings(h, setPageX, a.TakeSaidAtSettings)
 			onBeat(func() { sf.lsp.flushCmds(a.LSP().LSPSetCommand) })
@@ -321,26 +332,28 @@ func (sf *settingsForm) pane(snips func() *snippets.Set, lsp lspSettings, keys k
 	})
 }
 
-// group 是一组的设置，和底下的说明。
+// termPageNote 是终端页最上面的一句：哪些改了马上换，哪些要等新开的终端。
+const termPageNote = "字体、字号、配色、位置和选中即复制改了马上换；别的新开的终端才用，开着的要按“重新启动终端”。"
+
+// group 是一组的设置，和它的说明：讲整页的一句在最上面，讲一张表怎么写的在表底下。
 func (sf *settingsForm) group(page int, snips func() *snippets.Set, lsp lspSettings) {
-	foot := func(text func() string) {
+	note := func(text func() string) {
 		wui.Text(read(text)).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted))
 	}
 	if page == lspPage {
 		lsp.page()
-		foot(func() string { return i18n.T(lspFoot) })
+		note(func() string { return i18n.T(lspFoot) })
 		return
+	}
+	if page == pageTerm {
+		note(func() string { return i18n.T(termPageNote) })
 	}
 	sf.cards(page, false)
 	switch page {
 	case pageFormat:
-		foot(formatterFootText)
+		note(formatterFootText)
 		sf.cards(page, true)
-		foot(lintFootText)
-	case pageTerm:
-		foot(func() string {
-			return i18n.T("Shell、回滚大小、光标闪烁、⌥ 作为 Meta 键和后台运行新开的终端才用（开着的按“重新启动终端”）；字体、配色和选中即复制马上换。")
-		})
+		note(lintFootText)
 	case pageSnippets:
 		h := hook()
 		remake(func() *snippets.Set { // 重读了换一份新的
@@ -350,10 +363,10 @@ func (sf *settingsForm) group(page int, snips func() *snippets.Set, lsp lspSetti
 	}
 }
 
-// afterFoot 是画在这一页底下那段说明后面、另起一组的几项（格式化页的检查两项）：说明各管各的那张表。
+// afterFoot 是画在这一页底下那段说明后面、另起一组的几项（“格式化和检查”页的检查两项）：说明各管各的那张表。
 var afterFoot = map[string]bool{"保存时检查": true, "检查命令": true}
 
-// cards 画一组（after：格式化页底下那段说明后面的检查那组，afterFoot）：一块一块圆角底，块里一行一项、细线隔开。
+// cards 画一组（after：格式化那段说明后面的检查那组，afterFoot）：一块一块圆角底，块里一行一项、细线隔开。
 func (sf *settingsForm) cards(page int, after bool) {
 	var groups [][]settingRow
 	for _, r := range sf.rows {
@@ -413,12 +426,12 @@ func (sf *settingsForm) changed(r settingRow) bool {
 // settingsGroups 是一页怎么分块：从这一项起另起一块，值是块上面的小标题（中文原文）。有几块的页每块都有标题，
 // 只有一块的页一个也不写，和页的标题说的是一件事（TestSettingsGroups）。
 var settingsGroups = map[settingKey]string{
-	{pageLook, "外观"}: "主题", {pageLook, "界面缩放"}: "界面", {pageLook, "Markdown 预览里渲染 Mermaid 图和公式"}: "Markdown",
-	{pageEditor, "字体"}: "文字", {pageEditor, "软换行"}: "显示", {pageEditor, "自动保存"}: "保存", {pageEditor, "本地历史"}: "本地历史",
+	{pageLook, "主题"}: "颜色", {pageLook, "界面缩放"}: "界面", {pageLook, "渲染 Mermaid 图和公式"}: "Markdown",
+	{pageEditor, "字体"}: "文字", {pageEditor, "软换行"}: "显示", {pageEditor, "自动保存"}: "保存", {pageEditor, "记下每次保存"}: "本地历史",
 	{pageFormat, "保存时格式化"}: "格式化", {pageFormat, "保存时检查"}: "检查",
 	{pageTree, "文件树跟随当前文件"}: "显示", {pageTree, "显示被忽略的文件"}: "列出什么",
+	{pageGit, "拉取方式"}: "同步", {pageGit, "在 Git 栏显示工作树"}: "显示", {pageGit, "作者名字"}: "作者", {pageGit, "自建的 Git 网站"}: "在网页打开",
 	{pageTerm, "Shell"}: "启动", {pageTerm, "字体"}: "外观", {pageTerm, "回滚"}: "行为", {pageTerm, "关掉窗口后终端继续在后台运行"}: "后台", {pageTerm, "agent 命令"}: "Agent",
-	{pageGit, "拉取方式"}: "同步", {pageGit, "在 Git 栏显示工作树"}: "显示", {pageGit, "作者名字"}: "作者", {pageGit, "网页风格"}: "在网页打开",
 }
 
 // inBlocks 照 settingsGroups 给每一项写上它在哪一块。

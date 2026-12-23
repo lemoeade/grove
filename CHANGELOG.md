@@ -188,6 +188,17 @@ What changed in each version, newest first.
     are in ("Editor › Save"). A search that finds "Format on save" no longer lists every formatter with it.
   - Restoring all settings, importing settings and resetting all shortcuts can be undone from the message that follows.
   - Questions and messages about settings show in the Settings window. They used to bring the main window to the front.
+  - The pages have a new order: the editor and its tools follow the look and the language, then the sidebar, terminals, shortcuts
+    and updates. "Formatting" is now "Format & Lint".
+  - The formatter and linter tables start with the languages of the workspace and those you changed; the others are behind "15
+    more languages".
+  - Descriptions are one short sentence that says what the name doesn't, and are left out where there is nothing to add.
+  - Language servers: the warning about running code from the repository comes first, a server that is off no longer has a state,
+    and Stop is there only while it runs. What all of them do is written once, below the list.
+  - The Git author's name and email show in gray what Git uses when they are empty.
+  - Right-click a shortcut to change, remove or reset it, or to copy its command's name for `keybindings.json`.
+- About says what Grove is, shows the macOS version and chip next to Grove's, and "Copy Version Info" copies them for a bug
+  report. The folder of the logs is written with `~`.
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.

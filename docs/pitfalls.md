@@ -187,7 +187,7 @@ traps:
 - Clicking a toolbar button moves focus onto the button so subsequent canvas keys (`=`, `-`, `0`) miss the canvas; set
   `KeepFocus()` on non-focusable toolbars or restore focus after click.
 - Never hard-code shortcuts in tooltips or menus: use `shortcut(it, id)`, `onKey` / `app.KeyOf(id)`, `app.Tip`,
-  `app.KeyHint` (both branches as complete literals for `TestCatalog`) and `app.KeyList`, and include keymap `rev` and
+  `app.KeyHint` (both branches as complete literals for `TestCatalog`), and include keymap `rev` and
   `recording` in `menuSignature`.
 
 ## Editor

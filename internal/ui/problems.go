@@ -132,7 +132,7 @@ func (b *bottomPanel) problemsPanel(sel func() *int) {
 			emptyNote(iconCheck, i18n.T("没有问题"), i18n.T("检查命令和语言服务器发现的问题列在这里"), faintIcon(theme()), func() {
 				wui.Row().Style(style.Gap(8)).Children(func() {
 					pushButton(i18n.T("检查当前文件"), btnPlain).Tooltip(app.Tip(i18n.T("检查当前文件"), "lint.run")).Disabled(read(b.noLint)).OnClick(func() { b.app.Exec("lint.run") })
-					pushButton(i18n.T("打开设置"), btnPlain).Tooltip(i18n.T("设置里的“格式化”：保存时检查和检查命令")).OnClick(func() { openSettings(b.win.Proc, b.app, formatPageName) })
+					pushButton(i18n.T("打开设置"), btnPlain).Tooltip(i18n.T("设置里的“格式化和检查”：保存时检查和检查命令")).OnClick(func() { openSettings(b.win.Proc, b.app, formatPageName) })
 				})
 			})
 		case f.rest > 0:

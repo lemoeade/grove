@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -11,6 +12,8 @@ import (
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/globs"
+	"github.com/lemoeade/grove/internal/highlight"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是 LoadFiles 整棵读一次文件列表的几步：planFiles 在主线程定下读什么，read 在后台读，apply 在主线程贴上去，
@@ -186,4 +189,38 @@ func (ld *treeLoad) apply(rd *treeRead, err error, scan bool) {
 		}
 	}
 	tr.a.Repos().readyTreeDone(r, rd.took, f.Count, rd.hidden, scan)
+}
+
+// EnsureAllFiles 读各仓库里还没读过的文件列表（收着的仓库展开前不读）。
+func (tr TreeMod) EnsureAllFiles() {
+	for _, r := range tr.a.Ws.Repos {
+		tr.EnsureFiles(r)
+	}
+}
+
+// AllListed 是各仓库的文件列表都读过了。
+func (tr TreeMod) AllListed() bool {
+	return !slices.ContainsFunc(tr.a.Ws.Repos, func(r *Repo) bool { return !FilesOf(r).Loaded })
+}
+
+// Languages 是工作区里有哪些语言的文件（名字同 text.LanguageName）：设置里的格式化、检查命令先列这些。只看扩展名（没有的看文件名），
+// 不读文件；还没列出文件的仓库不算（EnsureAllFiles、AllListed）。
+func (tr TreeMod) Languages() map[string]bool {
+	seen, out := map[string]bool{}, map[string]bool{}
+	for _, r := range tr.a.Ws.Repos {
+		for _, p := range FilesOf(r).Paths {
+			name := path.Base(p)
+			if ext := path.Ext(name); ext != "" {
+				name = "x" + ext
+			}
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			if l := highlight.LanguageFor(name); l != nil {
+				out[text.LanguageName(l)] = true
+			}
+		}
+	}
+	return out
 }

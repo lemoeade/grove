@@ -37,6 +37,7 @@ type keysPane struct {
 	act    app.PrefsMod
 	update func(func()) // 在工作台窗口里跑
 	toMain func()       // 回到工作台窗口
+	copy   func(text string)
 }
 
 // keyItem 是快捷键表的一行：段的标题（id 是空的）或一条命令。
@@ -173,14 +174,21 @@ func keyHeader(it keyItem) {
 }
 
 // row 是快捷键表的一行：命令名、"自定义"胶囊、被顶掉时灰字"（被 X 占了）"，右边键（没有写"—"）；悬停或选中时键左边
-// 出"改…"、×（去掉）和自定义的"重置"。在强调色的选中块上时 on 为真（listLook.on）。
+// 出"改…"、×（去掉）和自定义的"重置"；右键也有这几样，和复制命令名（keybindings.json 里写的那个）。
+// 在强调色的选中块上时 on 为真（listLook.on）。
 func (k keysPane) row(it keyItem, sel, on func() bool) wui.Element {
 	t := theme()
 	muted := mutedText(on)
 	over := wui.NewSignal(false)
 	cmd := app.Find(it.id)
-	return wui.Row().Style(s.Padding(4, setPadX), s.Gap(8), s.Align(s.Center), s.MinHeight(headerHeight)).OnHover(over.Set).Children(func() {
-		wui.Text(it.title).Style(s.FontSize(bodyFont), oneLine(), s.Shrink(1)).Tooltip(it.id)
+	record := func() { k.record(it.id) }
+	remove := func() { k.bind(cmd, 0, 0) }
+	reset := func() {
+		k.act.ResetKeybinding(cmd)
+		k.update(func() {})
+	}
+	row := wui.Row().Style(s.Padding(4, setPadX), s.Gap(8), s.Align(s.Center), s.MinHeight(headerHeight)).OnHover(over.Set).Children(func() {
+		wui.Text(it.title).Style(s.FontSize(bodyFont), oneLine(), s.Shrink(1)).TooltipTruncated()
 		if sel == nil && it.scope != "" { // 搜索结果里没有分段，写上是哪里的
 			pill(it.scope, t.TextMuted, on)
 		}
@@ -192,15 +200,12 @@ func (k keysPane) row(it keyItem, sel, on func() bool) wui.Element {
 		}
 		wui.Box().Style(s.Grow(1))
 		wui.Show(func() bool { return over.Get() || sel != nil && sel() }, func() {
-			textButtonOn(i18n.T("改…"), i18n.T("按下新的快捷键"), on, nil, func() { k.record(it.id) })
+			textButtonOn(i18n.T("改…"), i18n.T("按下新的快捷键"), on, nil, record)
 			if it.keys != "" {
-				rowButton(iconClose, i18n.T("去掉快捷键"), i18n.T("去掉快捷键"), func() { k.bind(cmd, 0, 0) })
+				rowButton(iconClose, i18n.T("去掉快捷键"), i18n.T("去掉快捷键"), remove)
 			}
 			if it.custom {
-				textButtonOn(i18n.T("重置"), i18n.Tf("回到默认：%s", cmp.Or(k.act.Keys().DefaultKeys(cmd), "—")), on, nil, func() {
-					k.act.ResetKeybinding(cmd)
-					k.update(func() {})
-				})
+				textButtonOn(i18n.T("重置"), i18n.Tf("回到默认：%s", cmp.Or(k.act.Keys().DefaultKeys(cmd), "—")), on, nil, reset)
 			}
 		})
 		col := muted
@@ -209,6 +214,14 @@ func (k keysPane) row(it keyItem, sel, on func() bool) wui.Element {
 		}
 		wui.Text(cmp.Or(it.keys, "—")).Style(s.FontSize(bodyFont), col, s.SingleLine(true), s.NoShrink(true), s.MinWidth(64))
 	})
+	ctxMenu(row, func(m menu) {
+		m.Item(i18n.T("改…")).Do(record)
+		m.Item(i18n.T("去掉快捷键")).Disabled(it.keys == "").Do(remove)
+		m.Item(i18n.T("重置")).Disabled(!it.custom).Do(reset)
+		m.Separator()
+		m.Item(i18n.T("复制命令名")).Do(func() { k.copy(it.id) })
+	})
+	return row
 }
 
 // hits 是设置窗口里挑出来的命令：对得上搜索词 q 的，only 时只有改过键的；都没有就是没在挑，空的。

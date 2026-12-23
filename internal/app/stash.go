@@ -203,7 +203,7 @@ func (gm GitMod) OpenWeb(u string) {
 	}
 }
 
-// WebOf 是这个仓库的网页：从远程地址认出来的风格，设置 → Git 的"网页风格"表里给这台主机指定了就按那个。
+// WebOf 是这个仓库的网页：从远程地址认出来的风格，设置 → Git 的"自建的 Git 网站"表里给这台主机指定了就按那个。
 func (gm GitMod) WebOf(r *Repo) git.Web {
 	w := r.Extra.Web
 	return w.With(git.WebKind(gm.a.W.Shared.Settings.WebKindFor(w.Host)))

@@ -57,7 +57,7 @@ func TestLSPSettingsPage(t *testing.T) {
 			t.Fatalf("语言服务器页没有 %q：%q", s, st.Texts())
 		}
 	}
-	if !st.HasText(i18n.T("关着")) {
+	if a.LSP().LSPOn(langserver.Gopls) || st.HasText(i18n.T("运行中")) {
 		t.Errorf("默认关着：%q", st.Texts())
 	}
 	if st.HasText(lspDescs[langserver.Gopls]) || shows(st, i18n.Tf("%s 的命令", langserver.Gopls)) {
@@ -69,7 +69,7 @@ func TestLSPSettingsPage(t *testing.T) {
 	if !a.LSP().LSPOn(langserver.Gopls) {
 		t.Fatal("点开关没打开 gopls")
 	}
-	until("开着、还没起", func() bool { return st.HasText(i18n.T("等待文件")) })
+	st.Frame()
 	if settingsFormOf(a.W.Proc).lsp.open[langserver.Gopls] {
 		t.Error("点开关不该展开")
 	}
@@ -80,6 +80,10 @@ func TestLSPSettingsPage(t *testing.T) {
 	until("展开后的状态行", func() bool {
 		return st.HasText(i18n.Tf("开着，还没启动：标签里显示 %s 文件时才启动", "Go"))
 	})
+	stop, again := i18n.Tf("停止 %s", langserver.Gopls), i18n.Tf("重启 %s", langserver.Gopls)
+	if shows(st, stop) || shows(st, again) {
+		t.Errorf("还没启动就有停止、重启：%q", st.Texts())
+	}
 
 	// 打开 Go 文件：在跑，进程号、内存（整个进程组）、文件夹数
 	ra := a.RepoFor(alpha.Root)
@@ -133,9 +137,13 @@ func TestLSPSettingsPage(t *testing.T) {
 	})
 
 	// 停止 / 重启
-	mustClick(t, st, i18n.Tf("停止 %s", langserver.Gopls))
+	st.Focus(stop)
+	st.Key(0, wui.KeySpace)
 	until("停了", func() bool { return st.HasText(i18n.T("已停止；按“重启”再起")) })
-	mustClick(t, st, i18n.Tf("重启 %s", langserver.Gopls))
+	if shows(st, stop) || !st.Focused(again) {
+		t.Errorf("停了以后没有停止，键盘在重启上：%q", st.Texts())
+	}
+	mustClick(t, st, again)
 	until("又在跑", func() bool { tt.Frame(); return st.HasText(i18n.T("运行中")) })
 
 	// 空闲时长（先收起 TypeScript：它的说明长，展开着会把这一项挤出窗口）

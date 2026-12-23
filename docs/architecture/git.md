@@ -839,8 +839,9 @@ arrow buttons, and edit messages directly.
 
 ## Remote web pages
 
-`git/web.go`: `ParseWeb` turns a remote URL (ssh / https / scp syntax) into a web URL, `KindOf` recognizes GitHub /
-GitLab / Gitea / Bitbucket, and self-hosted hosts get their style assigned in `Settings.WebHosts`.
+`git/web.go`: `ParseWeb` turns a remote URL (ssh / https / scp syntax) into a web URL, `KindOf` recognizes github.com,
+bitbucket.org and host names that contain gitlab, gitea, forgejo or codeberg. Hosts whose name says nothing get their style
+in `Settings.WebHosts`; without an entry they are linked like GitHub.
 
 `Web.Commit` / `File` / `Lines` build links to a commit, a file, or some lines of a file; `GitMod.WebOf`
 (`app/stash.go`) applies the per-host style from Settings, and `Repo.WebRef` is the revision pinned when viewing

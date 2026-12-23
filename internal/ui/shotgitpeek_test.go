@@ -20,7 +20,7 @@ import (
 //	search-dots  历史搜 after:2026-10：每行一个点，父子相邻的连短线
 //	query-bad    author:alice 加一个写错的日期：两个点不连，框下面“日期看不懂”
 //	all-graph    所有仓库：两个仓库的提交按时间穿插，各画各的泳道，被隔开的线淡出淡入
-//	web-hosts    设置 → Git 的“网页风格”表
+//	web-hosts    设置 → Git 的“自建的 Git 网站”表
 func TestScreenshotGitPeek(t *testing.T) {
 	dir := shotDir(t)
 	day := func(m, d int) time.Time { return time.Date(2026, time.Month(m), d, 10, 0, 0, 0, time.Local) }

@@ -12,7 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// 格式化（临时仓库，假命令）：设置"格式化"页一种语言一行，改了记进设置、清空回到内置默认；加一种语言、移除；
+// 格式化（临时仓库，假命令）：设置“格式化和检查”页一种语言一行，改了记进设置、清空回到内置默认；加一种语言、移除；
 // 编辑器有焦点时 ⇧⌥F 格式化（随后送来的 Ï 吞掉，只吞一段），跑的时候状态栏"正在格式化…"；右键"格式化文档"。
 func TestFormatUI(t *testing.T) {
 	repo := testutil.NewRepo(t, "fmt")
@@ -27,7 +27,7 @@ func TestFormatUI(t *testing.T) {
 	st := newTester(t, SettingsView(a), 600, 1400)
 	st.SetLocale(i18n.Locale())
 	st.Frame()
-	mustClick(t, st, "格式化")
+	mustClick(t, st, formatPageName)
 	mustText(t, st, "保存时格式化")
 	mustClick(t, st, "Go 的格式化命令")
 	st.Type("sleep 0.3; tr a-z A-Z")

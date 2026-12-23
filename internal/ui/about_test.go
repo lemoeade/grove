@@ -6,8 +6,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -47,6 +51,33 @@ func TestGreet(t *testing.T) {
 	}
 }
 
+// 三个按钮都在的时候中英文都排在窗口里：英文的长，放不下就换行，不伸出右边。
+func TestAboutButtonsFit(t *testing.T) {
+	t.Cleanup(func() { i18n.Set("") })
+	_, ws := testutil.TempRepo(t)
+	a, _, _ := newUI(t, ws, t.TempDir())
+	uitest.SetLogDir(a, t.TempDir())
+	uitest.SetLastCrash(a, filepath.Join(uitest.LogDir(a), "crash-20261029-120000.log"))
+	for _, lang := range []string{"zh", "en"} {
+		i18n.Set(lang)
+		tt := newTester(t, AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, t.TempDir(), a.W.Proc.CopyText), AboutWidth, AboutHeight)
+		tt.SetLocale(i18n.Locale())
+		tt.Frame()
+		n := 0
+		for _, x := range tt.AccessAll() {
+			if x.Role != wui.RoleButton {
+				continue
+			}
+			if n++; x.Bounds.X < 24 || x.Bounds.X+x.Bounds.W > AboutWidth-24 {
+				t.Errorf("%s：%q 伸到窗口边上去了：%v", lang, x.Name, x.Bounds)
+			}
+		}
+		if n != 4 {
+			t.Errorf("%s：有 %d 个按钮，要 4 个", lang, n)
+		}
+	}
+}
+
 // TestAboutView：关于窗口有版本、mygo / Go 版本、日志目录；三个按钮都经 a.ShowPath（测试里只记不开），
 // 没有日志目录、没有许可目录时按钮灰掉；没有上次的崩溃日志就没有那个按钮。无障碍检查也走一遍。
 func TestAboutView(t *testing.T) {
@@ -62,14 +93,31 @@ func TestAboutView(t *testing.T) {
 	uitest.SetLastCrash(a, filepath.Join(uitest.LogDir(a), "crash-20261029-120000.log"))
 	licenses, _ := filepath.Abs("../../resources/licenses")
 
-	tt := newTester(t, AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, licenses), AboutWidth, AboutHeight)
+	var copied string
+	a.W.Proc.CopyText = func(s string) { copied = s }
+
+	tt := newTester(t, AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, licenses, a.W.Proc.CopyText), AboutWidth, AboutHeight)
 	tt.SetLocale(i18n.Locale())
-	for _, s := range []string{"Grove", i18n.Tf("版本 %s", version.App), version.Mygo(), uitest.LogDir(a), "mygo", "purego", "SIL OFL 1.1"} {
+	for _, s := range []string{"Grove", i18n.Tf("版本 %s", version.App), version.Mygo(), version.System(), files.Tilde(uitest.LogDir(a)), "mygo", "purego", "SIL OFL 1.1"} {
 		if !tt.HasText(s) {
 			t.Errorf("关于窗口里没有 %q：%q", s, tt.Texts())
 		}
 	}
 	accessCheck(t, tt, "关于窗口")
+	mustClick(t, tt, i18n.T("复制版本信息"))
+	for _, s := range []string{"Grove " + version.App, "mygo " + version.Mygo(), version.System()} {
+		if !strings.Contains(copied, s) {
+			t.Errorf("复制的版本信息里没有 %q：%q", s, copied)
+		}
+	}
+	if !tt.HasText(i18n.T("已复制")) {
+		t.Errorf("复制以后按钮没说：%q", tt.Texts())
+	}
+	tt.Advance(copiedFor + time.Second)
+	tt.Frame()
+	if tt.HasText(i18n.T("已复制")) || !tt.HasText(i18n.T("复制版本信息")) {
+		t.Errorf("过一会儿没变回来：%q", tt.Texts())
+	}
 	mustClick(t, tt, i18n.T("打开日志目录"))
 	mustClick(t, tt, i18n.T("上次的崩溃日志"))
 	mustClick(t, tt, i18n.T("查看许可证全文"))
@@ -86,7 +134,7 @@ func TestAboutView(t *testing.T) {
 	uitest.SetLogDir(a, "")
 	uitest.SetLastCrash(a, "")
 	shown = nil
-	tt2 := newTester(t, AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, ""), 460, 600)
+	tt2 := newTester(t, AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, "", a.W.Proc.CopyText), 460, 600)
 	tt2.SetLocale(i18n.Locale())
 	tt2.Click(i18n.T("打开日志目录"))
 	tt2.Click(i18n.T("查看许可证全文"))

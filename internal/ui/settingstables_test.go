@@ -1,13 +1,18 @@
 package ui
 
 import (
+	"path/filepath"
 	"slices"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app/langclient"
+	"github.com/lemoeade/grove/internal/app/problems"
+	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -70,7 +75,7 @@ func TestFormatterTable(t *testing.T) {
 	st := newTester(t, SettingsView(a), 600, 1400)
 	st.SetLocale(i18n.Locale())
 	st.Frame()
-	mustClick(t, st, "格式化")
+	mustClick(t, st, formatPageName)
 	mustClick(t, st, "Go 的格式化命令")
 	st.Type("goimports")
 	st.Frame()
@@ -94,7 +99,90 @@ func TestFormatterTable(t *testing.T) {
 	}
 }
 
-// 网页风格表：加两台主机，改第一台的名字和风格；移掉第一台，第二台顶上来。
+// 工作区里有的、改过的语言先列着，别的收在“另外 n 种语言”后面；一种都没有时全列着。
+func TestToolTablesFold(t *testing.T) {
+	r, other := testutil.NewRepo(t, "work"), testutil.NewRepo(t, "other") // 两个：收着的那个还没读过文件列表
+	other.Write("run.py", "print(1)\n")
+	other.Commit("init")
+	r.Write("cmd/main.go", "package main\n")
+	r.Commit("init")
+	a, _, wait := newUI(t, testutil.Workspace(t, r.Root, other.Root), "")
+	lspLoaded(a, wait)
+	if a.Tree().AllListed() {
+		t.Fatal("收着的仓库已经读过了，这个测试测不到什么")
+	}
+	uitest.Settings(a).Formatters = map[string]string{"Lua": "stylua -"}
+	st := newTester(t, SettingsView(a), 860, 2400)
+	st.SetLocale(i18n.Locale())
+	st.Frame()
+	mustClick(t, st, formatPageName)
+	wait("列出文件", a.Tree().AllListed)
+	st.Frame()
+	listed := func(want bool, langs ...string) {
+		t.Helper()
+		for _, l := range langs {
+			if shows(st, l+" 的格式化命令") != want {
+				t.Errorf("%s 列着是 %v", l, !want)
+			}
+		}
+	}
+	listed(true, "Go", "Python", "Lua")
+	listed(false, "Rust", "Shell")
+	more := i18n.Tn("另外 %d 种语言", len(langclient.FormatterLangs)-3)
+	mustClick(t, st, "展开 "+more)
+	listed(true, "Go", "Python", "Lua", "Rust", "Shell")
+	if shows(st, "Rust 的检查命令") { // 两张表各展开各的
+		t.Error("检查那张也展开了")
+	}
+	mustClick(t, st, "收起 "+more)
+	listed(false, "Rust")
+
+	// 搜索时整张表都在找的范围里
+	settingsFormOf(a.W.Proc).query.Set("rustfmt")
+	st.Frame()
+	st.Frame()
+	listed(true, "Rust")
+}
+
+// 两张表先列的语言名就是编辑器给文件认的那个名字：写错一个，这种语言永远算“工作区里没有”。
+func TestToolLangNames(t *testing.T) {
+	known := map[string]bool{}
+	for _, l := range highlight.Languages() {
+		known[text.LanguageName(l)] = true
+	}
+	for _, l := range slices.Concat(langclient.FormatterLangs, problems.LinterLangs) {
+		if !known[l] {
+			t.Errorf("没有叫 %q 的语言", l)
+		}
+	}
+}
+
+// 没填作者时框里的灰字是 git 配置里的：几个仓库一样写出来，不一样、没设的说一声。
+func TestAuthorPlaceholders(t *testing.T) {
+	one, two := testutil.NewRepo(t, "one"), testutil.NewRepo(t, "two")
+	for _, r := range []*testutil.Repo{one, two} {
+		r.Write("a.txt", "a\n")
+		r.Commit("init")
+		r.Git("config", "user.name", "Ada")
+		r.Git("config", "user.email", filepath.Base(r.Root)+"@example.com")
+	}
+	a, _, wait := newUI(t, testutil.Workspace(t, one.Root, two.Root), "")
+	st := newTester(t, SettingsView(a), 860, 1400)
+	st.SetLocale(i18n.Locale())
+	st.Frame()
+	mustClick(t, st, "Git")
+	gray := func(field string) string { n, _ := st.AccessByRole(wui.RoleTextField, field); return n.Placeholder }
+	wait("读到作者", func() bool { st.Frame(); return gray("作者名字") == "Ada" })
+	if p := gray("作者邮箱"); p != "每个仓库不一样" {
+		t.Errorf("两个仓库的邮箱不一样，灰字是 %q", p)
+	}
+	who := gitAuthor{}
+	if who.place(nil) != "" || who.place([]string{""}) != "git 里还没设" {
+		t.Errorf("还没读到 %q，没设 %q", who.place(nil), who.place([]string{""}))
+	}
+}
+
+// 自建的 Git 网站表：加两台主机，改第一台的名字和风格；移掉第一台，第二台顶上来。
 func TestWebHostTable(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, _, _ := newUI(t, ws, "")
