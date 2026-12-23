@@ -16,40 +16,40 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 终端放在右边、拉到最窄（TermMinW）：标题行放不下终端的一排按钮时收进“更多”，最大化、关闭底栏一直看得见、点得着；
-// 宽了按钮照旧一个个摆着。
+// 终端放在右边、拉到最窄（TermMinW）：左右分屏、最大化收进“更多”，新建只留小箭头；“更多”、关闭和当前的终端标签一直看得见、点得着。
+// 宽了四个按钮都摆着。
 func TestBottomHeaderNarrow(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
-	a, tt, wait := newUI(t, ws, termState(t, true))
+	a, tt, _ := newUI(t, ws, termState(t, true))
 	uitest.Settings(a).TermDock = "right"
 	uitest.SetRightBar(a, false)
-	wait("终端起来", func() bool { tt.Frame(); return tt.HasText(app.Tip(i18n.T("在终端里查找…"), "term.find")) })
-	closeTip, maxTip := app.Tip(i18n.T("关闭底栏"), "view.bottom"), app.Tip(i18n.T("最大化底栏"), "view.maximizeBottom")
-	inside := func(when string) {
+	readyPane(t, a, tt)
+	closeTip, maxTip, moreTip := app.Tip(i18n.T("关闭底栏"), "view.bottom"), app.Tip(i18n.T("最大化底栏"), "view.maximizeBottom"), i18n.T("更多底栏操作")
+	splitTip, newTip := app.Tip(i18n.T("左右分屏"), "term.splitRight"), app.Tip(i18n.T("新建终端"), "term.new")
+	inside := func(when string, want ...string) {
 		t.Helper()
 		handle, ok := tt.Find(i18n.T("调整终端宽度"))
 		if !ok {
 			t.Fatalf("%s：没有终端的拖条", when)
 		}
 		right := handle.X + handle.W + uitest.Layout(a).TermW
-		for _, s := range []string{closeTip, maxTip} {
+		for _, s := range want {
 			if r, ok := tt.Find(s); !ok || r.W <= 0 || r.X+r.W > right+0.5 {
 				t.Errorf("%s：%q 不在底栏里：%v %+v，底栏右边 %.0f", when, s, ok, r, right)
 			}
 		}
 	}
-	inside("默认宽度")
-	if !tt.HasText(app.Tip(i18n.T("左右分屏"), "term.splitRight")) {
-		t.Error("宽的时候分屏按钮该摆着")
-	}
+	inside("默认宽度", "终端", newTip, splitTip, moreTip, maxTip, closeTip)
 	uitest.Layout(a).TermW = workspace.TermMinW
 	tt.Frame()
 	tt.Frame()
-	inside("最窄")
-	if tt.HasText(app.Tip(i18n.T("左右分屏"), "term.splitRight")) {
-		t.Error("窄了分屏按钮该收进“更多”")
+	inside("最窄", "终端", "新建和切换终端", moreTip, closeTip)
+	for _, s := range []string{newTip, splitTip, maxTip} {
+		if tt.HasText(s) {
+			t.Errorf("窄了 %q 该收进菜单", s)
+		}
 	}
-	mustClick(t, tt, i18n.T("终端操作：查找、分屏、重新启动"))
+	mustClick(t, tt, moreTip)
 	if err := chooseMenu(t, tt, i18n.T("左右分屏")); err != nil {
 		t.Fatalf("“更多”里该有左右分屏：%v；%q", err, tt.Texts())
 	}
@@ -57,6 +57,22 @@ func TestBottomHeaderNarrow(t *testing.T) {
 	r := uitest.Repos(a)[0]
 	if tab := a.Term().CurTermTab(r); tab == nil || len(tab.Panes()) != 2 {
 		t.Error("从“更多”里左右分屏没分开")
+	}
+	// 收进来的最大化、换位置也在“更多”里
+	mustClick(t, tt, moreTip)
+	if err := chooseMenu(t, tt, i18n.T("最大化底栏")); err != nil || !a.Win().BottomMaxed() {
+		t.Fatalf("从“更多”里最大化：%v %v", err, a.Win().BottomMaxed())
+	}
+	a.Exec("view.maximizeBottom")
+	tt.Frame()
+	mustClick(t, tt, moreTip)
+	if err := chooseMenu(t, tt, i18n.T("放回下面")); err != nil || a.Prefs().BottomOnRight() {
+		t.Fatalf("从“更多”里放回下面：%v，还在右边 %v", err, a.Prefs().BottomOnRight())
+	}
+	tt.Frame()
+	mustClick(t, tt, moreTip)
+	if err := chooseMenu(t, tt, i18n.T("放到右边")); err != nil || !a.Prefs().BottomOnRight() {
+		t.Fatalf("从“更多”里放到右边：%v，在右边 %v", err, a.Prefs().BottomOnRight())
 	}
 }
 
@@ -139,10 +155,10 @@ func TestBottomMaximize(t *testing.T) {
 	}
 
 	// 双击标题行的空白处切换
-	probs := find(problemsTabLabel(a.Probs().ProblemList))
+	last := find("新建和切换终端") // 右边是空的，一直到按钮
 	dbl := func() {
 		tt.Advance(time.Second)
-		x, y := probs.X+probs.W+60, probs.Y+probs.H/2
+		x, y := last.X+last.W+60, last.Y+last.H/2
 		tt.ClickAt(x, y)
 		tt.ClickAt(x, y)
 		tt.Frame()

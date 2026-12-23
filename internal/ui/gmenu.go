@@ -7,6 +7,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/keys"
 )
 
 // 右键菜单和按钮菜单统一走 mygo 原生 PopoverMenus（主窗口与设置窗口均调用 SetMenuPresentation(wui.PopoverMenus)）。
@@ -79,6 +80,9 @@ func (w wuiItem) Checked(on bool) menuItem {
 
 func (w wuiItem) Shortcut(mods wui.Modifiers, key wui.Key) menuItem {
 	w.it.Shortcut(mods, key)
+	if wui.ShortcutText(mods, key) == "" { // mygo 的菜单不写 ` [ ] \ ' 这些键：自己写在同一个地方
+		w.it.Trailing(keys.Label(mods, key))
+	}
 	return w
 }
 

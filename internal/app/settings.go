@@ -40,6 +40,20 @@ func (ps PrefsMod) SettingsChanged() {
 	}
 }
 
+// BottomOnRight 是底栏放在右边（设置里的“终端位置”）。
+func (ps PrefsMod) BottomOnRight() bool { return ps.a.W.Shared.Settings.TermDock == "right" }
+
+// ToggleBottomDock 把底栏换到右边 / 放回下面；没开着就打开，好看见它在哪。
+func (ps PrefsMod) ToggleBottomDock() {
+	dock := "right"
+	if ps.BottomOnRight() {
+		dock = ""
+	}
+	ps.a.W.Shared.Settings.TermDock = dock
+	ps.a.W.Lay.BottomBar = true
+	ps.SettingsChanged()
+}
+
 // ApplySettings 换语言，把外观和语言交给窗口（main 里给的 OnSettings，套到每个窗口上）；启动时和设置改了之后调。
 func (ps PrefsMod) ApplySettings() {
 	i18n.Set(ps.a.W.Shared.Settings.Lang)

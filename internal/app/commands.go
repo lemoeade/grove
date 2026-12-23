@@ -348,6 +348,8 @@ func buildCommands() []*Command {
 			Checked: func(a *App) bool { return a.W.Lay.BottomBar }, Run: func(a *App) { a.Win().ToggleArea(&a.W.Lay.BottomBar) }},
 		{ID: "view.maximizeBottom", Title: "最大化底栏", Group: "视图", Mods: shift | cmd, Key: ui.KeyJ,
 			Checked: func(a *App) bool { return a.Win().BottomMaxed() }, Run: func(a *App) { a.Win().ToggleBottomMax() }},
+		{ID: "view.bottomRight", Title: "底栏放在右边", Group: "视图",
+			Checked: func(a *App) bool { return a.Prefs().BottomOnRight() }, Run: func(a *App) { a.Prefs().ToggleBottomDock() }},
 	}...)
 	cs = append(cs, problemsMenuCommands()...)
 	cs = append(cs, []*Command{

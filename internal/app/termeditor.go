@@ -19,7 +19,7 @@ func (tm TermMod) NewEditorTerminal(r *Repo) {
 	tab := tm.newTermTab(r, "", "")
 	tab.InEditor = true
 	TermsOf(r).Ed = append(TermsOf(r).Ed, tab)
-	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, tm.Label(r, tab)), true)
+	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, tm.EdTitle(r, tab)), true)
 	tm.FocusTermTab(tab)
 	tm.a.MarkDirty()
 }
@@ -39,7 +39,7 @@ func (tm TermMod) MoveTermToEditor(r *Repo, tab *TermTab) {
 	}
 	tab.InEditor = true
 	TermsOf(r).Ed = append(TermsOf(r).Ed, tab)
-	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, tm.Label(r, tab)), true)
+	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, tm.EdTitle(r, tab)), true)
 	tm.FocusTermTab(tab)
 	tm.a.MarkDirty()
 }
@@ -101,11 +101,11 @@ func (tm TermMod) syncTermDoc(r *Repo, tab *TermTab) {
 		return
 	}
 	if d := tm.termDocOf(r, tab); d != nil {
-		d.Title = tm.Label(r, tab)
+		d.Title = tm.EdTitle(r, tab)
 	}
 }
 
-// syncTermTitles 让终端标签、终端输出标签的标签名跟上仓库多了、少了：名字里写不写仓库看有几个（Workspace.OneRepo）。
+// syncTermTitles 让终端标签、终端输出标签的标签名跟上仓库多了、少了：名字里写不写仓库看有几个（EdTitle）。
 func (tm TermMod) syncTermTitles() {
 	for _, r := range tm.a.Ws.Repos {
 		for _, tab := range slices.Concat(TermsOf(r).Tabs, TermsOf(r).Ed) {
@@ -177,7 +177,7 @@ func (tm TermMod) restoreTermDoc(t workspace.Tab) *docs.Doc {
 	for _, tab := range TermsOf(r).Ed {
 		if tab.saved == t.TermNum {
 			tab.saved = 0
-			d := docs.NewTerm(r.Root, tab.Num, tm.Label(r, tab))
+			d := docs.NewTerm(r.Root, tab.Num, tm.EdTitle(r, tab))
 			tm.a.Ed().addDoc(d, true)
 			return d
 		}

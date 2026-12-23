@@ -184,7 +184,7 @@ func (m *area) barTools(g *app.Group, k barKey) {
 		iconButton(iconSave, app.Tip(i18n.T("保存（写回磁盘）"), "file.save"), func() { m.ed.Save(d) })
 	}
 	if k.kind == docs.Term {
-		paneTools(m.term, func() (*app.Repo, *app.TermTab) { return m.term.TermTabOf(d) }, func() bool { return false })
+		paneTools(m.term, func() (*app.Repo, *app.TermTab) { return m.term.TermTabOf(d) })
 		iconButton(iconBottombar, i18n.T("挪回底栏"), func() { m.term.MoveTermToBottom(d) })
 	}
 	if k.lines {

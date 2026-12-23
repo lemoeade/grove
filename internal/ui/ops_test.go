@@ -212,7 +212,7 @@ func TestGitOps(t *testing.T) {
 	if n < 2 || uitest.EntryTitle(uitest.Output(a)[n-2]) != "$ git branch --show-current" || !uitest.EntryFailed(uitest.Output(a)[n-1]) {
 		t.Errorf("输出里没记下两条命令: %+v", uitest.Output(a))
 	}
-	mustClickRow(t, tt, "输出 "+itoa(n))
+	mustClickRow(t, tt, "输出")
 	if uitest.BottomTab(a) != app.BottomOutput || !tt.HasText("$ git no-such-subcommand") {
 		t.Errorf("底栏的输出标签没显示命令: tab=%d", uitest.BottomTab(a))
 	}

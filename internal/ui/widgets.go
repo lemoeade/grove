@@ -392,8 +392,9 @@ func panelTab(active, focused func() bool) wui.Element {
 }
 
 // panelTitle 是底栏标题行里的标签（终端、输出、问题），照 VS Code 面板的标题：不分格、不垫底色，
-// 当前的那个字深、底下一道 1 pt 的线（panelTitle.activeBorder，activeLine），别的字淡、悬停变深。
-func panelTitle(active func() bool) wui.Element {
+// 当前的那个字深、底下一道 1 pt 的线（panelTitle.activeBorder，activeLine），别的字淡、悬停变深。kept（可以是 nil）是不在显示、
+// 点回来就是它的那个（底栏在问题、输出页时的当前终端标签）：线是灰的，和编辑器里别的组的当前标签一样。
+func panelTitle(active, kept func() bool) wui.Element {
 	t := theme()
 	b := wui.Row().Style(tabBox, look(func() style.Attr {
 		if active() {
@@ -401,7 +402,22 @@ func panelTitle(active func() bool) wui.Element {
 		}
 		return style.Of(style.TextColor(t.TextMuted), style.Hover(style.TextColor(t.Text)))
 	}))
-	return drawWhen(b, active, drawActiveBottom)
+	line := read(func() style.Color {
+		switch {
+		case active():
+			return activeLine(t)
+		case kept != nil && kept():
+			return offInk(t)
+		}
+		return style.Color{}
+	})
+	b.Draw(func(p *wui.Painter, r wui.Rect) {
+		if c := line.Peek(); c != (style.Color{}) {
+			p.Fill(wui.Rect{X: r.X + 6, Y: r.Y + r.H - 1, W: r.W - 12, H: 1}, c, 0)
+		}
+	})
+	wui.Watch(line.Get, func(_, _ style.Color) { b.Repaint() })
+	return b
 }
 
 // panelTabText 是面板头标签里的标题：noteFont / 500、单行，长了省略（最多 panelTabMaxW 宽）。

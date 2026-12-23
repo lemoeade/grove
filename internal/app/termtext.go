@@ -46,13 +46,13 @@ func (tm TermMod) OpenPaneText(r *Repo, tab *TermTab, p *TermPane) {
 	tm.a.Win().RequestFocus(FocusEditor)
 }
 
-// textTitle 是终端输出标签的名字：终端 · 仓库；第 2 个起的终端标签带上它的号，改过名的带上名字。只有一个仓库时不写仓库。
+// textTitle 是终端输出标签的名字：终端 · 仓库；第 2 个起的终端标签带上它的号，改过名的带上名字。没有几个仓库时不写仓库。
 func (tm TermMod) textTitle(r *Repo, tab *TermTab) string {
 	s := i18n.T("终端")
 	if tab.Name == "" && tab.Num > 1 {
 		s = i18n.Tf("终端 %d", tab.Num)
 	}
-	if tm.a.Ws.OneRepo() == nil {
+	if len(tm.a.Ws.Repos) > 1 {
 		s += " · " + r.Name
 	}
 	if tab.Name != "" {

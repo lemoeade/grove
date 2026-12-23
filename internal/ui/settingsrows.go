@@ -187,7 +187,7 @@ const (
 	termdDesc        = "shell 跑在一个独立的后台进程里，关窗口、退出 Grove 都不断；再打开同一个工作区接回去。多一个常驻进程（约 %d MB）。新开的终端生效"
 	webHostsDesc     = "“在网页打开”的地址怎么拼：github.com、bitbucket.org，主机名里带 gitlab、gitea、forgejo、codeberg 的自己认得；自建的主机名不带这些字时在这里指定，别的按 GitHub 的路径拼"
 	snippetDirDesc   = "一种语言一个 JSON（go.json、python.json…；global.json 所有语言都有），VS Code 的片段格式：认 $1、${1:默认}、$0，不认变量和选择项。文件里的同名片段覆盖内置的；改了自动重读。敲前缀时补全里有，Tab 插入后 Tab / ⇧Tab 在跳位之间走；命令面板“插入片段…”"
-	termProfilesDesc = "别的 shell、带参数、加环境变量开终端，最多 %d 个：底栏「+」右键或 ⌥点、终端菜单、“用配置新建终端…”里挑。新开的终端生效"
+	termProfilesDesc = "别的 shell、带参数、加环境变量开终端，最多 %d 个：底栏「+」旁边的箭头、终端菜单、“用配置新建终端…”里挑。新开的终端生效"
 )
 
 // termdMB 是终端后台进程自己大约占多少内存（MB，不算里面的 shell），是实测的数。

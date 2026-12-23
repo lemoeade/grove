@@ -11,7 +11,6 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
-	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -73,7 +72,10 @@ func TestTermLazyStart(t *testing.T) {
 	if n := a.Term().StartedPanes(); n != 2 {
 		t.Fatalf("切到 beta 后起了 %d 个 shell，应为 2", n)
 	}
-	mustText(t, tt, "终端 · beta")
+	mustText(t, tt, "beta") // 仓库名写在终端标签前面，标签上不写
+	if tt.HasText("终端 · beta") {
+		t.Error("标签上还写着仓库名")
+	}
 }
 
 // 多个终端标签：⌃⇧` 新建、点标签切换、⇧⌘] / ⇧⌘[ 轮换、双击改名（Esc 不改、回车改）；名字、顺序和目录记进会话，
@@ -312,11 +314,17 @@ func TestTermSplit(t *testing.T) {
 	}
 	p3 := readyPane(t, a, tt)
 
-	// 分了屏：标题行有"关闭有键盘的那一格"，终端菜单里"关闭这一格分屏"能点；指针所在那格右上角有 ×
-	closeActive := app.Tip(i18n.T("关闭有键盘的那一格分屏"), "term.closePane")
-	if !tt.HasText(closeActive) || !a.CanRun(app.Find("term.closeSplit")) {
-		t.Fatal("分屏时没有关一格的按钮 / 菜单")
+	// 分了屏：“更多”里有“关闭这一格”，终端菜单里"关闭这一格分屏"能点；指针所在那格右上角有 ×
+	closeActive := func() bool {
+		t.Helper()
+		mustClick(t, tt, "更多底栏操作")
+		defer tt.Key(0, wui.KeyEscape)
+		return slices.ContainsFunc(shownMenu(t, tt), func(it string) bool { return strings.Contains(it, "关闭这一格") })
 	}
+	if !closeActive() || !a.CanRun(app.Find("term.closeSplit")) {
+		t.Fatal("分屏时没有关一格的菜单")
+	}
+	tt.Frame()
 	if tt.HasText("关闭这一格分屏") {
 		t.Fatal("指针不在格上时不该有 ×")
 	}
@@ -342,7 +350,7 @@ func TestTermSplit(t *testing.T) {
 	if uitest.NodePane(uitest.TermRoot(tab)) != p1 || len(uitest.TermTabs(r)) != 1 {
 		t.Fatalf("没回到单格：%+v", uitest.TermRoot(tab))
 	}
-	if tt.HasText("拖动调整分屏大小") || tt.HasText(closeActive) || tt.HasText("关闭这一格分屏") || a.CanRun(app.Find("term.closeSplit")) {
+	if tt.HasText("拖动调整分屏大小") || closeActive() || tt.HasText("关闭这一格分屏") || a.CanRun(app.Find("term.closeSplit")) {
 		t.Fatal("单格了还有缝或关一格的按钮")
 	}
 }
@@ -459,6 +467,21 @@ func TestTermClearFindScrollback(t *testing.T) {
 		t.Fatalf("回看里只找到 %d 个 行10：%+v", st.Total, st)
 	}
 	mustText(t, tt, "1 / ")
+
+	// 查找条开着时切到别的标签再切回来：键盘给终端（不是哪儿都不在），查找条还在；再按 ⌘F 回到它里面
+	a.Exec("term.new")
+	readyPane(t, a, tt)
+	a.Exec("term.prevTab")
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused("Terminal") || !uitest.TermFindOpen(p) {
+		t.Fatalf("切回来后键盘不在终端里（查找条开着 %v）", uitest.TermFindOpen(p))
+	}
+	tt.Key(wui.Cmd, wui.KeyF)
+	tt.Frame()
+	if !tt.Focused("在终端里查找") {
+		t.Fatal("⌘F 没回到查找条")
+	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
 	if uitest.TermFindOpen(p) {

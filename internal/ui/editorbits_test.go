@@ -5,10 +5,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/snippets"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -16,29 +18,35 @@ import (
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// 底栏标题行：shell 的标题很长时它自己省略，标签（「输出」）整个留着——标题从「输出」的右边以后才开始。
-func TestBottomTitleShrinks(t *testing.T) {
-	_, ws := testutil.TempRepo(t)
+// 终端标签的提示：名字、shell 报的标题、目录各一行；标题行上不写 shell 的标题。
+func TestTermTabTip(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
 	r := uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	p := readyPane(t, a, tt)
-	long := "user@workbench:" + strings.Repeat("/很长的目录", 40)
-	uitest.SetTermTitle(p, long) // sh 不设标题，这里放着不会被盖掉
+	uitest.SetTermTitle(p, "npm run serve") // sh 不设标题，这里放着不会被盖掉
 	tt.Frame()
-	out, ok := tt.Find("输出")
+	if tt.HasText("npm run serve") {
+		t.Error("标题行上还写着 shell 的标题")
+	}
+	at, ok := tt.Find("终端")
 	if !ok {
-		t.Fatal("找不到「输出」标签")
+		t.Fatal("找不到终端标签")
 	}
-	title, ok := tt.Find(long)
-	if !ok {
-		t.Fatal("找不到 shell 的标题")
+	tt.Move(at.X+at.W/2, at.Y+at.H/2)
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	if want := "终端\nnpm run serve\n" + files.Tilde(root); !tt.HasText(want) {
+		t.Errorf("提示不是 %q：%q", want, tt.Texts())
 	}
-	if title.X < out.X+out.W || title.W <= 0 {
-		t.Fatalf("标题 %+v 挤到了「输出」%+v 上", title, out)
-	}
-	if title.X+title.W > 1440 {
-		t.Fatalf("标题 %+v 没省略、伸出了窗口", title)
+	// 分了屏的写几格；标题就是目录名、名字的不重复写
+	uitest.SetTermTitle(p, filepath.Base(root))
+	tab := uitest.TermTabs(r)[0]
+	a.Term().SplitPane(r, tab, p, true)
+	a.Term().FocusPane(r, p)
+	if got, want := a.Term().TabTip(r, tab), "终端\n"+files.Tilde(root)+"\n分成 2 格"; got != want {
+		t.Errorf("提示 %q，应为 %q", got, want)
 	}
 }
 

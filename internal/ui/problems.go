@@ -20,15 +20,6 @@ import (
 // 问题：检查命令和语言服务器报的（app/problems）。底栏第三页列所有仓库的，一个文件一段，按 仓库 → 文件 → 行 排；
 // 状态栏左边一个计数，点开这一页；编辑器里的波浪线、悬停、滚动条标记是 mygo 编辑器自带的诊断（problems.Mod.SyncProblems 交过去）。
 
-// problemsTabLabel 是底栏标签上的字：“问题 N”，N 是错误 + 警告（提示不算）；没有为“问题”。
-func problemsTabLabel(problemList func() (list []problems.Problem, errs int, warns int)) string {
-	_, errs, warns := problemList()
-	if n := errs + warns; n > 0 {
-		return i18n.Tf("问题 %d", n)
-	}
-	return i18n.T("问题")
-}
-
 // problemsHeader 是在问题页时标题行右边的：在跑时一句“正在检查 go…”，重新检查当前文件、清空。
 func (b *bottomPanel) problemsHeader() {
 	running := read(func() string {

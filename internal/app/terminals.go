@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/core"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/keys"
 	"github.com/lemoeade/grove/internal/termd"
@@ -206,27 +207,47 @@ func (t *TermTab) Panes() []*TermPane { return t.Root.Leaves() }
 // PaneCount 是标签里的格数（零分配）。
 func (t *TermTab) PaneCount() int { return t.Root.Count() }
 
-// Label 是终端标签显示的名字：用户起的，或者第一个"终端 · 仓库名"（只有一个仓库时只写"终端"）、往后"终端 n"；
-// 第一格用的是终端配置的，"终端"换成配置名（"fish · 仓库名"、"fish 2"）。
-func (tm TermMod) Label(r *Repo, t *TermTab) string {
+// Label 是终端标签显示的名字：用户起的，或者"终端"、往后"终端 2"；第一格用的是终端配置的，"终端"换成配置名（"fish"、"fish 2"）。
+// 不带仓库名：底栏的标题行在标签前面写了；编辑器区的标签写在 EdTitle 里。
+func (tm TermMod) Label(_ *Repo, t *TermTab) string {
 	prof := ""
 	if p := t.Root.First(); p != nil {
 		prof = p.Profile
 	}
-	one := tm.a.Ws.OneRepo() != nil
 	switch {
 	case t.Name != "":
 		return t.Name
-	case t.Num <= 1 && one:
+	case t.Num <= 1:
 		return cmp.Or(prof, i18n.T("终端"))
-	case prof != "" && t.Num <= 1:
-		return prof + " · " + r.Name
 	case prof != "":
 		return prof + " " + strconv.Itoa(t.Num)
-	case t.Num <= 1:
-		return i18n.Tf("终端 · %s", r.Name)
 	}
 	return i18n.Tf("终端 %d", t.Num)
+}
+
+// EdTitle 是编辑器区里终端标签的名字：Label，几个仓库时后面写上是哪个的——那里的标签哪个仓库的都有。
+func (tm TermMod) EdTitle(r *Repo, t *TermTab) string {
+	if len(tm.a.Ws.Repos) > 1 {
+		return tm.Label(r, t) + " · " + r.Name
+	}
+	return tm.Label(r, t)
+}
+
+// TabTip 是底栏终端标签的提示：名字，shell 报的标题（一般是在跑的命令；写的就是名字、仓库名或目录时不写），有键盘的那一格现在的目录，
+// 分了屏的写几格。
+func (tm TermMod) TabTip(r *Repo, t *TermTab) string {
+	p := t.Current()
+	name := tm.Label(r, t)
+	dir := cmp.Or(p.workDir(), r.Root)
+	lines := []string{name}
+	if s := strings.TrimSpace(p.Title); s != "" && s != name && s != r.Name && s != filepath.Base(dir) {
+		lines = append(lines, s)
+	}
+	lines = append(lines, files.Tilde(dir))
+	if n := t.PaneCount(); n > 1 {
+		lines = append(lines, i18n.Tf("分成 %d 格", n))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // TermTabs 是仓库的终端标签；第一次问时按会话建好（不启动 shell）。
@@ -949,12 +970,18 @@ func (tm TermMod) RenameTerm(r *Repo, tab *TermTab, name string) {
 	tm.a.MarkDirty()
 }
 
-// ClearTerm 是 ⌘K（焦点在终端里）：清掉有键盘的那一格的屏幕和回滚，提示符留着；全屏程序里不清。
-// 后台的会话交给 termd 清（下一帧就是清过的；全屏程序里它回一声，OnNoClear 提示）。
+// ClearTerm 是 ⌘K（焦点在终端里）：清掉有键盘的那一格。
 func (tm TermMod) ClearTerm() {
-	_, _, p := tm.ActivePane()
+	if _, _, p := tm.ActivePane(); p != nil {
+		tm.ClearPane(p)
+	}
+}
+
+// ClearPane 清掉一格的屏幕和回滚（⌘K、“更多”里的“清屏”），提示符留着；全屏程序里不清。
+// 后台的会话交给 termd 清（下一帧就是清过的；全屏程序里它回一声，OnNoClear 提示）。
+func (tm TermMod) ClearPane(p *TermPane) {
 	switch {
-	case p == nil || p.Term == nil:
+	case p.Term == nil:
 	case p.conn != nil:
 		p.conn.Clear()
 	case !p.Term.ClearScreen():

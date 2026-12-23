@@ -72,7 +72,7 @@ func (m *area) tab(g *app.Group, d *docs.Doc) {
 	t := theme()
 	active := read(func() bool { return m.current(g) == d })
 	// 当前标签和卡身同色、盖住卡片头底下那条线；别的标签是头上的一个圆角块，悬停才有底色
-	el := tooltip(panelTab(active.Get, func() bool { return g == m.ed.FocusedGroup() }).Label(read(func() string { return i18n.Tf("标签 %s", d.FullTitle()) })), func() string { return tabTip(d) })
+	el := tooltip(panelTab(active.Get, func() bool { return g == m.ed.FocusedGroup() }).Label(read(func() string { return i18n.Tf("标签 %s", d.FullTitle()) })), read(func() string { return tabTip(d) }))
 	ctxMenu(el, func(mn menu) { m.menus.tabMenu(mn, d) })
 	hover := wui.NewSignal(false)
 	el.OnHover(hover.Set)
