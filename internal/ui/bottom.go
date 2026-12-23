@@ -54,9 +54,9 @@ func bottomBar(a *app.App) {
 				case p.which == app.BottomOutput:
 					output(winOf(a.W).out, func() []app.LogEntry { return a.W.Output })
 				case p.tab == nil:
-					noTerminal(a.Term().NewTerminal, a.Term().TermRepo)
+					noTerminal(func() { a.Term().NewTerminal(a.Term().TermRepo(), "") })
 				default:
-					(&termView{wsp: a.Ws, app: a, term: a.Term(), tree: a.Tree(), focus: a.Win(), r: r, tab: p.tab}).view()
+					(&termView{proc: a.W.Proc, wsp: a.Ws, app: a, term: a.Term(), tree: a.Tree(), focus: a.Win(), r: r, tab: p.tab}).view()
 				}
 			})
 		})
@@ -339,26 +339,32 @@ func termTabMenu(act app.TermMod, m menu, r *app.Repo, tt *app.TermTab) {
 	closing.Do(func() { act.CloseTermTab(r, tt) })
 }
 
-// noTerminal 是仓库的终端标签都关了时底栏的样子。
-func noTerminal(newTerminal func(r *app.Repo, dir string), repo func() *app.Repo) {
-	t := theme()
-	wui.Column().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
-		wui.Icon(iconTerminal).Style(s.FontSize(iconEmpty), s.TextColor(faintIcon(t)))
-		wui.Text(read(func() string { return i18n.Tf("%s 没有打开的终端", repo().Name) })).Style(s.FontSize(bodyFont), s.FontWeight(600), s.TextColor(t.Text))
-		pushButton(i18n.T("新建终端"), btnPlain).Tooltip(app.Tip(i18n.T("新建终端"), "term.new")).OnClick(func() { newTerminal(repo(), "") })
+// noTerminal 是换到了一个终端都关掉了的仓库时底栏的样子（关掉最后一个时底栏自己收起，app 的 foldEmpty）。哪个仓库写在标题行上。
+func noTerminal(newTerminal func()) {
+	emptyNote(iconTerminal, i18n.T("没有打开的终端"), "", faintIcon(theme()), func() {
+		pushButton(i18n.T("新建终端"), btnPlain).Tooltip(app.Tip(i18n.T("新建终端"), "term.new")).OnClick(newTerminal)
 	})
 }
 
 // termView 是仓库 r 的终端标签 tab：底栏和编辑器区都能摆，每次画出来各建一个。
 type termView struct {
+	proc  *app.Process
 	wsp   *app.Workspace
-	app   dropTermActs
+	app   termViewActs
 	term  app.TermMod
 	tree  app.TreeMod
 	focus app.WinMod
 	r     *app.Repo
 	tab   *app.TermTab
 }
+
+type termViewActs interface {
+	execActs
+	dropTermActs
+}
+
+// paneCloseZone 是分屏时指针离一格上边多近才出现它的 ×：终端的留白加头两行字。× 盖着第一行的末尾，看下面的输出时不该出来。
+const paneCloseZone = 44
 
 // view 画终端标签 tab 里的一棵分屏树：叶子是一格终端，别的是左右（Row）/ 上下排开的两半，中间一道能拖的线。
 // 底栏和编辑器区的终端标签都用它；一个终端同时只能画在一处。
@@ -378,16 +384,16 @@ func (v *termView) pane(p *app.TermPane) {
 	live := read(func() bool { return p.Term != nil && !p.Exited })
 	exited := read(func() bool { return p.Term != nil && p.Exited })
 	current := read(func() bool { return v.tab.Active == p })
-	hover := wui.NewSignal(false)
 
-	box := wui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0)).OnHover(hover.Set)
+	box := wui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0))
+	near, nearZone := nearTop(box, paneCloseZone) // 指针在 × 那一带
 	v.paneFocus(box, p)
 	over := v.paneDrops(box, p, live, exited)
 	box.Children(func() {
 		v.paneBody(p)
 		wui.Show(exited, func() { v.exitedBar(p) })
 		wui.Show(finding, func() { v.find(p) })
-		wui.Show(func() bool { return multi.Get() && hover.Get() && !finding.Get() }, func() { v.closeButton(p) })
+		wui.Show(func() bool { return multi.Get() && near.Get() && !finding.Get() }, func() { v.closeButton(p) })
 		wui.Show(func() bool { return multi.Get() && current.Get() }, func() {
 			wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(-1), s.Left(0), s.Right(0), s.Height(1), s.Dynamic(func() s.Attr {
 				if box.FocusWithin() {
@@ -399,7 +405,32 @@ func (v *termView) pane(p *app.TermPane) {
 		wui.Show(over, func() {
 			wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), dropLook(t))
 		})
+		nearZone()
 	})
+}
+
+// nearTop 说指针在不在 box 最上面 zone 高的那一带里；zone 是要画在 box 最上层的一层（最后一个孩子），不挡下面的点按。
+// 终端自己收走了指针移动（OnPointerMove 只有最里面的那个听得到），外面只知道进没进来，所以借命中测试看位置：它每次都说不在，
+// 改信号放到这一下之后。
+func nearTop(box wui.Element, zone float32) (*wui.Signal[bool], func()) {
+	c, near, last := wui.Current(), wui.NewSignal(false), false
+	set := func(in bool) {
+		if in != last {
+			last = in
+			c.Post(func() { near.Set(last) })
+		}
+	}
+	box.OnHover(func(in bool) {
+		if !in {
+			set(false)
+		}
+	})
+	return near, func() {
+		wui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0)).HitTest(func(_, y float32, r wui.Rect) bool {
+			set(y-r.Y < zone)
+			return false
+		})
+	}
 }
 
 // paneFocus 告诉应用键盘在 p 这一格（box）里。应用每次跳都先清掉（BeginFrame），所以每次都要再说一遍。应用已经选了别的格、
@@ -463,7 +494,15 @@ func (v *termView) paneBody(p *app.TermPane) {
 	}, func(f face) {
 		switch {
 		case f.err != "":
-			messageBad(iconAlert, i18n.T("终端启动失败"), f.err)
+			emptyNote(iconAlert, i18n.T("终端启动失败"), f.err, theme().Danger, func() {
+				wui.Row().Style(s.Gap(8)).Children(func() {
+					pushButton(i18n.T("重新启动"), btnPlain).OnClick(func() { v.term.RestartPane(v.r, p) })
+					pushButton(i18n.T("打开设置"), btnPlain).Tooltip(i18n.T("设置里的“终端”：shell 和终端配置")).OnClick(func() {
+						v.proc.WantSettingsPage(termPageName) // 设置窗口下一帧取走
+						v.app.Exec("app.settings")
+					})
+				})
+			})
 		case f.connecting: // 在连终端后台进程（第一次要先起它）
 			loading(i18n.T("启动中…"))
 		case f.term != nil:
@@ -476,33 +515,23 @@ func (v *termView) paneBody(p *app.TermPane) {
 
 // closeButton 是分屏时指针所在那一格右上角的 ×：关掉这一格（前台有命令在跑先问），别的格占回它的地方。
 func (v *termView) closeButton(p *app.TermPane) {
-	t := theme()
-	wui.Box().Style(s.Position(s.Absolute), s.Top(6), s.Right(6), s.Padding(2), s.Radius(cardRadius), s.Background(editorBg(t)),
-		s.BorderWidth(1), s.BorderColor(floatLine(t)), shadowLow(t)).Children(func() {
+	wui.Box().Style(s.Position(s.Absolute), s.Top(6), s.Right(8), s.Radius(ctlRadius), s.Background(editorBg(theme()))).Children(func() {
 		rowButton(iconClose, i18n.T("关闭这一格分屏"), app.Tip(i18n.T("关闭这一格分屏"), "term.closePane"), func() { v.term.ClosePane(v.r, v.tab, p) })
 	})
 }
 
-// exitedBar 是 shell 退出后压在那一格底部的一条：退出码、重新启动、关闭。回看里的输出还在上面。
-// 后台模式下和终端后台进程的连接断了（会话没了、被别的窗口接走了）时说的是断的原因；
-// shell 退出了而会话还在后台进程里时补一句，重新启动是关掉它开一个新的。
+// exitedBar 是 shell 出错退出后那一格底下的一条：退出码、重新启动、关闭。终端给它让出位置，最后的输出不会被盖住。
+// 后台模式下和终端后台进程的连接断了（会话没了、被别的窗口接走了）时说的是断的原因。
 func (v *termView) exitedBar(p *app.TermPane) {
 	msg := read(func() string {
-		switch {
-		case p.Lost() != "":
+		if p.Lost() != "" {
 			return p.Lost()
-		case p.Daemon():
-			return i18n.Tf("shell 已退出，退出码 %d；会话还在后台进程里，重新启动会换一个", p.ExitCode)
 		}
 		return i18n.Tf("shell 已退出，退出码 %d", p.ExitCode)
 	})
-	bar := wui.Row().Style(s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(8), s.Padding(6, 6, 6, 12), s.Gap(4), s.Align(s.Center))
-	floatLook(bar, floatPanel).Children(func() {
-		wui.Icon(iconTerminal).Style(s.FontSize(iconRow), s.TextColor(s.Palette.TextMuted))
-		wui.Text(msg).Style(s.FontSize(noteFont), s.TextColor(s.Palette.Text), oneLine()).Tooltip(msg)
-		wui.Spacer()
-		iconAction(iconRefresh, i18n.T("重新启动"), i18n.T("重新启动终端"), nil, s.Color{}, func() { v.term.RestartPane(v.r, p) })
-		iconAction(iconClose, i18n.T("关闭"), i18n.T("关闭终端"), nil, s.Color{}, func() { v.term.ClosePane(v.r, v.tab, p) })
+	noticeUnder(barNote, iconTerminal, msg, func() {
+		linkAction(i18n.T("重新启动"), i18n.T("重新启动终端"), nil, func() { v.term.RestartPane(v.r, p) })
+		linkAction(i18n.T("关闭"), app.Tip(i18n.T("关闭终端"), "term.closePane"), nil, func() { v.term.ClosePane(v.r, v.tab, p) })
 	})
 }
 

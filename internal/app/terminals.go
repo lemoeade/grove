@@ -3,9 +3,11 @@ package app
 import (
 	"cmp"
 	"context"
-	"github.com/lemoeade/grove/internal/repo"
+	"errors"
+	"io/fs"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -20,6 +22,7 @@ import (
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/keys"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/termd"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -538,7 +541,7 @@ func (tm TermMod) startLocal(r *Repo, p *TermPane, gen int, dir string) {
 	opts.ShellIntegration = true
 	term, err := terminal.New(opts)
 	if err != nil {
-		p.Err = err
+		p.Err = shellErr(err)
 		return
 	}
 	if f := p.feed; f != nil {
@@ -551,6 +554,54 @@ func (tm TermMod) startLocal(r *Repo, p *TermPane, gen int, dir string) {
 	p.Term = term
 	tm.queuePid(p)
 	tm.pollPids()
+}
+
+// shellErr 是 shell 起不来的原因：程序找不到的（设置里的 shell 写错了、卸掉了）写它的名字，别的照系统说的。
+func shellErr(err error) error {
+	var name string
+	if e := (*exec.Error)(nil); errors.As(err, &e) {
+		name = e.Name
+	} else if e := (*fs.PathError)(nil); errors.As(err, &e) {
+		name = e.Path
+	}
+	if name != "" && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, exec.ErrNotFound)) {
+		return errors.New(i18n.Tf("找不到 %s", name))
+	}
+	return err
+}
+
+// shellEnded 记下 p 这一格的 shell 自己退出了（两种模式都到这里）。正常退出的（退出码 0：exit、⌃D）关掉那一格，同 ClosePane，
+// 前台已经没有命令了，不问；别的留着，让人看到退出码和最后的输出，重新启动还是关掉写在那一格底下。
+func (tm TermMod) shellEnded(r *Repo, p *TermPane, code int) {
+	p.Exited, p.ExitCode = true, code
+	tab := tabOf(r, p)
+	if code != 0 || tab == nil {
+		tm.syncAgents()
+		return
+	}
+	// 键盘不在这一格（shell 在后台、在没显示的标签里退的）就不动它：dropPane 要把键盘给剩下的格
+	restore, had := tm.a.Win().keepFocus(), tm.paneHasKeys(r, tab, p)
+	tm.dropPane(r, tab, p)
+	if !had {
+		restore()
+	}
+}
+
+// paneHasKeys 是键盘在 p 这一格（r 的标签 tab 里的），或者正要给它。
+func (tm TermMod) paneHasKeys(r *Repo, tab *TermTab, p *TermPane) bool {
+	if tab.Current() != p {
+		return false
+	}
+	switch win := tm.a.Win(); {
+	case win.focusingTerm(tab):
+		return true
+	case win.focusingTerm(nil): // 给底栏当前的
+		return !tab.InEditor && r == tm.TermRepo() && tm.CurTermTab(r) == tab
+	case !win.WantsFocus(FocusNone):
+		return false
+	}
+	_, _, q := tm.ActivePane()
+	return tm.st().focused && q == p
 }
 
 // paneOptions 是一格终端的选项（两种模式都用）：链接、标题、退出、终端的局部快捷键和设置里的字体配色。
@@ -578,11 +629,11 @@ func (tm TermMod) paneOptions(r *Repo, p *TermPane, gen int, dir string) termina
 		OnExit: func(code int) {
 			up(func() {
 				if p.gen.Is(gen) {
-					p.Exited, p.ExitCode = true, code
-					tm.syncAgents()
+					tm.shellEnded(r, p, code)
 				}
 			})
 		},
+		NoExitMessage: true, // 退出了写在那一格底下（ui 的 exitedBar），回滚里不再补一行
 		// 查找条的"3 / 12"：找到几处、选着第几处变了，界面重读 SearchStatus
 		OnSearch: func(terminal.SearchStatus) { up(func() {}) },
 		// 窗口没登记的键（⌘D 分屏、⇧⌘[ ⇧⌘] 切标签）先到这里；编辑器自己要 ⌘D，所以不放到窗口上
@@ -895,8 +946,24 @@ func (tm TermMod) dropTab(r *Repo, i int) {
 		tm.a.Win().RequestTermFocus(nil)
 	} else {
 		tm.a.Win().DropFocus(FocusTerminal)
+		tm.foldEmpty(r)
 	}
 	tm.a.MarkDirty()
+}
+
+// foldEmpty 在底栏正显示的终端一个都不剩（最后一个关了、挪到编辑器区了）时收起底栏，把地方还给编辑器；键盘在里面的话跟着
+// 回编辑器（ui 的 keyboardBack）。正看着问题、输出时不动；别的仓库的（shell 在后台退的）也不动。再打开见 fillEmpty。
+func (tm TermMod) foldEmpty(r *Repo) {
+	if len(TermsOf(r).Tabs) == 0 && r == tm.TermRepo() && tm.a.W.BottomTab == BottomTerminal && tm.a.W.Lay.BottomBar {
+		tm.a.Win().ToggleArea(&tm.a.W.Lay.BottomBar)
+	}
+}
+
+// fillEmpty 在打开底栏时（⌘J、⇧⌘J、标题栏的按钮）开一个终端：停在终端页、而那里一个都没有的话。
+func (tm TermMod) fillEmpty() {
+	if r := tm.TermRepo(); tm.a.W.BottomTab == BottomTerminal && tm.CurTermTab(r) == nil {
+		tm.NewTerminal(r, "")
+	}
 }
 
 // killPane 关掉一格（关格、关标签、移除仓库）：shell 结束，后台的会话也关掉（没接着的按 sid 关）。

@@ -29,9 +29,12 @@ const (
 	keysPage // 快捷键（keybind.go）
 )
 
+// termPageName 是“终端”那一页的名字（中文原文）。
+const termPageName = "终端"
+
 // settingsPages 是设置窗口左边侧栏的分组；settingsPageIcons 是每组前面的图标，一一对应。
 var (
-	settingsPages     = []string{"外观", "编辑器", "格式化", "文件树", "终端", "Git", "片段", "语言", lspPageName, "更新", "快捷键"}
+	settingsPages     = []string{"外观", "编辑器", "格式化", "文件树", termPageName, "Git", "片段", "语言", lspPageName, "更新", "快捷键"}
 	settingsPageIcons = []*wui.SVG{iconPalette, iconType, iconOutput, iconFiles, iconTerminal, iconBranch, iconBraces, iconGlobe, iconCode, iconFetch, iconKeyboard}
 )
 

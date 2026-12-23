@@ -41,6 +41,7 @@ func (tm TermMod) MoveTermToEditor(r *Repo, tab *TermTab) {
 	tab.InEditor = true
 	TermsOf(r).Ed = append(TermsOf(r).Ed, tab)
 	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, tm.EdTitle(r, tab)), true)
+	tm.foldEmpty(r)
 	tm.FocusTermTab(tab)
 	tm.a.MarkDirty()
 }

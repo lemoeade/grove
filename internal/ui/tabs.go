@@ -356,7 +356,7 @@ func (m *area) termContent(d *docs.Doc, focused func() bool) {
 			}
 		})
 		wui.Box().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-			(&termView{wsp: m.wsp, app: m.app, term: m.term, tree: m.tree, focus: m.focus, r: r, tab: tab}).view()
+			(&termView{proc: m.win.Proc, wsp: m.wsp, app: m.app, term: m.term, tree: m.tree, focus: m.focus, r: r, tab: tab}).view()
 		})
 	})
 }

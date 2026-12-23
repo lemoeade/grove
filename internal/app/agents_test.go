@@ -159,7 +159,7 @@ func TestAgentsDropClosedPanes(t *testing.T) {
 	}
 
 	// shell 退了（OnExit 在终端的 goroutine 上，回主线程记）
-	tm.paneOptions(r, p1, p1.gen.Count(), r.Root).OnExit(0)
+	tm.paneOptions(r, p1, p1.gen.Count(), r.Root).OnExit(1)
 	wait("记下退出", func() bool { return p1.Exited })
 	if got := table(); len(got) != 0 {
 		t.Fatalf("退了的格还在表里：%d", len(got))

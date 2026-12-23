@@ -91,7 +91,7 @@ func TestDropOnPane(t *testing.T) {
 		t.Fatalf("活着的 shell 没接文字：%v", op)
 	}
 	typeLine(t, tt, p, "", "drop-$((40+2))")
-	tt.Type("exit")
+	tt.Type("exit 3") // 正常退出的那一格就关掉了
 	tt.Key(0, wui.KeyEnter)
 	wait("shell 退出", func() bool { return uitest.TermExited(p) })
 	tt.Frame()

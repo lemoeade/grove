@@ -254,7 +254,13 @@ func TestTermCloseConfirm(t *testing.T) {
 	if len(uitest.TermTabs(r)) != 0 || uitest.Term(p) != nil {
 		t.Fatalf("确认后没关：tabs=%d", len(uitest.TermTabs(r)))
 	}
-	mustText(t, tt, "demo 没有打开的终端")
+	if uitest.BottomBar(a) {
+		t.Fatal("最后一个终端关了，底栏没收起")
+	}
+	// 换到一个终端都关掉了的仓库时才看得到空的底栏
+	uitest.SetBottomBar(a, true)
+	tt.Frame()
+	mustText(t, tt, "没有打开的终端")
 	mustClick(t, tt, "新建终端")
 	if len(uitest.TermTabs(r)) != 1 {
 		t.Fatal("空的底栏里点新建终端没开")
@@ -332,7 +338,7 @@ func TestTermSplit(t *testing.T) {
 	// 最下面那格（右边那半的下半）：点它右上角的 ×
 	wait("认领到 shell 的进程号", func() bool { return p3.Job() == "" })
 	div, _ = tt.Find("拖动调整分屏大小")
-	tt.Move(div.X+80, div.Y+div.H-30)
+	tt.Move(div.X+80, div.Y+div.H/2+20) // 它的头两行：× 只在指针到了那儿才出来
 	tt.Frame()
 	mustClick(t, tt, "关闭这一格分屏")
 	tt.Frame()

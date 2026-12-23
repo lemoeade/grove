@@ -65,8 +65,17 @@ func barLook(tone barTone, under bool) style.Attr {
 
 // noticeBar 是最常见的那种：图标、一行放不下就截断的话（提示是整句）、右边的动作 right（可以没有）。
 func noticeBar[V wui.StringValue](tone barTone, ic *wui.SVG, msg V, right func()) {
+	noticeRow(tone, false, ic, msg, right)
+}
+
+// noticeUnder 是放在内容底下的 noticeBar。
+func noticeUnder[V wui.StringValue](tone barTone, ic *wui.SVG, msg V, right func()) {
+	noticeRow(tone, true, ic, msg, right)
+}
+
+func noticeRow[V wui.StringValue](tone barTone, under bool, ic *wui.SVG, msg V, right func()) {
 	t := theme()
-	wui.Row().Style(barLook(tone, false)).Children(func() {
+	wui.Row().Style(barLook(tone, under)).Children(func() {
 		wui.Icon(ic).Style(style.FontSize(iconRow), style.TextColor(tone.ink(t)), style.NoShrink(true))
 		wui.Text(msg).Style(style.FontSize(noteFont), style.TextColor(tone.text(t)), oneLine(), style.Grow(1)).Tooltip(msg)
 		if right != nil {

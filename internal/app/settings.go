@@ -50,7 +50,9 @@ func (ps PrefsMod) ToggleBottomDock() {
 		dock = ""
 	}
 	ps.a.W.Shared.Settings.TermDock = dock
-	ps.a.W.Lay.BottomBar = true
+	if !ps.a.W.Lay.BottomBar {
+		ps.a.Win().ToggleArea(&ps.a.W.Lay.BottomBar)
+	}
 	ps.SettingsChanged()
 }
 

@@ -77,6 +77,12 @@ func (wi WinMod) focusingTerm(tab *TermTab) bool {
 	return f.To == FocusTerminal && f.Term == tab
 }
 
+// keepFocus 记下现在排着的请求，返回的函数把它放回去：一件事顺手要了键盘、而这回不该动键盘时（终端在后台自己退了）。
+func (wi WinMod) keepFocus() (restore func()) {
+	was := wi.a.W.focus
+	return func() { wi.a.W.focus = was }
+}
+
 // WantsFocus 是有一个给 to 的请求在等着。
 func (wi WinMod) WantsFocus(to FocusTarget) bool { return wi.a.W.focus.req.To == to }
 

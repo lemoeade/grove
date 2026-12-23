@@ -518,7 +518,7 @@ func TestSettingsTerminalDaemon(t *testing.T) {
 	}
 }
 
-// 会话被别的窗口接走了：标题行和状态栏写"已断开"，不写"已退出 0"——shell 还在那边跑着。
+// 会话被别的窗口接走了：那一格底下说断的原因，编辑器区的状态栏写"已断开"，都不写"已退出 0"——shell 还在那边跑着。
 func TestDaemonTakenLabel(t *testing.T) {
 	inProcTermd(t)
 	_, ws := testutil.TempRepo(t)
@@ -546,8 +546,9 @@ func TestDaemonTakenLabel(t *testing.T) {
 		if n != want || tt.HasText("已退出 0") {
 			t.Errorf("%s：已断开 %d 处（应为 %d），已退出 0 %v", where, n, want, tt.HasText("已退出 0"))
 		}
+		mustText(t, tt, p.Lost())
 	}
-	check("底栏", 1)
+	check("底栏", 0)
 	a.Term().MoveTermToEditor(r, uitest.TermTabs(r)[0])
-	check("编辑器区（标签条和状态栏）", 2)
+	check("编辑器区", 1)
 }

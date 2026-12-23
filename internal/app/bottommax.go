@@ -14,8 +14,7 @@ func (wi WinMod) ToggleBottomMax() {
 		return
 	}
 	if !wi.a.W.Lay.BottomBar {
-		wi.a.W.Lay.BottomBar = true
-		wi.a.MarkDirty()
+		wi.ToggleArea(&wi.a.W.Lay.BottomBar)
 	}
 	wi.a.Ws.BottomMax = true
 }
@@ -37,8 +36,12 @@ func (wi WinMod) ToggleSidebarMode(mode string) {
 // ToggleArea 开关侧栏 / 右栏 / 底栏（⌘B / ⌥⌘B / ⌘J、标题栏按钮）。
 func (wi WinMod) ToggleArea(area *bool) {
 	*area = !*area
-	if area == &wi.a.W.Lay.BottomBar && !*area {
-		wi.a.Ws.BottomMax = false // 关了底栏，下次打开是普通高度
+	if area == &wi.a.W.Lay.BottomBar {
+		if *area {
+			wi.a.Term().fillEmpty()
+		} else {
+			wi.a.Ws.BottomMax = false // 关了底栏，下次打开是普通高度
+		}
 	}
 	if area == &wi.a.W.Lay.RightBar && *area {
 		if r := wi.a.Ws.Current(); r != nil {
