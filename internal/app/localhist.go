@@ -828,6 +828,9 @@ func (hm HistMod) deletedItems(q string) ([]PaletteItem, string) {
 	return items, i18n.T("把删掉的文件写回原来的位置（用本地历史里最新的一份）")
 }
 
+// readingDeleted 是删掉的文件还在后台读。
+func (hm HistMod) readingDeleted() bool { return hm.st().deleted.running }
+
 // deletedList 是 ">restore " 列的删掉的文件。读一次要走遍整个本地历史目录、每个 index.json 都解析、每个路径都 Lstat，
 // 几千个文件时每敲一个字都读会卡住界面：面板这次打开后在后台读一次，之后敲字只在读好的里面模糊匹配；
 // 面板关了、重新打开就忘掉，下次重读。

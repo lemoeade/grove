@@ -209,3 +209,31 @@ func TestPaletteNoCommand(t *testing.T) {
 		t.Errorf(">term：%+v", p.Items)
 	}
 }
+
+// 文件列表、本地历史还在读，符号索引还在建时，说明前面转圈；读完了不转。
+func TestPaletteReading(t *testing.T) {
+	_, _, ws := paletteRepos(t)
+	a, wait := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	p := &a.Ws.Palette
+	ask := func(q string) {
+		a.Palette().OpenPalette(q)
+		a.Palette().UpdatePalette()
+	}
+	if ask("zzqx"); p.Note != "正在读文件列表…" || !p.Reading() {
+		t.Errorf("文件列表没读完：%q %v", p.Note, p.Reading())
+	}
+	wait("读文件列表", func() bool { return FilesOf(a.Ws.Repos[0]).Loaded && FilesOf(a.Ws.Repos[1]).Loaded })
+	if a.Palette().UpdatePalette(); p.Reading() {
+		t.Errorf("读完了还在转：%q", p.Note)
+	}
+	for q, note := range map[string]string{"#zzqx": "没有匹配的符号", ">restore ": "本地历史里没有删掉的文件"} {
+		if ask(q); !p.Reading() {
+			t.Errorf("%q 没读完该转：%q", q, p.Note)
+		}
+		wait(q, func() bool { a.Palette().UpdatePalette(); return p.Note == note })
+		if p.Reading() {
+			t.Errorf("%q 读完了还在转", q)
+		}
+	}
+}

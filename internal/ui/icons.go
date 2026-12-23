@@ -28,6 +28,7 @@ func icon(name string) *wui.SVG {
 
 var (
 	iconBranch   = icon("git-branch")
+	iconCommand  = icon("command")
 	iconRefresh  = icon("arrow-clockwise")
 	iconTerminal = icon("terminal")
 	iconFolder   = icon("folder")

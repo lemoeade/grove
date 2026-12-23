@@ -15,13 +15,33 @@ import (
 
 // paletteRows 是面板列表最多同时显示几行，多了滚动。
 const (
-	paletteRows = 12
-	paletteRowH = stripHeight
-	palettePadX = 8  // 面板里一行的左右，面板自己还有 6
-	paletteTop  = 56 // 离窗口顶边多远（⌃Tab 的列表也是）
+	paletteRows  = 12
+	paletteRowH  = stripHeight
+	palettePadX  = 8                                   // 面板里一行的左右，面板自己还有 6
+	paletteGap   = 8                                   // 图标和字之间
+	paletteTextX = palettePadX + iconTool + paletteGap // 名字从哪起：每种行都和输入的字对齐
+	paletteMax   = 640                                 // 面板多宽
 )
 
-// palette 是快速打开 / 命令面板（⌘P、⇧⌘P）：窗口上方居中的浮层，输入框加列表。
+// paletteWidth 是面板多宽：窗口窄了跟着窄。
+func paletteWidth(window float32) float32 { return min(paletteMax, max(280, window-32)) }
+
+// paletteAt 是面板（⌃Tab 的列表也是）离窗口顶边、两边多远：盖在标题栏中间的快速打开上，像是从那个框展开的；
+// 窗口窄到会碰着窗口按钮时开在标题栏下面。
+func paletteAt() s.Attr {
+	c := wui.Current()
+	size, bar := c.Size(), c.TitleBar()
+	return s.Dynamic(func() s.Attr {
+		w, b := size.Get().Width, bar.Get()
+		top := float32(4)
+		if (w-paletteWidth(w))/2 < max(b.Left, b.Right)+8 {
+			top += barHeight
+		}
+		return s.Padding(top, 16, 16, 16)
+	})
+}
+
+// palette 是快速打开 / 命令面板（⌘P、⇧⌘P）：窗口上方居中的浮层，输入框加列表，说明在最下面。
 // ↑ ↓ 选，回车或点一项执行，Esc 或点外面关掉。不带前缀时文件、仓库、命令一起找；按输入的开头分哪几种模式、每项做什么见 app/palette.go。
 // 开着时执行一条命令可能接着开另一种模式（改名、">git "），浮层不重建，所以里面的字都跟着状态走。
 func palette(set *workspace.Settings, p *app.PaletteState, actApp listSelActs, actPalette app.PaletteMod, actWin app.WinMod) {
@@ -32,16 +52,16 @@ func palette(set *workspace.Settings, p *app.PaletteState, actApp listSelActs, a
 	})
 	size := wui.Current().Size()
 	wui.DialogBase(open, func(back, panel wui.Element) {
-		back.Style(s.Justify(s.Start), s.Padding(paletteTop, 16, 16, 16))
-		panel.Style(s.Width(func() float32 { return min(640, max(280, size.Get().Width-32)) }), s.Padding(6), s.Gap(4))
+		back.Style(s.Justify(s.Start), paletteAt())
+		panel.Style(s.Width(func() float32 { return paletteWidth(size.Get().Width) }), s.Padding(6), s.Gap(4))
 		observe(floatLook(panel, floatDialog)) // 和 dialogFrame 一样；磨砂的（frost.go）
 		paletteHeading(p)
 		field := paletteField(p, actPalette)
-		paletteNote(p)
 		when(func() bool { return len(p.Items) > 0 }, func() {
 			wui.Divider()
 			paletteList(set, p, actPalette, actApp, actWin, panel, field)
 		})
+		paletteNote(p) // 在列表下面：说明来了、没了，列表不跳
 	})
 }
 
@@ -51,7 +71,7 @@ func paletteField(p *app.PaletteState, actPalette app.PaletteMod) wui.Element {
 	mode := read(p.Mode)
 	text := bound(func() *string { _, text := actPalette.PaletteInputs(); return text }, nil)
 	var in *wui.TextInputElement
-	wui.Row().Style(s.Padding(2, 8), s.Gap(8), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Padding(2, palettePadX), s.Gap(paletteGap), s.Align(s.Center)).Children(func() {
 		wui.Icon(func() *wui.SVG {
 			if mode.Get() == app.PaletteRename {
 				return iconPencil
@@ -130,7 +150,7 @@ func paletteHeading(p *app.PaletteState) {
 	})
 }
 
-// paletteNote 是输入框下面的一行提示；等语言服务器时是在等什么、前面转圈。
+// paletteNote 是最下面的一行说明，没有列表时就在输入框下面；还在后台读、在等语言服务器时前面转圈。
 func paletteNote(p *app.PaletteState) {
 	note := read(func() string {
 		if b := p.Busy(); b != "" {
@@ -139,8 +159,9 @@ func paletteNote(p *app.PaletteState) {
 		return p.Note
 	})
 	wui.Show(func() bool { return note.Get() != "" }, func() {
-		wui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(0, palettePadX, 2, palettePadX)).Children(func() {
-			when(func() bool { return p.Busy() != "" }, func() { spinner(iconRow) })
+		when(func() bool { return len(p.Items) > 0 }, func() { wui.Divider() })
+		wui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(2, palettePadX)).Children(func() {
+			when(p.Reading, func() { spinner(iconRow) })
 			wui.Text(note).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.Shrink(1)) // 长的折行：这些写法只在这里说
 		})
 	})
@@ -153,6 +174,7 @@ type paletteItem struct {
 	it        *app.PaletteItem
 	detail    string
 	off, busy bool
+	plain     bool // 仓库那一行是普通文件夹
 }
 
 // paletteList 是面板的列表：文件（名字、灰的仓库和目录，命中的字高亮）、命令（名字、分组、快捷键）、git 命令。
@@ -165,18 +187,10 @@ func paletteList(set *workspace.Settings, p *app.PaletteState, actPalette app.Pa
 		vs := make([]paletteItem, len(p.Items))
 		for i := range p.Items {
 			it := p.Item(i)
-			vs[i] = paletteItem{i, it, it.Detail, it.Off, p.Resolving(*it)}
+			vs[i] = paletteItem{i, it, it.Detail, it.Off, p.Resolving(*it), it.Plain()}
 		}
 		return vs
 	})
-	// 出滚动条时行的右边让出滚动条的宽，快捷键、右边的灰字不压在滑块底下
-	t := theme()
-	right := func() float32 {
-		if len(items.Get()) > paletteRows {
-			return palettePadX + t.ScrollbarStyle.TrackWidth
-		}
-		return palettePadX
-	}
 	lk := newListLook(set)
 	lk.inset = true
 	under := -1 // 指针下面那一行
@@ -195,7 +209,7 @@ func paletteList(set *workspace.Settings, p *app.PaletteState, actPalette app.Pa
 				field.ActiveDescendant(row)
 			}
 		})
-		lk.row(r, func() { paletteRow(set, v, lk.on(r), right) })
+		lk.row(r, func() { paletteRow(set, v, lk.on(r)) })
 	}).Select(sel).KeepFocus().RowHeight(paletteRowH).RowLabel(paletteLabel)
 	lookList(lk, list, false).Style(s.Height(func() float32 { return float32(min(len(items.Get()), paletteRows) * paletteRowH) }), s.NoShrink(true))
 	listReqs(actWin.TakeListReq, app.ListPalette, list)
@@ -249,9 +263,9 @@ func paletteLabel(v paletteItem) string {
 	return it.Text
 }
 
-// paletteRow 画一项；on 见 listLook.on，right 是行右边的内边距（出滚动条时加宽）。每种的左半边是图标和名字，
-// 中间撑开，右边是灰字（paletteTail）。
-func paletteRow(set *workspace.Settings, v paletteItem, on func() bool, right func() float32) {
+// paletteRow 画一项；on 见 listLook.on。每种的左半边是图标和名字（名字和输入的字对齐），中间撑开，右边是灰字，
+// 再右边一直留着滚动条的宽：列表长了短了，快捷键不挪。
+func paletteRow(set *workspace.Settings, v paletteItem, on func() bool) {
 	t := theme()
 	it := v.it
 	onMuted := onAccentFaint(t)
@@ -259,9 +273,9 @@ func paletteRow(set *workspace.Settings, v paletteItem, on func() bool, right fu
 	if v.off {
 		text = onColor(on, offInk(t), onMuted)
 	}
-	left := float32(10)
-	if it.Under {
-		left = 30 // "名字@符号"：符号缩在文件下面
+	left := float32(palettePadX)
+	if it.Kind == app.ItemCommand && !it.Mixed { // ">" 里的命令没有图标
+		left = paletteTextX
 	}
 	name := func(size float32, more ...s.Attr) { // Text 里从 Name 开始的那段
 		hitText(it.Text[it.Name:], it.Hits, it.Name).Style(s.FontSize(size), text).Style(more...)
@@ -269,14 +283,14 @@ func paletteRow(set *workspace.Settings, v paletteItem, on func() bool, right fu
 	lead := func(sep string, more ...s.Attr) { // Name 前面的那段（目录、仓库、外层符号），灰的小一号
 		hitText(strings.TrimSuffix(it.Text[:it.Name], sep), it.Hits, 0).Style(s.FontSize(noteFont), muted).Style(more...)
 	}
-	icon := func(ic *wui.SVG) { wui.Icon(ic).Style(s.FontSize(iconRow), muted, s.NoShrink(true)) }
+	icon := func(ic *wui.SVG) { paletteIcon(func() { wui.Icon(ic).Style(s.FontSize(iconRow), muted) }) }
 	tail := func(str string, more ...s.Attr) { // 右边的灰字
 		wui.Text(str).Style(s.FontSize(capFont), muted, s.SingleLine(true), s.NoShrink(true)).Style(more...)
 	}
-	wui.Row().Style(s.Height(paletteRowH), s.PaddingLeft(left), s.PaddingRight(right), s.Gap(8), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Height(paletteRowH), s.PaddingLeft(left), s.PaddingRight(palettePadX+t.ScrollbarStyle.TrackWidth), s.Gap(paletteGap), s.Align(s.Center)).Children(func() {
 		switch it.Kind {
 		case app.ItemFile, app.ItemDeleted: // 删掉的文件：右边是本地历史里有几条、最后一条多久以前
-			fileGlyph(set, it.Text[it.Name:], on)
+			paletteIcon(func() { fileGlyph(set, it.Text[it.Name:], on) })
 			name(13, keepW(360))
 			lead(string(filepath.Separator), cutW())
 			wui.Spacer()
@@ -288,10 +302,13 @@ func paletteRow(set *workspace.Settings, v paletteItem, on func() bool, right fu
 		case app.ItemCodeAction, app.ItemRename:
 			actionRow(v, on, text, muted)
 		case app.ItemCommand, app.ItemRepo:
-			if it.Kind == app.ItemRepo {
+			switch {
+			case it.Kind == app.ItemCommand && it.Mixed: // 和文件混着列才画：命令模式里全是命令
+				icon(iconCommand)
+			case it.Kind == app.ItemRepo && v.plain:
 				icon(iconFolder)
-			} else if it.Mixed { // 和文件混着列：图标的位置画个 ›（命令模式的 >），名字和文件的对齐
-				icon(iconChevronRight)
+			case it.Kind == app.ItemRepo:
+				icon(iconBranch)
 			}
 			name(13, cutW())
 			tail(v.detail)
@@ -309,7 +326,9 @@ func paletteRow(set *workspace.Settings, v paletteItem, on func() bool, right fu
 			wui.Spacer()
 			tail(v.detail)
 		case app.ItemSymbol:
-			wui.Text(symbolGlyph(it.Sym)).Style(s.FontSize(noteFont), s.FontWeight(600), onColor(on, symbolColor(t, it.Sym, t.TextMuted), onMuted), s.Width(14), s.NoShrink(true))
+			paletteIcon(func() {
+				wui.Text(symbolGlyph(it.Sym)).Style(s.FontSize(noteFont), s.FontWeight(600), onColor(on, symbolColor(t, it.Sym, t.TextMuted), onMuted))
+			})
 			name(13, keepW(360))
 			if it.Loc == "" {
 				lead(" › ", cutW())
@@ -353,6 +372,11 @@ func paletteRow(set *workspace.Settings, v paletteItem, on func() bool, right fu
 	})
 }
 
+// paletteIcon 是一行最前面的图标，占着和输入框的放大镜一样宽的一格，居中。
+func paletteIcon(fn func()) {
+	wui.Row().Style(s.Width(iconTool), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Children(fn)
+}
+
 // keepW 是不让挤、最宽 w 的一段字；cutW 是挤不下时先缩它、截断的一段。
 func keepW(w float32) s.Attr { return s.Of(s.NoShrink(true), s.MaxWidth(w)) }
 func cutW() s.Attr           { return s.Of(s.MinWidth(0), s.Shrink(1)) }
@@ -370,7 +394,7 @@ func actionRow(v paletteItem, on func() bool, text, muted s.Attr) {
 	if v.off {
 		fg = offInk(t)
 	}
-	wui.Icon(ic).Style(s.FontSize(iconRow), onColor(on, fg, onFg), s.NoShrink(true))
+	paletteIcon(func() { wui.Icon(ic).Style(s.FontSize(iconRow), onColor(on, fg, onFg)) })
 	hitText(it.Text, it.Hits, 0).Style(s.FontSize(bodyFont), text).Style(cutW())
 	if it.Preferred {
 		pill(i18n.T("推荐"), t.Text, on) // 强调色可能是灰的（深色里看不清）：用正文色

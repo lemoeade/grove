@@ -369,7 +369,7 @@ func TestPaletteFileSymbols(t *testing.T) {
 		t.Fatalf("没开的文件先读大纲：%v %q", itemTexts(p.Items), p.Note)
 	}
 	wait("读大纲", func() bool { a.Palette().UpdatePalette(); return p.Note == "" })
-	if len(p.Items) != 2 || p.Items[1].Kind != ItemSymbol || !strings.HasSuffix(p.Items[1].Text, "Start") || !p.Items[1].Under || p.Items[1].Detail != "第 5 行" {
+	if len(p.Items) != 2 || p.Items[1].Kind != ItemSymbol || !strings.HasSuffix(p.Items[1].Text, "Start") || p.Items[1].Detail != "第 5 行" {
 		t.Fatalf("svc@start：%v %+v", itemTexts(p.Items), p.Items)
 	}
 	if p.Sel != 1 {

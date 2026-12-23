@@ -341,6 +341,9 @@ func defDistance(s defSite, d *docs.Doc) int {
 	return 3
 }
 
+// Indexing 是工作区符号的索引还在建。
+func (lm Mod) Indexing() bool { return lm.st().syms.building }
+
 // DefinitionItems 是面板里 "#名字" 在跳到定义之后（showDefs）的列表：只列名字正好是它的，离来的文件 d 近的在前，
 // qual 是跳的时候的限定词。
 func (lm Mod) DefinitionItems(word string, d *docs.Doc, qual string) ([]Item, string) {

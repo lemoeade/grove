@@ -88,6 +88,7 @@ func (pa PaletteMod) fileSymbolItems(text, name, sym string) ([]PaletteItem, str
 	head := []PaletteItem{top}
 	switch {
 	case loading:
+		pa.st().reading = true
 		return head, i18n.T("正在读大纲…")
 	case tree == nil:
 		return head, i18n.Tf("%s 没有大纲", title)
@@ -100,7 +101,7 @@ func (pa PaletteMod) fileSymbolItems(text, name, sym string) ([]PaletteItem, str
 		return items, i18n.Tf("%s 里没有匹配 %s 的符号", title, sym)
 	}
 	for i := range syms {
-		syms[i].repo, syms[i].path, syms[i].Under = top.repo, top.path, true
+		syms[i].repo, syms[i].path = top.repo, top.path
 	}
 	if sym != "" { // 找的是符号：预选第一个；只敲了 @ 时还是文件
 		pa.st().first = 1

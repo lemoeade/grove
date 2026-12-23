@@ -65,6 +65,7 @@ type PaletteState struct {
 	Note    string // 输入框下面的一行提示（怎么用、没有匹配、不能跳行的原因……）
 	hold    bool   // 这次的第一项不预选（palettemix.go）：回车什么都不做，按 ↓ 才选中它
 	first   int    // 这次预选第几项（名字@符号 是第一个符号）
+	reading bool   // Note 说的是还在后台读（文件列表、大纲、本地历史、符号索引）：前面转圈
 	moved   bool   // 这次的输入下用户自己挪过选中：列表重算时留在原来那一项上
 	listed  string // 上次算 Items 时的输入
 
@@ -179,6 +180,9 @@ func (p *PaletteState) Heading() (what, sym, server string) {
 func (p *PaletteState) Resolving(it PaletteItem) bool {
 	return p.actions != nil && p.busyPick >= 0 && it.Kind == ItemCodeAction && it.pick == p.busyPick
 }
+
+// Reading 是说明那一行说的事还在后台做着：文件列表、大纲、本地历史没读完，符号索引没建完，或者在等语言服务器。
+func (p *PaletteState) Reading() bool { return p.reading || p.Busy() != "" }
 
 // Busy 是代码操作模式里在等服务器时输入框下面的那句（不等时为空）。
 func (p *PaletteState) Busy() string {
@@ -297,7 +301,7 @@ func (pa PaletteMod) relist() {
 	if p.moved = p.moved && p.Text == p.listed; p.moved && p.Sel >= 0 && p.Sel < len(p.Items) {
 		kept = &p.Items[p.Sel]
 	}
-	p.hold, p.first, p.listed = false, 0, p.Text
+	p.hold, p.reading, p.first, p.listed = false, false, 0, p.Text
 	p.Items, p.Note = pa.paletteItems(p.Text)
 	if kept != nil {
 		if i := slices.IndexFunc(p.Items, kept.same); i >= 0 {
@@ -341,13 +345,18 @@ func (pa PaletteMod) paletteItems(text string) ([]PaletteItem, string) {
 		return pa.symbolItems(strings.TrimSpace(rest))
 	}
 	if rest, ok := strings.CutPrefix(text, "#"); ok {
-		if w := pa.st().defs; w != "" && strings.TrimSpace(rest) == w {
-			if ds := pa.st().lspDefs; len(ds) > 0 {
-				return ds, pa.st().lspNote
-			}
-			return langPaletteRows(pa.a.LSP().DefinitionItems(w, pa.st().defFrom, pa.st().defQual))
+		p, q, lm := pa.st(), strings.TrimSpace(rest), pa.a.LSP()
+		if q == "" || q != p.defs {
+			items, note := lm.WorkspaceSymbolItems(q)
+			p.reading = lm.Indexing()
+			return langPaletteRows(items, note)
 		}
-		return langPaletteRows(pa.a.LSP().WorkspaceSymbolItems(strings.TrimSpace(rest)))
+		if len(p.lspDefs) > 0 {
+			return p.lspDefs, p.lspNote
+		}
+		items, note := lm.DefinitionItems(q, p.defFrom, p.defQual)
+		p.reading = lm.Indexing()
+		return langPaletteRows(items, note)
 	}
 	if rest, ok := strings.CutPrefix(text, "!"); ok {
 		return pa.a.Term().taskItems(strings.TrimSpace(rest))
@@ -367,7 +376,9 @@ func (pa PaletteMod) paletteItems(text string) ([]PaletteItem, string) {
 			return pa.snippetItems(strings.TrimSpace(q))
 		}
 		if q, ok := strings.CutPrefix(rest, "restore "); ok {
-			return pa.a.Hist().deletedItems(strings.TrimSpace(q))
+			items, note := pa.a.Hist().deletedItems(strings.TrimSpace(q))
+			pa.st().reading = pa.a.Hist().readingDeleted()
+			return items, note
 		}
 		return pa.commandItems(strings.TrimSpace(rest))
 	}
@@ -519,6 +530,7 @@ func (pa PaletteMod) bestFiles(pat fuzzy.Pattern) (top []fileHit, total int, loa
 	for _, r := range pa.a.Ws.Repos {
 		if !FilesOf(r).Loaded {
 			loading = true
+			pa.st().reading = true
 			continue
 		}
 		text = append(text[:0], repo.Path(pa.a.Ws.Repos, r.Name, "")...)

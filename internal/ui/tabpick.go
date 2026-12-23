@@ -38,7 +38,7 @@ func tabPicker(set *workspace.Settings, ed app.EdMod, term app.TermMod) {
 		shown := wui.NewSignal(false)
 		wui.OnCleanup(h.c.After(tabPickDelay, func() { shown.Set(true) }))
 		wui.Show(shown.Get, func() {
-			wui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Align(s.Center), s.Padding(paletteTop, 16, 16, 16)).
+			wui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Align(s.Center), paletteAt()).
 				PassThrough(true).Children(func() { tabPickList(set, ed, term).OnPressOutside(drop) })
 		})
 	})
