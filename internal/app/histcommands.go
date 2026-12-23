@@ -4,7 +4,7 @@ import "github.com/egoist/mygo/ui"
 
 // 历史模块的命令（commands.go 的 buildCommands 按原来的位置插进去，菜单、快捷键文档不变）。
 
-// histKeyCommands 是键盘在右栏历史里时归它的键；和终端的一样排在编辑器同键的命令（查找…）前面，RunKey 先看到它。
+// histKeyCommands 是键盘在右栏历史里时归它的键；排在编辑器同键的命令（查找…）前面，RunKey 先看到它。
 func histKeyCommands() []*Command {
 	return []*Command{
 		{ID: "history.find", Title: "在历史里搜索", Mods: ui.Cmd, Key: ui.KeyF, Context: HistoryList, Run: func(a *App) { a.Hist().OpenHistSearch() }},

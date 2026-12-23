@@ -521,7 +521,7 @@ func (v *termView) paneBody(p *app.TermPane) {
 // closeButton 是分屏时指针所在那一格右上角的 ×：关掉这一格（前台有命令在跑先问），别的格占回它的地方。
 func (v *termView) closeButton(p *app.TermPane) {
 	wui.Box().Style(s.Position(s.Absolute), s.Top(6), s.Right(8), s.Radius(ctlRadius), s.Background(editorBg(theme()))).Children(func() {
-		rowButton(iconClose, i18n.T("关闭这一格分屏"), app.Tip(i18n.T("关闭这一格分屏"), "term.closePane"), func() { v.term.ClosePane(v.r, v.tab, p) })
+		rowButton(iconClose, i18n.T("关闭这一格"), app.Tip(i18n.T("关闭这一格"), "term.closePane"), func() { v.term.ClosePane(v.r, v.tab, p) })
 	})
 }
 

@@ -117,7 +117,7 @@ var (
 	iconExpandAll   = icon("stack-plus")      // 展开所有
 	iconStashApply  = icon("arrow-line-down") // 应用贮藏：放到工作区，贮藏留着
 	iconStashPop    = icon("box-arrow-up")    // 弹出贮藏
-	iconPaneClose   = icon("x-square")        // 关闭这一格分屏
+	iconPaneClose   = icon("x-square")        // 关闭这一格
 	iconWorktree    = icon("git-fork")        // Git 工作树
 	iconOutline     = icon("tree-view")       // 侧栏的大纲
 	iconSubmodule   = icon("folders")

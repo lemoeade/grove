@@ -624,11 +624,11 @@ func TestWindowsRouting(t *testing.T) {
 	if b.W.Lay.Sidebar != sb || a.W.Lay.Sidebar == sa {
 		t.Errorf("不是工作台窗口：应交给前台的乙")
 	}
-	b.Ws.menuSig = "旧的"
+	b.Ws.menu.sig = "旧的"
 	h.w.Focus(a)
 	h.w.Focus(b)
-	if h.w.Focused() != b || b.Ws.menuSig != "" {
-		t.Errorf("到前台的窗口要重建菜单栏：focused=%q sig=%q", h.w.Focused().Ws.WsPath, b.Ws.menuSig)
+	if h.w.Focused() != b || b.Ws.menu.sig != "" {
+		t.Errorf("到前台的窗口要重建菜单栏：focused=%q sig=%q", h.w.Focused().Ws.WsPath, b.Ws.menu.sig)
 	}
 	a.W.Win, b.W.Win = nil, nil
 

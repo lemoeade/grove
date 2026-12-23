@@ -272,11 +272,11 @@ func (km *Keymap) apply(list []Keybinding) []string {
 	return errs
 }
 
-// menuTaken 是菜单栏现在占着的键（编辑器先收不到它们）。
+// menuTaken 是菜单栏一直占着的键（编辑器先收不到它们）。终端的不算：键盘在终端里时菜单里才有（menuAccel）。
 func menuTaken(cs []*Command) func(ui.Modifiers, ui.Key) bool {
 	taken := map[keys.Combo]bool{}
 	for _, c := range cs {
-		if c.Group != "" && c.Key != 0 {
+		if c.Group != "" && c.Key != 0 && c.Context != Terminal {
 			taken[keys.Combo{Mods: c.Mods, Key: c.Key}] = true
 		}
 	}
@@ -512,6 +512,11 @@ func (ps PrefsMod) rereadKeybindings() *Keymap {
 	return ps.a.W.Proc.Keys()
 }
 
+// oldIDs 是并进别的命令的旧命令名（v0.5.1 以前“终端”菜单里的分屏和终端里的 ⌘D 各登记了一遍）：文件里写着旧名字的当成现在的那条。
+var oldIDs = map[string]string{
+	"term.splitH": "term.splitRight", "term.splitV": "term.splitDown", "term.closeSplit": "term.closePane", "term.outputTab": "term.openText",
+}
+
 // parseKeybindings 读 keybindings.json（JSONC）。不是数组才算整个读不了；数组里某一条类型不对（"key": 1）
 // 只是那一条看不懂（bad 记着原文），别的照用，设置页也照样能改、能重置。
 func parseKeybindings(data []byte) ([]Keybinding, error) {
@@ -532,6 +537,9 @@ func parseKeybindings(data []byte) ([]Keybinding, error) {
 				b.Write(r)
 			}
 			k = Keybinding{bad: b.String()}
+		}
+		if id := oldIDs[k.Command]; id != "" {
+			k.Command = id
 		}
 		list = append(list, k)
 	}

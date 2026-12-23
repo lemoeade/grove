@@ -70,7 +70,7 @@ func TestPalette(t *testing.T) {
 		t.Fatal("Esc 没关掉面板")
 	}
 
-	// ⇧⌘P：命令，显示分组和快捷键；↓↓↓ 选第四项，回车执行
+	// ⇧⌘P：命令，显示分组和快捷键；↓↓↓↓ 选第五项，回车执行
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyP)
 	tt.Frame()
 	if !uitest.PaletteOpen(a) || uitest.PaletteText(a) != ">" || !tt.Focused(input) {
@@ -81,17 +81,18 @@ func TestPalette(t *testing.T) {
 	tt.Frame()
 	mustText(t, tt, "命令 侧栏")
 	mustText(t, tt, "⌘B")
-	if len(uitest.PaletteItems(a)) != 6 || uitest.ItemText(uitest.PaletteItems(a)[0]) != "侧栏" || uitest.ItemText(uitest.PaletteItems(a)[3]) != "右栏（历史）" || uitest.ItemKind(uitest.PaletteItems(a)[5]) != app.ItemTerm {
+	if len(uitest.PaletteItems(a)) != 6 || uitest.ItemText(uitest.PaletteItems(a)[0]) != "侧栏" || uitest.ItemText(uitest.PaletteItems(a)[4]) != "右栏（历史）" || uitest.ItemKind(uitest.PaletteItems(a)[5]) != app.ItemTerm {
 		t.Fatalf(">栏：%+v", uitest.PaletteItems(a))
 	}
 	right := uitest.RightBar(a)
 	tt.Key(0, wui.KeyDown)
 	tt.Key(0, wui.KeyDown)
 	tt.Key(0, wui.KeyDown)
+	tt.Key(0, wui.KeyDown)
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	if uitest.PaletteOpen(a) || uitest.RightBar(a) == right {
-		t.Fatalf("回车没执行第四项：open=%v right=%v", uitest.PaletteOpen(a), uitest.RightBar(a))
+		t.Fatalf("回车没执行第五项：open=%v right=%v", uitest.PaletteOpen(a), uitest.RightBar(a))
 	}
 }
 

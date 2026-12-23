@@ -55,7 +55,7 @@ func TestStartPage(t *testing.T) {
 	if len(chs) != 2 {
 		t.Fatalf("改动 = %v，要两个", chs)
 	}
-	rows := []string{"打开文件夹…", "底栏（终端 / 输出）", "b.txt", chs[0].Path, chs[1].Path}
+	rows := []string{"打开文件夹…", "底栏", "b.txt", chs[0].Path, chs[1].Path}
 
 	if err := tt.Focus("快速打开…"); err != nil {
 		t.Fatal(err)
@@ -104,8 +104,8 @@ func TestStartPage(t *testing.T) {
 
 	a.Exec("file.closeAll")
 	tt.Frame()
-	mustClick(t, tt, "底栏（终端 / 输出）") // 点命令就执行；底栏开着时不列它（那时点它是关掉）
-	if !uitest.BottomBar(a) || hasLabel(tt, "底栏（终端 / 输出）") {
+	mustClick(t, tt, "底栏") // 点命令就执行；底栏开着时不列它（那时点它是关掉）
+	if !uitest.BottomBar(a) || hasLabel(tt, "底栏") {
 		t.Fatalf("点了应打开底栏、不再列它：%v %q", uitest.BottomBar(a), tt.Texts())
 	}
 }
@@ -157,7 +157,7 @@ func TestStartPageThreeRepos(t *testing.T) {
 	if hasLabel(tt, "gamma/gamma.md") {
 		t.Fatal("干净的 gamma 不该列改动")
 	}
-	if err := tt.Focus("底栏（终端 / 输出）"); err != nil {
+	if err := tt.Focus("底栏"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(0, wui.KeyDown) // 没有最近的文件：命令下面就是改动

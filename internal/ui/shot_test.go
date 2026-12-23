@@ -519,7 +519,7 @@ func TestScreenshotTerminals(t *testing.T) {
 	div, _ := tt.Find(i18n.T("拖动调整分屏大小"))
 	tt.Move(div.X+120, div.Y+div.H/2)
 	tt.Frame()
-	mustText(t, tt, i18n.T("关闭这一格分屏"))
+	mustText(t, tt, i18n.T("关闭这一格"))
 	writeShot(t, tt, dir, "terminals.png")
 }
 

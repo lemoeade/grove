@@ -321,18 +321,18 @@ func TestTermSplit(t *testing.T) {
 	}
 	p3 := readyPane(t, a, tt)
 
-	// 分了屏：“更多”里有“关闭这一格”，终端菜单里"关闭这一格分屏"能点；指针所在那格右上角有 ×
+	// 分了屏：“更多”里有“关闭这一格”，终端菜单里"关闭这一格"能点；指针所在那格右上角有 ×
 	closeActive := func() bool {
 		t.Helper()
 		mustClick(t, tt, "更多底栏操作")
 		defer tt.Key(0, wui.KeyEscape)
 		return slices.ContainsFunc(shownMenu(t, tt), func(it string) bool { return strings.Contains(it, "关闭这一格") })
 	}
-	if !closeActive() || !a.CanRun(app.Find("term.closeSplit")) {
+	if !closeActive() {
 		t.Fatal("分屏时没有关一格的菜单")
 	}
 	tt.Frame()
-	if tt.HasText("关闭这一格分屏") {
+	if tt.HasText("关闭这一格") {
 		t.Fatal("指针不在格上时不该有 ×")
 	}
 	// 最下面那格（右边那半的下半）：点它右上角的 ×
@@ -340,7 +340,7 @@ func TestTermSplit(t *testing.T) {
 	div, _ = tt.Find("拖动调整分屏大小")
 	tt.Move(div.X+80, div.Y+div.H/2+20) // 它的头两行：× 只在指针到了那儿才出来
 	tt.Frame()
-	mustClick(t, tt, "关闭这一格分屏")
+	mustClick(t, tt, "关闭这一格")
 	tt.Frame()
 	if len(tab.Panes()) != 2 || uitest.Term(p3) != nil {
 		t.Fatalf("点 × 之后 %d 格", len(tab.Panes()))
@@ -357,7 +357,7 @@ func TestTermSplit(t *testing.T) {
 	if uitest.NodePane(uitest.TermRoot(tab)) != p1 || len(uitest.TermTabs(r)) != 1 {
 		t.Fatalf("没回到单格：%+v", uitest.TermRoot(tab))
 	}
-	if tt.HasText("拖动调整分屏大小") || closeActive() || tt.HasText("关闭这一格分屏") || a.CanRun(app.Find("term.closeSplit")) {
+	if tt.HasText("拖动调整分屏大小") || closeActive() || tt.HasText("关闭这一格") {
 		t.Fatal("单格了还有缝或关一格的按钮")
 	}
 }
@@ -416,8 +416,12 @@ func TestTermPaneMenu(t *testing.T) {
 	tt.Frame()
 	items := shownMenu(t, tt)
 	for _, id := range []string{"term.find", "term.splitRight", "term.splitDown", "term.openText", "term.copyAll", "term.closePane"} {
-		if !slices.Contains(items, label(id)) {
-			t.Fatalf("右键菜单里没有 %q：%q", label(id), items)
+		want := label(id)
+		if id == "term.closePane" { // 只有一格：关的就是这个终端
+			want = "关闭终端"
+		}
+		if !slices.Contains(items, want) {
+			t.Fatalf("右键菜单里没有 %q：%q", want, items)
 		}
 	}
 	if items[0] == label("term.find") {
@@ -730,4 +734,96 @@ func TestTermTabMenu(t *testing.T) {
 		t.Fatalf("当前第 %d 个，%d 格", uitest.TermSel(r), tab.PaneCount())
 	}
 	readyPane(t, a, tt)
+}
+
+// 分屏时查找条开在哪一格，关掉它键盘就回哪一格。
+func TestFindBarKeyboardBack(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := termUI(t, ws, termState(t, true))
+	r := uitest.Repos(a)[0]
+	wait("git status", uitest.Idle(r))
+	p1 := readyPane(t, a, tt)
+	tab := a.Term().CurTermTab(r)
+	tt.Key(wui.Cmd, wui.KeyD)
+	tt.Frame()
+	p2 := readyPane(t, a, tt)
+	if p1 == p2 || uitest.TermActive(tab) != p2 {
+		t.Fatal("没分出右边那格")
+	}
+	div, _ := tt.Find("拖动调整分屏大小")
+	open := func() {
+		t.Helper()
+		tt.RightClickAt(div.X-60, div.Y+div.H/2)
+		tt.Frame()
+		if err := chooseMenu(t, tt, app.Find("term.find").Label()); err != nil {
+			t.Fatal(err)
+		}
+		wait("查找条打开", func() bool { return uitest.TermFindOpen(p1) })
+		tt.Frame()
+		tt.Frame()
+	}
+	// 键盘在右边，右键左边那格查找：Esc 后在左边
+	open()
+	tt.Type("zz")
+	tt.Frame()
+	if uitest.TermFindText(p1) != "zz" {
+		t.Fatalf("没敲进左边的查找条：%q %q", uitest.TermFindText(p1), uitest.TermFindText(p2))
+	}
+	tt.Key(0, wui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	if _, _, p := a.Term().ActivePane(); p != p1 || !a.Term().TermHasFocus() {
+		t.Errorf("Esc 之后键盘该在左边：在右边 %v", p == p2)
+	}
+	// 查找条开在左边，键盘回到右边，再点左边查找条的 ×：键盘不动
+	open()
+	tt.ClickAt(div.X+80, div.Y+div.H/2)
+	tt.Frame()
+	if uitest.TermActive(tab) != p2 || !uitest.TermFindOpen(p1) {
+		t.Fatalf("点了右边：右边 %v，查找条开着 %v", uitest.TermActive(tab) == p2, uitest.TermFindOpen(p1))
+	}
+	mustClick(t, tt, "关闭查找")
+	tt.Frame()
+	tt.Frame()
+	if _, _, p := a.Term().ActivePane(); uitest.TermFindOpen(p1) || !a.Term().TermHasFocus() || p != p2 {
+		t.Errorf("点左边查找条的 ×：开着 %v，键盘在右边 %v", uitest.TermFindOpen(p1), p == p2)
+	}
+}
+
+// 命令面板里的“在终端里查找”“清屏”：底栏关着、停在问题页时先把终端露出来，查找条拿到键盘。
+func TestFindTermFromPalette(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := termUI(t, ws, termState(t, true))
+	wait("git status", uitest.Idle(uitest.Repos(a)[0]))
+	p := readyPane(t, a, tt)
+	typeLine(t, tt, p, "echo 甲$((2+3))", "甲5")
+	a.Exec("view.problems")
+	a.Exec("view.bottom")
+	tt.Frame()
+	if uitest.BottomBar(a) {
+		t.Fatal("底栏该关着")
+	}
+	pick := func(title string) {
+		t.Helper()
+		a.Exec("palette.commands")
+		tt.Frame()
+		tt.Type(title)
+		tt.Frame()
+		tt.Key(0, wui.KeyEnter)
+		tt.Frame()
+		tt.Frame()
+	}
+	pick("在终端里查找")
+	if !uitest.BottomBar(a) || !uitest.TermFindOpen(p) {
+		t.Fatalf("底栏 %v，查找条 %v", uitest.BottomBar(a), uitest.TermFindOpen(p))
+	}
+	tt.Type("甲5")
+	tt.Frame()
+	if uitest.TermFindText(p) != "甲5" {
+		t.Fatalf("没敲进查找条：%q", uitest.TermFindText(p))
+	}
+	tt.Key(0, wui.KeyEscape)
+	tt.Frame()
+	pick("清屏")
+	wait("清了", func() bool { return !strings.Contains(uitest.Term(p).Text(), "甲5") })
 }

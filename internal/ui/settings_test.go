@@ -116,7 +116,7 @@ func TestSettingsWindow(t *testing.T) {
 	// 终端页行多：480 高的窗口里"位置"在下面，它后面也还有行，一段段滚到它露出来
 	st.Move(300, 300)
 	shown := func() bool {
-		rc, ok := st.Find("底栏")
+		rc, ok := st.Find("下面")
 		return ok && rc.H > 0 && rc.Y+rc.H <= 480
 	}
 	for i := 0; i < 40 && !shown(); i++ {
@@ -124,10 +124,10 @@ func TestSettingsWindow(t *testing.T) {
 		st.Frame()
 	}
 	if !shown() {
-		rc, ok := st.Find("底栏")
+		rc, ok := st.Find("下面")
 		t.Fatalf("滚下去\"位置\"还看不到：%+v %v", rc, ok)
 	}
-	pick("底栏", "右边")
+	pick("下面", "右边")
 	tt.Frame()
 	if _, ok := tt.Find("调整终端宽度"); !ok {
 		t.Fatal("终端挪到右边后应有调整宽度的拖条")

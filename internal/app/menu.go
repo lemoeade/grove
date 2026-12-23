@@ -11,7 +11,7 @@ import (
 )
 
 // 这个文件把命令注册表变成菜单栏。菜单项一律不置灰（原生菜单的可用状态要每帧同步，
-// 不值得）：点了不能用的命令什么都不做。勾选状态和仓库名变了才重建整个菜单（SyncMenu 每帧比对）。
+// 不值得）：点了不能用的命令什么都不做。勾选状态和仓库名变了才重建整个菜单（SyncMenu 每帧比对），终端的几个键跟着键盘在不在终端里（menuAccel）。
 // 菜单栏是整个应用的：几个窗口时只有前台的那个同步它（换到前台时 Windows.Focus 让它重建），
 // 点了交给 Click 带来的那个窗口（target），不是建菜单的那个。
 
@@ -46,16 +46,60 @@ func (a *App) menuSignature() string {
 	return b.String()
 }
 
+// menuBar 是菜单栏现在照什么建的（SyncMenu）。
+type menuBar struct {
+	sig  string // menuSignature；空的下一跳重建
+	term bool   // 写着终端的键（menuAccel）
+}
+
 // SyncMenu 在菜单需要变的时候重建它；每帧在 View 里调。没有菜单栏（测试）或不是前台窗口时什么都不做。
 func (a *App) SyncMenu() {
-	if !a.W.HasMenu || a.W.Windows != nil && a.W.Windows.Focused() != a {
+	if !a.ownsMenu() {
 		return
 	}
-	if sig := a.menuSignature(); sig != a.Ws.menuSig { // Windows.Focus / Show 置空：切回前台时重建
-		a.Ws.menuSig = sig
+	if sig := a.menuSignature(); sig != a.Ws.menu.sig { // Windows.Focus / Show 置空：切回前台时重建
+		a.Ws.menu.sig = sig
 		mygo.App.SetMenu(a.BuildMenu())
 		mygo.App.Dock.SetMenu(a.DockMenu())
+		a.Ws.menu.term = a.Term().TermHasFocus()
 	}
+	a.syncTermKeys()
+}
+
+// ownsMenu 是菜单栏归这个窗口管：有菜单栏（测试里没有），它是前台窗口。
+func (a *App) ownsMenu() bool {
+	return a.W.HasMenu && (a.W.Windows == nil || a.W.Windows.Focused() == a)
+}
+
+// syncTermKeys 让菜单里终端的几个键跟着键盘在不在终端里（menuAccel）：只换这几项，不重建整个菜单。画完一跳也调（EndFrame）：
+// 键盘离开终端不一定还有下一跳，等到下次按 ⌘D 就晚了，菜单已经接走了。
+func (a *App) syncTermKeys() {
+	on := a.Term().TermHasFocus()
+	if !a.ownsMenu() || a.Ws.menu.term == on {
+		return
+	}
+	a.Ws.menu.term = on
+	for _, c := range Commands {
+		if c.Context == Terminal && c.Group != "" {
+			if it := mygo.App.Menu().ItemByID(c.ID); it != nil {
+				it.SetAccelerator(a.menuAccel(c))
+			}
+		}
+	}
+}
+
+// menuAccel 是命令 c 在菜单里写着的键。菜单先于焦点里的元素接到按键，所以终端的键只在键盘在终端里时写：⌘D 在编辑器里是
+// 选中下一处、在文件树里是创建副本，菜单占着它们就收不到了。和别的菜单项同键的（⌘W 是文件菜单的“关闭标签”）不写，一个键不写两处；
+// 按了照样先归终端（RunKey）。正在录键时都不写。
+func (a *App) menuAccel(c *Command) string {
+	if a.W.Proc.Keys().recording || !a.keyInMenu(c) {
+		return ""
+	}
+	return c.Accel()
+}
+
+func (a *App) keyInMenu(c *Command) bool {
+	return c.Key != 0 && (c.Context != Terminal || a.Term().TermHasFocus() && !menuTaken(Commands)(c.Mods, c.Key))
 }
 
 // BuildMenu 是整个菜单栏。
@@ -191,11 +235,7 @@ func (a *App) appMenu() *mygo.MenuItem {
 }
 
 func (a *App) menuItem(c *Command) *mygo.MenuItem {
-	accel := c.Accel()
-	if a.W.Proc.Keys().recording {
-		accel = ""
-	}
-	item := &mygo.MenuItem{ID: c.ID, Label: c.Label(), Accelerator: accel,
+	item := &mygo.MenuItem{ID: c.ID, Label: c.Label(), Accelerator: a.menuAccel(c),
 		Click: func(_ *mygo.MenuItem, win *mygo.Window) {
 			t := a.Space().target(win)
 			t.W.Update(func() { t.menuRun(c) })
@@ -214,9 +254,9 @@ func (a *App) menuItem(c *Command) *mygo.MenuItem {
 }
 
 // menuRun 执行菜单项：有快捷键的按键分派（菜单的快捷键先于焦点里的编辑器接到按键，
-// ⌥⌘F 在文件标签里要落到编辑器的替换上）。
+// ⌥⌘F 在文件标签里要落到编辑器的替换上）。菜单里没写键的只能是点的，直接做：键盘在文件树里点“左右分屏”不能变成创建副本。
 func (a *App) menuRun(c *Command) {
-	if c.Key == 0 || !a.RunKey(c.Mods, c.Key) {
+	if !a.keyInMenu(c) || !a.RunKey(c.Mods, c.Key) {
 		a.run(c)
 	}
 }

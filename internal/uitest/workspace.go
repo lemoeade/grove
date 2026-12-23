@@ -148,6 +148,9 @@ func SetTermTitle(p *app.TermPane, title string) { p.Title = title }
 // TermFindOpen 是格的查找条开着。
 func TermFindOpen(p *app.TermPane) bool { return p.Find.Open }
 
+// TermFindText 是一格终端的查找条里敲的字。
+func TermFindText(p *app.TermPane) string { return p.Find.Text }
+
 // --- 分屏树：终端标签里的（app.TermNode）和编辑器区的（app.EdNode） ---
 //
 // 叶子是一格（终端的 Pane、编辑器的 G，均存在 Leaf），否则是左右（Row）或上下分的两半 A、B，A 占 Ratio。

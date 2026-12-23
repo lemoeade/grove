@@ -649,8 +649,14 @@ func (tm TermMod) paneOptions(r *Repo, p *TermPane, gen int, dir string) termina
 // 复制全部输出、关掉这一格。都对右键点的这一格（右键不一定把键盘给它），名字和键照命令表的（菜单栏、命令面板里的那些）。
 // 终端建菜单时在主线程上调；点了的在下一拍里做，那时这一格已经重启过（gen 变了）的不做。
 func (tm TermMod) paneMenu(r *Repo, p *TermPane, gen int, m *ui.Menu) {
+	label := func(id string) string {
+		if tab := tabOf(r, p); id == "term.closePane" && tab != nil && tab.PaneCount() == 1 {
+			return i18n.T("关闭终端")
+		}
+		return Find(id).Label()
+	}
 	item := func(id string, do func(tab *TermTab)) {
-		it := m.Item(Find(id).Label()).OnClick(func() {
+		it := m.Item(label(id)).OnClick(func() {
 			tm.a.W.Update(func() {
 				if tab := tabOf(r, p); tab != nil && p.gen.Is(gen) {
 					do(tab)
@@ -1139,11 +1145,17 @@ func (tm TermMod) ClearPane(p *TermPane) {
 	}
 }
 
-// FindInTerm 是 ⌘F（焦点在终端里）：在有键盘的那一格上打开查找条、把键盘给它。
+// FindInTerm 是“在终端里查找”（⌘F，命令面板里也有）：在有键盘的那一格上打开查找条、把键盘给它。从命令面板来的，底栏可能关着、
+// 可能在问题页：先把终端露出来。
 func (tm TermMod) FindInTerm() {
-	if _, _, p := tm.ActivePane(); p != nil {
-		tm.FindInPane(p)
+	r, tab, p := tm.ActivePane()
+	if p == nil {
+		return
 	}
+	if !tab.InEditor && !tm.TermHasFocus() {
+		tm.showTerm(r)
+	}
+	tm.FindInPane(p)
 }
 
 // FindInPane 在一格上打开查找条、把键盘给它（编辑器区终端标签卡片头上的放大镜）。

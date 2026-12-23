@@ -172,7 +172,7 @@ type Workspace struct {
 
 	Probs problems.State // 检查报的问题（internal/app/problems）：所有仓库一起，换工作区时不带过去
 
-	menuSig string
+	menu menuBar
 }
 
 // wsLife 是一个工作区从打开到关掉的那些：Close 时取消 ctx、停监听。

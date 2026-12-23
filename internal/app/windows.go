@@ -391,13 +391,13 @@ func (w *Windows) routeDir(p string) {
 // Focus 在窗口 a 到前台时调（OnFocus）：菜单栏换成它的。
 func (w *Windows) Focus(a *App) {
 	w.focused = a
-	a.Ws.menuSig = ""
+	a.Ws.menu.sig = ""
 }
 
 // Show 把窗口 a 叫到前面。
 func (w *Windows) Show(a *App) {
 	w.focused = a
-	a.Ws.menuSig = ""
+	a.Ws.menu.sig = ""
 	if a.W.Win != nil && !a.W.Win.IsDestroyed() {
 		mygo.App.Focus()
 		a.W.Win.Show()

@@ -62,16 +62,12 @@ func TestShortcutConflicts(t *testing.T) {
 			t.Errorf("%s 里 %s 同时给了 %s 和 %s", c.Context, c.Keys(), other, c.ID)
 		}
 		byCtx[c.Context][k] = c.ID
-		if c.Group != "" {
+		if c.Group != "" && c.Context != Terminal { // 终端的键只在键盘在终端里时进菜单（TestTermMenuKeys）
 			if other, ok := accels[c.Accel()]; ok {
 				t.Errorf("菜单快捷键 %s 同时给了 %s 和 %s", c.Accel(), other, c.ID)
 			}
 			accels[c.Accel()] = c.ID
 		}
-	}
-	index := map[string]int{}
-	for i, c := range Commands {
-		index[c.ID] = i
 	}
 	for ctx, m := range byCtx {
 		if ctx == Global {
@@ -79,8 +75,8 @@ func TestShortcutConflicts(t *testing.T) {
 		}
 		for k, id := range m {
 			g, ok := byCtx[Global][k]
-			// 终端的键可以和全局同键（⌘W 关终端 / 关标签），但得排在前面，RunKey 才先给终端
-			if ok && !(ctx == Terminal && index[id] < index[g]) {
+			// 终端的键可以和全局同键（⌘W 关掉一格 / 关标签）：键盘在终端里时 RunKey 先给终端
+			if ok && ctx != Terminal {
 				t.Errorf("%s 的 %s 和全局命令 %s 同一快捷键", ctx, id, g)
 			}
 		}
@@ -169,6 +165,90 @@ func TestMenuStructure(t *testing.T) {
 	}
 }
 
+// 终端菜单里的分屏、关闭和终端里的 ⌘D、⇧⌘D 是同一条命令。菜单先于编辑器和文件树接到按键，所以键只在键盘在终端里时写在菜单上；
+// 键盘在别处时点菜单还是对着终端做，不会按同键的那条（文件树的“创建副本”）跑。
+func TestTermMenuKeys(t *testing.T) {
+	a := Blank()
+	var accels func(items []*mygo.MenuItem, out map[string][]string)
+	accels = func(items []*mygo.MenuItem, out map[string][]string) {
+		for _, it := range items {
+			if it == nil {
+				continue
+			}
+			if it.Accelerator != "" {
+				out[it.Accelerator] = append(out[it.Accelerator], it.ID)
+			}
+			accels(it.Submenu, out)
+		}
+	}
+	for _, focused := range []bool{false, true} {
+		a.Ws.Term.focused = focused
+		got := map[string][]string{}
+		accels(a.BuildMenu().Items(), got)
+		for k, ids := range got {
+			if len(ids) > 1 {
+				t.Errorf("键盘在终端里 %v：%s 写了几处 %v", focused, k, ids)
+			}
+		}
+		want := map[string]string{"Cmd+D": "term.splitRight", "Cmd+Shift+D": "term.splitDown", "Cmd+Shift+C": "term.openText"}
+		for k, id := range want {
+			if on := slices.Contains(got[k], id); on != focused {
+				t.Errorf("键盘在终端里 %v：菜单里写着 %s 的是 %v", focused, k, got[k])
+			}
+		}
+		if !slices.Equal(got["Cmd+W"], []string{"file.close"}) {
+			t.Errorf("⌘W 该写在“关闭标签”上：%v", got["Cmd+W"])
+		}
+	}
+
+	// 编辑器的 ⌘D 不算被菜单占着
+	if c := Find("editor.selectNext"); c.Hint != "⌘D" {
+		t.Errorf("编辑器的选中下一处显示的键是 %q", c.Hint)
+	}
+
+	// 点菜单：键盘在文件树里也是分屏
+	a.Ws.Term.focused, a.Ws.Tree.focused = false, true
+	r := repo.New("/x/alpha")
+	a.Ws.Repos = []*Repo{r}
+	tab := a.Term().CurTermTab(r)
+	split, dup := Find("term.splitRight"), Find("tree.duplicate")
+	ran := false
+	old := dup.Run
+	dup.Run = func(*App) { ran = true }
+	t.Cleanup(func() { dup.Run = old })
+	a.menuRun(split)
+	if ran || tab.PaneCount() != 2 {
+		t.Errorf("点了“左右分屏”：跑了创建副本 %v，%d 格", ran, tab.PaneCount())
+	}
+	// 按键：在文件树里是创建副本，在终端里是分屏
+	if a.RunKey(split.Mods, split.Key); !ran || tab.PaneCount() != 2 {
+		t.Errorf("文件树里的 ⌘D：跑了创建副本 %v，%d 格", ran, tab.PaneCount())
+	}
+	ran, a.Ws.Term.focused, a.Ws.Tree.focused = false, true, false
+	if a.RunKey(split.Mods, split.Key); ran || tab.PaneCount() != 3 {
+		t.Errorf("终端里的 ⌘D：跑了创建副本 %v，%d 格", ran, tab.PaneCount())
+	}
+	// 终端的键现在做不了（还没有输出可找）也不漏给编辑器的查找
+	find := Find("term.find")
+	if a.CanRun(find) || !a.RunKey(find.Mods, find.Key) {
+		t.Errorf("终端里的 ⌘F：能用 %v，该留在终端里", a.CanRun(find))
+	}
+}
+
+// 命令面板里有清屏和在终端里查找，别的只有键的终端命令不列。
+func TestTermCommandsInPalette(t *testing.T) {
+	a := Blank()
+	listed := map[string]bool{}
+	for _, pc := range a.Palette().paletteCommands() {
+		listed[pc.cmd.ID] = true
+	}
+	for id, want := range map[string]bool{"term.find": true, "term.clear": true, "term.splitRight": true, "term.closePane": true, "term.findNext": false, "term.prevTabAlt": false} {
+		if listed[id] != want {
+			t.Errorf("命令面板里有没有 %s：%v", id, listed[id])
+		}
+	}
+}
+
 // TestRunKey：同一个键按当前标签分派。⌥⌘F 在 Diff 标签是全文 diff，文件标签上落到编辑器的替换
 // （菜单项走同一条路，菜单的快捷键先于焦点里的编辑器接到按键）；没标签时什么都不做。
 func TestRunKey(t *testing.T) {
@@ -231,7 +311,7 @@ func TestEditorCommands(t *testing.T) {
 	// 显示的键：第一下不是菜单快捷键（菜单先接到）；写得出每个键
 	menuKeys := map[string]string{}
 	for _, c := range Commands {
-		if c.Group != "" && c.Key != 0 {
+		if c.Group != "" && c.Key != 0 && c.Context != Terminal { // 终端的只在键盘在终端里时进菜单
 			menuKeys[c.Keys()] = c.ID
 		}
 	}

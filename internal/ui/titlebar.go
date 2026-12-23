@@ -55,7 +55,7 @@ func titleBar(a *app.App, mn *ctxMenus) {
 				}
 			})
 			toggleButton(iconRightbar, app.Tip(i18n.T("右栏（历史）"), "view.right"), func() bool { return a.W.Lay.RightBar }, func() { a.Exec("view.right") })
-			toggleButton(iconBottombar, app.Tip(i18n.T("底栏（终端 / 输出）"), "view.bottom"), func() bool { return a.W.Lay.BottomBar }, func() { a.Exec("view.bottom") })
+			toggleButton(iconBottombar, app.Tip(i18n.T("底栏"), "view.bottom"), func() bool { return a.W.Lay.BottomBar }, func() { a.Exec("view.bottom") })
 		})
 	})
 }

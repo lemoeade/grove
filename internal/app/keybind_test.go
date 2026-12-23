@@ -205,6 +205,16 @@ func TestKeybindingsFile(t *testing.T) {
 	if pal.Key != ui.KeyF6 || len(keymap().Errors()) != 1 || !keymap().Customized() {
 		t.Fatalf("带注释的文件：%v，看不懂的 %q", pal.Key, keymap().Errors())
 	}
+	// 并进别的命令的旧名字（“终端”菜单里的分屏）当成现在的那条
+	split := mustFind(t, "term.splitRight")
+	if keys, err := parseKeybindings([]byte(`[{"command": "term.splitH", "key": "ctrl+cmd+d"}]`)); err != nil || len(keys) != 1 || Find(keys[0].Command) != split {
+		t.Errorf("旧的命令名：%v %v", keys, err)
+	}
+	for old, id := range oldIDs {
+		if Find(old) != nil || Find(id) == nil {
+			t.Errorf("oldIDs：%s → %s", old, id)
+		}
+	}
 	if s := keymap().errorsToast(1); !strings.Contains(s, "1") {
 		t.Errorf("提示：%q", s)
 	}

@@ -115,6 +115,7 @@ func (a *App) EndFrame() bool {
 		redraw = true
 	}
 	a.Space().saveTick()
+	a.syncTermKeys()
 	return redraw
 }
 

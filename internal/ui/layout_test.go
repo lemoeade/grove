@@ -87,7 +87,7 @@ func TestLayoutShortcuts(t *testing.T) {
 	}{
 		{app.Tip("侧栏", "view.sidebar"), func() bool { return uitest.Sidebar(a) }},
 		{app.Tip("右栏（历史）", "view.right"), func() bool { return uitest.RightBar(a) }},
-		{app.Tip("底栏（终端 / 输出）", "view.bottom"), func() bool { return uitest.BottomBar(a) }},
+		{app.Tip("底栏", "view.bottom"), func() bool { return uitest.BottomBar(a) }},
 	} {
 		mustClick(t, tt, b.label)
 		if b.on() {

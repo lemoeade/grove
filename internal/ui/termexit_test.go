@@ -95,7 +95,7 @@ func TestPaneCloseNear(t *testing.T) {
 	at := func(y float32) bool {
 		tt.Move(x, y)
 		settleUI(tt)
-		_, ok := tt.Find("关闭这一格分屏")
+		_, ok := tt.Find("关闭这一格")
 		return ok
 	}
 	if at(top + 120) {
@@ -108,7 +108,7 @@ func TestPaneCloseNear(t *testing.T) {
 		t.Error("指针往下走了，× 还在")
 	}
 	at(top + 20)
-	mustClick(t, tt, "关闭这一格分屏")
+	mustClick(t, tt, "关闭这一格")
 	settleUI(tt)
 	if n := len(tab.Panes()); n != 1 {
 		t.Errorf("点了 × 还有 %d 格", n)

@@ -193,7 +193,7 @@ type paletteCommand struct {
 func (pa PaletteMod) paletteCommands() []paletteCommand {
 	var out []paletteCommand
 	for _, c := range Commands {
-		if c.Run == nil || (c.Group == "" && c.Context != Editor && c.Context != DiffTab && c.Context != GitList) {
+		if c.Run == nil || (c.Group == "" && !c.Palette && c.Context != Editor && c.Context != DiffTab && c.Context != GitList) {
 			continue
 		}
 		pc := paletteCommand{cmd: c, names: []string{c.Label()}}

@@ -82,6 +82,8 @@ type Command struct {
 	// 只打开一页、一个框的不算，框里还要用户自己确认；再按一次就还原的显示开关也不算。TestCommandWrites 逼着新命令表态。
 	Writes bool
 	Local  bool // 有 Run 也不在窗口上登记键：键由界面元素自己接（编辑器的 ⇧⌥F、编辑器自带的命令），Run 给命令面板
+	// Palette 是没有菜单、只有键的命令也列进命令面板（清屏、在终端里查找）。菜单里的、编辑器和 Diff 标签的本来就列。
+	Palette bool
 
 	// 快捷键自定义（keybind.go）：Mods / Key / Hint 是生效的键，默认的另存
 	Custom   bool         // keybindings.json 里改过（包括去掉）
@@ -115,7 +117,6 @@ func hasRepo(a *App) bool     { return a.Ws.Current() != nil }
 func hasWs(a *App) bool       { return a.Ws.WsPath != "" }
 func hasTermTab(a *App) bool  { _, t, _ := a.Term().ActivePane(); return t != nil }
 func hasProfiles(a *App) bool { return len(a.W.Shared.Settings.Profiles()) > 0 }
-func hasSplit(a *App) bool    { _, t, _ := a.Term().ActivePane(); return t != nil && t.Root.Leaf == nil }
 func hasDoc(a *App) bool      { return a.Ed().CurrentDoc() != nil }
 func onDiffTab(a *App) bool {
 	d := a.Ed().CurrentDoc()
@@ -301,8 +302,8 @@ func init() {
 
 func buildCommands() []*Command {
 	cmd, shift, alt, ctrl := ui.Cmd, ui.Shift, ui.Alt, ui.Ctrl
-	// 终端的键排最前（termcommands.go）：键盘在终端里时它们先于同键的全局、编辑器命令
-	cs := append(termKeyCommands(), histKeyCommands()...)
+	// 历史的键排最前：键盘在历史里时 ⌘F 先于编辑器的查找。终端的键盖过同键的不靠次序（RunKey）
+	cs := histKeyCommands()
 	cs = append(cs, []*Command{
 		// 文件
 		{ID: "file.new", Title: "新建文件…", Group: "文件", Mods: cmd, Key: ui.KeyN, Enabled: hasRepo, Run: func(a *App) { a.Tree().NewHere(false) }},
@@ -344,7 +345,7 @@ func buildCommands() []*Command {
 		// 视图
 		{ID: "view.sidebar", Title: "侧栏", Group: "视图", Mods: cmd, Key: ui.KeyB,
 			Checked: func(a *App) bool { return a.W.Lay.Sidebar }, Run: func(a *App) { a.Win().ToggleArea(&a.W.Lay.Sidebar) }},
-		{ID: "view.bottom", Title: "底栏（终端 / 输出）", Group: "视图", Mods: cmd, Key: ui.KeyJ,
+		{ID: "view.bottom", Title: "底栏", Group: "视图", Mods: cmd, Key: ui.KeyJ,
 			Checked: func(a *App) bool { return a.W.Lay.BottomBar }, Run: func(a *App) { a.Win().ToggleArea(&a.W.Lay.BottomBar) }},
 		{ID: "view.maximizeBottom", Title: "最大化底栏", Group: "视图", Mods: shift | cmd, Key: ui.KeyJ,
 			Checked: func(a *App) bool { return a.Win().BottomMaxed() }, Run: func(a *App) { a.Win().ToggleBottomMax() }},
@@ -438,6 +439,7 @@ func buildCommands() []*Command {
 	}...)
 	cs = append(cs, blameCommands()...)
 	cs = append(cs, termMenuCommands()...)
+	cs = append(cs, termKeyCommands()...)
 	cs = append(cs, []*Command{
 		// Git
 		{ID: "git.fetch", Title: "抓取（fetch --prune）", Writes: true, Group: "Git", Enabled: hasRepo, Why: repoWhy(FetchWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Fetch(p0) })},
@@ -772,9 +774,10 @@ func (a *App) run(c *Command) {
 	c.Run(a)
 }
 
-// CanRun 是命令现在能不能用：上下文对、Enabled 为真。
+// CanRun 是命令现在能不能用：上下文对、Enabled 为真。终端的命令键盘在别处也能用（菜单、命令面板里选的对着 ActivePane），
+// 只有键要键盘在终端里才归它们（RunKey）。
 func (a *App) CanRun(c *Command) bool {
-	if c.Context == DiffTab && !onDiffTab(a) || c.Context == Terminal && !a.Term().TermHasFocus() || c.Context == FileTree && !a.Tree().TreeHasFocus() ||
+	if c.Context == DiffTab && !onDiffTab(a) || c.Context == FileTree && !a.Tree().TreeHasFocus() ||
 		c.Context == HistoryList && !a.Hist().HistHasFocus() {
 		return false
 	}
@@ -795,15 +798,24 @@ func windowKey(c *Command) bool {
 }
 
 // RunKey 执行 mods+key 对应的、现在能用的第一个命令（如 ⌥⌘F：Diff 标签里是全文 diff，文件标签里是替换；
-// ⌘W：键盘在终端里是关终端，否则关标签；⌘D：终端里是分屏，文件树里是创建副本），返回有没有执行。
+// ⌘W：键盘在终端里是关掉那一格，否则关标签；⌘D：终端里是分屏，文件树里是创建副本），返回有没有执行。键盘在终端里时终端的先。
 // 编辑器按了和弦的第一个键（⌘K）、正等着第二个时先问它：菜单先接到按键，⌘K ⌘0 的 ⌘0 到这里是"实际大小"。
 func (a *App) RunKey(mods ui.Modifiers, key ui.Key) bool {
 	if d := a.Ed().CurrentDoc(); d != nil && d.ChordKey(text.Binding{Mods: mods, Key: key}) {
 		a.W.Changed()
 		return true
 	}
+	if a.Term().TermHasFocus() {
+		if c := findTermCommand(a.W.Proc, mods, key); c != nil { // 现在做不了也不漏给别的命令：键盘在终端里
+			if a.CanRun(c) {
+				c.Run(a)
+			}
+			a.W.Changed()
+			return true
+		}
+	}
 	for _, c := range Commands {
-		if (windowKey(c) || (c.Context == Terminal || c.Context == FileTree) && c.Run != nil) && c.Mods == mods && c.Key == key && a.CanRun(c) {
+		if (windowKey(c) || c.Context == FileTree && c.Run != nil) && c.Mods == mods && c.Key == key && a.CanRun(c) {
 			c.Run(a)
 			a.W.Changed()
 			return true

@@ -33,7 +33,7 @@ var (
 	problemNames    = map[string]string{"": "光标所在的行", "all": "每一行", "off": "关"}
 	autoSaveNames   = map[string]string{"": "关", "blur": "窗口切走时", "delay": "停手 1 秒后"}
 	termThemeNames  = map[string]string{"": "跟随外观", "light": "浅色", "dark": "深色"}
-	termDockNames   = map[string]string{"": "底栏", "right": "右边"}
+	termDockNames   = map[string]string{"": "下面", "right": "右边"}
 	pullModeNames   = map[string]string{"": "只快进（--ff-only）", "rebase": "变基（--rebase --autostash）", "merge": "合并（--no-rebase）"}
 	langNames       = map[string]string{"en": "English", "zh": "中文"}
 	iconStyleNames  = map[string]string{"": "彩色", "plain": "线形"}

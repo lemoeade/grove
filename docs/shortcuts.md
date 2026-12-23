@@ -32,7 +32,7 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 | ⇧⌘T | File › Reopen Closed Tab |
 | ⌘R | File › Refresh Git Status |
 | ⌘B | View › Sidebar |
-| ⌘J | View › Bottom Panel (Terminal / Output) |
+| ⌘J | View › Bottom Panel |
 | ⇧⌘J | View › Maximize Bottom Panel |
 | ⇧⌘M | View › Problems Panel |
 | ⌥⌘B | View › Right Panel (History) |
@@ -136,18 +136,18 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 
 | Shortcut | Command |
 | --- | --- |
-| ⌘W | Close Terminal |
-| ⌘K | Clear |
+| ⌘D | Terminal › Split Right |
+| ⇧⌘D | Terminal › Split Down |
+| ⌘W | Terminal › Close This Pane |
+| ⇧⌘C | Terminal › Open Terminal Output in a Tab |
 | ⌘F | Find in Terminal… |
+| ⌘K | Clear |
 | ⌘G | Find Next |
 | ⇧⌘G | Find Previous |
-| ⌘D | Split Right |
-| ⇧⌘D | Split Down |
 | ⇧⌘[ | Previous Terminal Tab |
 | ⇧⌘] | Next Terminal Tab |
 | ⌥⌘← | Previous Terminal Tab |
 | ⌥⌘→ | Next Terminal Tab |
-| ⇧⌘C | Open Terminal Output in a Tab |
 
 ## Commit Box
 
