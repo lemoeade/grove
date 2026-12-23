@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -16,8 +18,8 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 设置窗口的搜索：⌘F 到搜索框；中文、英文都认，名字、说明、分组名都算；结果按分组分开、组名做小标题；
-// 没有对得上的说一句；搜着的时候分组点不动；Esc 清空，回到原来那一组。
+// 设置窗口的搜索：⌘F 到搜索框；中文、英文都认，名字、说明、分组名都算；标题说一共几项，结果按块分开（“编辑器 › 文字”），
+// 左边写着每一组有几项；没有对得上的说一句；搜着的时候点一组就去那一组；Esc 清空，回到原来那一组。
 func TestSettingsSearch(t *testing.T) {
 	t.Cleanup(func() { i18n.Set("") })
 	_, ws := testutil.TempRepo(t)
@@ -41,46 +43,48 @@ func TestSettingsSearch(t *testing.T) {
 		sv.Frame()
 		sv.Frame()
 	}
-	count := func(s string) int {
-		n := 0
+	// blocks 是结果里有哪几块（“编辑器 › 文字”）
+	blocks := func(want ...string) {
+		t.Helper()
+		var got []string
 		for _, x := range sv.Texts() {
-			if x == s {
-				n++
+			if strings.Contains(x, " › ") {
+				got = append(got, x)
 			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("搜出来的块是 %q，要 %q", got, want)
+		}
+	}
+	// hits 是左边那一组写着几项
+	hits := func(page string) (n int) {
+		t.Helper()
+		b, ok := sv.Access(page)
+		if _, err := fmt.Sscanf(b.Description, "%d 项", &n); !ok || err != nil || n > 0 && !sv.HasText(strconv.Itoa(n)) {
+			t.Fatalf("左边的 %s 写着 %q", page, b.Description)
 		}
 		return n
 	}
-
-	// groups 是结果里有哪几组的小标题（侧栏的一行也是组名，多出来的那个是小标题）
-	groups := func(names ...string) bool {
-		for _, p := range []string{"外观", "编辑器", "格式化", "文件树", "终端", "Git", "语言", "Appearance", "Editor", "Terminal"} {
-			if want := slices.Contains(names, p); count(p) > 1 != want {
-				return false
-			}
-		}
-		return true
-	}
-	// “字号”在编辑器、终端两组里；外观那组的不在了
+	// “字号”在编辑器（行高的说明里也有）、终端两组里；外观那组的不在了
 	search("字号")
-	if !groups("编辑器", "终端") || !sv.HasText("字号") || sv.HasText("界面缩放") || sv.HasText("缩进") {
+	mustText(t, sv, "“字号”：3 项")
+	blocks("编辑器 › 文字", "终端 › 外观")
+	if hits("编辑器") != 2 || hits("终端") != 1 || hits("外观") != 0 || sv.HasText("界面缩放") || sv.HasText("缩进") {
 		t.Fatalf("搜“字号”：%q", sv.Texts())
 	}
 	// 英文也认（界面是中文）；说明里的字也算；分组名也算（整组都出来）
-	search("font size")
-	if !groups("编辑器", "终端") || !sv.HasText("字号") {
-		t.Fatalf("搜 font size：%q", sv.Texts())
-	}
+	search("Font Size")
+	mustText(t, sv, "“Font Size”：3 项")
+	blocks("编辑器 › 文字", "终端 › 外观")
 	search("回到 100%")
 	mustText(t, sv, "界面缩放")
 	search("GIT")
-	if !groups("文件树", "Git") { // 文件树那组是“按 Git 状态给文件名着色”
-		t.Fatalf("搜 GIT：%q", sv.Texts())
+	if hits("文件树") == 0 || hits("Git") < 8 { // 文件树那组是“按 Git 状态给文件名着色”
+		t.Fatalf("搜 GIT：文件树 %d，Git %d", hits("文件树"), hits("Git"))
 	}
 	for _, s := range []string{"拉取方式", "提交后推送", "作者邮箱", "按 Git 状态给文件名着色"} {
 		mustText(t, sv, s)
 	}
-	search("格式化命令")
-	mustText(t, sv, "格式化命令")
 	search("后台")
 	mustText(t, sv, "关掉窗口后终端继续在后台运行")
 
@@ -96,7 +100,7 @@ func TestSettingsSearch(t *testing.T) {
 	sv.Key(wui.Cmd, wui.KeyF)
 	search("zzzz")
 	mustClick(t, sv, "终端")
-	if sv.HasText("没有匹配的设置") || sv.HasText("搜索结果") || !sv.HasText("回滚") {
+	if sv.HasText("没有匹配的设置") || sv.HasText("“zzzz”：0 项") || !sv.HasText("回滚") {
 		t.Fatalf("搜着的时候点“终端”没去终端那组：%q", sv.Texts())
 	}
 	mustClick(t, sv, "外观")
@@ -109,15 +113,54 @@ func TestSettingsSearch(t *testing.T) {
 	sv.Frame()
 	sv.Key(wui.Cmd, wui.KeyF)
 	search("font size")
-	if !groups("Editor", "Terminal") || count("Appearance") > 1 {
-		t.Fatalf("英文界面搜 font size：%q", sv.Texts())
-	}
+	mustText(t, sv, "“font size”: 3 results")
 	search("字号")
-	if !groups("Editor", "Terminal") {
-		t.Fatalf("英文界面搜“字号”：%q", sv.Texts())
-	}
+	mustText(t, sv, "“字号”: 3 results")
 	search("nothing like this")
 	mustText(t, sv, "No matching settings")
+}
+
+// 每种语言一行的格式化表、检查表：开关对上了表不跟着出来；语言名、命令对得上的只出那几行，能就地改；表名对上了是整张表。
+// 只看改过的时候只有改过的语言。
+func TestSettingsSearchTables(t *testing.T) {
+	a, sv, _, _ := settingsWindow(t, 860, 2400)
+	s := uitest.Settings(a)
+	search := func(q string) {
+		settingsFormOf(a.W.Proc).query.Set(q)
+		sv.Frame()
+		sv.Frame()
+	}
+	cmd := func(lang string) bool { _, ok := sv.Access(lang + " 的格式化命令"); return ok }
+	lint := func(lang string) bool { _, ok := sv.Access(lang + " 的检查命令"); return ok }
+	search("保存时")
+	mustText(t, sv, "保存时格式化")
+	mustText(t, sv, "保存时检查")
+	if cmd("Go") || lint("Go") {
+		t.Errorf("只有开关对上了，表也出来了：%q", sv.Texts())
+	}
+	search("prettier") // 默认的命令
+	if !cmd("TypeScript") || cmd("Go") || lint("TypeScript") || sv.HasText("添加一种语言") {
+		t.Errorf("搜 prettier：%q", sv.Texts())
+	}
+	search("格式化命令")
+	if !cmd("Go") || !cmd("TypeScript") || !sv.HasText("添加一种语言") {
+		t.Errorf("搜表名：%q", sv.Texts())
+	}
+
+	s.Formatters = map[string]string{"Go": "goimports", "Nim": "nimpretty"}
+	a.Prefs().SettingsChanged()
+	search("nimpretty")
+	if !cmd("Nim") || cmd("Go") {
+		t.Errorf("搜自己写的命令：%q", sv.Texts())
+	}
+	search("")
+	settingsFormOf(a.W.Proc).only.Set(true)
+	sv.Frame()
+	sv.Frame()
+	mustText(t, sv, "改过的设置：2 项")
+	if !cmd("Go") || !cmd("Nim") || cmd("TypeScript") {
+		t.Errorf("只看改过的：%q", sv.Texts())
+	}
 }
 
 // 界面缩放的键：⌘= ⌘- ⌘0 一次走一档、状态栏多一格显示缩放（100% 时没有）；键盘在终端里也一样，

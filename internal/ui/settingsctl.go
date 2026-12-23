@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"strconv"
@@ -27,10 +28,12 @@ import (
 // 一项可以画好几行（格式化表、其他配置、网页风格）。
 type settingRow struct {
 	Page        int
+	Block       string // 在这一页的哪一块（块的小标题，中文原文）；只有一块的页是空的
 	Key         string // 设置键：认得出改没改过、能单独恢复默认；没有的（后台、片段目录、更新的几项）是空的
 	Label, Desc string
 	Now         func() string // 说明里带着快捷键、数的：画出来的说明（跟着变）；nil 就是 Desc
 	Changed     func() bool   // 没有设置键、但也说得出改没改过的（一个语言服务器）；nil 是照 Key
+	Table       *toolTable    // 是一张每种语言一行的表：搜索时一行一行地挑（settingsForm.hits）
 	Draw        func(f settingField)
 }
 
@@ -515,21 +518,21 @@ type toolTable struct {
 }
 
 // formatterTable 是格式化表。
-func formatterTable(t settingsTable, extra func() []string) toolTable {
-	return toolTable{t, func() map[string]string { return t.set.Formatters }, t.set.SetFormatter, t.set.RemoveFormatter, langclient.DefaultFormatters, langclient.FormatterLangs, extra,
+func formatterTable(t settingsTable, extra func() []string) *toolTable {
+	return &toolTable{t, func() map[string]string { return t.set.Formatters }, t.set.SetFormatter, t.set.RemoveFormatter, langclient.DefaultFormatters, langclient.FormatterLangs, extra,
 		func(l string) string { return i18n.Tf("%s 的格式化命令", l) }, i18n.T("从标准输入读、写到标准输出的命令"),
 		func(l string) string { return i18n.Tf("从格式化表里拿掉 %s", l) }}
 }
 
 // linterTable 是检查表。
-func linterTable(t settingsTable, extra func() []string) toolTable {
-	return toolTable{t, func() map[string]string { return t.set.Linters }, t.set.SetLinter, t.set.RemoveLinter, problems.DefaultLinters, problems.LinterLangs, extra,
+func linterTable(t settingsTable, extra func() []string) *toolTable {
+	return &toolTable{t, func() map[string]string { return t.set.Linters }, t.set.SetLinter, t.set.RemoveLinter, problems.DefaultLinters, problems.LinterLangs, extra,
 		func(l string) string { return i18n.Tf("%s 的检查命令", l) }, i18n.T("输出 路径:行:列: 信息 的命令"),
 		func(l string) string { return i18n.Tf("从检查表里拿掉 %s", l) }}
 }
 
 // draw 画整张表。
-func (tt toolTable) draw(f settingField) {
+func (tt *toolTable) draw(f settingField) {
 	f.pad = 4
 	for _, l := range tt.langs {
 		tt.row(f, l)
@@ -542,17 +545,28 @@ func (tt toolTable) draw(f settingField) {
 	tt.add(f)
 }
 
+// setting 是设置里的一项：整张表，名字不画（每行是语言名），说明 desc 在这一页底下。
+func (tt *toolTable) setting(page int, key, desc string) settingRow {
+	return settingRow{Page: page, Key: key, Label: workspace.SettingLabel(key), Desc: desc, Table: tt, Draw: tt.draw}
+}
+
+// changed 是 lang 的命令改过，或者是自己加的。
+func (tt *toolTable) changed(lang string) bool {
+	_, ok := tt.cmds()[lang]
+	return ok
+}
+
+// command 是 lang 用的命令：设置里的，没有就是内置的默认。
+func (tt *toolTable) command(lang string) string { return cmp.Or(tt.cmds()[lang], tt.defaults[lang]) }
+
 // row 是表里一种语言的一行。
-func (tt toolTable) row(f settingField, lang string) {
+func (tt *toolTable) row(f settingField, lang string) {
 	def, builtin := tt.defaults[lang]
 	if !builtin {
 		def = tt.hint
 	}
 	f = f.titled(lang)
-	f.changed = func() bool {
-		_, ok := tt.cmds()[lang]
-		return ok
-	}
+	f.changed = func() bool { return tt.changed(lang) }
 	if builtin { // 自己加的有“移除”
 		f.reset = func() {
 			was := tt.cmds()[lang]
@@ -575,7 +589,7 @@ func (tt toolTable) row(f settingField, lang string) {
 }
 
 // add 是表最后的“添加一种语言”：表里还没有的语言里选一种，加一行空的命令。
-func (tt toolTable) add(f settingField) {
+func (tt *toolTable) add(f settingField) {
 	none := i18n.T("选一种语言…")
 	langs := func() []string {
 		opts := []string{none}

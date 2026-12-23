@@ -2,6 +2,7 @@ package ui
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/snippets"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -48,7 +50,7 @@ var (
 )
 
 const (
-	settingsNavW    = 184         // 设置窗口左边侧栏的宽
+	settingsNavW    = 192         // 设置窗口左边侧栏的宽
 	settingsNavRowH = stripHeight // 侧栏一行的高
 	setPageX        = 24          // 右边一页左右的空白
 	setPageW        = 720         // 一页最宽多少：窗口再宽，名字和它的控件也不离得太远
@@ -72,6 +74,7 @@ type settingsForm struct {
 	only     *wui.Signal[bool]   // 只看改过的（⋯ 里勾上的）
 	scroll   *wui.ScrollState    // 这一组滚到哪；换一组从顶上看起
 	scrollAt settingsAt
+	found    settingsFound
 	focus    string       // 键盘在哪个控件上（keep 的 key，搜索框是 "search"），窗口重建后还给它
 	keys     keysView     // 快捷键页
 	lsp      lspPageState // 语言服务器页
@@ -165,8 +168,10 @@ func SettingsView(a *app.App) func() {
 					langRows(t),
 					updateRows(a.W.Proc, a.W.Update, a.Space().CheckUpdates),
 				)
+				inBlocks(sf.rows)
 				lsp := lspSettings{sf: sf, t: t, proc: a.W.Proc, act: a.LSP(), app: a}
 				keys := keysPane{v: sf.keys, set: t.set, act: a.Prefs(), update: a.W.Update, toMain: toMain}
+				sf.found = settingsFound{hits: sf.hits(lsp), cmds: keys.hits(sf.q, sf.only.Get)}
 				wui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 					sf.nav(t.set, func(m menu) { sf.menu(m, a.W, a.Prefs(), toMain) })
 					wui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() { sf.pane(a.LSP().Snippets, lsp, keys) })
@@ -196,7 +201,8 @@ func (sf *settingsForm) menu(m menu, win *app.Window, act app.PrefsMod, toMain f
 	m.Item(i18n.T("恢复默认…")).Do(func() { win.Update(act.ResetSettings) })
 }
 
-// nav 是左边侧栏：搜索框和 ⋯，下面一组一行（图标 + 名字）；搜着、只看改过的时候哪一行都不亮，点一行清掉搜索、去那一组。
+// nav 是左边侧栏：搜索框和 ⋯，下面一组一行（图标 + 名字）；搜着、只看改过的时候哪一行都不亮，右边写着这一组有几项，没有的
+// 变淡，点一行清掉搜索、去那一组。
 func (sf *settingsForm) nav(set *workspace.Settings, more func(menu)) {
 	t := theme()
 	wui.Column().Style(s.Width(settingsNavW), s.NoShrink(true), s.Padding(12), s.Gap(2), s.Background(sideBg(t)),
@@ -209,21 +215,39 @@ func (sf *settingsForm) nav(set *workspace.Settings, more func(menu)) {
 		})
 		wui.Column().Style(s.Gap(2)).Label(i18n.T("设置分组")).Children(func() {
 			for i, p := range settingsPages {
-				settingsNavRow(set.SolidSelection, settingsPageIcons[i], i18n.T(p), func() bool { return sf.at() == settingsAt{page: i} }, func() { sf.show(p) })
+				settingsNavRow(set.SolidSelection, settingsPageIcons[i], i18n.T(p), func() bool { return sf.at() == settingsAt{page: i} }, func() int {
+					if !sf.at().picked() {
+						return -1
+					}
+					return sf.found.count(i)
+				}, func() { sf.show(p) })
 			}
 		})
 	})
 }
 
 // settingsNavRow 是设置侧栏的一行：图标和分组名，选中的照“选中行用淡底”画（淡底是中性的灰，solid 是强调色的块），
-// 悬停一层淡灰。是按钮（Tab 能按到，读屏念名字）。
-func settingsNavRow(solid bool, ic *wui.SVG, name string, sel func() bool, fn func()) {
+// 悬停一层淡灰。右边写着挑出来几项（hits；-1 是没在挑）。是按钮（Tab 能按到，读屏念名字和几项）。
+func settingsNavRow(solid bool, ic *wui.SVG, name string, sel func() bool, hits func() int, fn func()) {
 	t := theme()
 	f := rowFills(t)
-	on := wui.NewMemo(sel)
-	b := wui.ButtonBase().Label(name).Style(s.Height(settingsNavRowH), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Radius(ctlRadius),
+	on, n := wui.NewMemo(sel), wui.NewMemo(hits)
+	count := func() string {
+		if n.Get() <= 0 {
+			return ""
+		}
+		return strconv.Itoa(n.Get())
+	}
+	b := wui.ButtonBase().Label(name).Description(func() string {
+		if n.Get() < 0 {
+			return ""
+		}
+		return i18n.Tn("%d 项", n.Get())
+	}).Style(s.Height(settingsNavRowH), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Radius(ctlRadius),
 		s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
 			switch {
+			case n.Get() == 0:
+				return s.Of(s.TextColor(faintInk(t)), s.Hover(s.Background(f.hover)), s.Pressed(s.Background(gray(t, grayPress))))
 			case !on.Get():
 				return s.Of(s.TextColor(t.Text), s.Hover(s.Background(f.hover)), s.Pressed(s.Background(gray(t, grayPress))))
 			case solid:
@@ -234,6 +258,8 @@ func settingsNavRow(solid bool, ic *wui.SVG, name string, sel func() bool, fn fu
 	b.OnClick(fn).Children(func() {
 		wui.Icon(ic).Style(s.FontSize(iconRow), s.TextColor(func() s.Color {
 			switch {
+			case n.Get() == 0:
+				return faintIcon(t)
 			case !on.Get():
 				return t.TextMuted
 			case solid:
@@ -241,27 +267,37 @@ func settingsNavRow(solid bool, ic *wui.SVG, name string, sel func() bool, fn fu
 			}
 			return t.Text
 		}))
-		wui.Text(name).Style(s.FontSize(bodyFont), s.SingleLine(true), s.MinWidth(0), s.Dynamic(func() s.Attr {
+		wui.Text(name).Style(s.FontSize(bodyFont), s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.Dynamic(func() s.Attr {
 			if on.Get() {
 				return s.FontWeight(500)
 			}
 			return s.Attr{}
 		}))
+		wui.Text(count).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.SingleLine(true), s.NoShrink(true))
 	})
 }
 
-// pane 是右边：这一组的标题，下面这一组的设置（搜着的时候是“搜索结果”和所有组里对得上的，只看改过的时候是改过的）。
+// title 是右边的标题：这一组的名字，或者挑的是什么、一共几项。
+func (sf *settingsForm) title() string {
+	at := sf.at()
+	if !at.picked() {
+		return i18n.T(settingsPages[at.page])
+	}
+	n, q := sf.found.total(), search.Clip(strings.TrimSpace(sf.query.Get()), 30) // 字号 20，窗口最窄时一行放得下
+	switch {
+	case at.search && at.only:
+		return i18n.Tn("“%s”：改过的 %d 项", q, n)
+	case at.search:
+		return i18n.Tn("“%s”：%d 项", q, n)
+	case n == 0:
+		return i18n.T("改过的设置")
+	}
+	return i18n.Tn("改过的设置：%d 项", n)
+}
+
+// pane 是右边：标题，下面这一组的设置（搜着、只看改过的时候是所有组里挑出来的）。
 func (sf *settingsForm) pane(snips func() *snippets.Set, lsp lspSettings, keys keysPane) {
-	wui.Text(func() string {
-		switch at := sf.at(); {
-		case at.search:
-			return i18n.T("搜索结果")
-		case at.only:
-			return i18n.T("改过的设置")
-		default:
-			return i18n.T(settingsPages[at.page])
-		}
-	}).Style(s.FontSize(headFont), s.FontWeight(600), s.TextColor(s.Palette.Text), s.Padding(16, setPageX, 8), s.NoShrink(true), s.SingleLine(true))
+	wui.Text(sf.title).Style(s.FontSize(headFont), s.FontWeight(600), s.TextColor(s.Palette.Text), s.Padding(16, setPageX, 8), s.NoShrink(true), s.SingleLine(true))
 	wui.DynamicOn(sf.at, func(at settingsAt) {
 		if at == (settingsAt{page: keysPage}) {
 			keys.page()
@@ -317,31 +353,20 @@ func (sf *settingsForm) group(page int, snips func() *snippets.Set, lsp lspSetti
 // afterFoot 是画在这一页底下那段说明后面、另起一组的几项（格式化页的检查两项）：说明各管各的那张表。
 var afterFoot = map[string]bool{"保存时检查": true, "检查命令": true}
 
-// matches 是这一项对不对得上搜索词 q（小写、去掉了首尾空白）：名字、说明、所在分组的名字，中文原文或英文译文里有 q 就算，
-// 不分大小写；没有搜索词都算。label 是名字对上了（名字加粗）。
-func (r settingRow) matches(q string) (hit, label bool) {
-	has := func(s string) bool {
-		return q != "" && s != "" && (strings.Contains(strings.ToLower(s), q) || strings.Contains(strings.ToLower(i18n.English()[s]), q))
-	}
-	label = has(r.Label)
-	return q == "" || label || has(r.Desc) || has(settingsPages[r.Page]), label
-}
-
 // cards 画一组（after：格式化页底下那段说明后面的检查那组，afterFoot）：一块一块圆角底，块里一行一项、细线隔开。
 func (sf *settingsForm) cards(page int, after bool) {
 	var groups [][]settingRow
-	var titles []string
 	for _, r := range sf.rows {
 		if r.Page != page || afterFoot[r.Label] != after {
 			continue
 		}
-		if title, ok := settingsGroups[settingKey{page, r.Label}]; ok || len(groups) == 0 {
-			groups, titles = append(groups, nil), append(titles, title)
+		if n := len(groups); n == 0 || groups[n-1][0].Block != r.Block {
+			groups = append(groups, nil)
 		}
 		groups[len(groups)-1] = append(groups[len(groups)-1], r)
 	}
-	for g, rs := range groups {
-		settingsCard(titles[g], func() {
+	for _, rs := range groups {
+		settingsCard(rs[0].Block, func() {
 			for i, r := range rs {
 				if i > 0 {
 					settingsSep()
@@ -377,74 +402,12 @@ func settingsSep() {
 	wui.Box().Style(s.Height(1), s.Margin(0, setPadX), s.Background(lineColor(theme())))
 }
 
-// settingHit 是搜索结果里的一项：哪一组的哪一项，名字对没对上，是不是这一组里的第一项（上面没有线）。
-type settingHit struct {
-	page        int
-	label       string
-	bold, first bool
-}
-
 // changed 是 r 改过：和默认的不一样。
 func (sf *settingsForm) changed(r settingRow) bool {
 	if r.Changed != nil {
 		return r.Changed()
 	}
 	return r.Key != "" && workspace.SettingChanged(sf.t.set, r.Key)
-}
-
-// results 是搜着、只看改过的时候的设置：所有分组里对得上的项，一个分组一块（分组名是块的小标题），后面是对得上的命令；
-// 都没有时说一声。
-func (sf *settingsForm) results(lsp lspSettings, keys keysPane) {
-	all := func() []settingRow { return append(slices.Clip(sf.rows), lsp.rows()...) }
-	hits := readList(func() []settingHit {
-		q, only := sf.q(), sf.only.Get()
-		var out []settingHit
-		if q == "" && !only { // 刚清空，这一块马上拆
-			return nil
-		}
-		for _, r := range all() {
-			if only && !sf.changed(r) {
-				continue
-			}
-			if hit, label := r.matches(q); hit {
-				first := !slices.ContainsFunc(out, func(h settingHit) bool { return h.page == r.Page })
-				out = append(out, settingHit{r.Page, r.Label, label, first})
-			}
-		}
-		return out
-	})
-	for p, title := range settingsPages {
-		in := func(h settingHit) bool { return h.page == p }
-		wui.Show(func() bool { return slices.ContainsFunc(hits.Get(), in) }, func() {
-			settingsCard(title, func() {
-				wui.For(func() []settingHit {
-					return slices.DeleteFunc(slices.Clone(hits.Get()), func(h settingHit) bool { return !in(h) })
-				}, func(h settingHit) string { return h.label }, func(h settingHit) {
-					rs := all()
-					i := slices.IndexFunc(rs, func(r settingRow) bool { return r.Page == p && r.Label == h.label })
-					if i < 0 {
-						return
-					}
-					if !h.first {
-						settingsSep()
-					}
-					rs[i].Draw(sf.field(rs[i], h.bold))
-				})
-			})
-		})
-	}
-	found := keys.results(sf.q, sf.only.Get, func() {
-		sf.keys.query.Set(sf.query.Peek())
-		sf.show(settingsPages[keysPage])
-	})
-	wui.Show(func() bool { return len(hits.Get()) == 0 && !found() }, func() {
-		wui.Text(func() string {
-			if sf.q() == "" {
-				return i18n.T("都是默认的")
-			}
-			return i18n.T("没有匹配的设置")
-		}).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.TextMuted), s.AlignSelf(s.Center), s.Margin(24, 0, 0, 0))
-	})
 }
 
 // settingsGroups 是一页怎么分块：从这一项起另起一块，值是块上面的小标题（中文原文）。有几块的页每块都有标题，
@@ -456,6 +419,17 @@ var settingsGroups = map[settingKey]string{
 	{pageTree, "文件树跟随当前文件"}: "显示", {pageTree, "显示被忽略的文件"}: "列出什么",
 	{pageTerm, "Shell"}: "启动", {pageTerm, "字体"}: "外观", {pageTerm, "回滚"}: "行为", {pageTerm, "关掉窗口后终端继续在后台运行"}: "后台", {pageTerm, "agent 命令"}: "Agent",
 	{pageGit, "拉取方式"}: "同步", {pageGit, "在 Git 栏显示工作树"}: "显示", {pageGit, "作者名字"}: "作者", {pageGit, "网页风格"}: "在网页打开",
+}
+
+// inBlocks 照 settingsGroups 给每一项写上它在哪一块。
+func inBlocks(rows []settingRow) {
+	for i, r := range rows {
+		if title, ok := settingsGroups[settingKey{r.Page, r.Label}]; ok {
+			rows[i].Block = title
+		} else if i > 0 && rows[i-1].Page == r.Page {
+			rows[i].Block = rows[i-1].Block
+		}
+	}
 }
 
 // settingKey 是一组里的一项（名字是中文原文）。

@@ -157,11 +157,11 @@ func TestSettingsOnlyChanged(t *testing.T) {
 			}
 		}
 	}
-	has([]string{"字号", "拉取方式"}, []string{"行高", "提交后推送", "都是默认的"})
+	has([]string{"改过的设置：2 项", "字号", "拉取方式"}, []string{"行高", "提交后推送", "都是默认的"})
 	settingsFormOf(a.W.Proc).query.Set("拉取")
 	sv.Frame()
 	sv.Frame()
-	has([]string{"搜索结果", "拉取方式"}, []string{"字号"})
+	has([]string{"“拉取”：改过的 1 项", "拉取方式"}, []string{"字号"})
 	settingsFormOf(a.W.Proc).query.Set("")
 	sv.Frame()
 	// 恢复一项，它就不在了；再点一次菜单回到原来那组
@@ -170,7 +170,7 @@ func TestSettingsOnlyChanged(t *testing.T) {
 	sv.Frame()
 	has([]string{"拉取方式"}, []string{"字号"})
 	mustClick(t, sv, "外观")
-	has([]string{"界面缩放"}, []string{"改过的设置", "拉取方式"})
+	has([]string{"界面缩放"}, []string{"改过的设置：1 项", "拉取方式"})
 }
 
 // 在设置窗口里点的恢复默认、导入，问在设置窗口里：工作台窗口不画，也不抢到前面；关掉设置窗口就是没答。

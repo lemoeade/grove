@@ -149,7 +149,7 @@ func TestLSPSettingsPage(t *testing.T) {
 	mustClick(t, st, i18n.T("搜索设置"))
 	st.Type("gopls")
 	st.Frame()
-	if !st.HasText(i18n.T("搜索结果")) || !shows(st, langserver.Gopls) || shows(st, langserver.TSServer) {
+	if !shows(st, langserver.Gopls) || shows(st, langserver.TSServer) {
 		t.Errorf("搜 gopls：%q", st.Texts())
 	}
 	st.Key(wui.Cmd, wui.KeyA)

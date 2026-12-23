@@ -55,8 +55,11 @@ const lspAddDesc = "给内置的没有的语言（或换掉内置的）加一个
 // lspTrust 是添加表里那句提醒：自定义服务器的命令照原样运行。
 const lspTrust = "任何仓库里打开了它管的文件，Grove 就照原样运行这个命令；它要是联网、写文件，Grove 拦不住。只添加信得过的服务器。"
 
-// lspCustomTitle 是自定义服务器那一块上面的小标题。
-const lspCustomTitle = "自定义服务器"
+// lspBuiltinTitle、lspCustomTitle 是内置的、自定义的服务器那两块上面的小标题。
+const (
+	lspBuiltinTitle = "内置服务器"
+	lspCustomTitle  = "自定义服务器"
+)
 
 // lspIdleLabel 是"空闲多久停掉"那一项的名字。
 const lspIdleLabel = "关掉文件多久后停止"
@@ -102,7 +105,7 @@ func (l lspSettings) page() {
 		})
 	}
 	key := func(name string) string { return name }
-	settingsCard("内置服务器", func() {
+	settingsCard(lspBuiltinTitle, func() {
 		first := true
 		wui.For(names(false), key, func(name string) { // 内置的不增不减
 			if !first {
@@ -120,8 +123,8 @@ func (l lspSettings) page() {
 		add := l.addRow()
 		add.Draw(l.sf.field(add, false))
 	})
-	settingsCard("内存", func() {
-		idle := l.idleRow()
+	idle := l.idleRow()
+	settingsCard(idle.Block, func() {
 		idle.Draw(l.sf.field(idle, false))
 	})
 }
@@ -132,7 +135,7 @@ func (l lspSettings) rows() []settingRow {
 	for _, in := range l.act.LSPServers() {
 		r := l.row(in.Name)
 		if in.Custom {
-			r.Desc = strings.Join(in.Exts, " ")
+			r.Block, r.Desc = lspCustomTitle, strings.Join(in.Exts, " ")
 		}
 		out = append(out, r)
 	}
@@ -145,15 +148,15 @@ func (l lspSettings) row(name string) settingRow {
 		_, ok := l.t.set.LangServers[name]
 		return ok
 	}
-	return settingRow{Page: lspPage, Label: name, Desc: lspDescs[name], Changed: changed, Draw: func(f settingField) { l.server(f, name) }}
+	return settingRow{Page: lspPage, Block: lspBuiltinTitle, Label: name, Desc: lspDescs[name], Changed: changed, Draw: func(f settingField) { l.server(f, name) }}
 }
 
 func (l lspSettings) addRow() settingRow {
-	return settingRow{Page: lspPage, Label: lspAddLabel, Desc: lspAddDesc, Draw: l.add}
+	return settingRow{Page: lspPage, Block: lspCustomTitle, Label: lspAddLabel, Desc: lspAddDesc, Draw: l.add}
 }
 
 func (l lspSettings) idleRow() settingRow {
-	return settingRow{Page: lspPage, Key: "languageServerIdleMinutes", Label: lspIdleLabel, Desc: "一个仓库里这种语言的文件都关了，过这么久停掉它的语言服务器；再打开时重新启动", Draw: func(f settingField) {
+	return settingRow{Page: lspPage, Block: "内存", Key: "languageServerIdleMinutes", Label: lspIdleLabel, Desc: "一个仓库里这种语言的文件都关了，过这么久停掉它的语言服务器；再打开时重新启动", Draw: func(f settingField) {
 		f.row(func() wui.Element {
 			return numberBox(f, workspace.NumberSetting{Unit: "分钟", Min: 1, Max: workspace.MaxLSPIdle, Step: 1}, func() float64 {
 				return float64(cmp.Or(l.t.set.LSPIdle, int(lsp.DefaultIdle/time.Minute)))

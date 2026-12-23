@@ -184,6 +184,8 @@ What changed in each version, newest first.
   - In the dark theme a switch or a checkbox that is on is light, like the main button. It used to be the darker of the two.
   - Settings you changed have a short bar in front of them. Point at one for "Restore Default", which puts only that one
     back; "Show Changed Only" in the "⋯" menu lists them all.
+  - A search says how many settings it found, and in the list on the left how many are on each page. Results say which block they
+    are in ("Editor › Save"). A search that finds "Format on save" no longer lists every formatter with it.
   - Restoring all settings, importing settings and resetting all shortcuts can be undone from the message that follows.
   - Questions and messages about settings show in the Settings window. They used to bring the main window to the front.
 - Search in the sidebar:

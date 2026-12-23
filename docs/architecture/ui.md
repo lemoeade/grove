@@ -122,6 +122,11 @@ otherwise take them to jump to a row.
 - The Settings window's own state (the page, the search text, scroll, which control has the keyboard, the language server
   page's expanded rows and half-filled forms) is a `settingsForm` that `SettingsView` creates each time the window opens
   and hangs on `Process.SettingsViewSlot()`; it survives a rebuild of the window.
+- A search, and "Show Changed Only", pick settings out of every page (`ui/settingsfind.go`). What is picked is worked out once
+  (`settingsFound`), and the title's total, the number behind each page's name and the results themselves all read that. A result
+  stands under its page and block ("Editor › Save"; `settingsGroups` says where a block starts, `inBlocks` writes it on each
+  row). A table with a row per language (`settingRow.Table`) is picked row by row, by language and command; the whole table shows
+  only when its own name or the page's matches.
 - ui never assigns to fields of `docs` types (`ui/docs-writes`, gated at 0): it consumes one-shot requests and moves
   selections through named methods (`d.RestoreTop()`, `d.LineFound()`, `d.TakeHunkFocus()`, `Completions.Step`, the rebase
   plan's `Step` / `SelRef`). Its own per-tab view state is attached to the tab as ui types.

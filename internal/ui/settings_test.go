@@ -224,7 +224,7 @@ func TestSettingsRebuildKeeps(t *testing.T) {
 	st.Type("font size")
 	st.Frame()
 	set(func(s *workspace.Settings) { s.Accent = "" })
-	if !st.Focused("Search settings") || !st.HasText("Search Results") {
+	if !st.Focused("Search settings") || !st.HasText("“font size”: 3 results") {
 		t.Errorf("搜着的时候换强调色：%q", st.Texts())
 	}
 }

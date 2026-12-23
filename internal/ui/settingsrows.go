@@ -94,10 +94,9 @@ func editorRows(t settingsTable, host *app.Host, hist app.HistMod) []settingRow 
 func formatRows(t settingsTable, extraFormatters, extraLinters func() []string) []settingRow {
 	return []settingRow{
 		t.toggle(pageFormat, "formatOnSave", "保存时先跑这种语言的格式化命令再存；失败了照样存，提示一次").now(formatOnSaveDesc),
-		// 格式化表算一项（名字不画：每行是语言名），说明是这一页底下那段
-		{Page: pageFormat, Key: "formatters", Label: workspace.SettingLabel("formatters"), Desc: formatterFoot, Draw: formatterTable(t, extraFormatters).draw},
+		formatterTable(t, extraFormatters).setting(pageFormat, "formatters", formatterFoot),
 		t.toggle(pageFormat, "lintOnSave", "保存后跑这种语言的检查命令，问题标进编辑器（波浪线）、列进底栏的问题面板；没装、失败提示一次"),
-		{Page: pageFormat, Key: "linters", Label: workspace.SettingLabel("linters"), Desc: lintFoot, Draw: linterTable(t, extraLinters).draw},
+		linterTable(t, extraLinters).setting(pageFormat, "linters", lintFoot),
 	}
 }
 
@@ -377,30 +376,24 @@ func updateRows(proc *app.Process, update func(func()), checkUpdates func()) []s
 		toggle("自动下载并安装更新", "有新版本不问就下载、验签、装好，下次启动时生效",
 			func(u app.UpdateHooks) func() bool { return u.AutoDownload }, func(u app.UpdateHooks) func(bool) { return u.SetAutoDownload },
 			func() bool { return hooks().AutoCheck != nil && hooks().AutoCheck() }),
-		{Page: pageUpdates, Label: "版本", Draw: func(f settingField) { versionField(f, proc, hooks, update, checkUpdates) }},
+		{Page: pageUpdates, Label: "版本", Now: func() string { return versionNow(hooks()) }, Draw: func(f settingField) {
+			f.row(func() (none wui.Element) { // 开更新窗口：最新、出错、这个构建不能自己更新都在窗口里说
+				pushButton(i18n.T("检查更新…"), btnPlain).Disabled(read(func() bool { return proc.Updates == nil })).Tooltip(i18n.T("现在就去 GitHub 看有没有新版本")).OnClick(func() { update(checkUpdates) })
+				return
+			})
+		}},
 	}
 }
 
-// versionField 是“更新”页的“版本”：现在的版本、上次检查、找到的新版本，和“检查更新…”（开更新窗口，
-// 最新、出错、这个构建不能自己更新都在窗口里说）。
-func versionField(f settingField, proc *app.Process, hooks func() app.UpdateHooks, update func(func()), checkUpdates func()) {
-	f.row(func() (none wui.Element) {
-		buttonRow(10, func() {
-			wui.Text(read(func() string {
-				u := hooks()
-				msg := version.App
-				switch {
-				case u.Enabled == nil || !u.Enabled():
-					msg += " · " + i18n.T("这个构建不能自己更新")
-				case u.Available != nil && u.Available() != "":
-					msg += " · " + i18n.Tf("%s 可以更新", u.Available())
-				case u.LastCheck != nil && !u.LastCheck().IsZero():
-					msg += " · " + i18n.Tf("%s检查过", agoNow(u.LastCheck()))
-				}
-				return msg
-			})).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.TextMuted))
-			pushButton(i18n.T("检查更新…"), btnPlain).Disabled(read(func() bool { return proc.Updates == nil })).Tooltip(i18n.T("现在就去 GitHub 看有没有新版本")).OnClick(func() { update(checkUpdates) })
-		})
-		return
-	})
+// versionNow 是“更新”页“版本”下面的一行：现在的版本，找到的新版本，或者上次检查是什么时候。
+func versionNow(u app.UpdateHooks) string {
+	switch {
+	case u.Enabled == nil || !u.Enabled():
+		return version.App + " · " + i18n.T("这个构建不能自己更新")
+	case u.Available != nil && u.Available() != "":
+		return version.App + " · " + i18n.Tf("%s 可以更新", u.Available())
+	case u.LastCheck != nil && !u.LastCheck().IsZero():
+		return version.App + " · " + i18n.Tf("%s检查过", agoNow(u.LastCheck()))
+	}
+	return version.App
 }

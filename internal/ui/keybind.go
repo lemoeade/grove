@@ -82,19 +82,19 @@ func keyItems(q string) []keyItem {
 	return out
 }
 
-// items 是对得上 q 的行：搜索词变了、改了键才重新算（几百条命令，不用每次跳都算）。
-func (k keysPane) items(q func() string) *wui.Memo[[]keyItem] {
+// items 是这一页对得上搜索框的行：搜索词变了、改了键才重新算（几百条命令，不用每次跳都算）。
+func (k keysPane) items() *wui.Memo[[]keyItem] {
 	rev := read(app.KeysRev)
 	return wui.NewMemoFunc(func() []keyItem {
 		rev.Get()
-		return keyItems(q())
+		return keyItems(strings.ToLower(strings.TrimSpace(k.v.query.Get())))
 	}, slices.Equal)
 }
 
 // page 是设置里的"快捷键"页：顶上搜索框和 ⋯（打开 keybindings.json、重置全部），keybindings.json 里有没用上的
 // 条目时一块提示，下面所有命令的表（KeyGroups 的顺序，没有键的也在）。双击一行、选中后回车或点"改…"开录键卡片。
 func (k keysPane) page() {
-	items := k.items(func() string { return strings.ToLower(strings.TrimSpace(k.v.query.Get())) })
+	items := k.items()
 	wui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(4, setPageX, 0), s.Gap(8), s.MaxWidth(setPageW+2*setPageX)).Children(func() {
 		wui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			searchBox(k.v.query, i18n.T("搜索快捷键"), i18n.T("命令、id 或键（⇧⌘P、cmd+shift+p）"))
@@ -211,22 +211,29 @@ func (k keysPane) row(it keyItem, sel, on func() bool) wui.Element {
 	})
 }
 
-// results 是设置搜索结果里对得上 q 的命令（"快捷键"一组，在别的组后面），only 时只有改过键的；最多 keysResultsMax 条，多了给一个
-// "在快捷键页里看全部"（more），改过的有多少列多少。返回有没有对得上的。双击一行开录键卡片。
-func (k keysPane) results(q func() string, only func() bool, more func()) func() bool {
-	all := k.items(q)
-	hits := wui.NewMemoFunc(func() []keyItem {
-		custom := only()
-		return slices.DeleteFunc(slices.Clone(all.Get()), func(it keyItem) bool { return it.id == "" || custom && !it.custom })
+// hits 是设置窗口里挑出来的命令：对得上搜索词 q 的，only 时只有改过键的；都没有就是没在挑，空的。
+func (k keysPane) hits(q func() string, only func() bool) *wui.Memo[[]keyItem] {
+	rev := read(app.KeysRev)
+	return wui.NewMemoFunc(func() []keyItem {
+		rev.Get()
+		q, custom := q(), only()
+		if q == "" && !custom {
+			return nil
+		}
+		return slices.DeleteFunc(keyItems(q), func(it keyItem) bool { return it.id == "" || custom && !it.custom })
 	}, slices.Equal)
+}
+
+// results 是设置的搜索结果里的“快捷键”一组（在别的组后面）：hits 里的命令，搜着时最多 keysResultsMax 条，多了给一个
+// “在快捷键页里看全部”（more）；只看改过的（only）有多少列多少。双击一行开录键卡片。
+func (k keysPane) results(hits *wui.Memo[[]keyItem], only func() bool, more func()) {
 	shown := func() int {
 		if n := len(hits.Get()); n <= keysResultsMax || only() {
 			return n
 		}
 		return keysResultsMax
 	}
-	found := func() bool { return len(hits.Get()) > 0 }
-	wui.Show(found, func() {
+	wui.Show(func() bool { return len(hits.Get()) > 0 }, func() {
 		wui.Column().Style(s.Gap(2)).Children(func() {
 			wui.Text(i18n.T("快捷键")).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.Margin(0, 0, 6, 0))
 			wui.For(func() []keyItem { return hits.Get()[:shown()] }, keyItem.key, func(it keyItem) {
@@ -243,7 +250,6 @@ func (k keysPane) results(q func() string, only func() bool, more func()) func()
 			})
 		})
 	})
-	return found
 }
 
 // keyRec 是录键卡片：给哪条命令录（nil 是没开着）、按下的键（got：按过了；mods、key 都是 0 = 不要快捷键）、
