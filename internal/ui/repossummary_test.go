@@ -33,7 +33,7 @@ func TestReposSummary(t *testing.T) {
 	if sum.bad != "1 个读取失败" {
 		t.Errorf("读取失败 %q", sum.bad)
 	}
-	for _, s := range []string{"api  未暂存 2", "web  工作区干净 · ↑1", "infra  冲突 1 · 合并中", "old  git status 失败"} {
+	for _, s := range []string{"api  未暂存 2", "web  工作区干净 · ↑1", "infra  冲突 1 · 合并中", "old  读取失败"} {
 		if !strings.Contains(sum.tip, s) {
 			t.Errorf("提示里应有 %q：%q", s, sum.tip)
 		}

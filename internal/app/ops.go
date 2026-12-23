@@ -446,6 +446,9 @@ func (om OpsMod) Checkout(r *Repo, c git.Commit) {
 	})
 }
 
+// InitRepo 在普通文件夹 r 里跑 git init（标题栏上"无 Git"的菜单）：跑完重读，它就成了仓库。
+func (om OpsMod) InitRepo(r *Repo) { om.RunOp(r, "git init", "init") }
+
 // Fetch 抓取（git fetch --prune）。
 func (om OpsMod) Fetch(r *Repo) {
 	if om.Blocked(FetchWhy(r)) {

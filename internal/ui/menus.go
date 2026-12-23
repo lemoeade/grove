@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	wui "github.com/egoist/mygo/ui"
 
@@ -80,41 +81,71 @@ func (c *ctxMenus) wsMenu(m menu) {
 	})
 }
 
-// gitMenu 是标题栏"更多 git 操作"菜单，和菜单栏的 Git 菜单一样。
+const badMenuMax = 60 // "读取失败"的菜单里原因最多写几个字
+
+// badMenu 是标题栏上"读取失败"的菜单：git 说了什么、再读一次、复制、去终端里看。
+func (c *ctxMenus) badMenu(m menu, r *app.Repo) {
+	line, _, _ := strings.Cut(badWhy(r), "\n") // git 的话可以有好几行，菜单里只放得下第一行的开头
+	if cs := []rune(line); len(cs) > badMenuMax {
+		line = string(cs[:badMenuMax]) + "…"
+	}
+	m.Item(line).Disabled(true)
+	m.Separator()
+	shortcut(m.Item(i18n.T("重试")), "git.refresh").Do(func() {
+		c.app.Exec("git.refresh")
+	})
+	m.Item(i18n.T("复制错误")).Do(func() {
+		c.win.Proc.CopyText(badWhy(r))
+	})
+	m.Item(i18n.T("在此打开终端")).Do(func() {
+		c.term.NewTerminal(r, r.Root)
+	})
+}
+
+// plainMenu 是标题栏上"无 Git"的菜单。
+func (c *ctxMenus) plainMenu(m menu, r *app.Repo) {
+	m.Item(i18n.Tf("%s 不是 Git 仓库", r.Name)).Disabled(true)
+	m.Separator()
+	m.Item(i18n.T("新建仓库（git init）")).Do(func() {
+		c.ops.InitRepo(r)
+	})
+}
+
+// gitMenu 是标题栏"Git 操作"的菜单，是菜单栏的 Git 菜单里常用的那些，键也一样。
 func (c *ctxMenus) gitMenu(m menu, r *app.Repo) {
 	if repoBusy(r) {
 		queueMenu(c.wsp.NetView(), c.ops, m, r)
 		m.Separator()
 	}
-	whyItem(m, i18n.T("抓取（fetch --prune）"), app.FetchWhy(r)).Do(func() {
+	shortcut(whyItem(m, i18n.T("抓取（fetch --prune）"), app.FetchWhy(r)), "git.fetch").Do(func() {
 		c.ops.Fetch(r)
 	})
-	whyItem(m, i18n.T("拉取"), app.PullWhy(r)).Do(func() {
+	shortcut(whyItem(m, i18n.T("拉取"), app.PullWhy(r)), "git.pull").Do(func() {
 		c.ops.Pull(r)
 	})
 	push := i18n.T("推送")
 	if app.Upstream(r) == "" {
 		push = i18n.T("推送并设置上游")
 	}
-	whyItem(m, push, app.PushWhy(r)).Do(func() {
+	shortcut(whyItem(m, push, app.PushWhy(r)), "git.push").Do(func() {
 		c.ops.Push(r)
 	})
 	pushMenu(c.ops, m, r)
 	m.Separator()
-	whyItem(m, i18n.T("暂存全部"), app.StageAllWhy(r)).Do(func() {
+	shortcut(whyItem(m, i18n.T("暂存全部"), app.StageAllWhy(r)), "git.stageAll").Do(func() {
 		c.ops.StageAll(r)
 	})
-	whyItem(m, i18n.T("取消全部暂存"), app.UnstageAllWhy(r)).Do(func() {
+	shortcut(whyItem(m, i18n.T("取消全部暂存"), app.UnstageAllWhy(r)), "git.unstageAll").Do(func() {
 		c.ops.UnstageAll(r)
 	})
-	whyItem(m, i18n.T("丢弃所有未暂存改动…"), app.DiscardAllWhy(r)).Danger().Do(func() {
+	shortcut(whyItem(m, i18n.T("丢弃所有未暂存改动…"), app.DiscardAllWhy(r)), "git.discardAll").Danger().Do(func() {
 		c.ops.DiscardAll(r)
 	})
 	m.Separator()
-	whyItem(m, i18n.T("贮藏改动（stash）"), app.StashWhy(r)).Do(func() {
+	shortcut(whyItem(m, i18n.T("贮藏改动（stash）"), app.StashWhy(r)), "git.stash").Do(func() {
 		c.git.Stash(r)
 	})
-	whyItem(m, i18n.T("弹出贮藏（stash pop）"), app.StashPopWhy(r)).Do(func() {
+	shortcut(whyItem(m, i18n.T("弹出贮藏（stash pop）"), app.StashPopWhy(r)), "git.stashPop").Do(func() {
 		c.git.StashPop(r)
 	})
 	if w := c.git.WebOf(r); w.OK() {
@@ -124,10 +155,10 @@ func (c *ctxMenus) gitMenu(m menu, r *app.Repo) {
 		})
 	}
 	m.Separator()
-	m.Item(i18n.T("新建分支…")).Do(func() {
+	shortcut(m.Item(i18n.T("新建分支…")), "git.newBranch").Do(func() {
 		c.ops.OpenNewBranch(r, "")
 	})
-	m.Item(i18n.T("运行 git 命令…")).Do(func() {
+	shortcut(m.Item(i18n.T("运行 git 命令…")), "git.command").Do(func() {
 		c.palette.OpenPalette(">git ")
 	})
 }
@@ -176,7 +207,7 @@ func (c *ctxMenus) branchMenu(m menu, r *app.Repo) {
 		refItems(m, r, app.RebaseOntoWhy, func(b git.Branch) { c.ops.RebaseOnto(r, b) })
 	}).Disabled(why != "")
 	m.Separator()
-	m.Item(i18n.T("新建分支…")).Do(func() {
+	shortcut(m.Item(i18n.T("新建分支…")), "git.newBranch").Do(func() {
 		c.ops.OpenNewBranch(r, "")
 	})
 	cur, onBranch := app.CurrentBranch(r)

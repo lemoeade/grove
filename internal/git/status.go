@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/lemoeade/grove/internal/i18n"
 )
 
 // Status 是一个仓库的 git status。
@@ -137,6 +139,12 @@ func parseStatus(out []byte) Status {
 	g.fill(&st)
 	return st
 }
+
+// Detached 是 HEAD 没在分支上（Branch 是 "(detached 短哈希)"，分支名里不会有空格）。显示用 DetachedName。
+func (st Status) Detached() bool { return strings.HasPrefix(st.Branch, "(detached ") }
+
+// DetachedName 是没在分支上时显示的名字："分离 HEAD · 短哈希"。
+func DetachedName(oid string) string { return i18n.Tf("分离 HEAD · %s", Short(oid)) }
 
 // parseHeader 认一条 # 开头的（去掉了 "# "）。
 func (st *Status) parseHeader(s string) {

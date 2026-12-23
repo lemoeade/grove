@@ -580,7 +580,7 @@ func (pa PaletteMod) commandState(c *Command) (string, bool) {
 		if len(pa.a.Ws.Repos) > 1 {
 			detail += " · " + r.Name
 		}
-		if b := r.Status.Branch; b != "" {
+		if b := r.HeadName(); b != "" {
 			detail += " · " + b
 		}
 	}
@@ -647,8 +647,8 @@ func (pa PaletteMod) gitItems(args string) ([]PaletteItem, string) {
 		return nil, i18n.T("列表里没有仓库")
 	}
 	where := r.Name
-	if r.Status.Branch != "" {
-		where += " · " + r.Status.Branch
+	if b := r.HeadName(); b != "" {
+		where += " · " + b
 	}
 	var items []PaletteItem
 	why := git.NeedsTerminal(git.SplitArgs(args))

@@ -316,7 +316,7 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 			if r.Err != nil {
 				v.err = r.Err.Error()
 			} else if r.Loaded {
-				v.branch = r.Status.Branch
+				v.branch = r.HeadName()
 				if s := app.UpDown(r.Status); s != "" {
 					v.branch += " " + s
 				}
@@ -332,7 +332,7 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 			sub := style.Of(style.FontSize(noteFont), mutedText(on), oneLine(), style.Shrink(8)) // 挤的时候先缩它
 			switch {
 			case v.err != "":
-				wui.Show(roomy, func() { wui.Text(i18n.T("git status 失败")).Style(sub) })
+				wui.Show(roomy, func() { wui.Text(i18n.T("读取失败")).Style(sub) })
 			case v.plain:
 				wui.Text(i18n.T("不是 Git 仓库")).Style(sub)
 			case v.loaded:

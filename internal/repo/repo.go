@@ -102,6 +102,19 @@ func (r *Repo) HasDir(d string) bool {
 	return false
 }
 
+// HeadName 是检出着什么，界面上写分支的地方都用它：分支名；变基停在半路时 HEAD 不在分支上，写正在变基的那个分支；
+// 别的不在分支上的是"分离 HEAD · 短哈希"。还没读到是空的。停在半路的是哪种操作在 Extra.Ongoing。
+func (r *Repo) HeadName() string {
+	switch st := r.Status; {
+	case !st.Detached():
+		return st.Branch
+	case r.Extra.Ongoing == git.Rebasing && r.Extra.Progress.Branch != "":
+		return r.Extra.Progress.Branch
+	default:
+		return git.DetachedName(st.HeadOID)
+	}
+}
+
 // Submodule 是 r 里路径为 p 的子模块。
 func (r *Repo) Submodule(p string) (git.Submodule, bool) {
 	if i := slices.IndexFunc(r.Extra.Subs, func(s git.Submodule) bool { return s.Path == p }); i >= 0 {

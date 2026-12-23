@@ -10,6 +10,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -17,11 +18,14 @@ import (
 
 // 标题栏多窄都摆得下（titleFit）：窗口 960、1200、1440 宽，每一档界面缩放，再加每一档收起来之前最窄的那一点，都量一遍：
 // 按钮一样高、不重叠、不出窗口，分支名至少看得见 branchMin，文件名在就看得见整段，快速打开的宽只跟着窗口的宽走。
-// 名字短的（平时）和都很长、拉取推送又都在的（最挤）两种都量。停着不动时不要下一帧（宽度量来量去会来回变）。
+// 名字短的（平时）和都很长、拉取推送又都在、合并还停在半路的（最挤）两种都量。停着不动时不要下一帧（宽度量来量去会来回变）。
 func TestTitleBarFits(t *testing.T) {
-	for _, c := range []struct{ name, ws, branch, file string }{
-		{"平时", "demo", "main", "handlers/orders.go"},
-		{"最挤", "a-really-long-workspace-name-that-fills-the-title-bar", "feature/checkout-with-saved-payment-methods", "internal/settlement/providers/adyen/retry_failed_settlements.go"},
+	for _, c := range []struct {
+		name, ws, branch, file string
+		op                     git.Ongoing
+	}{
+		{"平时", "demo", "main", "handlers/orders.go", git.NoOp},
+		{"最挤", "a-really-long-workspace-name-that-fills-the-title-bar", "feature/checkout-with-saved-payment-methods", "internal/settlement/providers/adyen/retry_failed_settlements.go", git.Merging},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r0 := testutil.NewRepo(t, "api-server")
@@ -45,6 +49,9 @@ func TestTitleBarFits(t *testing.T) {
 			st := uitest.Status(r)
 			st.Ahead, st.Behind = 12, 34
 			uitest.SetStatus(r, st)
+			x := uitest.Extra(r)
+			x.Ongoing = c.op
+			uitest.SetExtra(r, x)
 			tt.Frame()
 			push, pull := syncOf(uitest.Settings(a), r).pushTip, syncOf(uitest.Settings(a), r).pullTip
 
@@ -104,12 +111,17 @@ func TestTitleBarFits(t *testing.T) {
 				if quick.W != want && !(fit == titleMid && quick.W >= 120) { // 拉取、推送都带数字时这一档让一点
 					t.Errorf("%d 宽 %d%%（%.0f）：快速打开 %.0f 宽，要 %.0f", w, zoom, wide, quick.W, want)
 				}
-				branch := textWidth(c.branch, style.FontSize(noteFont))
-				if b := has("分支 "+c.branch, true); b.W < min(branch, branchMin)+12+4+iconInline {
+				branch, head := textWidth(c.branch, style.FontSize(noteFont)), "分支 "+c.branch
+				if c.op != git.NoOp { // 停在半路的那个词不让位
+					head += " · " + c.op.Badge()
+					branch += textWidth(c.op.Badge(), style.FontSize(noteFont), style.FontWeight(500))
+				}
+				if b := has(head, true); b.W < min(branch, branchMin)+12+4+iconInline {
 					t.Errorf("%d 宽 %d%%（%.0f）：分支按钮只剩 %.0f", w, zoom, wide, b.W)
 				}
-				has(pull, fit >= titleSmall)
-				has(push, fit >= titleSmall)
+				sync := fit >= titleSmall && (c.op == git.NoOp || fit == titleWide)
+				has(pull, sync)
+				has(push, sync)
 				has("抓取（git fetch --prune）", fit >= titleMid)
 				has("Git 操作", true)
 				has("底栏（⌘J）", fit >= titleSmall)

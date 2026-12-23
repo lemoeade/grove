@@ -48,6 +48,9 @@ func FakeLoading(r *app.Repo, why string, since time.Duration) (done func()) {
 // RepoErr 是仓库上一次读状态的错。
 func RepoErr(r *app.Repo) error { return r.Err }
 
+// SetRepoErr 当仓库上一次读状态出了错 err。
+func SetRepoErr(r *app.Repo, err error) { r.Err = err }
+
 // Plain 是仓库其实是不在 Git 里的普通文件夹。
 func Plain(r *app.Repo) bool { return r.Plain }
 

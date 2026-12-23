@@ -390,7 +390,7 @@ func (gm GitMod) MergeWorktree(r *Repo, w Worktree) {
 	if gm.a.Ops().Blocked(MergeWorktreeWhy(r, w)) {
 		return
 	}
-	into := r.Status.Branch
+	into := r.HeadName()
 	gm.a.Ask(i18n.Tf("把 %s 合并到 %s？", w.Branch, into),
 		i18n.Tf("在 %s 里跑 git merge %s。停在冲突上时有横幅，可以中止。", r.Name, w.Branch),
 		i18n.T("合并"), func() { gm.a.Ops().Merge(r, MergeWtBranch(w)) })

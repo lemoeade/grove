@@ -16,6 +16,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/text"
@@ -160,6 +161,12 @@ func (tb *titleItems) wsButton() {
 
 // roomy 是还摆得下名字前面的小图标。
 func (tb *titleItems) roomy() bool { return tb.fit.Get() > titleTiny }
+
+// roomyFor 是仓库 r 的分支按钮还摆得下图标、旁边还摆得下拉取和推送。操作停在半路时按钮里多了"合并中"
+// （英文最长的是 cherry-picking），要最宽那一档才够。
+func (tb *titleItems) roomyFor(r *app.Repo) bool {
+	return tb.roomy() && (r.Extra.Ongoing == git.NoOp || tb.fit.Get() == titleWide)
+}
 
 // 标题栏上的名字挤的时候最窄留多少：分支名、工作区名。
 const (
@@ -458,70 +465,117 @@ func (tb *titleItems) quickOpen(fit titleFit) {
 	}).OnClick(open)
 }
 
-// repoControls 是标题栏右边仓库 r（GitRepo）的分支胶囊、同步按钮和"⋯ Git 操作"。
+// repoControls 是标题栏右边仓库 r（GitRepo）的几个按钮：它检出着什么（headButton）、拉取和推送、抓取、"⋯ Git 操作"。
 func (tb *titleItems) repoControls(r *app.Repo) {
 	type state struct {
-		err          string
-		loaded, flat bool // flat 为普通文件夹，不是 Git 仓库
+		bad, loaded, flat bool // flat 为普通文件夹，不是 Git 仓库
 	}
-	remake(func() state {
-		s := state{loaded: r.Loaded, flat: r.Plain}
-		if r.Err != nil {
-			s.err = r.Err.Error()
-		}
-		return s
-	}, func(s state) {
+	remake(func() state { return state{r.Err != nil, r.Loaded, r.Plain} }, func(s state) {
 		switch {
-		case s.err != "":
-			chip(iconAlert, i18n.Tf("%s：git status 失败", r.Name), theme().Danger, changeLine(theme(), theme().Danger)).Tooltip(s.err)
-			return
+		case s.bad: // 分支、同步都是上次读到的，说不准：只写读不出来，⋯ 留着
+			tb.headButton(r, headBad)
 		case !s.loaded:
 			spinner(iconRow)
 			return
+		default:
+			when(func() bool { return repoBusy(r) }, func() { queueButton(tb.wsp.NetView(), tb.ops, r) })
+			if s.flat { // 普通文件夹：别的 git 按钮一个都用不上
+				tb.headButton(r, headNone)
+				return
+			}
+			tb.headButton(r, headBranch)
+			// 有东西才出的两个紧跟着分支，一直在的两个靠右：前面的来去不推着它们动
+			// 窗口窄、又有操作停在半路时让这两个收起来：得先处理完它才拉得了，落后、领先几个状态栏上有
+			wui.Show(func() bool { return tb.roomyFor(r) }, func() { syncPair(tb.win.Settings(), tb.ops, r, toolSize, false, nil) })
+			when(func() bool { return len(r.Extra.Remotes) > 0 && tb.fit.Get() >= titleMid }, func() {
+				toolButton(iconFetch, read(func() string {
+					if why := app.FetchWhy(r); why != "" {
+						return withWhy(i18n.T("抓取"), why)
+					}
+					return i18n.T("抓取（git fetch --prune）")
+				}), func() bool { return app.FetchWhy(r) != "" }, func() { tb.ops.Fetch(r) })
+			})
 		}
-		when(func() bool { return repoBusy(r) }, func() { queueButton(tb.wsp.NetView(), tb.ops, r) })
-		if s.flat { // 普通文件夹：一个灰的"无 Git"，git 按钮一个都用不上
-			chip(iconBranch, i18n.T("无 Git"), style.Palette.TextMuted, gray(theme(), grayOn)).Style(style.Margin(0, 4, 0, 0)).
-				Tooltip(i18n.Tf("%s 不是 Git 仓库", r.Name))
-			return
-		}
-		tb.branchButton(r)
-		// 有东西才出的两个紧跟着分支，一直在的两个靠右：前面的来去不推着它们动
-		wui.Show(tb.roomy, func() { syncPair(tb.win.Settings(), tb.ops, r, toolSize, false, nil) })
-		when(func() bool { return len(r.Extra.Remotes) > 0 && tb.fit.Get() >= titleMid }, func() {
-			toolButton(iconFetch, read(func() string {
-				if why := app.FetchWhy(r); why != "" {
-					return withWhy(i18n.T("抓取"), why)
-				}
-				return i18n.T("抓取（git fetch --prune）")
-			}), func() bool { return app.FetchWhy(r) != "" }, func() { tb.ops.Fetch(r) })
-		})
-		more := wui.ButtonBase().Label(i18n.T("Git 操作")).Tooltip(i18n.T("更多 git 操作")).Style(style.Width(toolSize), style.Height(toolSize), toolStyle(false))
+		more := wui.ButtonBase().Label(i18n.T("Git 操作")).Tooltip(i18n.T("Git 操作")).Style(style.Width(toolSize), style.Height(toolSize), toolStyle(false))
 		more.Children(func() { wui.Icon(iconMore).Style(style.FontSize(iconTool)) })
 		menuButton(more, func(m menu) { tb.menus.gitMenu(m, r) })
 	})
 }
 
-// branchButton 是分支名：平放的字，悬停才垫底（titleButton）。点开是本地分支和远程分支的菜单，可以切换和新建。
+// headKind 是 headButton 说的是哪种情况。
+type headKind int
+
+const (
+	headBranch headKind = iota // 分支、分离的 HEAD；合并、变基停在半路时后面跟着"合并中"
+	headBad                    // 仓库读不出来
+	headNone                   // 不是 Git 仓库
+)
+
+// headButton 是仓库 r 检出着什么：平放的字，悬停才垫底（titleButton），点开是菜单。读不出来、不是 Git 仓库也写在这里，
+// 一样的按钮、一样的位置，菜单里是那时候能做的事。
 // 面包屑里写的不是这个仓库（侧栏里点了别的仓库、没开标签）时前面带上仓库名：旁边的推送推的是它。
-func (tb *titleItems) branchButton(r *app.Repo) {
-	b := wui.ButtonBase().Label(read(func() string { return i18n.Tf("分支 %s", r.Status.Branch) })).Tooltip(i18n.Tf("切换 %s 的分支", r.Name)).
-		Style(titleButton(), style.Padding(0, 6))
+func (tb *titleItems) headButton(r *app.Repo, kind headKind) {
+	icon, ink, build := iconBranch, style.Color(style.Palette.TextMuted), tb.menus.branchMenu
+	head := r.HeadName
+	label := func() string { return i18n.Tf("分支 %s", r.HeadName()) }
+	tip := func() string { return i18n.Tf("切换 %s 的分支", r.Name) }
+	switch kind {
+	case headBad:
+		icon, ink, build = iconAlert, style.Palette.Danger, tb.menus.badMenu
+		head = func() string { return i18n.T("读取失败") }
+		label = func() string { return i18n.Tf("%s 读取失败", r.Name) }
+		tip = func() string { return badWhy(r) }
+	case headNone:
+		build = tb.menus.plainMenu
+		head = func() string { return i18n.T("无 Git") }
+		label = func() string { return i18n.Tf("%s 不是 Git 仓库", r.Name) }
+		tip = label
+	}
 	name := read(func() string {
-		text := r.Status.Branch
 		if len(tb.wsp.Repos) > 1 && tb.crumbOf().repo != r {
-			text = r.Name + " · " + text
+			return r.Name + " · " + head()
 		}
-		return text
+		return head()
 	})
+	// 停在半路的操作：跟在名字后面，名字让位时它不让
+	going := read(func() string {
+		if kind != headBranch || r.Extra.Ongoing == git.NoOp {
+			return ""
+		}
+		return r.Extra.Ongoing.Badge()
+	})
+	b := wui.ButtonBase().Label(read(func() string {
+		if s := going.Get(); s != "" {
+			return label() + " · " + s
+		}
+		return label()
+	})).Tooltip(read(func() string {
+		if s := app.OngoingTitle(r); going.Get() != "" && s != "" {
+			return s
+		}
+		return tip()
+	})).Style(titleButton(), style.Padding(0, 6))
 	b.Children(func() {
-		wui.Show(tb.roomy, func() {
-			wui.Icon(iconBranch).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+		wui.Show(func() bool { return tb.roomyFor(r) }, func() {
+			wui.Icon(icon).Style(style.FontSize(iconRow), style.TextColor(ink), style.NoShrink(true))
 		})
-		wui.Text(name).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), nameLine(name.Get, branchMin, style.FontSize(noteFont)), style.Margin(0, 0, textNudge, 0))
-		wui.Icon(iconChevron).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+		line := style.Of(style.FontSize(noteFont), style.Margin(0, 0, textNudge, 0))
+		wui.Text(name).Style(line, style.TextColor(ink), nameLine(name.Get, branchMin, style.FontSize(noteFont)))
+		wui.Show(func() bool { return going.Get() != "" }, func() {
+			wui.Text("·").Style(line, style.TextColor(ink), style.NoShrink(true))
+			wui.Text(going).Style(line, style.FontWeight(500), style.TextColor(style.Palette.Text), style.NoWrap(true), style.NoShrink(true))
+		})
+		wui.Icon(iconChevron).Style(style.FontSize(iconInline), style.TextColor(ink), style.NoShrink(true))
 	})
-	menuButton(b, func(m menu) { tb.menus.branchMenu(m, r) })
+	menuButton(b, func(m menu) { build(m, r) })
+}
+
+// badWhy 是仓库读不出来的原因；这时候又读出来了是空的。
+func badWhy(r *app.Repo) string {
+	if r.Err == nil {
+		return ""
+	}
+	return strings.TrimSpace(r.Err.Error())
 }
 
 // crumbAt 是面包屑要写的位置：当前标签的种类（图标）、完整路径、在哪个仓库的哪里、历史版本的提交。没有标签时是零值。

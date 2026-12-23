@@ -176,7 +176,7 @@ func (p *startView) changesOfRepos() {
 			wui.Row().Style(s.Height(sideHeadH), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
 				wui.Text(read(func() string { return r.Name })).Style(s.FontSize(bodyFont), s.FontWeight(600), s.SingleLine(true))
 				wui.Icon(iconBranch).Style(s.FontSize(iconInline), s.TextColor(t.TextMuted))
-				wui.Text(read(func() string { return r.Status.Branch })).Style(small, s.Ellipsis("…"), s.MinWidth(0))
+				wui.Text(read(r.HeadName)).Style(small, s.Ellipsis("…"), s.MinWidth(0))
 				wui.Spacer()
 				wui.Text(read(func() string { return changeSummary(r.Status) })).Style(small)
 			})

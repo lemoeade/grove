@@ -137,6 +137,12 @@ What changed in each version, newest first.
     size, and the branch is written as large as the path. An open panel is the filled part of its icon instead of a gray
     square, and the right panel's button is the last one, where the panel is.
   - The title bar of a window in the background is dimmed.
+  - The branch button says what the repository is on: "main · merging", "feature/x · rebasing" with the branch being rebased,
+    or "Detached HEAD · 8122999" instead of Git's "(detached 8122999)". The file tree, the Git panel and the Command Palette
+    write it the same way.
+  - A repository that couldn't be read says "Failed to load" there, with the reason, Retry, Copy Error and a terminal in its
+    menu, and keeps its "…" menu. For a folder without Git the button offers `git init`.
+  - The entries of the "…" menu show their shortcuts.
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.

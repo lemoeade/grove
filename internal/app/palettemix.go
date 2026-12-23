@@ -103,7 +103,7 @@ func repoDetail(r *Repo) string {
 	if r.Plain {
 		return i18n.T("文件夹")
 	}
-	if b := r.Status.Branch; b != "" {
+	if b := r.HeadName(); b != "" {
 		return i18n.T("仓库") + " · " + b
 	}
 	return i18n.T("仓库")

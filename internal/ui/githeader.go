@@ -108,7 +108,7 @@ func (p *gitPanel) headBranch(r *app.Repo) {
 	b := wui.ButtonBase().Label(tip).Tooltip(tip).Style(s.Gap(4), s.Align(s.Center), s.MinWidth(iconInline), s.Shrink(1000), s.Padding(2, 4), s.Margin(0, -4),
 		s.Radius(ctlRadius), s.Cursor(s.CursorPointer), s.Hover(s.Background(gray(t, grayOn)))).Children(func() {
 		wui.Icon(iconBranch).Style(s.FontSize(iconInline), s.TextColor(t.TextMuted), s.NoShrink(true))
-		wui.Text(read(func() string { return r.Status.Branch })).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), oneLine())
+		wui.Text(read(r.HeadName)).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), oneLine())
 	})
 	menuButton(b, func(m menu) { p.menus.branchMenu(m, r) })
 }

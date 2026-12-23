@@ -508,7 +508,7 @@ func dirCount(r *app.Repo, dir string) string {
 	return i18n.Tn("%d 个文件", len(fs))
 }
 
-// noteRow 是段里的一行说明：git status 失败时、展开的贮藏在读或是空的。
+// noteRow 是段里的一行说明：读取失败时、展开的贮藏在读或是空的。
 func (p *gitPanel) noteRow(cr app.ChangeRow, on func() bool) {
 	color := s.Palette.TextMuted
 	if cr.Repo.Err != nil {

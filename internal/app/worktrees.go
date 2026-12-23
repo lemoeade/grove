@@ -246,12 +246,7 @@ func wtName(w git.Worktree) string {
 	if w.Branch != "" {
 		return w.Branch
 	}
-	return WtDetachedName(w.Head)
-}
-
-// WtDetachedName 是分离 HEAD 的工作树显示的名字。
-func WtDetachedName(head string) string {
-	return i18n.Tf("分离 HEAD · %s", git.Short(head))
+	return git.DetachedName(w.Head)
 }
 
 // ---- 写操作 ----

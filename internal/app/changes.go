@@ -194,7 +194,7 @@ const (
 	RowRepo      RowKind = iota // 仓库的段头（列表的 Header：滚动时贴在顶上，不会被选中）
 	RowGroup                    // 段里的分组标题：冲突 / 已暂存 / 未暂存（含未跟踪）
 	RowChange                   // 一项变更
-	RowNote                     // 说明：没有未提交的变更、git status 失败
+	RowNote                     // 说明：没有未提交的变更、读取失败
 	RowCommit                   // 提交框（工作树块下面、改动分组上面）
 	RowStashes                  // 贮藏的分组标题
 	RowStash                    // 一条贮藏

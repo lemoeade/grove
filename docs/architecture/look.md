@@ -93,7 +93,7 @@ Color says two things: how the code changed, and what has stopped and needs a de
 ### Layout, scrollbars, lists and code colors
 
 - **Layout**: areas touch, and the handles that resize them (`resizer`, `grabW` 6 wide) lie across the line between them. The
-  title bar is 38 pt (`barHeight`), `TitleBarHidden`, laid out around `TrafficLights`; its `branchButton` is flat and Quick
+  title bar is 38 pt (`barHeight`), `TitleBarHidden`, laid out around `TrafficLights`; its branch button (`headButton`) is flat and Quick
   Open mirrors the command center (`quickOpen`). What it holds depends on the window's width alone (`titleFit`): buttons go
   first and names last, the path gives up directories, then the repository, and only then shortens the file name in the
   middle (`crumbFit`, `fitName`). `TestTitleBarFits` measures it at every zoom step. Everything you can click there is
@@ -177,8 +177,8 @@ Sizes and controls come from a short list; a number or a second copy in a view f
   `boxedField` for an input with small buttons inside its right end (the search box and the find bar with their three toggles, the replacement and
   "Replace All"), and `rowField` for renaming in a row. In a line of controls they are all `ctlHeight` 28 high, 22 in a bar, and an input shows
   its border without focus too (`fieldLine`). A disabled button of any kind is `buttonOff`: a 4% fill, a thin line, faint text.
-- **Chips** (`chip`, `chipLook`): counts and branch names, 18 high, `grayOn`, `capFont`. Anything else is plain text; only what
-  has stopped gets a block (`alertBlock`).
+- **Chips** (`pill`, `chipLook`): a count or a word, and labels with an icon (a branch, a tag, a filter), 18 high, `grayOn`,
+  `capFont`. Anything else is plain text; only what has stopped gets a block (`alertBlock`).
 - **An empty area** (`message` / `messageBad`): a large faint icon, a title, one line that says what to do, and buttons if there
   is something to press. An empty workspace says so once, in the middle of the window.
 - **Bars** (`ui/bars.go`): every strip across a panel is `barLook(tone, under)`, at least 28 high. The tone says what it is about:

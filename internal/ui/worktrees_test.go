@@ -52,7 +52,7 @@ func TestWorktreeBlock(t *testing.T) {
 	wait("懒算的状态", func() bool {
 		return uitest.WorktreeInfo(pr) != nil && tt.HasText(i18n.Tf("%s 处未提交的改动", "1"))
 	})
-	for _, s := range []string{"wt/feat", app.WtDetachedName(head), "2", i18n.T("有改动"), i18n.T("没有 agent")} {
+	for _, s := range []string{"wt/feat", git.DetachedName(head), "2", i18n.T("有改动"), i18n.T("没有 agent")} {
 		mustText(t, tt, s)
 	}
 	if tt.HasText("proj-demo") || tt.HasText("proj-feat") || tt.HasText(i18n.Tf("%s 有改动", "1")) {
@@ -104,8 +104,8 @@ func TestWorktreeBlock(t *testing.T) {
 
 	// 锁定：对话框填原因，行上多一把锁
 	tt.Advance(time.Second)
-	mustRightClick(t, tt, app.WtDetachedName(head), i18n.T("锁定…"))
-	mustText(t, tt, i18n.Tf("锁定工作树 %s", app.WtDetachedName(head)))
+	mustRightClick(t, tt, git.DetachedName(head), i18n.T("锁定…"))
+	mustText(t, tt, i18n.Tf("锁定工作树 %s", git.DetachedName(head)))
 	tt.Type("在 U 盘上")
 	accessCheck(t, tt, "锁定工作树的对话框")
 	mustClick(t, tt, i18n.T("锁定"))
@@ -190,7 +190,7 @@ func TestWorktreeKeys(t *testing.T) {
 		if w.Branch != "" {
 			return w.Branch
 		}
-		return app.WtDetachedName(w.Head)
+		return git.DetachedName(w.Head)
 	}
 	selRow := func() app.ChangeRow {
 		t.Helper()

@@ -535,14 +535,6 @@ func chipLook() style.Attr {
 	return style.Of(style.Height(chipH), style.Padding(0, chipPad), style.Gap(chipGap), style.Align(style.Center), style.Radius(pillRadius))
 }
 
-// chip 是带图标的小标签。
-func chip(ic *wui.SVG, text string, fg, bg style.Color) wui.Element {
-	return wui.Row().Style(chipLook(), style.Background(bg), style.NoShrink(true)).Children(func() {
-		wui.Icon(ic).Style(style.FontSize(iconInline), style.TextColor(fg))
-		wui.Text(text).Style(style.FontSize(capFont), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true), style.Ellipsis("…"))
-	})
-}
-
 // codeColor 是 git 状态字母 code 的颜色（tones.go）。
 func codeColor(t *wui.Theme, code byte) style.Color {
 	switch code {

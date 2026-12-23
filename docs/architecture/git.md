@@ -24,6 +24,13 @@ there). Pushing with a file of beta open must push beta, even if alpha was click
 repository in the breadcrumb, the branch pill starts with its name. `git.rebaseInteractive` is the exception: it acts on
 the commit selected in the history panel.
 
+The branch pill (`headButton` in `ui/titlebar.go`) is one button for every state. What it is on comes from `Repo.HeadName()`:
+the branch, the branch being rebased while a rebase is under way, or "Detached HEAD · <short hash>" (`git.DetachedName`);
+`Status.Branch` keeps Git's "(detached …)" and is never shown. A stopped operation adds its word (`Ongoing.Badge()`),
+which never gives way; in a window below the widest step of `titleFit` the icon and Pull / Push go instead (`roomyFor`). A
+repository that couldn't be read is "Failed to load" in red with `badMenu` (the reason, Retry, Copy Error, a terminal), a
+plain folder "No Git" with `plainMenu` (`git init`, `OpsMod.InitRepo`).
+
 The left side of the status bar doesn't show the current repository; it shows a summary of all of them (`reposSummary`):
 how many repositories, how many have changes / need pushing, which one is merging, and read failures in red. Hovering shows
 one line per repository, clicking opens the Git panel; with a single repository it shows that repository's own changes.

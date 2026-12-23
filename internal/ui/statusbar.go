@@ -142,7 +142,7 @@ func reposSummary(repos []*app.Repo) reposSum {
 		switch {
 		case r.Err != nil:
 			failed++
-			line += i18n.T("git status 失败")
+			line += i18n.T("读取失败")
 		case !r.Loaded:
 			line += i18n.T("读取中…")
 		default:

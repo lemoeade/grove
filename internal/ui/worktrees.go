@@ -240,7 +240,7 @@ func wtTitle(w app.Worktree) string {
 	case w.Branch != "":
 		return w.Branch
 	case w.Head != "":
-		return app.WtDetachedName(w.Head)
+		return git.DetachedName(w.Head)
 	}
 	return filepath.Base(w.Path)
 }
@@ -332,7 +332,7 @@ func wtNewBranchFields(actWt app.WtMod, d *app.WorktreeDialog, r *app.Repo, subm
 		name := bound(func() *string { return d.Inputs().Name }, actWt.WtDirFollow)
 		textField(name).Keyboard(wui.KeyboardASCII).Placeholder(i18n.T("如 wt/fix-io")).OnSubmit(submit).Label(i18n.T("分支名")).AutoFocus()
 	})
-	head := i18n.Tf("当前 HEAD（%s）", r.Status.Branch)
+	head := i18n.Tf("当前 HEAD（%s）", r.HeadName())
 	opts := []string{head}
 	for _, b := range r.Branches {
 		if !b.Remote {

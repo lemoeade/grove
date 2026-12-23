@@ -151,7 +151,7 @@ func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
 		endTools(midToolSize, func() {
 			squareButton(iconEye, i18n.T("审查"), wtReviewTip(), midToolSize, iconRow, nil, func() { p.git.ReviewWorktree(r, w) })
 			// 合并：普通图标按钮、强调色的图标；不能合并时灰着、提示里写原因
-			remake(func() string { return r.Status.Branch }, func(into string) {
+			remake(r.HeadName, func(into string) {
 				if into == "" {
 					into = "main"
 				}

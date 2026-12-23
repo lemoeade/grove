@@ -71,7 +71,7 @@ func refPlanOf(actOps app.OpsMod, r *app.Repo, d *app.RefDialog) refPlan {
 	switch d.Kind {
 	case app.DlgNewBranch:
 		p.title, p.button = i18n.T("新建分支"), i18n.T("新建")
-		at := r.Status.Branch
+		at := r.HeadName()
 		if from != "" {
 			at = i18n.Tf("提交 %s", from)
 		}
