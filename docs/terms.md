@@ -23,6 +23,7 @@ Terms in quotes are exact UI strings; the rest are the words to use in prose.
 | ahead / behind (↑ / ↓) | 领先 / 落后（↑ / ↓） | Commits ahead of / behind the upstream ("%d ahead", "Commits ahead of / behind the upstream"). Avoid: to push; 超前、待推送 |
 | "cherry-pick" / "Revert Commit" | 拣选 / 还原提交 | cherry-pick / revert. Avoid: 挑选、回滚 |
 | "Abort" / "Continue" / "Skip" | 中止 / 继续 / 跳过 | An in-progress merge, rebase or cherry-pick, in the banner in the Git panel. Avoid: cancel, resume; 取消、恢复 |
+| "merging", "rebasing", "Detached HEAD · %s" | 合并中、变基中、分离 HEAD · %s | What a repository is on, after its branch in the title bar, file tree and Git panel ("main · merging"). Avoid: Git's "(detached 8122999)"; 游离 |
 | ours / theirs ("Accept Ours", "Accept All Theirs") | 我的 / 他们的（“用我的”“全部用他们的”） | The two sides of a conflict; ours is the user's own work, also in a rebase, where Git calls it theirs. Avoid: local / remote; ours / theirs（中文里）、本地 / 远程 |
 | "Working tree clean" | 工作区干净 | A repo with no changes at all. Avoid: no changes; 无变更、clean |
 | "Running", "To review", "Ready to merge", "Has changes", idle, "Merged" | 运行中、待审查、可合并、有改动、空闲、已合并 | Worktree states; the row spells out only the first three. Tooltips: "Agent is running", "Agent stopped with uncommitted changes" (to review), "Agent idle". |

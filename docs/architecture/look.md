@@ -92,21 +92,23 @@ Color says two things: how the code changed, and what has stopped and needs a de
 
 ### Layout, scrollbars, lists and code colors
 
-- **Layout**: areas touch, and the handles that resize them (`resizer`, `grabW` 6 wide) lie across the line between them. The
-  title bar is 38 pt (`barHeight`), `TitleBarHidden`, laid out around `TrafficLights`; its branch button (`headButton`) is flat and Quick
-  Open mirrors the command center (`quickOpen`). What it holds depends on the window's width alone (`titleFit`): buttons go
-  first and names last, the path gives up directories, then the repository, and only then shortens the file name in the
+- **Layout**: areas touch, and the handles that resize them (`resizer`, `grabW` 6 wide) lie across the line between
+  them. The title bar says where you are (workspace, path, branch), the status bar what is going on (changes, problems,
+  running Git commands, the file's own facts); nothing is written in both. The title bar is 38 pt (`barHeight`),
+  `TitleBarHidden`, laid out around `TrafficLights`; its branch button (`headButton`) is flat and Quick Open mirrors
+  the command center (`quickOpen`). What it holds depends on the window's width alone (`titleFit`): buttons go first
+  and names last, the path gives up directories, then the repository, and only then shortens the file name in the
   middle (`crumbFit`, `fitName`). `TestTitleBarFits` measures it at every zoom step. Everything you can click there is
   `toolSize` high (`titleButton`, `toolStyle`), an icon on its own is `iconTool`, one beside text `iconRow`, a chevron
-  `iconInline`; the workspace's name is `bodyFont`, the rest `noteFont`. Gray only ever means the pointer is there: an open
-  panel has its part of the icon filled (`panelToggle`). While another window or app has the keyboard the whole bar is drawn
-  at `offWindow` (`Context.WindowActive`). Everything in the status bar is a `statusItem`: as tall as the bar, `capFont`,
-  regular weight in gray; what can be clicked gets the same gray under the pointer, what can't doesn't react, and only what
-  waits for you (unsaved, conflicts, half a chord) is heavier (`statusUrgent`). Things that come and go are on the left of
-  things that are always there (`TestStatusBarItems`). Before every beat and on window resize, `fitPanels` (`ui/panelfit.go`)
-  calls `workspace.Panels.Fit` to keep the editor area at least `mainMinW` × `mainMinH` by shrinking open side/bottom
-  panels proportionally (below minimums only at extreme zoom, capping the editor at half the window) and records handle
-  limits in `winState.room`.
+  `iconInline`; the workspace's name is `bodyFont`, the rest `noteFont`. Gray only ever means the pointer is there: an
+  open panel has its part of the icon filled (`panelToggle`). While another window or app has the keyboard the whole
+  bar is drawn at `offWindow` (`Context.WindowActive`). Everything in the status bar is a `statusItem`: as tall as the
+  bar, `capFont`, regular weight in gray; what can be clicked gets the same gray under the pointer, what can't doesn't
+  react, and only what waits for you (unsaved, conflicts, half a chord) is heavier (`statusUrgent`). Things that come
+  and go are on the left of things that are always there (`TestStatusBarItems`). Before every beat and on window
+  resize, `fitPanels` (`ui/panelfit.go`) calls `workspace.Panels.Fit` to keep the editor area at least `mainMinW` ×
+  `mainMinH` by shrinking open side/bottom panels proportionally (below minimums only at extreme zoom, capping the
+  editor at half the window) and records handle limits in `winState.room`.
 - **Scrollbars**: `scrollbarLook` is 10 wide, square, flush with both ends, transparent track, 25% gray thumb (40% hover,
   55% drag). The ged Diff overview ruler is 14 wide.
 - **Sidebar and lists**: rows run the full width with square selection blocks and `guideColor` indent guides (other levels at

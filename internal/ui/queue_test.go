@@ -263,7 +263,7 @@ func TestRecentWorkspacesUI(t *testing.T) {
 		r.Commit("一")
 	}
 	wsA, wsB := testutil.NamedWorkspace(t, "甲", ra.Root), testutil.NamedWorkspace(t, "乙", rb.Root)
-	itemA, itemB := "    "+app.WsLabel(wsA), "    "+app.WsLabel(wsB)
+	itemA, itemB := app.WsLabel(wsA), app.WsLabel(wsB)
 	a, tt, wait := termUI(t, wsA, termState(t, true))
 	a.Start()
 	wait("甲的状态", func() bool { return uitest.Idle(uitest.Repos(a)[0])() })
@@ -278,7 +278,7 @@ func TestRecentWorkspacesUI(t *testing.T) {
 
 	mustClick(t, tt, "工作区 乙")
 	menu := shownMenu(t, tt)
-	for _, want := range []string{"打开文件夹…", "打开工作区文件…", "最近的工作区", itemA, "清除最近工作区", "添加仓库…"} {
+	for _, want := range []string{"打开文件夹…", "打开工作区文件…", "最近的工作区", itemA, "清除最近工作区", "添加仓库…", "在 Finder 中显示工作区文件", "复制工作区文件路径"} {
 		if !slices.Contains(menu, want) {
 			t.Errorf("工作区菜单里没有 %q：%q", want, menu)
 		}

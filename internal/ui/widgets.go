@@ -57,7 +57,6 @@ const (
 	smallToolSize = 22 // 工作树一行上的按钮（跳到终端、审查、移除）；横幅里的文字按钮（barCtlHeight）
 	rowToolSize   = 20 // 列表行里的小按钮（rowButton、iconAction）
 	closeSize     = 18 // 标签上关掉的 ×（编辑器标签、终端标签）
-	tinyToolSize  = 16 // 跟着一行小字的按钮：状态栏批量进度后面的停止（图标 iconInline）
 	segIconW      = 30 // segIconTabs 每段的宽（侧栏顶上的四个图标靠左一组）
 )
 

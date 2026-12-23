@@ -63,7 +63,7 @@ var sizedButtons = map[string]struct {
 // buttonTiers 是 widgets.go 里按钮热区的几档。
 var buttonTiers = map[string]bool{
 	"toolSize": true, "midToolSize": true, "smallToolSize": true,
-	"rowToolSize": true, "closeSize": true, "tinyToolSize": true,
+	"rowToolSize": true, "closeSize": true,
 }
 
 // TestButtonSizes 扫源码：squareButton / iconActionSize 的热区、ButtonBase / ToggleBase 上见方的 Width、Height 只能是 widgets.go 的几档常量，

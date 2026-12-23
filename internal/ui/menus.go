@@ -51,7 +51,7 @@ func (c *ctxMenus) wsMenu(m menu) {
 	m.Separator()
 	m.Item(i18n.T("最近的工作区")).Disabled(true)
 	for _, p := range c.space.RecentWorkspaces() {
-		m.Item("    " + app.WsLabel(p)).Do(func() {
+		m.Item(app.WsLabel(p)).Do(func() {
 			c.space.OpenWorkspace(p)
 		})
 	}
@@ -73,10 +73,14 @@ func (c *ctxMenus) wsMenu(m menu) {
 		c.app.Exec("git.refresh")
 	})
 	m.Separator()
-	m.Item(i18n.T("在 Finder 中显示工作区文件")).Disabled(none).Do(func() {
+	show, cp := i18n.T("在 Finder 中显示工作区文件"), i18n.T("复制工作区文件路径")
+	if c.wsp.IsFolder() {
+		show, cp = i18n.T("在 Finder 中显示"), i18n.T("复制路径")
+	}
+	m.Item(show).Disabled(none).Do(func() {
 		c.win.Host.InFinder(c.wsp.WsPath)
 	})
-	m.Item(i18n.T("复制工作区文件路径")).Disabled(none).Do(func() {
+	m.Item(cp).Disabled(none).Do(func() {
 		c.win.Proc.CopyText(c.wsp.WsPath)
 	})
 }

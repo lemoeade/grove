@@ -198,9 +198,8 @@ scans the source and fails if that `FontSize` is given a number. Icon buttons us
 new buttons use `toolSize` (28; title bar, panel headers) or `rowToolSize` (20; inside list rows and input fields). The
 other sizes are reserved for a few existing spots: `midToolSize` 24 (the buttons of a sidebar page, Pull / Push in Git
 section headers, the expanded commit card, Review / Merge of an expanded worktree), `smallToolSize` 22 (worktree rows),
-`closeSize` 18 (the × on tabs) and `tinyToolSize` 16 (the stop button after the status bar progress); use them only to line
-up with what's next to them. `TestButtonSizes` fails if `squareButton` /
-`iconActionSize` or a square `Width` / `Height` on `ButtonBase` / `ToggleBase` is given a number.
+and `closeSize` 18 (the × on tabs); use them only to line up with what's next to them. In the status bar everything is a
+`statusItem`, as tall as the bar. `TestButtonSizes` fails if `squareButton` / `iconActionSize` or a square `Width` / `Height` on `ButtonBase` / `ToggleBase` is given a number.
 
 **Colors** have names; a view never writes one down or thins one with `.Alpha(…)` (`TestColorsInPlace`). Text and icons use
 `Palette.Text` / `Palette.TextMuted` / `faintInk` / `faintIcon` / `offInk`, gray fills are `gray(t, grayRow…grayNow)`, changes are

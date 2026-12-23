@@ -619,25 +619,30 @@ func (at crumbAt) parts() (dirs []string, file string) {
 	return dirs[:len(dirs)-1], file
 }
 
-// crumbs 画一个位置 at 的面包屑，fit 是各段怎么摆。
+// crumbs 画一个位置 at 的面包屑，fit 是各段怎么摆。最后那段（图标和文件名）的右键菜单就是标签的。
 func (tb *titleItems) crumbs(at crumbAt, fit crumbLayout) {
 	// 标签的类型（文件、Diff、历史版本）的图标在最后的文件名那段前面。文件名那段自己左边有 4 的留白，加上这里的 2 就和标签上差不多远；
 	// 线形的文件图标比格子窄，往回拉 2，三种图标的墨迹离文件名一样远
+	tabMenu := func(m menu) {
+		if d := tb.ed.CurrentDoc(); d != nil {
+			tb.menus.tabMenu(m, d)
+		}
+	}
 	kind := func() {
 		if at.icon != nil {
-			wui.Icon(at.icon).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true), style.Margin(0, 0, 0, 2))
+			ctxMenu(wui.Icon(at.icon).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true), style.Margin(0, 0, 0, 2)), tabMenu)
 			return
 		}
 		gap := float32(0)
 		if tb.win.Settings().TreeIconsPlain {
 			gap = -2
 		}
-		fileTile(tb.win.Settings(), at.abs).Style(style.Margin(0, gap, 0, 2))
+		ctxMenu(fileTile(tb.win.Settings(), at.abs).Style(style.Margin(0, gap, 0, 2)), tabMenu)
 	}
 	r := at.repo
 	if r == nil || at.rel == "" {
 		kind()
-		wui.Text(cmp.Or(fit.file, at.tip)).Label(at.tip).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), oneLine(), style.Margin(0, 0, textNudge, 4)).Tooltip(at.tip)
+		ctxMenu(wui.Text(cmp.Or(fit.file, at.tip)).Label(at.tip).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), oneLine(), style.Margin(0, 0, textNudge, 4)).Tooltip(at.tip), tabMenu)
 		return
 	}
 	dirs, file := at.parts()
@@ -672,8 +677,8 @@ func (tb *titleItems) crumbs(at crumbAt, fit crumbLayout) {
 	}
 	next()
 	kind()
-	crumb(fit.file, base+"/"+files.JoinPath(files.DirOf(at.rel), file), true, ready).Style(style.NoShrink(true), style.MaxWidth(crumbFileMax)).
-		Tooltip(i18n.Tf("%s\n点一下在文件树里显示", at.tip)).OnClick(func() { tb.tree.Reveal(r, at.rel) })
+	ctxMenu(crumb(fit.file, base+"/"+files.JoinPath(files.DirOf(at.rel), file), true, ready).Style(style.NoShrink(true), style.MaxWidth(crumbFileMax)).
+		Tooltip(i18n.Tf("%s\n点一下在文件树里显示", at.tip)).OnClick(func() { tb.tree.Reveal(r, at.rel) }), tabMenu)
 	if at.syms != nil && fit.sym > 0 {
 		wui.Row().Style(style.Width(fit.sym), style.NoShrink(true), style.Gap(hairline), style.Align(style.Center)).Children(func() { tb.crumbSymbol(at.syms, sep) })
 	}

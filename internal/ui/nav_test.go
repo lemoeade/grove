@@ -207,3 +207,75 @@ func TestBreadcrumbMenuBounded(t *testing.T) {
 		t.Errorf("该在文件树里显示 d00/s00：%+v", row)
 	}
 }
+
+// 面包屑的文件名（和它前面的图标）上点右键是标签的那个菜单，仓库外的文件也有。
+func TestBreadcrumbTabMenu(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	a, tt, wait := newUI(t, ws, "")
+	open := func(abs string) {
+		t.Helper()
+		a.Ed().OpenPath(abs)
+		wait(filepath.Base(abs)+" 打开", func() bool {
+			d := a.Ed().CurrentDoc()
+			return d != nil && d.Name() == filepath.Base(abs) && uitest.Ready(d)
+		})
+		tt.Frame()
+		tt.Frame()
+	}
+	menuAt := func(x, y float32) []string {
+		t.Helper()
+		tt.RightClickAt(x, y)
+		tt.Frame()
+		menu := slices.Clone(shownMenu(t, tt))
+		tt.CloseMenu()
+		tt.Frame()
+		return menu
+	}
+	out := filepath.Join(t.TempDir(), "外面.txt")
+	if err := os.WriteFile(out, []byte("外面\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ abs, crumb string }{{filepath.Join(root, "a.txt"), "位置 demo/a.txt"}, {out, out}} {
+		open(c.abs)
+		tab, ok := tt.Find("标签 " + filepath.Base(c.abs))
+		at, ok2 := tt.Find(c.crumb)
+		if !ok || !ok2 {
+			t.Fatalf("没有标签或面包屑：%q", tt.Texts())
+		}
+		want := menuAt(tab.X+tab.W/2, tab.Y+tab.H/2)
+		if !slices.Contains(want, "关闭其他") {
+			t.Fatalf("标签的菜单 %q", want)
+		}
+		if got := menuAt(at.X+at.W/2, at.Y+at.H/2); !slices.Equal(got, want) {
+			t.Errorf("%s：文件名上是 %q，标签上是 %q", c.crumb, got, want)
+		}
+		if got := menuAt(at.X-iconRow/2, at.Y+at.H/2); !slices.Equal(got, want) {
+			t.Errorf("%s：图标上是 %q，标签上是 %q", c.crumb, got, want)
+		}
+	}
+	mustRightClick(t, tt, out, "关闭")
+	if d := a.Ed().CurrentDoc(); d == nil || d.Name() != "a.txt" {
+		t.Errorf("从面包屑关掉之后当前是 %v", d)
+	}
+}
+
+// 打开的是文件夹：工作区菜单最后两项说的是文件夹，不是"工作区文件"。
+func TestWsMenuFolder(t *testing.T) {
+	root, _ := testutil.TempRepo(t)
+	a, tt, _ := newUI(t, root, "")
+	shown, copied := "", ""
+	uitest.OnInFinder(a, func(p string) { shown = p })
+	a.W.Proc.CopyText = func(s string) { copied = s }
+	name := "工作区 " + a.Ws.WsName()
+	mustClick(t, tt, name)
+	menu := shownMenu(t, tt)
+	if n := len(menu); n < 2 || !slices.Equal(menu[n-2:], []string{"在 Finder 中显示", "复制路径"}) {
+		t.Fatalf("菜单最后两项：%q", menu)
+	}
+	choose(t, tt, "在 Finder 中显示")
+	mustClick(t, tt, name)
+	choose(t, tt, "复制路径")
+	if want := uitest.WsPath(a); shown != want || copied != want {
+		t.Errorf("显示 %q，复制 %q，要 %q", shown, copied, want)
+	}
+}

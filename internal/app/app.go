@@ -9,6 +9,7 @@ package app
 import (
 	"context"
 	"log"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -362,6 +363,12 @@ func (a *App) Close() {
 
 // WsName 是工作区的名字：工作区文件去掉 .code-workspace，目录就是目录名。
 func (ws *Workspace) WsName() string { return wsName(ws.WsPath) }
+
+// IsFolder 是打开的是一个文件夹，不是工作区文件（要看一眼磁盘，别每拍调）。
+func (ws *Workspace) IsFolder() bool {
+	info, err := os.Stat(ws.WsPath)
+	return err == nil && info.IsDir()
+}
 
 // saveState 是窗口存 state.json 的进度。
 type saveState struct {

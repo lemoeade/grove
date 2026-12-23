@@ -83,7 +83,9 @@ about 79 MiB of memory when idle.
 ### Git review and staging
 
 - Every repo appears in the Git panel; Pull and Push buttons with the number of commits show up on the ones that have
-  something to pull or push (with a single repo, only in the title bar), and the status bar has a summary across all repos (click to open the Git panel). Untracked files share the "Changes" group with unstaged changes.
+  something to pull or push (with a single repo, only in the title bar). The status bar has a summary across all repos
+  (click to open the Git panel) and names the Git command that is running, with its queue and a button to cancel it.
+  Untracked files share the "Changes" group with unstaged changes.
 - **Editable diffs**: click into the right side of an unstaged, untracked or conflicted diff and type directly (`⌘S`
   saves, `⌘F8` / `⇧⌘F8` jump between changes, `⌥Z` toggles soft wrap, collapsed-lines bars show the enclosing
   function). A diff that has no room for two columns is shown unified until you pick a layout (`⌥⌘L`). Stage, unstage

@@ -236,9 +236,10 @@ Dock menu remain system menus.
 - **Where menus are wired**: file tree (`fileTree.blankMenu` / `rowMenu`, compact-folder segments, sticky rows, with
   `MenuKeepsSelection()`), Git panel (headers, branches, changes, stashes, worktrees, commit box `▾` with
   `PopoverMenuButtonOptions{Open: open}` so the hover button stays mounted while open, queue button), title bar &
-  breadcrumbs (`dirMenu` capped at `crumbMenuTotal` 4,000 items because submenus build eagerly), editor & diff
-  (`ged.ContextMenu` records `Spot` / `KeySpot` before open; see [ged.md](ged.md#editing-keys-and-context-menu)), tabs,
-  history, search, terminals, status bar (including what is running) and settings.
+  breadcrumbs (`dirMenu` capped at `crumbMenuTotal` 4,000 items because submenus build eagerly; the file name has the
+  tab's `tabMenu`), editor & diff (`ged.ContextMenu` records `Spot` / `KeySpot` before open; see
+  [ged.md](ged.md#editing-keys-and-context-menu)), tabs, history, search, terminals, status bar (including what is
+  running) and settings.
 - **Stable row keys & menu size**: an open menu stays alive as long as its row element does (e.g. search rows key on
   `searchRowKey` rather than slice index). `fileMenu` groups less common actions under `"More"`, which keeps a file's top
   level at 15 items at most and a folder's at 14, in a fixed order: open/view → stage → Finder/paths → copy/paste →

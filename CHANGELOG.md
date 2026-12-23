@@ -152,6 +152,8 @@ What changed in each version, newest first.
     while they run and are gray while they wait. The progress of Fetch All comes after the summary instead of pushing it away.
   - Errors and warnings are counted separately in the status bar, with the icons of the Problems panel. With one repository
     the count is called "Changes", as in the Git panel, and a merge under way is only written next to the branch.
+  - Right-click the file name in the title bar for the menu its tab has. In the workspace menu the recent workspaces line up
+    with the other entries, and with a folder open its last two entries say "Reveal in Finder" and "Copy Path".
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.
