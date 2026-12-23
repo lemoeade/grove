@@ -114,9 +114,9 @@ What changed in each version, newest first.
     several. Names you gave, tasks and profiles keep theirs. A split tab has an icon that shows how it is split.
   - In a split terminal a line on top shows the pane that Split Right and "More" act on. The × of a pane appears only when the
     pointer is near its top, so it no longer covers what you're reading.
-  - A shell that ends normally (`exit`, `⌃D`) closes its pane. One that ends with an error keeps its output, with the exit code,
-    Restart and Close in a strip below it instead of a card over the last lines. A shell that can't start says which program is
-    missing.
+  - A shell you end yourself (`exit`, `⌃D`) closes its pane, also when the command before it failed. One that ends with an error
+    keeps its output, with the exit code, Restart and Close in a strip below it instead of a card over the last lines. A shell
+    that can't start says which program is missing.
   - Closing the last terminal closes the panel and puts the keyboard back in the editor. `⌘J` opens it again with a new
     terminal, not with an empty page.
   - "More" → "Move to the Right" puts the panel beside the editor and back; it is in the View menu and the Command Palette too.

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -167,6 +168,7 @@ type TermPane struct {
 	ready []func()    // 终端建好之后要做的（连 termd 时 RunInTerminal 排的）
 	hist  string      // termhist 里这一格的回滚文件：还原的格启动前是上次的，关窗口时写的是这次的；空为没有
 	feed  []byte      // 启动时读回来的上次的回滚（带分隔行），startLocal 建好终端马上喂给它
+	eof   bool        // 最后按的键是 ⌃D：shell 这时退出是用户要的
 
 	// agent 的状态（agents.go）
 	outNs atomic.Int64 // 最近有输出的时候（UnixNano）：termd 的格读连接的 goroutine 上记，本地的看屏幕变没变
@@ -533,7 +535,7 @@ func (tm TermMod) StartPane(r *Repo, p *TermPane) {
 	}
 	gen := p.gen.Next()
 	p.Term, p.Err, p.Title, p.Exited, p.ExitCode, p.pid, p.Find = nil, nil, "", false, 0, 0, TermFind{}
-	p.lost, p.rdir, p.ready = "", "", nil
+	p.lost, p.rdir, p.ready, p.eof = "", "", nil, false
 	p.runAt, p.job, p.doing = time.Time{}, "", ""
 	p.outNs.Store(0)
 	// 上次的回滚：本地的喂给新终端，termd 开的新会话随请求交过去（接回原来的会话用不着，attachPane 丢掉）。
@@ -591,12 +593,12 @@ func shellErr(err error) error {
 	return err
 }
 
-// shellEnded 记下 p 这一格的 shell 自己退出了（两种模式都到这里）。正常退出的（退出码 0：exit、⌃D）关掉那一格，同 ClosePane，
-// 前台已经没有命令了，不问；别的留着，让人看到退出码和最后的输出，重新启动还是关掉写在那一格底下。
+// shellEnded 记下 p 这一格的 shell 退出了（两种模式都到这里）。正常退出的（退出码 0，或者用户自己敲的 exit、按的 ⌃D）关掉
+// 那一格，同 ClosePane，前台已经没有命令了，不问；别的留着，让人看到退出码和最后的输出，重新启动还是关掉写在那一格底下。
 func (tm TermMod) shellEnded(r *Repo, p *TermPane, code int) {
 	p.Exited, p.ExitCode = true, code
 	tab := tabOf(r, p)
-	if code != 0 || tab == nil {
+	if tab == nil || code != 0 && !p.eof && !typedExit(paneText(p)) {
 		tm.syncAgents()
 		return
 	}
@@ -606,6 +608,27 @@ func (tm TermMod) shellEnded(r *Repo, p *TermPane, code int) {
 	if !had {
 		restore()
 	}
+}
+
+// exitLine 是敲了 exit、logout 的一行：前面是提示符或者别的命令，后面没写退出码，隔开一段的是右边的提示符。
+var exitLine = regexp.MustCompile(`(?:^|[^\pL\pN_./-])(?:exit|logout)(?:\s{2,}\S.*)?$`)
+
+// typedExit 是 shell 退出时屏幕（text）最后敲的那一行是不带退出码的 exit、logout。这时的退出码只是上一条命令留下的，不说明
+// 退出出了错；新开的 shell 也常常一上来就是 1：macOS 的 /etc/zshrc、/etc/bashrc 最后一行找的是 Apple 终端才有的文件。
+// bash 退出时自己再印一行 exit（登录 shell 是 logout），脚本里的 exit 1 把它带走时也印，所以那一行不算敲的，看上一行。
+func typedExit(text string) bool {
+	last := func() string {
+		text = strings.TrimRight(text, " \n")
+		i := strings.LastIndexByte(text, '\n') + 1
+		line := text[i:]
+		text = text[:i]
+		return line
+	}
+	line := last()
+	if line == "exit" || line == "logout" {
+		line = last()
+	}
+	return exitLine.MatchString(line)
 }
 
 // paneHasKeys 是键盘在 p 这一格（r 的标签 tab 里的），或者正要给它。
@@ -704,6 +727,7 @@ func (tm TermMod) paneMenu(r *Repo, p *TermPane, gen int, m *ui.Menu) {
 // 终端自带的字号键（⌘= ⇧⌘= ⌘- ⌘0）让给界面缩放：菜单和窗口快捷键本来就先接到，这里接住剩下的 ⇧⌘=。
 // 自定义的终端键可以不带 ⌘，所以每个键都查一遍注册表。
 func (tm TermMod) termKey(r *Repo, p *TermPane, mods ui.Modifiers, key ui.Key) bool {
+	p.eof = mods == ui.Ctrl && key == ui.KeyD
 	if zoom := tm.termZoomKeyFor(mods, key); mods&ui.Super != 0 && zoom != nil {
 		zoom()
 		return true

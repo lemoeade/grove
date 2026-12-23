@@ -235,6 +235,10 @@ traps:
   The window does the same (`Conn.writer`): closing on a failed write lost the `kicked` termd had sent just before
   closing, the pane showed a broken connection and kept the session id, and closing that pane closed the session
   another window had just attached.
+- A shell's exit code doesn't say whether it ended well: a plain `exit` or `⌃D` returns the status of the command before it. A
+  new shell often starts with 1, because the last line of macOS's `/etc/zshrc` and `/etc/bashrc` looks for a file only Apple's
+  Terminal has (`/etc/zshrc_$TERM_PROGRAM`); startup files of your own can hide that, so it passes on one machine and fails on
+  CI. Use `typedExit` / `TermPane.eof`, and have tests run `false` before they type `exit`.
 - Terminal search runs incrementally across frames and reports progress only via `Options.OnSearch` (which must forward
   via `a.W.Update`).
 

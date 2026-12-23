@@ -6,10 +6,12 @@ import (
 	"os/exec"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// 正常退出（退出码 0）的那一格自己关掉，别的退出码留着；键盘不在那一格时谁也不抢：在后台退的不把键盘拉到终端里。
+// 正常退出（退出码 0）的那一格自己关掉，出错退出的留着；键盘不在那一格时谁也不抢：在后台退的不把键盘拉到终端里。
 func TestShellEnded(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, _ := newTestApp(t, ws)
@@ -45,6 +47,49 @@ func TestShellEnded(t *testing.T) {
 	}
 	if !a.Win().WantsFocus(FocusEditor) {
 		t.Fatalf("后台退出抢了键盘：%+v", a.Win().Focusing())
+	}
+}
+
+// 是不是用户自己结束的，看最后敲的那一行：不带退出码的 exit、logout。bash 自己接着印的那行 exit 不算敲的。
+func TestTypedExit(t *testing.T) {
+	for text, want := range map[string]bool{
+		"moe@mini ~ % exit\n":                       true, // zsh
+		"sh-3.2$ false\nsh-3.2$ exit\nexit\n\n\n":   true, // bash 敲 exit
+		"sh-3.2$ exit":                              true, // bash 按 ⌃D：exit 印在提示符后面
+		"mini:~ moe$ logout\nlogout\n":              true, // 登录 shell
+		"~/shop ❯ exit                    12:30:01": true, // 右边还有一段提示符
+		"~%exit":                              true,  // 提示符后面没有空格
+		"exit\nexit":                          true,  // 没有提示符
+		"sh-3.2$ exit 3\nexit":                false, // 写了退出码
+		"moe@mini ~ % exit 3        12:30:01": false,
+		"$ . deploy.sh\nupload failed\nexit":  false, // 脚本里的 exit 1 把 shell 带走了，那行 exit 是 bash 印的
+		"$ . deploy.sh\nexit":                 false,
+		"$ make\nfatal: on-exit":              false,
+		"$ ./preexit":                         false,
+		"exit":                                false, // 只有 bash 印的那一行
+		"":                                    false,
+	} {
+		if got := typedExit(text); got != want {
+			t.Errorf("%q：%v，该是 %v", text, got, want)
+		}
+	}
+}
+
+// 按 ⌃D 结束的也算；之后又按了别的键就不算了。
+func TestExitByEOF(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, _ := newTestApp(t, ws)
+	a.Ws.Term.agents = &agentPoller{quit: true}
+	r, tm := a.Ws.Repos[0], a.Term()
+	_, tab, p := tm.ActivePane()
+	tm.termKey(r, p, ui.Ctrl, ui.KeyD)
+	tm.termKey(r, p, 0, ui.KeyUp)
+	if tm.shellEnded(r, p, 1); !p.Exited || tabOf(r, p) != tab {
+		t.Fatal("⌃D 之后又按了 ↑，退出码 1：该留着")
+	}
+	tm.termKey(r, p, ui.Ctrl, ui.KeyD)
+	if tm.shellEnded(r, p, 1); tabOf(r, p) != nil {
+		t.Fatal("按 ⌃D 退出，退出码是上一条命令留下的 1：该关掉")
 	}
 }
 

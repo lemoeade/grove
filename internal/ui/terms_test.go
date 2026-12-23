@@ -362,22 +362,19 @@ func TestTermSplit(t *testing.T) {
 	}
 }
 
-// 本地的 zsh 带着 shell 集成：cd 之后自己报目录（OSC 7，Term.Dir 只从这里来，不是 lsof 问的）。
-// ZDOTDIR 指着一个只有 .zshrc 的目录：不读开发机上的 zsh 配置。.zshrc 关掉历史文件：macOS 的 /etc/zshrc 把它设成
-// $ZDOTDIR/.zsh_history，zsh 在终端关了以后才写，赶上测试删这个临时目录就是"目录非空"。
-func TestTermZshReportsDir(t *testing.T) {
+// zshState 是 shell 用 zsh、底栏开着的状态目录；没有 zsh 就跳过。ZDOTDIR 指着一个只有 .zshrc 的目录：不读开发机上的
+// zsh 配置。.zshrc（rc 是里面别的几行）关掉历史文件：macOS 的 /etc/zshrc 把它设成 $ZDOTDIR/.zsh_history，zsh 在终端关了
+// 以后才写，赶上测试删这个临时目录就是"目录非空"。
+func zshState(t *testing.T, rc string) string {
+	t.Helper()
 	if _, err := os.Stat("/bin/zsh"); err != nil {
 		t.Skip("没有 /bin/zsh")
 	}
 	zdot := t.TempDir()
-	if err := os.WriteFile(filepath.Join(zdot, ".zshrc"), []byte("unset HISTFILE\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(zdot, ".zshrc"), []byte("unset HISTFILE\n"+rc), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("ZDOTDIR", zdot)
-	root, ws := testutil.TempRepo(t)
-	if err := os.MkdirAll(filepath.Join(root, "sub dir"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	state := termState(t, true)
 	st, err := uitest.LoadState(state)
 	if err != nil {
@@ -385,6 +382,16 @@ func TestTermZshReportsDir(t *testing.T) {
 	}
 	st.Settings.Shell = "/bin/zsh"
 	if err := workspace.SaveState(state, st); err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
+// 本地的 zsh 带着 shell 集成：cd 之后自己报目录（OSC 7，Term.Dir 只从这里来，不是 lsof 问的）。
+func TestTermZshReportsDir(t *testing.T) {
+	state := zshState(t, "")
+	root, ws := testutil.TempRepo(t)
+	if err := os.MkdirAll(filepath.Join(root, "sub dir"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	a, tt, wait := termUI(t, ws, state)

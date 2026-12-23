@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
@@ -11,8 +13,8 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// shell 退出：出错的在那一格底下占一条，终端让出位置，不盖住输出；正常退出的那一格自己关掉，键盘给剩下的；最后一个也退了，
-// 底栏收起、键盘回编辑器，⌘J 直接开一个新的。
+// shell 退出：出错的在那一格底下占一条，终端让出位置，不盖住输出；自己敲 exit、按 ⌃D 的那一格关掉（上一条命令失败了也关：
+// 那时的退出码是它留下的），键盘给剩下的；最后一个也退了，底栏收起、键盘回编辑器，⌘J 直接开一个新的。
 func TestTermExit(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
@@ -41,19 +43,17 @@ func TestTermExit(t *testing.T) {
 		t.Fatalf("重新启动后：退出 %v，%d 行（原来 %d）", uitest.TermExited(p2), rows(p2), was)
 	}
 
-	exit := func() {
-		t.Helper()
-		tt.Type("exit")
-		tt.Key(0, wui.KeyEnter)
-	}
-	exit()
-	wait("正常退出，那一格关掉", func() bool { return len(tab.Panes()) == 1 })
+	typeLine(t, tt, p2, "echo N-$((40+2)); false", "N-42")
+	tt.Type("exit")
+	tt.Key(0, wui.KeyEnter)
+	wait("敲 exit，那一格关掉", func() bool { return len(tab.Panes()) == 1 })
 	settleUI(tt)
 	if uitest.TermActive(tab) != p1 || !a.Term().TermHasFocus() {
 		t.Fatalf("键盘没给剩下的那一格：%v", a.Term().TermHasFocus())
 	}
-	exit()
-	wait("最后一个也退了，底栏收起", func() bool { return !uitest.BottomBar(a) })
+	typeLine(t, tt, p1, "echo N-$((40+2)); false", "N-42")
+	tt.Key(wui.Ctrl, wui.KeyD)
+	wait("最后一个按 ⌃D 也退了，底栏收起", func() bool { return !uitest.BottomBar(a) })
 	settleUI(tt)
 	text := uitest.Buf(file).String()
 	tt.Type("x")
@@ -65,6 +65,55 @@ func TestTermExit(t *testing.T) {
 	settleUI(tt)
 	if !uitest.BottomBar(a) || len(uitest.TermTabs(r)) != 1 || !a.Term().TermHasFocus() {
 		t.Fatalf("⌘J：底栏开着 %v，%d 个终端，键盘在终端里 %v", uitest.BottomBar(a), len(uitest.TermTabs(r)), a.Term().TermHasFocus())
+	}
+}
+
+// zsh 里也一样，在应用进程里跑的、在 termd 里跑的都是：右边有提示符、上一条命令失败了，敲 exit、按 ⌃D 都关掉那一格；
+// 脚本里的 exit 1 把 shell 带走的留着，看得到它说了什么。
+func TestTermExitZsh(t *testing.T) {
+	for _, daemon := range []bool{false, true} {
+		t.Run(map[bool]string{false: "本地", true: "termd"}[daemon], func(t *testing.T) {
+			state := zshState(t, "RPROMPT=12:30\nfalse\n")
+			if daemon {
+				inProcTermd(t)
+				setDaemon(t, state, true)
+			}
+			root, ws := testutil.TempRepo(t)
+			if err := os.WriteFile(filepath.Join(root, "fail.sh"), []byte("echo upload failed\nexit 1\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			a, tt, wait := termUI(t, ws, state)
+			r := uitest.Repos(a)[0]
+			wait("git status", uitest.Idle(r))
+			start := func() *app.TermPane {
+				t.Helper()
+				a.Win().RequestTermFocus(nil)
+				wait("终端起来", func() bool { _, _, p := a.Term().ActivePane(); return p != nil && uitest.Term(p) != nil })
+				p := readyPane(t, a, tt)
+				if p.Daemon() != daemon {
+					t.Fatalf("在 termd 里 %v，该是 %v", p.Daemon(), daemon)
+				}
+				return p
+			}
+
+			p := start()
+			tt.Type(". ./fail.sh")
+			tt.Key(0, wui.KeyEnter)
+			wait("脚本把 shell 带走", func() bool { return uitest.TermExited(p) })
+			settleUI(tt)
+			mustText(t, tt, "shell 已退出，退出码 1")
+			mustClick(t, tt, "重新启动")
+
+			start() // 刚起来，什么都没跑过：.zshrc 最后一条是失败的
+			tt.Type("exit")
+			tt.Key(0, wui.KeyEnter)
+			wait("敲 exit 关掉", func() bool { return len(uitest.TermTabs(r)) == 0 })
+
+			a.Term().NewTerminal(r, "")
+			start()
+			tt.Key(wui.Ctrl, wui.KeyD)
+			wait("按 ⌃D 关掉", func() bool { return len(uitest.TermTabs(r)) == 0 })
+		})
 	}
 }
 

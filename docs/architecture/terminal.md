@@ -46,9 +46,12 @@ folder and the number of panes.
 
 ### When a shell ends
 
-- **Exit code 0** (`exit`, ⌃D) closes the pane like ⌘W (`shellEnded`). The keyboard stays where it was unless that pane had
-  it.
-- **Any other exit code, or a lost connection to termd**, leaves the pane with its output. `exitedBar` is a strip below the
+- **Exit code 0, or you ended it yourself** closes the pane like ⌘W (`shellEnded`). The keyboard stays where it was unless that
+  pane had it. "Yourself" means that the last key was ⌃D (`TermPane.eof`), or that the last line typed is `exit` or `logout`
+  without a code (`typedExit` reads it off the screen). The exit code can't tell: it is the status of the command before, and a
+  new shell often starts with 1.
+- **Any other end** (`exit 3`, an `exit 1` in a sourced script, a crash), **or a lost connection to termd**, leaves the pane
+  with its output. `exitedBar` is a strip below the
   terminal, which gives up the room for it, with Restart and Close; nothing covers the last lines, and nothing is written into
   the scrollback.
 - **A shell that can't start** (`TermPane.Err`) shows an empty page naming the program that is missing, with Restart and Open
