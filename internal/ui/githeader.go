@@ -61,7 +61,7 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 		s.BorderWidth(1, 0, 0, 0), s.BorderColor(lineColor(t)), s.Background(sideBg(t)), // 贴在顶上时底要不透明，挡住滚上来的行
 		s.Dynamic(func() s.Attr {
 			if h.Get().sync {
-				return s.PaddingRight(sidePadR - syncPad) // 按钮里的数字到 sidePadR 为止
+				return s.PaddingRight(max(sidePadR-syncPad, p.lk.room())) // 按钮里的数字到 sidePadR 为止；能滚时按钮让开滚动条
 			}
 			return s.PaddingRight(sidePadR)
 		}))

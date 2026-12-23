@@ -98,7 +98,7 @@ func (p *searchPage) view() {
 				p.results = wui.Element{}
 				switch page {
 				case recent:
-					recentSearches(p.win.Shared, p.act)
+					recentSearches(p.win.Settings(), p.win.Shared, p.act)
 				case hint:
 					message(iconSearch, i18n.T("在所有仓库里搜文字"), i18n.T("敲字就搜，回车立刻搜"))
 				case none:
@@ -427,21 +427,23 @@ func searchTail(e workspace.SearchEntry) string {
 }
 
 // recentSearches 是搜索框空着时的最近搜索：点一条拿它来搜，× 去掉一条，"清除"全清。
-func recentSearches(shared *workspace.Shared, act app.SearchMod) {
+func recentSearches(set *workspace.Settings, shared *workspace.Shared, act app.SearchMod) {
 	wui.Row().Style(s.Height(sideHeadH), s.Padding(0, sidePadR, 0, sideTextX), s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		wui.Text(i18n.T("最近搜索")).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1))
 		textButton(i18n.T("清除"), i18n.T("清除最近搜索"), act.ClearSearches).Label(i18n.T("清除最近搜索")).Style(endText())
 	})
 	at := func(e workspace.SearchEntry) int { return slices.Index(shared.SearchHistory, e) } // 每条都不一样（noteSearch 去重）
-	wui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 0, 4, 0)).Children(func() {
+	lk, scroll := newListLook(set), wui.NewScrollState()
+	lk.scrolls(scroll)
+	wui.ScrollView().TrackScroll(scroll).Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 0, 4, 0)).Children(func() {
 		wui.For(readList(func() []workspace.SearchEntry { return shared.SearchHistory }), func(e workspace.SearchEntry) workspace.SearchEntry { return e }, func(e workspace.SearchEntry) {
-			recentRow(e, func() { act.UseSearch(at(e)) }, func() { act.ForgetSearch(at(e)) })
+			recentRow(lk, e, func() { act.UseSearch(at(e)) }, func() { act.ForgetSearch(at(e)) })
 		})
 	})
 }
 
 // recentRow 是最近搜索的一条；× 只在指针停在上面时有。
-func recentRow(e workspace.SearchEntry, use, forget func()) {
+func recentRow(lk *listLook, e workspace.SearchEntry, use, forget func()) {
 	q, tail := strings.ReplaceAll(e.Text, "\n", "⏎"), searchTail(e)
 	label := q
 	if tail != "" {
@@ -457,7 +459,7 @@ func recentRow(e workspace.SearchEntry, use, forget func()) {
 		}
 		wui.Spacer()
 		wui.Show(hover, func() {
-			rowTools(func() {
+			rowTools(lk, func() {
 				rowButton(iconClose, i18n.Tf("从最近搜索里去掉 %s", q), i18n.T("从最近搜索里去掉"), forget)
 			})
 		})
@@ -526,10 +528,10 @@ func (p *searchPage) list() {
 	pin := &searchPin{row: row, items: items, starts: &starts, rows: row.rows}
 	box := wui.Column().Style(s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip)) // 钉着的那一行叠在列表上面
 	box.Children(func() {
-		_, pin.list = sideList(p.win.Settings(), wsOf(p.win, p.wsp).scroll(app.ListSearch), items, searchItem.key, row.build)
+		pin.lk, pin.list = sideList(p.win.Settings(), wsOf(p.win, p.wsp).scroll(app.ListSearch), items, searchItem.key, row.build)
 	})
 	list := pin.list
-	clearGrab(list.Element)
+	clearGrab(pin.lk)
 
 	// 应用记的是行号，列表记的是键
 	sel := wui.NewSignal(searchRowKey{})
@@ -633,15 +635,15 @@ func (sr searchRow) build(lk *listLook, it searchItem, r wui.ListRow) {
 	if it.File {
 		el.Style(s.Cursor(s.CursorPointer)).Tooltip(repo.Path(sr.wsp.Repos, it.m.Repo, it.m.Path))
 		ctxMenu(el, func(m menu) { sr.fileMenu(m, it) })
-		lk.row(r, func() { sr.file(it, on, hover, nil) })
+		lk.row(r, func() { sr.file(lk, it, on, hover, nil) })
 		return
 	}
 	ctxMenu(el, func(m menu) { sr.matchMenu(m, it) })
-	lk.row(r, func() { sr.match(it, on, hover) })
+	lk.row(r, func() { sr.match(lk, it, on, hover) })
 }
 
 // file 画文件行。fold 不是 nil 时三角自己是按钮（钉在顶上的，点整行是滚回去）。
-func (sr searchRow) file(it searchItem, on func() bool, hover *wui.Signal[bool], fold func()) wui.Element {
+func (sr searchRow) file(lk *listLook, it searchItem, on func() bool, hover *wui.Signal[bool], fold func()) wui.Element {
 	t, m := theme(), it.m
 	muted, open := mutedText(on), func() bool { return it.Open }
 	return wui.Row().Style(s.Height(treeRowH), s.Padding(0, sidePadR, 0, sideArrowX), s.Gap(treeGap), s.Align(s.Center)).Children(func() {
@@ -661,7 +663,7 @@ func (sr searchRow) file(it searchItem, on func() bool, hover *wui.Signal[bool],
 		}
 		dirLabel(func(w float32) string { return midDir(strings.Join(where, " · "), w) }, on)
 		wui.Show(hover, func() {
-			rowTools(func() {
+			rowTools(lk, func() {
 				wui.Show(sr.can, func() {
 					label := i18n.Tn("替换这个文件里的 %d 处", it.Count)
 					rowButton(iconReplace, label, label, func() { sr.act.ReplaceFile(it.Match) })
@@ -672,7 +674,7 @@ func (sr searchRow) file(it searchItem, on func() bool, hover *wui.Signal[bool],
 	})
 }
 
-func (sr searchRow) match(it searchItem, on func() bool, hover *wui.Signal[bool]) {
+func (sr searchRow) match(lk *listLook, it searchItem, on func() bool, hover *wui.Signal[bool]) {
 	t := theme()
 	full, hit, after := previewParts(it.m)
 	line, code := strconv.Itoa(it.m.Line+1), s.Of(s.Font(mono()), s.FontSize(noteFont))
@@ -707,7 +709,7 @@ func (sr searchRow) match(it searchItem, on func() bool, hover *wui.Signal[bool]
 			return append(spans, wui.Span{Text: after})
 		}).Style(code, onAccentText(on, t.Text), oneLine(), s.Grow(1), s.Shrink(1))
 		wui.Show(hover, func() {
-			rowTools(func() {
+			rowTools(lk, func() {
 				wui.Show(sr.can, func() {
 					rowButton(iconReplace, i18n.T("替换这一处"), app.Tip(i18n.T("替换这一处"), "search.replaceOne"), func() { sr.act.ReplaceOne(it.Match) })
 				})

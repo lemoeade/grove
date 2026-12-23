@@ -51,7 +51,8 @@ What changed in each version, newest first.
   - Buttons of a file, a group or a repository show while you point at its row, and the count or the letter when you don't.
   - Everything starts on one set of lines on the left and ends at one distance from the right edge. All arrows are one size, and
     file icons are as large in the Git panel as in the file tree. A repository in the Git panel is as high as in the file tree.
-  - Rows reach the edge of the sidebar; the strip you drag to resize it no longer takes 6 points from them.
+  - Rows reach the edge of the sidebar; the strip you drag to resize it no longer takes 6 points from them. In a list long
+    enough to scroll, the buttons at the end of a row stay to the left of the scroll bar, so a click on them always lands.
   - In a narrow sidebar the commit button says "Commit 3" instead of cutting its sentence off.
 - Moving the pointer along the sidebar's tabs and buttons, the editor tabs or the rows of the file tree no longer makes the
   tooltip flash in the wrong place: over the icons you were pointing at, or far below the row. The tooltip of a file tab is

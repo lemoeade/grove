@@ -323,6 +323,7 @@ func (h *histRows) add(k histKey, at histAt) { h.keys, h.at = append(h.keys, k),
 // 应用挪了选中（方向键之外的：展开、刷新、跳到一个提交），下一次跳的时候跟上。
 func (p *histPage) list(id app.ListID, r *app.Repo, scroll *wui.ScrollState, picked func()) *wui.ListElement[histKey, histKey] {
 	p.lk = newListLook(p.win.Settings())
+	p.lk.scrolls(scroll)
 	chosen := wui.NewSignal(histKey{})
 	list := wui.List(func() []histKey { return p.rows.Get().keys }, func(k histKey) histKey { return k }, p.row).
 		Select(chosen).RowLabel(p.label).OnActivate(p.enter).EstimatedRowHeight(histRowH).
@@ -814,7 +815,7 @@ func (p *histPage) compareRow(k histKey, row wui.ListRow, on func() bool) {
 		wui.Text(func() string { return now.Get().note }).Style(style.FontSize(noteFont), mutedText(on), style.SingleLine(true), style.NoShrink(true))
 		wui.DynamicOn(func() [2]int { return [2]int{now.Get().add, now.Get().del} }, func(n [2]int) { plusMinus(n[0], n[1], on, 400) })
 		wui.Spacer()
-		rowTools(func() {
+		rowTools(p.lk, func() {
 			rowButton(iconClose, i18n.T("不再比较这两个提交"), i18n.T("不再比较这两个提交"), stop)
 		})
 	})

@@ -440,7 +440,7 @@ func (p *histPage) commitCard(k histKey, cm git.Commit) {
 // 右栏窄于 histNarrow 时只留"更多"，前两样它的菜单里都有。
 func (p *histPage) commitTools(k histKey, cm git.Commit) {
 	r := k.repo
-	endTools(midToolSize, func() {
+	endTools(p.lk, midToolSize, func() {
 		wui.Show(func() bool { return p.width.Get()-grabW >= histNarrow }, func() {
 			squareButton(iconDiff, i18n.T("和 HEAD 比较"), i18n.T("和 HEAD 比较：在历史上面一段列出这个提交到 HEAD 改了的文件"), midToolSize, iconRow, func() bool {
 				head, ok := histHeadCommit(r)

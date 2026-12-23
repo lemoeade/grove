@@ -20,12 +20,19 @@ func mutedText(on func() bool) s.Attr {
 	return onColor(on, theme().TextMuted, onAccentFaint(theme()))
 }
 
-// rowTools 是行尾的一排小按钮（rowButton）。行的右边留 sidePadR，按钮自己的留白算在外面：最后一个图标和别的行的字右边齐。
-func rowTools(fn func()) { endTools(rowToolSize, fn) }
+// rowTools 是列表 lk 的行尾的一排小按钮（rowButton）。行的右边留 sidePadR，按钮自己的留白算在外面：最后一个图标和别的行的字右边齐。
+// 列表能滚时整排挪到滚动条左边（listLook.room），不然点不着。lk 是 nil：不在能滚的东西里。
+func rowTools(lk *listLook, fn func()) { endTools(lk, rowToolSize, fn) }
 
 // endTools 是 rowTools，按钮 size 见方（图标还是 iconRow）。
-func endTools(size int, fn func()) {
-	wui.Row().Style(s.Margin(0, -float32((size-iconRow+1)/2), 0, 0), s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(fn)
+func endTools(lk *listLook, size int, fn func()) {
+	out := -float32((size - iconRow + 1) / 2)
+	wui.Row().Style(s.MarginRight(func() float32 {
+		if lk == nil {
+			return out
+		}
+		return max(out, lk.room()-sidePadR)
+	}), s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(fn)
 }
 
 // chevron 是目录 / 仓库行前面可以点的箭头，16 见方，图标 size（侧栏都是 iconRow），字色 color；

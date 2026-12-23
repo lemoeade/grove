@@ -627,14 +627,16 @@ func (b *bottomPanel) output(scroll *wui.ScrollState) {
 		message(iconOutput, i18n.T("还没有输出"), app.KeyHint("git.command", "git 操作和 %s 命令的输出会记在这里", "git 操作和 git 命令的输出会记在这里"))
 	}, func() {
 		self := func(e app.LogEntry) app.LogEntry { return e } // 带着时刻，没有两条一样的
-		list := wui.List(readList(logs), self, func(e app.LogEntry, row wui.ListRow) { b.logEntry(e, row.Element()) }).RowLabel(func(e app.LogEntry) string { return e.Title }).FollowEnd()
+		lk := newListLook(b.win.Settings())
+		lk.scrolls(scroll)
+		list := wui.List(readList(logs), self, func(e app.LogEntry, row wui.ListRow) { b.logEntry(lk, e, row.Element()) }).RowLabel(func(e app.LogEntry) string { return e.Title }).FollowEnd()
 		list.RowStyle(s.Of(s.Radius(0), s.Hover(s.Background(rowFills(theme()).hover)))).Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 0)).TrackScroll(scroll)
 	})
 }
 
-// logEntry 是输出栏的一条，画在列表的行 row 里：时间、仓库（几个仓库时）、命令，下面是它的输出。没做成的只有命令那一行是红的，
+// logEntry 是输出栏（列表 lk）的一条，画在行 row 里：时间、仓库（几个仓库时）、命令，下面是它的输出。没做成的只有命令那一行是红的，
 // 输出照常读。字能选中复制；指针在上面时右边有个按钮，把命令和输出一起复制。
-func (b *bottomPanel) logEntry(e app.LogEntry, row wui.Element) {
+func (b *bottomPanel) logEntry(lk *listLook, e app.LogEntry, row wui.Element) {
 	t := theme()
 	title := t.Text
 	if e.Failed {
@@ -652,7 +654,7 @@ func (b *bottomPanel) logEntry(e app.LogEntry, row wui.Element) {
 			}
 			wui.Text(e.Title).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(600), s.TextColor(title), oneLine(), s.Shrink(1), s.MinWidth(0))
 			wui.Spacer()
-			hotActions(hot.Get, func() {
+			hotActions(lk, hot.Get, func() {
 				rowButton(iconCopy, i18n.T("复制命令和输出"), i18n.T("复制命令和输出"), func() {
 					b.win.Proc.CopyText(strings.TrimRight(e.Title+"\n"+e.Text, "\n"))
 					b.app.Say(i18n.T("已复制命令和输出"))

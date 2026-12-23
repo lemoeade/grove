@@ -184,7 +184,7 @@ func (t *fileTree) listView(items *wui.Memo[[]treeItem]) {
 		}))
 		t.pins = t.stickyStack()
 	})
-	clearGrab(t.list.Element)
+	clearGrab(t.lk)
 	t.list.Label(i18n.T("文件树"))
 	box.Style(t.dropOnRepo(box))
 	t.scroll.Attach(box, t.list.Element, t.rowHeight)

@@ -38,7 +38,7 @@ func (p *gitPanel) worktreesHeader(row wui.ListRow, r *app.Repo) {
 			}
 		})
 		when(func() bool { return r.Wt.Loading }, func() { spinner(iconRow) })
-		hotActions(hot, func() {
+		hotActions(p.lk, hot, func() {
 			squareButton(iconPlus, i18n.T("新建工作树…"), app.Tip(i18n.T("新建工作树…（git worktree add）"), "git.newWorktree"),
 				rowToolSize, iconRow, func() bool { return r.Err != nil || !r.Loaded }, func() { p.wt.NewWorktree(r) })
 			more := wui.ButtonBase().Style(toolStyle(false), s.Width(rowToolSize), s.Height(rowToolSize)).Label(i18n.T("工作树操作")).Tooltip(i18n.T("更多工作树操作")).Children(func() {
@@ -101,7 +101,7 @@ func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 		p.wtBadges(w, on)
 		wui.Spacer()
 		acts := read(func() wtActs { return wtActsOf(p.git.WtAgent(r, w), w, st.Get()) })
-		hotActions(func() bool { return hot() && acts.Get() != wtActs{} }, func() {
+		hotActions(p.lk, func() bool { return hot() && acts.Get() != wtActs{} }, func() {
 			p.wtButtons(r, w, acts)
 		}, func() { p.wtTrailing(r, w, st, on) })
 	})

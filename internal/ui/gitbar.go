@@ -118,7 +118,7 @@ type gitPress struct {
 // gitList 是 Git 栏的列表：所有仓库的段头、横幅、工作树、提交框、分组、变更和贮藏在一个虚拟列表里。
 func (p *gitPanel) gitList() {
 	items := gitItems(p.git.GitRows)
-	_, list := sideList(p.win.Settings(), wsOf(p.win, p.wsp).scroll(app.ListChanges), items, app.ChangeRow.Key, func(lk *listLook, cr app.ChangeRow, row wui.ListRow) {
+	lk, list := sideList(p.win.Settings(), wsOf(p.win, p.wsp).scroll(app.ListChanges), items, app.ChangeRow.Key, func(lk *listLook, cr app.ChangeRow, row wui.ListRow) {
 		p.lk = lk
 		p.gitRow(row, cr)
 	})
@@ -175,7 +175,7 @@ func (p *gitPanel) gitList() {
 			sel.Set(k)
 		}
 	})
-	clearGrab(list.Element)
+	clearGrab(lk)
 	list.Style(s.Dynamic(func() s.Attr {
 		if p.one.Get() { // 提交框离页签那一行 8，和文件树的筛选框一样
 			return s.Of(s.PaddingTop(6), s.PaddingBottom(blankTail))
@@ -322,7 +322,7 @@ func (p *gitPanel) groupRow(row wui.ListRow, cr app.ChangeRow) {
 		p.groupHeader(el, cr, func() int { return r.Status.Conflicts }, func() {
 			remake(func() git.Ongoing { return r.Extra.Ongoing }, func(op git.Ongoing) {
 				if op != git.NoOp {
-					rowTools(func() {
+					rowTools(p.lk, func() {
 						rowButton(iconCircleX, op.AbortLabel(), i18n.Tf("%s（git %s，会先问）", op.AbortLabel(), strings.Join(op.AbortArgs(), " ")),
 							func() { p.ops.AbortOngoing(r) })
 					})
@@ -333,14 +333,14 @@ func (p *gitPanel) groupRow(row wui.ListRow, cr app.ChangeRow) {
 	case git.Staged:
 		hot := rowHot(p.lk, row)
 		p.groupHeader(el, cr, func() int { return r.Status.Staged }, func() {
-			hotActions(hot, func() {
+			hotActions(p.lk, hot, func() {
 				rowButton(iconMinus, i18n.T("全部取消暂存"), i18n.T("全部取消暂存（git reset）"), func() { p.ops.UnstageAll(r) })
 			}, nil)
 		})
 	default: // 这一组含未跟踪的文件
 		hot := rowHot(p.lk, row)
 		p.groupHeader(el, cr, func() int { return r.Status.Unstaged + r.Status.Untracked }, func() {
-			hotActions(hot, func() {
+			hotActions(p.lk, hot, func() {
 				when(func() bool { return r.Status.Unstaged > 0 }, func() { // 全是未跟踪的时没有可丢弃的（git restore . 不动未跟踪的）
 					rowButton(iconUndo, i18n.T("丢弃所有未暂存的改动…"), i18n.T("丢弃所有未暂存的改动…（git restore .，未跟踪的文件不动，会先问）"), func() { p.ops.DiscardAll(r) })
 				})
@@ -383,12 +383,12 @@ func (p *gitPanel) foldHeader(el wui.Element, title string, count func() int, op
 	})
 }
 
-// hotActions 是行尾：hot 时是一排按钮 actions，平时是 idle（可以没有）。行高是定的（treeRowH），按钮出来行不跳。
-func hotActions(hot func() bool, actions, idle func()) {
+// hotActions 是列表 lk 的行尾：hot 时是一排按钮 actions，平时是 idle（可以没有）。行高是定的（treeRowH），按钮出来行不跳。
+func hotActions(lk *listLook, hot func() bool, actions, idle func()) {
 	if idle == nil {
 		idle = func() {}
 	}
-	wui.Show(hot, func() { rowTools(actions) }, idle)
+	wui.Show(hot, func() { rowTools(lk, actions) }, idle)
 }
 
 // changeRow 画一项变更：状态字母、文件名、目录；右键是暂存 / 取消暂存 / 丢弃之类。展开的未跟踪目录里的文件多缩进一级，
@@ -410,7 +410,7 @@ func (p *gitPanel) changeRow(row wui.ListRow, cr app.ChangeRow) {
 	})
 	wui.Row().Style(s.Height(treeRowH), s.Padding(0, sidePadR, 0, 0), p.from(left), s.Gap(treeGap), s.Align(s.Center)).Children(func() {
 		changeLabel(p.win.Settings(), shown, on, bodyFont, changeName(p.win.Settings, ch.Code, on))
-		hotActions(hot, func() { p.changeActions(cr) }, func() { codeLetter(ch.Code, on) })
+		hotActions(p.lk, hot, func() { p.changeActions(cr) }, func() { codeLetter(ch.Code, on) })
 	})
 }
 
@@ -490,7 +490,7 @@ func (p *gitPanel) dirRow(row wui.ListRow, cr app.ChangeRow) {
 	wui.Row().Style(s.Height(treeRowH), s.Padding(0, sidePadR, 0, 0), p.from(gitRowX), s.Gap(treeGap), s.Align(s.Center)).Children(func() {
 		chevron(iconRow, open, ch.Path, mutedText(on), toggle)
 		pathLabel(ch, on, bodyFont, changeName(p.win.Settings, ch.Code, on))
-		hotActions(hot, func() { p.stageActions(cr) }, func() { // 删除 · 暂存，都是整个目录
+		hotActions(p.lk, hot, func() { p.stageActions(cr) }, func() { // 删除 · 暂存，都是整个目录
 			wui.Text(read(func() string { return dirCount(r, ch.Path) })).Style(s.FontSize(noteFont), mutedText(on), s.SingleLine(true), s.NoShrink(true))
 		})
 	})

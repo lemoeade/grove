@@ -37,6 +37,11 @@ traps:
   apart. Two things break the sum: `ButtonBase` doesn't shrink unless told to (`Shrink(1)`), and text with `SingleLine`
   counts as zero wide even in a `NoShrink` parent. A count that must stay readable uses `NoWrap` (`syncButton`), a name
   that may be cut gets a `MinWidth` of its own (`nameLine`).
+- **A scrollbar takes every press on its whole track**, not only on the thumb, before anything under it: a button at the end of a
+  row that lies partly under the bar is drawn normally but can't be clicked there, and only once the list is long enough to
+  scroll. A test with three rows doesn't see it. Buttons at the end of a row go through `rowTools` / `endTools` / `hotActions`
+  with the list's `listLook`, which keeps them clear of the bar; a list built by hand tells it with `lk.scrolls(state)`
+  (`TestRowButtonsClearOfBar`).
 - `Size()` / `Bounds()` / `LayoutBounds()` reflect the previous layout and return zero before layout or after unmount;
   bind to `Size()` rather than reading `Bounds()` during build.
 - Scrollbar width is a single window-theme setting (`ScrollbarWidth`) and horizontal scrollbars paint inside the bottom

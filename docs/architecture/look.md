@@ -156,7 +156,9 @@ Sizes and controls come from a short list; a number or a second copy in a view f
   in the Git panel the rows of a group start under its title. A line of text without an arrow (the search summary, a note) starts
   at `sideTextX` 12, which is where the drawn arrow is; boxes are 8 from both sides. Arrows are `iconRow`, file icons `iconTool`.
   On the right everything you see (text, a count's pill, the icon in a button) ends at `sidePadR` 8: a button is wider than its
-  icon, so `rowTools` / `endTools` let it stick out. `TestSideLines` measures the ink on screenshots of each page, with one
+  icon, so `rowTools` / `endTools` let it stick out. Once the list scrolls, its scrollbar lies over the end of the rows and takes
+  the clicks there: `rowTools`, `endTools` and `hotActions` take the row's `listLook` and move the buttons to the left of the bar
+  (`listLook.room`, `TestRowButtonsClearOfBar`); counts and letters stay where they are. `TestSideLines` measures the ink on screenshots of each page, with one
   repository and with two.
 - **The panels' edges**: two areas are always separated by one 1 pt line, and what you drag (`grabW` 6) lies over it instead of
   beside it, so rows and their fill reach the line. The strips of the sidebar, the history panel and a bottom panel on the right

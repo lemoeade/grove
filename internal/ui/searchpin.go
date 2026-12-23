@@ -16,6 +16,7 @@ import (
 // 所以只要看顶上那一行在哪。
 type searchPin struct {
 	row    searchRow
+	lk     *listLook
 	list   *wui.ListElement[searchItem, searchRowKey]
 	items  *wui.Memo[[]searchItem]
 	starts *[]int                       // 文件行都在第几行
@@ -53,7 +54,7 @@ func (p *searchPin) attach() {
 // build 画钉着的文件 it。
 func (p *searchPin) build(it searchItem) {
 	hover := wui.NewSignal(false)
-	el := p.row.file(it, nil, hover, func() {
+	el := p.row.file(p.lk, it, nil, hover, func() {
 		p.row.act.ToggleSearchFile(p.at(it))
 		p.show = it.key() // 收起来以后它在上面看不见的地方
 	})

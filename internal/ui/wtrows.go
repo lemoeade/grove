@@ -148,7 +148,7 @@ func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
 			}
 		})
 		wui.Spacer()
-		endTools(midToolSize, func() {
+		endTools(p.lk, midToolSize, func() {
 			squareButton(iconEye, i18n.T("审查"), wtReviewTip(), midToolSize, iconRow, nil, func() { p.git.ReviewWorktree(r, w) })
 			// 合并：普通图标按钮、强调色的图标；不能合并时灰着、提示里写原因
 			remake(r.HeadName, func(into string) {

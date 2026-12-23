@@ -446,6 +446,7 @@ const panelTabMaxW = 200
 // 目标滑（uikit.SideScroll）；触控板（precise）的照旧交给 mygo。
 func sideList[T any, K comparable, V wui.ListValue[T]](set *workspace.Settings, st *wui.ScrollState, items V, key func(T) K, row func(lk *listLook, it T, r wui.ListRow)) (*listLook, *wui.ListElement[T, K]) {
 	lk := newListLook(set)
+	lk.scrolls(st)
 	s := &uikit.SideScroll{S: st}
 	var list *wui.ListElement[T, K]
 	box := wui.Column().Style(style.Grow(1), style.MinHeight(0))
@@ -637,8 +638,11 @@ func resizer(label string, vertical, before bool, size *float32, lo float32, hi 
 	return b
 }
 
-// clearGrab 让侧栏里的列表 list 的滚动条让开盖在侧栏右边的拖条（见 root）。
-func clearGrab(list wui.Element) { list.ScrollbarInsets(style.Pad(0, grabW, 0, 0)) }
+// clearGrab 让侧栏里的列表 lk 的滚动条让开盖在侧栏右边的拖条（见 root）。
+func clearGrab(lk *listLook) {
+	lk.barR = grabW
+	lk.el.ScrollbarInsets(style.Pad(0, grabW, 0, 0))
+}
 
 func abs32(x float32) float32 {
 	if x < 0 {

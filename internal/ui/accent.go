@@ -84,8 +84,23 @@ func applyAccent(set *workspace.Settings, t *wui.Theme) {
 // 是 mygo 原来的实心强调色块，行上的字换成 AccentText（fg、on）。
 type listLook struct {
 	solid bool
-	inset bool        // 弹出来的面板里的列表（命令面板、⌃Tab）：四边留着空，选中块和补全列表、设置的导航一样是圆角的，没有竖条
-	el    wui.Element // 列表，建好之后才有
+	inset bool            // 弹出来的面板里的列表（命令面板、⌃Tab）：四边留着空，选中块和补全列表、设置的导航一样是圆角的，没有竖条
+	el    wui.Element     // 列表，建好之后才有
+	over  *wui.Memo[bool] // 行多得要滚了，有滚动条（scrolls）；nil 是不会有
+	barR  float32         // 滚动条离列表的右边多远（clearGrab）
+}
+
+// scrolls 告诉 lk 列表滚到哪记在 st 里：能滚的时候行尾的按钮要让开滚动条（room）。
+func (lk *listLook) scrolls(st *wui.ScrollState) {
+	lk.over = wui.NewMemo(func() bool { return st.MaxY() > 0.5 }) // mygo 也是超出半点才有滚动条
+}
+
+// room 是滚动条占掉行的右边多宽，不能滚时是 0。它盖在行上，按下先归它：底下的按钮看得见、点不着，点一下列表翻一页。
+func (lk *listLook) room() float32 {
+	if lk.over == nil || !lk.over.Get() {
+		return 0
+	}
+	return lk.barR + theme().ScrollbarStyle.TrackWidth
 }
 
 // newListLook 照设置给列表一个 listLook。

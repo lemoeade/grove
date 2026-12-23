@@ -51,7 +51,7 @@ func (t *fileTree) openEditorsHead(open, none func() bool) {
 			groupTitle(name)
 		})
 		wui.Show(func() bool { return hover.Get() || head.FocusWithin() }, func() {
-			rowTools(func() {
+			rowTools(nil, func() {
 				save, all := i18n.T("全部保存"), i18n.T("关闭全部标签（所有组）")
 				squareButton(iconSave, save, app.Tip(save, "file.saveAll"), rowToolSize, iconRow, func() bool { return t.ed.DirtyDocs() == 0 }, func() { t.app.Exec("file.saveAll") })
 				squareButton(iconCloseAll, all, all, rowToolSize, iconRow, none, t.ed.CloseAllEditors)
