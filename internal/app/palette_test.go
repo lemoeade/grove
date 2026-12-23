@@ -128,7 +128,7 @@ func TestPaletteFiles(t *testing.T) {
 	}
 	p.Text = "zzz"
 	a.Palette().UpdatePalette()
-	if len(p.Items) != 0 || p.Note != "没有匹配的文件、命令和仓库" || p.Sel != -1 {
+	if len(p.Items) != 1 || p.Items[0].Kind != ItemSearch || p.Sel != 0 {
 		t.Fatalf("zzz：%v %q", itemTexts(p.Items), p.Note)
 	}
 

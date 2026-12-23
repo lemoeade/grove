@@ -62,8 +62,10 @@ func TestWordsNFD(t *testing.T) {
 	if sc, _, _ := Words("café-app", name); sc < WordsExact {
 		t.Errorf("整个名字都敲了：%d", sc)
 	}
-	if !Tight(name, []int{0, 1, 2, 3}) || !Tight("e\u0301e\u0301e\u0301e\u0301.go", []int{0, 3, 6, 9}) {
-		t.Error("拆开存的字连着命中，不该算拆碎了")
+	for q, s := range map[string]string{"cafe": name, "éééé": "e\u0301e\u0301e\u0301e\u0301.go", "eeee": "e\u0301e\u0301e\u0301e\u0301.go"} {
+		if _, tight, ok := New(q).Rank(s, 0); !ok || !tight {
+			t.Errorf("%q 在 %q 里：拆开存的字连着命中，不该算拆碎了", q, s)
+		}
 	}
 	long := strings.Repeat("push ", 100000)
 	if n := testing.AllocsPerRun(1, func() { Words(long, "Push") }); n > 0 {
@@ -79,17 +81,54 @@ func TestTight(t *testing.T) {
 		{"util", "one/x/util.go", true},
 		{"til", "one/x/util.go", true},
 		{"two util", "two/y/util.go", true},
+		{"util two", "two/y/util.go", true},
+		{"utl two", "two/y/util.go", false}, // 有一个词是凑的
 		{"appgo", "one/internal/app/app.go", true},
 		{"commit", "src/core/memory/limits.ts", false},
 		{"推送", "docs/推送说明.md", true},
+		{"推明", "docs/推送说明.md", true},              // 中文每个字都算词首
 		{"push", "web/page/user/shell.ts", false}, // 每一截都在词首，但太碎
+		{"index", "src/index.ts", true},
+		{"index", "src/OrderList/index.ts", true},
+		{"index", "src/CreditCardExpirationDateInput.tsx", false},
+		// 名字里只凑得齐，目录里、更后面有对得齐的
+		{"api", "web/api/CreditCardExpirationDateInput.tsx", true},
+		{"list", "lib/test/list/a.ts", true},
+		{"接口", "接一下口/接口/说明.md", true},
 	} {
-		_, hits, ok := New(c.q).Match(c.s, 0)
-		if !ok {
-			t.Fatalf("%q 对不上 %q", c.q, c.s)
+		if _, tight, ok := New(c.q).Rank(c.s, nameAt(c.s)); !ok || tight != c.want {
+			t.Errorf("%q 在 %q 里：匹配 %v，对得齐 %v，该是 %v", c.q, c.s, ok, tight, c.want)
 		}
-		if got := Tight(c.s, hits); got != c.want {
-			t.Errorf("Tight(%q, %q) = %v（命中 %v）", c.q, c.s, got, hits)
+	}
+	// 挑的是对得齐的那段，标字也标在那里
+	if _, hits, _ := New("api").MatchPath("web/api/CreditCardExpirationDateInput.tsx", 8); !slices.Equal(hits, []int{4, 5, 6}) {
+		t.Errorf("api 标在 %v，该是目录那里", hits)
+	}
+}
+
+// 敲了几个词：先后不管，每个词都要有；名字里都有的、先后一样的在前面。
+func TestAnyOrder(t *testing.T) {
+	for _, c := range []struct {
+		q, s string
+		hits []int
+	}{
+		{"button design", "design/Button.tsx", []int{0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12}},
+		{"design button", "design/Button.tsx", []int{0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12}},
+		{"tsx  but ", "design/Button.tsx", []int{7, 8, 9, 14, 15, 16}},
+		{"bu butt", "design/Button.tsx", []int{7, 8, 9, 10}}, // 两个词命中同一处，字只标一次
+		{"文件 树", "界面/树和文件.md", []int{7, 13, 16}},
+		{"button list", "design/Button.tsx", nil},
+	} {
+		sc, hits, ok := New(c.q).MatchPath(c.s, nameAt(c.s))
+		if ok != (c.hits != nil) || !slices.Equal(hits, c.hits) {
+			t.Errorf("%q 在 %q 里：%v %v，该是 %v", c.q, c.s, hits, ok, c.hits)
 		}
+		if got, _, rok := New(c.q).RankPathBytes([]byte(c.s), nameAt(c.s)); got != sc || rok != ok {
+			t.Errorf("%q 在 %q 里：RankPathBytes %d %v，MatchPath %d %v", c.q, c.s, got, rok, sc, ok)
+		}
+	}
+	if got := rank("user list", []string{"src/ListUser.tsx", "src/UserListRow.tsx", "user/x/list.tsx", "src/UserList.tsx"}); !slices.Equal(got,
+		[]string{"src/UserList.tsx", "src/UserListRow.tsx", "user/x/list.tsx", "src/ListUser.tsx"}) {
+		t.Errorf("user list：%v", got)
 	}
 }

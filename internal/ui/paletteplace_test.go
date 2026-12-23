@@ -136,3 +136,58 @@ func TestPaletteLines(t *testing.T) {
 		t.Errorf("说明在 %+v，应紧跟着输入框 %+v", note, in)
 	}
 }
+
+// 文件那几行：“最近打开”只在空着时的第一行写一次，敲了字就没有；选中的一行（指针上去就选中）右边出“在侧边打开”，
+// 点它开到侧边，字不因为它出来而挪。长目录的省略号在中间，开头结尾都看得见。
+func TestPaletteFileRows(t *testing.T) {
+	r0 := testutil.NewRepo(t, "demo")
+	const deep = "packages/design-system/src/components/forms/controls/button/variants/primary/states/hover/tokens/themes"
+	for _, f := range []string{"a.txt", "b.txt", "c.txt", deep + "/zebra.ts"} {
+		r0.Write(f, "a\n")
+	}
+	r0.Commit("初始提交")
+	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
+	r := uitest.Repos(a)[0]
+	for _, f := range []string{"a.txt", "b.txt", "c.txt"} {
+		d := a.Ed().OpenFile(r, f, true)
+		wait("编辑器", func() bool { tt.Frame(); return uitest.Ready(d) })
+	}
+	wait("文件列表", func() bool { return uitest.Files(r).Loaded })
+	a.Palette().OpenPalette("")
+	tt.Frame()
+	tt.Frame()
+	if n := countText(tt, "最近打开"); n != 1 {
+		t.Errorf("空着时“最近打开”写了 %d 次：%q", n, tt.Texts())
+	}
+	first, _ := tt.Find("打开 b.txt")
+	label, _ := tt.Find("最近打开")
+	side, ok := tt.Find("在侧边打开")
+	if !ok || side.Y < first.Y || side.Y > first.Y+first.H || label.X+label.W > side.X {
+		t.Fatalf("“在侧边打开” %+v 应在选中的第一行 %+v 里、“最近打开” %+v 右边", side, first, label)
+	}
+	second, _ := tt.Find("打开 a.txt")
+	tt.Move(second.X+20, second.Y+second.H/2) // 刚进面板只记位置，再动才算动
+	tt.Move(second.X+40, second.Y+second.H/2)
+	tt.Frame()
+	if now, _ := tt.Find("最近打开"); now != label {
+		t.Errorf("选中第二行后“最近打开”从 %+v 挪到 %+v", label, now)
+	}
+	side, ok = tt.Find("在侧边打开")
+	if !ok || side.Y < second.Y {
+		t.Fatalf("指针在第二行，按钮在 %+v", side)
+	}
+	tt.ClickAt(side.X+side.W/2, side.Y+side.H/2)
+	tt.Frame()
+	if d := a.Ed().CurrentDoc(); uitest.PaletteOpen(a) || d == nil || uitest.Rel(d) != "a.txt" || len(a.Ed().Groups()) != 2 {
+		t.Errorf("点“在侧边打开”后：open=%v doc=%v 组数=%d", uitest.PaletteOpen(a), d, len(a.Ed().Groups()))
+	}
+
+	a.Palette().OpenPalette("b.txt")
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText("最近打开") {
+		t.Error("敲了字还写着“最近打开”")
+	}
+	a.Palette().ClosePalette()
+	tt.Frame()
+}

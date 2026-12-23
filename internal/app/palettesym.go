@@ -76,7 +76,7 @@ func (pa PaletteMod) fileSymbolItems(text, name, sym string) ([]PaletteItem, str
 		if items, n := whole(); len(items) > 0 {
 			return items, n
 		}
-		return nil, note
+		return pa.orSearch(nil, note)
 	}
 	top := files[0]
 	top.Recent = false

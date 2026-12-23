@@ -209,7 +209,7 @@ func paletteList(set *workspace.Settings, p *app.PaletteState, actPalette app.Pa
 				field.ActiveDescendant(row)
 			}
 		})
-		lk.row(r, func() { paletteRow(set, v, lk.on(r)) })
+		lk.row(r, func() { paletteRow(set, v, lk.on(r), r.Selected, func() { actPalette.AcceptPaletteSide(v.i) }) })
 	}).Select(sel).KeepFocus().RowHeight(paletteRowH).RowLabel(paletteLabel)
 	lookList(lk, list, false).Style(s.Height(func() float32 { return float32(min(len(items.Get()), paletteRows) * paletteRowH) }), s.NoShrink(true))
 	listReqs(actWin.TakeListReq, app.ListPalette, list)
@@ -264,8 +264,9 @@ func paletteLabel(v paletteItem) string {
 }
 
 // paletteRow 画一项；on 见 listLook.on。每种的左半边是图标和名字（名字和输入的字对齐），中间撑开，右边是灰字，
-// 再右边一直留着滚动条的宽：列表长了短了，快捷键不挪。
-func paletteRow(set *workspace.Settings, v paletteItem, on func() bool) {
+// 再右边一直留着滚动条的宽：列表长了短了，快捷键不挪。文件和别的文件里的符号，选中时最右边有“在侧边打开”（openSide），
+// 它的地方一直空着：选中哪一行，字都不挪。
+func paletteRow(set *workspace.Settings, v paletteItem, on, picked func() bool, openSide func()) {
 	t := theme()
 	it := v.it
 	onMuted := onAccentFaint(t)
@@ -280,25 +281,35 @@ func paletteRow(set *workspace.Settings, v paletteItem, on func() bool) {
 	name := func(size float32, more ...s.Attr) { // Text 里从 Name 开始的那段
 		hitText(it.Text[it.Name:], it.Hits, it.Name).Style(s.FontSize(size), text).Style(more...)
 	}
-	lead := func(sep string, more ...s.Attr) { // Name 前面的那段（目录、仓库、外层符号），灰的小一号
-		hitText(strings.TrimSuffix(it.Text[:it.Name], sep), it.Hits, 0).Style(s.FontSize(noteFont), muted).Style(more...)
+	lead := func(sep string, more ...s.Attr) wui.Element { // Name 前面的那段（目录、仓库、外层符号），灰的小一号
+		return hitText(strings.TrimSuffix(it.Text[:it.Name], sep), it.Hits, 0).Style(s.FontSize(noteFont), muted).Style(more...)
 	}
 	icon := func(ic *wui.SVG) { paletteIcon(func() { wui.Icon(ic).Style(s.FontSize(iconRow), muted) }) }
 	tail := func(str string, more ...s.Attr) { // 右边的灰字
 		wui.Text(str).Style(s.FontSize(capFont), muted, s.SingleLine(true), s.NoShrink(true)).Style(more...)
+	}
+	side := func() {
+		if it.Side() {
+			wui.Box().Style(s.Width(rowToolSize), s.Height(rowToolSize), s.NoShrink(true), s.MarginRight(-float32(rowToolSize-iconRow+1)/2)).Children(func() {
+				wui.Show(picked, func() {
+					rowButton(iconColumns, i18n.T("在侧边打开"), i18n.T("在侧边打开")+" ⌥⏎", openSide)
+				}, func() {})
+			})
+		}
 	}
 	wui.Row().Style(s.Height(paletteRowH), s.PaddingLeft(left), s.PaddingRight(palettePadX+t.ScrollbarStyle.TrackWidth), s.Gap(paletteGap), s.Align(s.Center)).Children(func() {
 		switch it.Kind {
 		case app.ItemFile, app.ItemDeleted: // 删掉的文件：右边是本地历史里有几条、最后一条多久以前
 			paletteIcon(func() { fileGlyph(set, it.Text[it.Name:], on) })
 			name(13, keepW(360))
-			lead(string(filepath.Separator), cutW())
+			lead(string(filepath.Separator), cutW()).TruncateMiddle() // 目录长了省略号放中间：开头是哪一块，结尾是文件在哪
 			wui.Spacer()
 			if it.Kind == app.ItemDeleted {
 				tail(v.detail)
 			} else if it.Recent {
-				tail(i18n.T("最近打开"), s.FontSize(capFont))
+				tail(i18n.T("最近打开"))
 			}
+			side()
 		case app.ItemCodeAction, app.ItemRename:
 			actionRow(v, on, text, muted)
 		case app.ItemCommand, app.ItemRepo:
@@ -316,6 +327,12 @@ func paletteRow(set *workspace.Settings, v paletteItem, on func() bool) {
 			if it.Keys != "" {
 				tail(it.Keys, s.FontSize(noteFont))
 			}
+		case app.ItemSearch:
+			icon(iconSearch)
+			name(13, cutW())
+			tail(v.detail)
+			wui.Spacer()
+			tail(it.Keys, s.FontSize(noteFont))
 		case app.ItemGit, app.ItemGitHistory, app.ItemTerm:
 			if it.Kind == app.ItemGitHistory {
 				icon(iconHistory)
@@ -344,6 +361,7 @@ func paletteRow(set *workspace.Settings, v paletteItem, on func() bool) {
 				// 仓库外的（语言服务器给的，比如模块缓存里的）：路径长，省略号放中间，留住文件名和行号
 				loc.TruncateMiddle()
 			}
+			side()
 		case app.ItemProfile:
 			icon(iconTerminal)
 			name(13, keepW(260))

@@ -101,12 +101,15 @@ func TestMatch(t *testing.T) {
 	if !reflect.DeepEqual(hs[0].Hits, []int{5, 6, 7, 8, 9}) || hs[0].Name != "Guide.md" {
 		t.Errorf("命中的字 %v", hs[0])
 	}
-	// 空格去掉，有顺序（和快速打开一样）："docs md" 就是 docsmd
+	// 几个词先后不管，每个都要有（和快速打开一样）
 	if got, want := names(matchRows(&tr, "docs md", 0, nil)), []string{"0:docs/api.md", "0:docs/Guide.md"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("docs md %v，要 %v", got, want)
 	}
-	if got := names(matchRows(&tr, "md docs", 0, nil)); len(got) != 0 {
-		t.Errorf("md docs 顺序反了不该匹配：%v", got)
+	if got, want := names(matchRows(&tr, "md docs", 0, nil)), []string{"0:docs/api.md", "0:docs/Guide.md"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("md docs %v，要 %v", got, want)
+	}
+	if got := names(matchRows(&tr, "docs go", 0, nil)); len(got) != 0 {
+		t.Errorf("docs go 没有两个词都有的，不该匹配：%v", got)
 	}
 	if got := names(matchRows(&tr, "tsb", 0, nil)); !reflect.DeepEqual(got, []string{"0:src/tree_sidebar.go"}) {
 		t.Errorf("隔开的字 tsb：%v", got)

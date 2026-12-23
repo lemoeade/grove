@@ -15,7 +15,8 @@ import (
 
 // 这个文件是 ⌘P 不带前缀时的一个框：文件、仓库、命令一起找。
 //
-// 排法：名字对得齐的文件（fuzzy.Tight）最多 mixFiles 个，然后是仓库、命令，然后是剩下的文件——面板一屏 12 行，三种都看得见。
+// 排法：名字对得齐的文件（fuzzy.Pattern.Rank）最多 mixFiles 个，然后是仓库、命令，然后是剩下的文件——面板一屏 12 行，三种都看得见。
+// 一个对得齐的都没有时才列零散凑得齐的（bestFiles），排在仓库、命令后面。什么都没有时列一行“在所有文件里搜”。
 // 敲的正好是仓库的名字时，只有目录对得上的文件排到仓库后面：那个仓库里每个文件都对得上，不该把它挤下去。
 // 命令和仓库按词对（fuzzy.Words），零零散散凑得齐几个字的不算，不然敲文件名时老是冒出不相干的命令。
 //
@@ -39,10 +40,11 @@ func (pa PaletteMod) mixItems(q string) ([]PaletteItem, string) {
 	note := filesNote(total, loading)
 	if len(extra) == 0 {
 		if total == 0 && !loading {
-			note = i18n.T("没有匹配的文件和命令")
+			why := i18n.T("没有匹配的文件和命令")
 			if pa.FindsRepos() {
-				note = i18n.T("没有匹配的文件、命令和仓库")
+				why = i18n.T("没有匹配的文件、命令和仓库")
 			}
+			return []PaletteItem{searchItem(q, why)}, ""
 		}
 		return files, note
 	}
@@ -51,8 +53,8 @@ func (pa PaletteMod) mixItems(q string) ([]PaletteItem, string) {
 	}
 	repo := extra[0].Kind == ItemRepo && strings.EqualFold(extra[0].Text, strings.TrimSpace(q))
 	var head, rest []PaletteItem
-	for _, f := range files {
-		if len(head) < mixFiles && fuzzy.Tight(f.Text, f.Hits) && (!repo || f.Hits[0] >= f.Name) {
+	for i, f := range files {
+		if len(head) < mixFiles && top[i].tight && (!repo || f.Hits[0] >= f.Name) {
 			head = append(head, f)
 		} else {
 			rest = append(rest, f)
@@ -70,6 +72,20 @@ func (pa PaletteMod) mixItems(q string) ([]PaletteItem, string) {
 		}
 	}
 	return items, note
+}
+
+// searchItem 是什么都没找到时的那一行：到搜索页里搜这几个字；why 是灰字，说没找到什么。
+func searchItem(q, why string) PaletteItem {
+	q = strings.TrimSpace(q)
+	return PaletteItem{Kind: ItemSearch, Text: i18n.Tf("在所有文件里搜 “%s”", q), Detail: why, Keys: ShownKeys(Find("view.search")), args: q}
+}
+
+// orSearch 是找文件的结果 items、note；一个文件都没有（不是还没读完）时换成“在所有文件里搜”输入的整段字。
+func (pa PaletteMod) orSearch(items []PaletteItem, note string) ([]PaletteItem, string) {
+	if len(items) > 0 || pa.st().reading {
+		return items, note
+	}
+	return []PaletteItem{searchItem(pa.st().Text, note)}, ""
 }
 
 // FindsRepos 报不带前缀时找不找仓库：只有一个仓库的工作区没有可切的，输入框里也不提。

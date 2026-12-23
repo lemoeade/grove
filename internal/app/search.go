@@ -294,6 +294,15 @@ func (sm SearchMod) findReferencesByName(word, include string) {
 	sm.SearchSubmitted()
 }
 
+// searchFor 在侧栏搜索里从头搜 text：所有文件、别的条件都不带（快速打开没找到时的那一行）。
+func (sm SearchMod) searchFor(text string) {
+	sm.st().Scope = nil
+	sm.useQuery(search.Query{Text: text})
+	sm.a.Ed().ShowSidebar(workspace.ModeSearch)
+	sm.a.Win().RequestFocus(FocusSearch)
+	sm.SearchSubmitted()
+}
+
 // stop 取消正在搜的那一次。
 func (s *SearchState) stop() {
 	if s.cancel != nil {

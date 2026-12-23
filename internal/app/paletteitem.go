@@ -29,6 +29,7 @@ const (
 	ItemRename                        // 改名模式：用输入的名字改名
 	ItemCodeAction                    // 代码操作模式：执行这个代码操作
 	ItemRepo                          // 切到这个仓库（和文件混着列）
+	ItemSearch                        // 在搜索页里搜输入的字（什么都没找到时）
 )
 
 // PaletteItem 是面板列表的一项。
@@ -39,7 +40,7 @@ type PaletteItem struct {
 	Hits   []int        // 命中的字在 Text 里的字节下标
 	Detail string       // 右边的灰字：命令的分组、git 命令在哪个仓库跑
 	Keys   string       // 命令的快捷键
-	Recent bool         // 最近打开过的文件、最近跑过的任务
+	Recent bool         // 最近跑过的任务；最近打开的文件里的第一个（说一次就够）
 	Off    bool         // 现在不能用的命令
 	Sym    outline.Kind // ItemSymbol 的种类（界面画小字）
 	Mixed  bool         // 和文件混着列的命令（界面在前面画个图标，和文件的对齐）
@@ -61,6 +62,11 @@ type PaletteItem struct {
 
 	Group     int  // ItemCodeAction 的分组：0 快速修复、1 重构、2 源代码操作、3 其他（界面按它画图标）
 	Preferred bool // ItemCodeAction 是服务器推荐的（界面画“推荐”）
+}
+
+// Side 是这一项能在侧边打开（AcceptPaletteSide）：仓库里的文件，和别的文件里的符号。
+func (it PaletteItem) Side() bool {
+	return it.repo != nil && it.abs == "" && (it.Kind == ItemFile || it.Kind == ItemSymbol)
 }
 
 // Plain 是这一项是个仓库、但只是普通文件夹（不是 Git 仓库）：图标不一样。

@@ -163,7 +163,7 @@ func TestPaletteRecentGone(t *testing.T) {
 	a.Palette().OpenPalette("env")
 	wait("读文件列表", func() bool { return FilesOf(r).Loaded })
 	a.Palette().UpdatePalette()
-	if len(p.Items) != 0 {
+	if len(p.Items) != 1 || p.Items[0].Kind != ItemSearch {
 		t.Fatalf("没打开过的忽略文件不列：%v", itemTexts(p.Items))
 	}
 	for _, f := range []string{"b.go", ".env.local", "a.go"} {
@@ -187,7 +187,7 @@ func TestPaletteRecentGone(t *testing.T) {
 	if got := find(""); len(got) != 0 {
 		t.Errorf("删掉的还在最近打开里：%v", got)
 	}
-	if got := find("env"); len(got) != 0 {
+	if got := find("env"); len(got) != 1 || p.Items[0].Kind != ItemSearch {
 		t.Errorf("删掉的还找得到：%v", got)
 	}
 }

@@ -10,7 +10,9 @@ import (
 
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/repo"
+	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // mixRepo 建一个仓库，里面是 names 这些文件，提交好。
@@ -61,10 +63,9 @@ func TestPaletteMix(t *testing.T) {
 	a, ask := openMix(t, testutil.Workspace(t, web.Root, api.Root))
 	p := &a.Ws.Palette
 
-	// 文件名对得齐的在前，零散凑齐的（Page/USer/SHell）在命令后面；第一项是文件，照旧预选
+	// 文件名对得齐的在前，有它们就不列零散凑齐的（Page/USer/SHell）；第一项是文件，照旧预选
 	got := ask("push")
-	if want := []string{"文件 web/src/push.ts", "文件 web/src/pushState.ts", "命令 推送", "命令 提交并推送"}; len(got) != 6 || !slices.Equal(got[:4], want) ||
-		got[len(got)-1] != "文件 web/page/user/shell.ts" || p.Sel != 0 {
+	if want := []string{"文件 web/src/push.ts", "文件 web/src/pushState.ts", "命令 推送", "命令 提交并推送"}; len(got) != 5 || !slices.Equal(got[:4], want) || p.Sel != 0 {
 		t.Errorf("push：%v sel=%d", got, p.Sel)
 	}
 	for _, it := range p.Items {
@@ -109,7 +110,7 @@ func TestPaletteMix(t *testing.T) {
 		}
 	}
 	// 都没有
-	if got = ask("zzzz"); len(got) != 0 || p.Note != "没有匹配的文件、命令和仓库" {
+	if got = ask("zzzz"); len(got) != 1 || p.Items[0].Kind != ItemSearch || p.Items[0].Detail != "没有匹配的文件、命令和仓库" || p.Note != "" || p.Sel != 0 {
 		t.Errorf("zzzz：%v %q", got, p.Note)
 	}
 	// 移除了的仓库：选它只提示
@@ -123,8 +124,8 @@ func TestPaletteMix(t *testing.T) {
 	if got = ask("api"); slices.Contains(got, "仓库 api") || a.Palette().FindsRepos() {
 		t.Errorf("只有一个仓库时：%v", got)
 	}
-	if ask("zzzz"); p.Note != "没有匹配的文件和命令" {
-		t.Errorf("只有一个仓库时：%q", p.Note)
+	if ask("zzzz"); p.Items[0].Detail != "没有匹配的文件和命令" {
+		t.Errorf("只有一个仓库时：%q", p.Items[0].Detail)
 	}
 	ask("抓取")
 	if it := p.Items[0]; !strings.HasPrefix(it.Detail, "Git · main") {
@@ -313,4 +314,47 @@ func BenchmarkPaletteMix50k(b *testing.B) {
 			a.Palette().mixCommands("commit")
 		}
 	})
+}
+
+// 找文件：有对得齐的就不列零零散散凑的，几个词先后不管，一样好时当前仓库的在前。
+func TestPaletteFindFiles(t *testing.T) {
+	web := mixRepo(t, "web", "design/Button.tsx", "src/CreditCardExpirationDateInput.tsx", "src/page/one.ts", "same/index.ts")
+	lib := mixRepo(t, "lib", "design/List.tsx", "same/index.ts")
+	a, ask := openMix(t, testutil.Workspace(t, web.Root, lib.Root))
+	p := &a.Ws.Palette
+	for _, c := range []struct {
+		q    string
+		want []string
+	}{
+		{"page", []string{"文件 web/src/page/one.ts"}},
+		{"pdi", []string{"文件 web/src/CreditCardExpirationDateInput.tsx"}}, // 没有对得齐的：散的也列
+		{"button design", []string{"文件 web/design/Button.tsx"}},
+		{"design button", []string{"文件 web/design/Button.tsx"}},
+		{"list lib", []string{"文件 lib/design/List.tsx"}},
+		{"button list", []string{" 在所有文件里搜 “button list”"}}, // 每个词都要有
+		{"index", []string{"文件 web/same/index.ts", "文件 lib/same/index.ts"}},
+	} {
+		if got := ask(c.q); !slices.Equal(got, c.want) {
+			t.Errorf("%s：%v，应为 %v", c.q, got, c.want)
+		}
+	}
+	a.JumpRepo(1)
+	ask("")
+	if got := ask("index"); !slices.Equal(got, []string{"文件 lib/same/index.ts", "文件 web/same/index.ts"}) {
+		t.Errorf("当前仓库是 lib 时 index：%v", got)
+	}
+
+	// 没找到：回车到搜索页里搜这几个字，搜索范围和别的条件不带过去
+	a.Search().SearchIn(a.Ws.Repos[0], "src")
+	s := &a.Ws.Search
+	s.Query.Text, s.Query.Regexp, s.Query.Include = "old", true, "*.go"
+	for _, q := range []string{"zz (x", "zz (x:3"} {
+		if got := ask(q); len(got) != 1 || p.Items[0].Kind != ItemSearch || p.Items[0].Keys != "⇧⌘F" {
+			t.Fatalf("%s：%v", q, got)
+		}
+		a.Palette().AcceptPalette(p.Sel)
+		if want := (search.Query{Text: q}); p.Open || s.Query != want || s.Scope != nil || a.W.Lay.SidebarMode != workspace.ModeSearch || !a.Win().WantsFocus(FocusSearch) {
+			t.Errorf("%s 回车后：open=%v %+v scope=%v", q, p.Open, s.Query, s.Scope)
+		}
+	}
 }

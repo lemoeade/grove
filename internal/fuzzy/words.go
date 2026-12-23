@@ -161,29 +161,3 @@ func (t wordText) word(w []rune) (score int, hits []int, ok bool) {
 	}
 	return score, hits, true
 }
-
-// Tight 报 Match 在 s 里的命中 hits 是不是成截的：除了第一截，每一截都从词首开始（第一截可以从半个词起，"til" 是 util），又没拆得太碎。
-func Tight(s string, hits []int) bool {
-	pieces := 1
-	for k := 1; k < len(hits); k++ {
-		h := hits[k]
-		prev, _ := utf8.DecodeLastRuneInString(s[:h])
-		r, _ := utf8.DecodeRuneInString(s[h:])
-		_, n := utf8.DecodeRuneInString(s[hits[k-1]:])
-		end := hits[k-1] + n
-		for end < h { // 拆开存的 é：后面的 U+0301 算在这个字里
-			mark, n := utf8.DecodeRuneInString(s[end:])
-			if !unicode.Is(unicode.Mn, mark) {
-				break
-			}
-			end += n
-		}
-		if end == h {
-			continue
-		}
-		if pieces++; !opensWord(prev, r) {
-			return false
-		}
-	}
-	return !shattered(pieces, len(hits))
-}

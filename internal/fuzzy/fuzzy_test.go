@@ -140,7 +140,7 @@ func BenchmarkScorePath(b *testing.B) {
 	for i := range 15000 {
 		files = append(files, "internal/pkg"+strings.Repeat("x", i%7)+"/sub/file_"+strings.Repeat("y", i%13)+".go")
 	}
-	for _, q := range []string{"p", "pkgsubfy", "pkgsubfz"} {
+	for _, q := range []string{"p", "pkgsubfy", "pkgsubfz", "fe", "sub pkg"} {
 		b.Run(q, func(b *testing.B) {
 			p := New(q)
 			for b.Loop() {
@@ -229,8 +229,8 @@ func TestByteAndRuneScansAgree(t *testing.T) {
 					t.Errorf("%q in %q：Score %d %v，Match %d %v", q, s, sc, ok, want, wok)
 				}
 				want, _, wok = p.MatchPath(s, name)
-				if sc, ok := p.ScorePathBytes([]byte(s), name); sc != want || ok != wok {
-					t.Errorf("%q in %q：ScorePathBytes %d %v，MatchPath %d %v", q, s, sc, ok, want, wok)
+				if sc, _, ok := p.RankPathBytes([]byte(s), name); sc != want || ok != wok {
+					t.Errorf("%q in %q：RankPathBytes %d %v，MatchPath %d %v", q, s, sc, ok, want, wok)
 				}
 			}
 		}

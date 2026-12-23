@@ -19,7 +19,7 @@ import (
 var halfPrefix = map[rune]string{'：': ":", '》': ">", '〉': ">", '＞': ">", '＠': "@", '＃': "#", '！': "!", '？': "?"}
 
 // fullTail 是末尾的 :行[:列]，冒号可以是全角的。
-var fullTail = regexp.MustCompile(`(?:[:：]\d*)+$`)
+var fullTail = regexp.MustCompile(`(?:[:\x{ff1a}]\d*)+$`)
 
 // paletteQuery 是输入 text 照半角写的样子；输入框里的字不动。中间的只认“名字＠符号”和末尾的“：行号”：文件名里本来就能有全角的标点。
 func paletteQuery(text string) string {
@@ -28,7 +28,7 @@ func paletteQuery(text string) string {
 	}
 	text = strings.ReplaceAll(text, "＠", "@")
 	if at := fullTail.FindStringIndex(text); at != nil {
-		text = text[:at[0]] + strings.ReplaceAll(text[at[0]:], "：", ":")
+		text = text[:at[0]] + strings.ReplaceAll(text[at[0]:], string('：'), ":")
 	}
 	return text
 }
@@ -156,7 +156,7 @@ func (pa PaletteMod) recentItems() (items []PaletteItem) {
 	for _, f := range pa.RecentFiles() {
 		if f.Abs != cur {
 			it := pa.fileRow(f.Repo, f.Rel)
-			it.Recent = true
+			it.Recent = len(items) == 0
 			items = append(items, it)
 		}
 	}

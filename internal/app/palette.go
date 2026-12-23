@@ -404,7 +404,7 @@ func (pa PaletteMod) paletteItems(text string) ([]PaletteItem, string) {
 		return items, ""
 	}
 	if at {
-		return pa.fileItems(name, j, at)
+		return pa.orSearch(pa.fileItems(name, j, at))
 	}
 	return pa.mixItems(name)
 }
@@ -483,14 +483,21 @@ func (pa PaletteMod) symbolItems(q string) ([]PaletteItem, string) {
 
 // fileHit 是快速打开匹配上的一个文件；命中的字等留下来的定了再算。
 type fileHit struct {
-	repo   *Repo
-	rel    string
-	score  int
-	recent bool
+	repo  *Repo
+	rel   string
+	score int
+	tight bool // 命中的字对得齐（fuzzy.Pattern.Rank）
+	here  bool // 在当前仓库里
 }
 
-// cmpFileHit 排快速打开的文件：分高的、短的靠前，再按字母。
+// cmpFileHit 排快速打开的文件：分高的、当前仓库的、短的靠前，再按字母。
 func cmpFileHit(x, y fileHit) int {
+	if x.score == y.score && x.here != y.here {
+		if x.here {
+			return -1
+		}
+		return 1
+	}
 	if c := cmp.Or(y.score-x.score, len(x.repo.Name)+len(x.rel)-len(y.repo.Name)-len(y.rel)); c != 0 {
 		return c
 	}
@@ -511,8 +518,8 @@ func (pa PaletteMod) fileItems(q string, j docs.Jump, at bool) ([]PaletteItem, s
 	return pa.fileRows(pat, top, j, at), note
 }
 
-// bestFiles 是所有仓库里匹配 pat 的文件：分高的、最近打开的、短的靠前，最多留 maxPaletteItems 个；total 是一共几个，
-// loading 是还有仓库的文件列表没读完。每敲一个字所有文件都要过一遍：先只打分，只有最好的那些才算命中了哪些字（fileRows）。
+// bestFiles 是所有仓库里匹配 pat 的文件：分高的、最近打开的、短的靠前，最多留 maxPaletteItems 个；有对得齐的（tight）
+// 就只要对得齐的，零零散散凑得出这几个字的不列。total 是一共几个，loading 是还有仓库的文件列表没读完。每敲一个字所有文件都要过一遍：先只打分，只有最好的那些才算命中了哪些字（fileRows）。
 func (pa PaletteMod) bestFiles(pat fuzzy.Pattern) (top []fileHit, total int, loading bool) {
 	type file struct {
 		repo *Repo
@@ -527,6 +534,7 @@ func (pa PaletteMod) bestFiles(pat fuzzy.Pattern) (top []fileHit, total int, loa
 		}
 	}
 	var text []byte
+	here, onlyTight := pa.a.Ws.Current(), false
 	for _, r := range pa.a.Ws.Repos {
 		if !FilesOf(r).Loaded {
 			loading = true
@@ -538,15 +546,17 @@ func (pa PaletteMod) bestFiles(pat fuzzy.Pattern) (top []fileHit, total int, loa
 		for _, paths := range [][]string{FilesOf(r).Paths, beside[r]} {
 			for _, rel := range paths {
 				text = append(text[:prefix], rel...)
-				sc, ok := pat.ScorePathBytes(text, bytes.LastIndexByte(text, '/')+1)
-				if !ok {
+				sc, tight, ok := pat.RankPathBytes(text, bytes.LastIndexByte(text, '/')+1)
+				if !ok || onlyTight && !tight {
 					continue
 				}
+				if tight && !onlyTight { // 前面留下的都是散的
+					top, total, onlyTight = top[:0], 0, true
+				}
 				total++
-				h := fileHit{repo: r, rel: rel, score: sc}
+				h := fileHit{repo: r, rel: rel, score: sc, tight: tight, here: r == here}
 				if k, ok := recent[file{r, rel}]; ok {
 					h.score += recentBonus * (maxRecent - k) / maxRecent
-					h.recent = true
 				}
 				if n := len(top); n == maxPaletteItems && cmpFileHit(top[n-1], h) <= 0 {
 					continue // 比留着的都差：绝大多数在这里就过了
@@ -580,7 +590,7 @@ func (pa PaletteMod) fileRows(pat fuzzy.Pattern, top []fileHit, j docs.Jump, at 
 		text := repo.Path(pa.a.Ws.Repos, h.repo.Name, h.rel)
 		name := strings.LastIndexByte(text, '/') + 1
 		_, hits, _ := pat.MatchPath(text, name)
-		items[i] = PaletteItem{Kind: ItemFile, Text: text, Name: name, Hits: hits, Recent: h.recent, repo: h.repo, path: h.rel, jump: j, at: at}
+		items[i] = PaletteItem{Kind: ItemFile, Text: text, Name: name, Hits: hits, repo: h.repo, path: h.rel, jump: j, at: at}
 	}
 	return items
 }
@@ -735,7 +745,7 @@ func (pa PaletteMod) snippetItems(q string) ([]PaletteItem, string) {
 // 选最近跑过的 git 命令只是把它填回输入框，再回车才跑。
 func (pa PaletteMod) AcceptPalette(i int) { pa.acceptPalette(i, false) }
 
-// AcceptPaletteSide 是面板里的 ⌥回车：文件项在侧边打开（OpenFileSide，带行号的再跳过去），别的项和回车一样。
+// AcceptPaletteSide 是面板里的 ⌥回车、一行右边的“在侧边打开”（Side）：文件项在侧边打开（OpenFileSide，带行号的再跳过去），别的项和回车一样。
 func (pa PaletteMod) AcceptPaletteSide(i int) { pa.acceptPalette(i, true) }
 
 func (pa PaletteMod) acceptPalette(i int, side bool) {
@@ -800,6 +810,9 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 		}
 		pa.ClosePalette()
 		pa.a.run(it.cmd)
+	case ItemSearch:
+		pa.ClosePalette()
+		pa.a.Search().searchFor(it.args)
 	case ItemRepo:
 		pa.ClosePalette()
 		i := slices.Index(pa.a.Ws.Repos, it.repo)

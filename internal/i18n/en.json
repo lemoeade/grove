@@ -1837,6 +1837,7 @@
   "没有匹配的命令；在当前仓库跑 git 命令请敲 >git 加参数": "No matching commands; to run git in the current repository, type >git and its arguments",
   "没有匹配的文件": "No matching files",
   "没有匹配的文件、命令和仓库": "No matching files, commands or repositories",
+  "在所有文件里搜 “%s”": "Search all files for “%s”",
   "没有匹配的文件和命令": "No matching files or commands",
   "会改东西的命令不预选：按 ↓ 选中再回车": "This command changes things, so it isn’t preselected: press ↓, then Return",
   "没有匹配的符号": "No matching symbols",
