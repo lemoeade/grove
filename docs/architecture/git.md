@@ -33,7 +33,9 @@ plain folder "No Git" with `plainMenu` (`git init`, `OpsMod.InitRepo`).
 
 The left side of the status bar doesn't show the current repository; it shows a summary of all of them (`reposSummary`):
 how many repositories, how many have changes / need pushing, which one is merging, and read failures in red. Hovering shows
-one line per repository, clicking opens the Git panel; with a single repository it shows that repository's own changes.
+one line per repository, clicking opens the Git panel. With a single repository it shows that repository's own changes
+under the Git panel's names ("Staged 1 · Changes 3"); a stopped operation is left to the title bar then, and a read failure
+is "Failed to load" without a count.
 
 ### Git panel
 
@@ -652,8 +654,8 @@ does (the status bar has the number of commits then). A block's fill goes from l
 `blameShade`); a file with a single commit gets the lightest.
 
 The status bar shows the caret line's author and time (`StatusBlame`, `blameStatus` in `ui/blame.go`), like VS Code's
-`git.blame.statusBarItem`: on by default (`noBlameStatus`), click to find the commit in the history. It is drawn left of
-the language server and caret items so those stay put as its width changes, and only when the bar has room
+`git.blame.statusBarItem`: on by default (`noBlameStatus`), click to find the commit in the history. It is the leftmost of
+the items on the right so the others stay put as its width changes, and only when the bar has room
 (`statusFull`). The inline blame is on by default too, like Zed (`noInlineBlame`). Resting the pointer on it opens the commit's
 card (`ged.Style.NoteHover`, `blameCard`), the one the history has, with links to the commit, its diff and its hash; the
 author's email is the tip of the name. Clicks still go to the editor.

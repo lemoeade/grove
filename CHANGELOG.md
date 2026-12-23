@@ -143,6 +143,12 @@ What changed in each version, newest first.
   - A repository that couldn't be read says "Failed to load" there, with the reason, Retry, Copy Error and a terminal in its
     menu, and keeps its "…" menu. For a folder without Git the button offers `git init`.
   - The entries of the "…" menu show their shortcuts.
+  - Everything you can click in the status bar is as tall as the bar and gets the same light gray under the pointer; what
+    you can't click doesn't react. Click the caret position to go to a line.
+  - "Unsaved", conflicts and other things that come and go are left of the caret position, so the position, language and
+    encoding no longer jump when you start typing.
+  - Errors and warnings are counted separately in the status bar, with the icons of the Problems panel. With one repository
+    the count is called "Changes", as in the Git panel, and a merge under way is only written next to the branch.
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.

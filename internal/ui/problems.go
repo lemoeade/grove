@@ -257,25 +257,34 @@ func problemHead(set *workspace.Settings, it probRow) {
 	})
 }
 
-// problemStatus 是状态栏左边的问题计数（有错误或警告才有）：错误时红、只有警告时灰，点开问题面板。
+// problemStatus 是状态栏左边的问题计数（有错误或警告才有）：错误和警告各数各的，图标和颜色跟问题面板里一样；点开问题面板。
 func problemStatus(exec func(id string), problemList func() (list []problems.Problem, errs int, warns int)) {
 	type count struct{ errs, warns int }
 	remake(func() count {
 		_, errs, warns := problemList()
 		return count{errs, warns}
 	}, func(c count) {
-		n := c.errs + c.warns
-		if n == 0 {
+		var said []string
+		if c.errs > 0 {
+			said = append(said, i18n.Tn("%d 个错误", c.errs))
+		}
+		if c.warns > 0 {
+			said = append(said, i18n.Tn("%d 个警告", c.warns))
+		}
+		if len(said) == 0 {
 			return
 		}
-		col := style.Palette.TextMuted
-		if c.errs > 0 {
-			col = style.Palette.Danger
-		}
-		wui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.Hover(style.Opacity(0.8))).
-			Label(i18n.Tn("%d 个问题", n)).Tooltip(app.Tip(i18n.Tn("%d 个问题 · 点开问题面板", n), "view.problems")).Children(func() {
-			wui.Icon(iconAlert).Style(style.FontSize(iconInline), style.TextColor(col))
-			wui.Text(strconv.Itoa(n)).Style(style.FontSize(capFont), style.FontWeight(500), style.TextColor(col), style.SingleLine(true))
+		what := i18n.List(said)
+		statusItem(true).Label(what).Tooltip(app.Tip(i18n.Tf("%s · 点开问题面板", what), "view.problems")).Children(func() {
+			count := func(sev text.Severity, n int) {
+				if n > 0 {
+					ic, col := sevIcon(theme(), sev)
+					wui.Icon(ic).Style(style.FontSize(iconInline), style.TextColor(col), style.NoShrink(true))
+					statusText(strconv.Itoa(n)).Style(style.TextColor(col))
+				}
+			}
+			count(text.SeverityError, c.errs)
+			count(text.SeverityWarning, c.warns)
 		}).OnClick(func() { exec("view.problems") })
 	})
 }

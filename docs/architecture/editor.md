@@ -135,7 +135,7 @@ Both formatting and linting call external commands; there are no built-in tools.
   in the next workspace's problem list.
 - `shellrun.Run` keeps at most `maxOut` bytes of stdout (`MaxLintOutput` 8 MB for linters; twice the text plus 1 MB for formatters, where a cut-off result fails instead of being applied) and `MaxStderr` 1 MB of stderr, reading and dropping the rest so the command still finishes with its own exit code. Each Output panel entry keeps at most `maxLogText` 64 KB.
 - Output is parsed as `path:line:col: message` (`ParseProblems`, stdout and stderr separately, at most `MaxLintProblems` 5000 per run) and set as the document's diagnostics (`SyncProblems` → `Doc.SetDiagnostics`, stamped with the text the check ran on, one anchor per problem source so a language server's publish doesn't move a check's rows; later edits move them, see [ged.md](ged.md#syncing-with-docsdocs-edit-model)). ged's editor takes them from `Doc.Diagnostics()` and draws squiggles (`edSquiggles`), also listing them in the hover.
-- The "Problems" tab of the bottom panel lists results from all repositories (sorted by repository, file, line), and the status bar shows the error and warning counts.
+- The "Problems" tab of the bottom panel lists results from all repositories (sorted by repository, file, line), and the status bar shows the error and warning counts, each with its icon and only when there are any (`problemStatus`).
 - When the watcher reports changed files in a repository, check-command rows for files under the changed directories are stat'ed in the background and the rows of files that no longer exist (deleted, renamed, gone after a checkout) are dropped (`FilesChanged`): a `{file}` linter never runs on that file again. Language servers' rows are left to the server.
 
 ### Outline and sticky scroll
@@ -289,7 +289,11 @@ name-based paths below (`ui/gedfile.go` wires `Style.Definition`, `Style.Hover`,
   first 2,001 lines (tabs or spaces, and the most common step inwards, so aligned continuation lines and ` * ` in block
   comments don't count) and falls back to the language's convention, then 4 spaces. The editor (`indentUnit`), the
   status bar, LSP formatting and snippets all go through it, so they can't disagree; `IndentOf` remembers the answer per
-  buffer version. The status bar fits its width (`statusFitFor`, from the bar's width after UI zoom): the window is at
+  buffer version. The items for the current tab are `docBar` (`ui/statusdoc.go`): `notes` come and go (blame column,
+  formatting, snippet, half a chord, conflicts, unsaved / read-only) and are drawn left of the language server, `facts`
+  (caret position, language, indentation, line endings, encoding; for a diff the change, the counts and the sides) are
+  drawn right of it, so typing doesn't move them. A click on the caret position runs `edit.goToLine`. A terminal tab has
+  no items. The status bar fits its width (`statusFitFor`, from the bar's width after UI zoom): the window is at
   least 960 pt wide, but at 150% and up there is no room for every item, and what doesn't fit would be pushed past the
   right edge, unsaved state and zoom (the rightmost) first. Under 760 pt (`statusCompact`) it leaves out the caret
   line's blame, indentation, line endings and encoding; under 520 pt (`statusTight`) also the language and blame

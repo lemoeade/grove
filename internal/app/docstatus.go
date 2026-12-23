@@ -10,7 +10,7 @@ import (
 )
 
 // 状态栏里能点的语言、换行、缩进：都只管这一个标签。语言、缩进记进会话（Tab.Lang / Tab.Indent），
-// 换行是文件内容，保存了就在。界面在 ui/tabs.go 的 docStatus。
+// 换行是文件内容，保存了就在。界面在 ui/statusdoc.go 的 docBar。
 
 // restoreLook 把会话、⇧⌘T 记着的语言和缩进放回文件标签上。
 func restoreLook(d *docs.Doc, lang, indent string) {

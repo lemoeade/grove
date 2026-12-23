@@ -133,14 +133,12 @@ func lspStatus(proc *app.Process, actApp execActs, actLSP langclient.Mod, fit *w
 		v := it.Get()
 		return v.names != "" && (!tight() || v.spin || v.failed)
 	}, func() {
-		x := wui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
-			style.Dynamic(func() style.Attr {
-				if it.Get().dim {
-					return style.TextColor(faintInk(theme()))
-				}
-				return style.TextColor(style.Palette.TextMuted)
-			}), style.Hover(style.TextColor(style.Palette.Text))).
-			Label(func() string { return it.Get().label }).Tooltip(func() string { return it.Get().tip })
+		x := statusItem(true).Style(style.Dynamic(func() style.Attr {
+			if it.Get().dim {
+				return style.TextColor(faintInk(theme()))
+			}
+			return style.TextColor(style.Palette.TextMuted)
+		})).Label(func() string { return it.Get().label }).Tooltip(func() string { return it.Get().tip })
 		x.Children(func() {
 			// 转圈、圆点总占着一个小图标的位置（没有时空着）：进度来来去去，名字和左边几项不跳
 			wui.Row().Style(style.Width(iconInline), style.Height(iconInline), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
@@ -153,7 +151,7 @@ func lspStatus(proc *app.Process, actApp execActs, actLSP langclient.Mod, fit *w
 				})
 			})
 			wui.Show(func() bool { return !tight() }, func() {
-				wui.Text(func() string { return it.Get().shown }).Style(style.FontSize(capFont), style.SingleLine(true), style.NoShrink(true))
+				statusText(func() string { return it.Get().shown })
 			})
 		})
 		menuButton(x, func(m menu) { lspMenu(proc, actApp, actLSP, m, strings.Split(it.Peek().names, ", ")) })

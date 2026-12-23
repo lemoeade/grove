@@ -100,7 +100,7 @@ func docKindIcon(d *docs.Doc) *wui.SVG {
 	return nil
 }
 
-// docStateOf 是状态栏最右边那一条：按标签种类写的（只读 · 终端输出、跟着源文件…），文件和 Diff 写存没存、能不能改
+// docStateOf 是状态栏上标签的状态那一项：按标签种类写的（只读 · 终端输出、跟着源文件…），文件和 Diff 写存没存、能不能改
 // （和 HEAD 比改没改，标签名的颜色和行号旁的条已经说了）。
 func docStateOf(d *docs.Doc) docState {
 	unsaved := docState{text: app.KeyHint("file.save", "未保存 · %s", "未保存"), warn: true}
@@ -117,8 +117,8 @@ func docStateOf(d *docs.Doc) docState {
 		return docState{text: i18n.T("只读 · 按“应用改动”之前什么都没改")}
 	case docs.MDPreview:
 		return docState{text: app.KeyHint("view.markdownSidePreview", "跟着源文件 · %s 关掉", "跟着源文件")}
-	case docs.Term:
-		return docState{text: i18n.T("终端")}
+	case docs.Term: // 标签和面包屑上写着了
+		return docState{}
 	case docs.Rebase:
 		return docState{text: i18n.Tf("交互式变基 · %s", app.RebaseSummary(d))}
 	case docs.SettingsDoc:

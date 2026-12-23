@@ -239,13 +239,13 @@ func TestStatusBarEdges(t *testing.T) {
 		return rc
 	}
 	const w, h = 1440, 880 // newUI 的 Tester 是 1440×880
-	left, right := find("所有仓库：未暂存 2"), find("UTF-8")
+	left, right := find("所有仓库：改动 2"), find("UTF-8")
 	bottom := float32(h - statusHeight)
 	if mid := left.Y + left.H/2; mid > (bottom+h)/2+0.5 || mid < (bottom+h)/2-0.5 {
 		t.Errorf("状态栏的字中线在 %.1f，状态栏的中线是 %.1f", mid, (bottom+h)/2)
 	}
-	if left.X != sideTextX {
-		t.Errorf("状态栏左边从 %.1f 起，应是 %v", left.X, sideTextX)
+	if left.X+statusPad != sideTextX { // 左右各多点得到一点，字在里面
+		t.Errorf("状态栏左边从 %.1f 起，应是 %v", left.X+statusPad, sideTextX)
 	}
 	shut := find(app.Tip("关闭右栏", "view.right"))
 	if icon := shut.X + shut.W - (toolSize-iconTool)/2; math.Abs(float64(right.X+right.W-icon)) > 0.1 || icon != w-statusPadR {
@@ -254,7 +254,7 @@ func TestStatusBarEdges(t *testing.T) {
 	uitest.SetSidebar(a, false)
 	uitest.SetRightBar(a, false)
 	tt.Frame()
-	if l, r := find("所有仓库：未暂存 2"), find("UTF-8"); l.X != left.X || r.X+r.W != right.X+right.W {
+	if l, r := find("所有仓库：改动 2"), find("UTF-8"); l.X != left.X || r.X+r.W != right.X+right.W {
 		t.Errorf("侧栏、右栏关掉以后状态栏两头跳了：%.1f–%.1f，原来 %.1f–%.1f", l.X, r.X+r.W, left.X, right.X+right.W)
 	}
 }

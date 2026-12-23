@@ -15,7 +15,7 @@ import (
 )
 
 // 这个文件是代码片段的应用一侧：给编辑器补全、认出选了哪一条、跳位会话、命令面板的 ">snip "、设置页的目录。
-// 解析和展开在 internal/snippets；Tab / ⇧Tab / Esc 在 ui.docKeys，状态栏在 ui.docStatus，每帧的 SnipTick 在 ui.docContent。
+// 解析和展开在 internal/snippets；Tab / ⇧Tab / Esc 在 ui.docKeys，状态栏在 ui.docBar，每帧的 SnipTick 在 ui.docContent。
 
 // snipCheckEvery 是多久看一次片段目录变了没有（用到时才看，不常驻监视）。
 const snipCheckEvery = time.Second

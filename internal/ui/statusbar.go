@@ -19,7 +19,29 @@ import (
 const (
 	statusPadL = sideTextX
 	statusPadR = sidePadR
+	statusPad  = 6 // 每一项左右各多点得到的：项挨着项摆，字和字隔两份
 )
+
+// statusItem 是状态栏上的一项，字和图标放在里面：整条状态栏那么高、灰字。press 是点得动的：指针变手，悬停垫一块浅灰
+// （和标题栏上的按钮一样）；平时都没有底。
+func statusItem(press bool) wui.Element {
+	el := wui.Row().Style(style.Height(statusHeight), style.Padding(0, statusPad), style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.TextColor(style.Palette.TextMuted))
+	if press {
+		t := theme()
+		el.Style(style.Cursor(style.CursorPointer), style.Hover(style.Background(gray(t, grayHover))), style.Pressed(style.Background(gray(t, grayPress))))
+	}
+	return el
+}
+
+// statusText 是状态栏一项里的字。都是常规字重，只有等着处理的（statusUrgent）加粗。
+func statusText[V wui.StringValue](text V) wui.Element {
+	return wui.Text(text).Style(style.FontSize(capFont), style.SingleLine(true), style.NoShrink(true))
+}
+
+// statusUrgent 是等着处理的那几项的字：没保存、还有冲突、在等第二个键。
+func statusUrgent() style.Attr {
+	return style.Of(style.FontWeight(600), style.TextColor(style.Palette.Text))
+}
 
 // statusFit 是状态栏右边按多宽收：窗口最小 960 宽，可界面放大到 150% 以上时剩的点数就不够把每项都摆下了，
 // 挤不下的项会被推出右缘（未保存、缩放这些最要紧的在最右边，先没）。
@@ -49,31 +71,37 @@ func statusFitFor(w float32) statusFit {
 }
 
 // statusBar 是窗口最底下一行。左：所有仓库的总况（reposSummary，点了打开 Git 栏）、检查的问题、正在跑的 git 操作；
-// 右：当前标签的行列、语言、换行、编码（diff 是第几处改动、统计、比的是哪两边）和状态。高 statusHeight，顶上一道线。
+// 右：光标所在行的 blame、当前标签忽有忽无的几项（没保存、几处冲突……，docNotes）、语言服务器、行列、语言、换行、编码
+// （diff 是第几处改动、统计、比的是哪两边）、缩放。会变的在左，常在的在右：打字时右边那几项不动。
+// 高 statusHeight，顶上一道线。
 func statusBar(a *app.App) {
-	muted := style.Palette.TextMuted
-	bar := wui.Row().Style(style.Height(statusHeight), style.Padding(0, statusPadR, 0, statusPadL), style.Gap(12), style.Align(style.Center), style.NoShrink(true)).Draw(drawTopLine)
+	bar := wui.Row().Style(style.Height(statusHeight), style.Padding(0, statusPadR-statusPad, 0, statusPadL-statusPad), style.Align(style.Center), style.NoShrink(true)).Draw(drawTopLine)
 	width := bar.Size()
 	fit := wui.NewMemo(func() statusFit { return statusFitFor(width.Get().Width) })
 	bar.Children(func() {
-		wui.Row().Style(style.Gap(12), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+		wui.Row().Style(style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
 			batch := func() *app.Batch { return a.Ws.Net.Batch }
 			when(func() bool { return batch() != nil }, func() { batchStatus(a.Ops().StopBatch, batch) })
 			when(func() bool { return a.Ws.Current() == nil }, func() {
-				wui.Text(i18n.T("没有仓库")).Style(style.FontSize(capFont), style.TextColor(muted), style.SingleLine(true))
+				statusItem(false).Children(func() { statusText(i18n.T("没有仓库")) })
 			}, func() {
 				// 所有仓库的总况（当前仓库和分支在标题栏、右栏头上已经有了）
 				reposStatus(func() reposSum { return reposSummary(a.Ws.Repos) }, func() { a.Ed().ShowSidebar(workspace.ModeGit) })
 				problemStatus(a.Exec, a.Probs().ProblemList) // 检查报的问题（所有仓库一起）
 				state := read(func() string { return repoState(a.Ws.Current()) })
 				wui.Show(func() bool { return state.Get() != "" }, func() {
-					wui.Text(state).Style(style.FontSize(capFont), style.TextColor(faintInk(theme())), style.SingleLine(true), style.NoShrink(true))
+					statusItem(false).Children(func() { statusText(state) })
 				})
 			})
 		})
+		doc := docBar{cur: a.Ed().CurrentDoc}
+		doc.it = read(func() docItems {
+			return docItemsOf(a.MD().IndentLabel, a.Ed().RepoOf, a.Term().TermTabOf, doc.cur(), fit.Get())
+		})
 		blameStatus(a.Hist(), a.Ed(), fit)
+		doc.notes(a.Hist(), a.Ops())
 		lspStatus(a.W.Proc, a, a.LSP(), fit) // 当前标签的语言服务器（开着时，lspstatus.go）
-		docStatus(a.Ed(), a.Hist(), a.MD(), a.Ops(), a.Repos(), a.Term(), fit)
+		doc.facts(a.Exec, a.Ed(), a.Repos())
 		when(a.Prefs().Zoomed, func() { zoomStatus(a.W.Settings(), a.Prefs().SetZoom, a.Prefs().ZoomReset) })
 	})
 }
@@ -99,8 +127,8 @@ func zoomTip() string {
 
 // zoomStatus 是状态栏最右边的界面缩放（不是 100% 时才有）：点开是缩放的几档和“实际大小”。
 func zoomStatus(set *workspace.Settings, setZoom func(p int), zoomReset func()) {
-	x := statusLink(read(func() string { return fmt.Sprintf("%d%%", set.ZoomPercent()) })).Style(style.NoShrink(true)).
-		Label(read(func() string { return i18n.Tf("界面缩放 %d%%", set.ZoomPercent()) })).Tooltip(zoomTip())
+	x := statusItem(true).Label(read(func() string { return i18n.Tf("界面缩放 %d%%", set.ZoomPercent()) })).Tooltip(zoomTip())
+	x.Children(func() { statusText(read(func() string { return fmt.Sprintf("%d%%", set.ZoomPercent()) })) })
 	menuButton(x, func(m menu) {
 		z := set.ZoomPercent()
 		for _, s := range workspace.ZoomSteps {
@@ -123,7 +151,8 @@ func (s reposSum) line() string {
 }
 
 // reposSummary 是状态栏左边所有仓库的总况：text 如 "4 个仓库 · 2 个有改动 · 1 个要推送 · infra 合并中"，
-// 只有一个仓库时是它的 changeSummary（再加上合并中之类）；bad 是读取失败的（红字，"1 个读取失败"），
+// 只有一个仓库时是它的 changeSummary（合并中之类标题栏上写在分支后面，这里不重复）；bad 是读取失败的（红字，
+// "1 个读取失败"，只有一个仓库时不写数），
 // tip 是每个仓库一行的明细。不是 git 仓库的文件夹不算；一个都没有时三个都空。
 func reposSummary(repos []*app.Repo) reposSum {
 	var rs []*app.Repo
@@ -168,9 +197,6 @@ func reposSummary(repos []*app.Repo) reposSum {
 		r := rs[0]
 		if r.Loaded && r.Err == nil {
 			parts = append(parts, changeSummary(r.Status))
-			if op := r.Extra.Ongoing; op != git.NoOp {
-				parts = append(parts, i18n.Tf("%s中", op.String()))
-			}
 		}
 	} else {
 		parts = append(parts, i18n.Tn("%d 个仓库", len(rs)))
@@ -189,19 +215,22 @@ func reposSummary(repos []*app.Repo) reposSum {
 		parts = append(parts, ongoing...)
 	}
 	bad := ""
-	if failed > 0 {
+	switch {
+	case failed > 0 && len(rs) == 1:
+		bad = i18n.T("读取失败")
+	case failed > 0:
 		bad = i18n.Tn("%d 个读取失败", failed)
 	}
 	return reposSum{strings.Join(parts, " · "), bad, strings.Join(lines, "\n") + "\n" + app.Tip(i18n.T("点了打开 Git 栏"), "view.git")}
 }
 
-// changeSummary 是 "冲突 1 · 已暂存 2 · 未暂存 4"（未暂存含未跟踪的，和 Git 栏的分组一样），没有改动时是 "工作区干净"。
+// changeSummary 是 "冲突 1 · 已暂存 2 · 改动 4"（和 Git 栏的几组同名同数：改动含未跟踪的），没有改动时是 "工作区干净"。
 func changeSummary(st git.Status) string {
 	var parts []string
 	for _, p := range []struct {
 		name string
 		n    int
-	}{{i18n.T("冲突"), st.Conflicts}, {i18n.T("已暂存"), st.Staged}, {i18n.T("未暂存"), st.Unstaged + st.Untracked}} {
+	}{{i18n.T("冲突"), st.Conflicts}, {i18n.T("已暂存"), st.Staged}, {i18n.T("改动"), st.Unstaged + st.Untracked}} {
 		if p.n > 0 {
 			parts = append(parts, fmt.Sprintf("%s %d", p.name, p.n))
 		}
@@ -212,23 +241,18 @@ func changeSummary(st git.Status) string {
 	return strings.Join(parts, " · ")
 }
 
-// statusLink 是状态栏上能点的一项：次级色的小字，悬停换正文色。
-func statusLink[V wui.StringValue](text V) wui.Element {
-	return wui.Text(text).Style(style.FontSize(capFont), style.FontWeight(500), style.TextColor(style.Palette.TextMuted), style.Hover(style.TextColor(style.Palette.Text)), style.SingleLine(true))
-}
-
 // reposStatus 是所有仓库的总况，点了打开 Git 栏（open）；没有 git 仓库时不画。
 func reposStatus(sum func() reposSum, open func()) {
 	v := read(sum)
 	wui.Show(func() bool { return v.Get().text != "" || v.Get().bad != "" }, func() {
-		wui.Row().Style(style.Gap(6), style.Align(style.Center), style.MinWidth(0), style.Shrink(1), style.Cursor(style.CursorPointer), style.TextColor(style.Palette.TextMuted), style.Hover(style.TextColor(style.Palette.Text))).
+		statusItem(true).Style(style.MinWidth(0), style.Shrink(1)).
 			Label(func() string { return i18n.Tf("所有仓库：%s", v.Get().line()) }).
 			Tooltip(func() string { return v.Get().tip }).OnClick(open).Children(func() {
 			wui.Show(func() bool { return v.Get().text != "" }, func() {
-				wui.Text(func() string { return v.Get().text }).Style(style.FontSize(capFont), style.FontWeight(500), oneLine(), style.Shrink(1))
+				wui.Text(func() string { return v.Get().text }).Style(style.FontSize(capFont), oneLine(), style.Shrink(1))
 			})
 			wui.Show(func() bool { return v.Get().bad != "" }, func() {
-				wui.Text(func() string { return v.Get().bad }).Style(style.FontSize(capFont), style.FontWeight(500), style.TextColor(style.Palette.Danger), style.SingleLine(true), style.NoShrink(true))
+				statusText(func() string { return v.Get().bad }).Style(style.TextColor(style.Palette.Danger))
 			})
 		})
 	})

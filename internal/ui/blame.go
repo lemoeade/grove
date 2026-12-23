@@ -216,14 +216,13 @@ func blameStatus(actHist app.HistMod, actEd app.EdMod, fit *wui.Memo[statusFit])
 		if cm == nil {
 			return
 		}
-		st := style.Of(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(blameStatusMax), style.NoShrink(true))
 		if cm.Uncommitted() {
-			wui.Text(i18n.T("未提交的改动")).Style(st)
+			statusItem(false).Children(func() { statusText(i18n.T("未提交的改动")) })
 			return
 		}
 		who := read(func() string { return cm.Author + i18n.Comma() + agoNow(cm.Time) })
-		el := wui.Text(who).Style(st, style.Cursor(style.CursorPointer), style.Hover(style.TextColor(style.Palette.Text))).
-			Label(func() string { return "blame" + i18n.Colon() + who.Get() }).OnClick(func() { blameShow(actHist, actEd, v.d, cm) })
+		el := statusItem(true).Label(func() string { return "blame" + i18n.Colon() + who.Get() }).OnClick(func() { blameShow(actHist, actEd, v.d, cm) })
+		el.Children(func() { statusText(who).Style(style.Ellipsis("…"), style.MaxWidth(blameStatusMax)) })
 		commitTip(el, today(), func() bool { return true }, nil, func() commitAbout {
 			is := aboutBlame(cm)
 			is.hint = i18n.T("点了在历史里显示")

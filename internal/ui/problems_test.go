@@ -13,7 +13,6 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/ged"
-	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -96,7 +95,7 @@ func TestProblemsPanel(t *testing.T) {
 	a.Repos().MoveRepo(lib, 1)
 	tt.Frame()
 	above(t, tt, "shadow", "just a note")
-	if !shows(tt, i18n.Tn("%d 个问题", 2)) {
+	if !shows(tt, "1 个错误、1 个警告") {
 		t.Errorf("状态栏没有计数；texts=%q", tt.Texts())
 	}
 
@@ -173,7 +172,7 @@ func TestProblemsPanel(t *testing.T) {
 
 	mustClick(t, tt, "清空")
 	tt.Frame()
-	if a.Probs().HasProblems() || !tt.HasText("没有问题") || shows(tt, i18n.Tn("%d 个问题", 2)) || len(a.Ed().CurrentDoc().Diagnostics()) != 0 {
+	if a.Probs().HasProblems() || !tt.HasText("没有问题") || shows(tt, "1 个错误、1 个警告") || len(a.Ed().CurrentDoc().Diagnostics()) != 0 {
 		t.Errorf("清空以后：%v %q", a.Probs().HasProblems(), tt.Texts())
 	}
 	mustText(t, tt, "问题")

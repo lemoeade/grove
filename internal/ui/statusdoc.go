@@ -19,9 +19,9 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 这个文件是状态栏右边关于当前标签的几项（docStatus，statusbar.go 摆进去）：光标位置、语言、缩进、换行、编码（diff 是第几处改动、
-// 加了删了几行、比的是哪两边）、
-// 状态，和点语言 / 缩进 / 换行 / 编码弹的菜单（编码那几项也给只读打开时的编码条 encodingBar 用）。
+// 这个文件是状态栏右边关于当前标签的几项（docBar，statusbar.go 摆进去）：忽有忽无的（notes：没保存、几处冲突……），
+// 常在的（facts：光标位置、语言、缩进、换行、编码，diff 是第几处改动、加了删了几行、比的是哪两边），
+// 和点语言 / 缩进 / 换行 / 编码弹的菜单（编码那几项也给只读打开时的编码条 encodingBar 用）。
 
 // docItems 是状态栏右边关于当前标签的几项写的字；空着的那项不出。
 type docItems struct {
@@ -48,14 +48,14 @@ type docItems struct {
 	state      docState
 }
 
-// docState 是最右边那条状态；warn 为加粗的正文色（没保存）。
+// docState 是标签的状态那一项；warn 为加粗的正文色（没保存）。
 type docState struct {
 	text, tip string
 	warn      bool
 }
 
 // docItemsOf 读出标签 d 在状态栏上的几项。窄时按 fit 先省掉次要的（缩进、换行、编码，再是语言、blame），
-// 最右边的状态一直在。
+// 状态一直在。
 func docItemsOf(indentLabel func(d *docs.Doc) string, repoOf func(d *docs.Doc) *app.Repo, termTabOf func(d *docs.Doc) (*app.Repo, *app.TermTab), d *docs.Doc, fit statusFit) (it docItems) {
 	if d == nil {
 		return it
@@ -144,92 +144,101 @@ func (it *docItems) text(indentLabel func(d *docs.Doc) string, d *docs.Doc, fit 
 	}
 }
 
-// docStatus 是状态栏右边关于当前标签的几项：光标位置、语言、换行、编码（diff 是第几处改动、统计、比的是哪两边）、状态。
-// 几个菜单点开时才看当前是哪个标签。
-func docStatus(actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, actTerm app.TermMod, fit *wui.Memo[statusFit]) {
-	cur := actEd.CurrentDoc
-	it := read(func() docItems {
-		return docItemsOf(actMD.IndentLabel, actEd.RepoOf, actTerm.TermTabOf, cur(), fit.Get())
+// docBar 是状态栏右边关于当前标签的几项：it 是它们写的字，cur 是现在的标签（几个菜单点开时才看是哪个）。
+type docBar struct {
+	it  *wui.Memo[docItems]
+	cur func() *docs.Doc
+}
+
+// docItem 摆一项：get 给的字空着就不出；press 是点得动的，more 给它加标签、提示、菜单。
+func (b docBar) docItem(get func(it docItems) string, press bool, look style.Attr, more func(x wui.Element)) {
+	text := func() string { return get(b.it.Get()) }
+	wui.Show(func() bool { return text() != "" }, func() {
+		x := statusItem(press)
+		if more != nil {
+			more(x)
+		}
+		x.Children(func() { statusText(text).Style(look) })
 	})
-	t := theme()
-	muted, strong := style.TextColor(t.TextMuted), style.Of(style.FontWeight(600), style.TextColor(t.Text))
-	// item 摆一项：get 给的字空着就不出；more 给它加标签、提示、菜单
-	item := func(get func(it docItems) string, look style.Attr, more func(x wui.Element)) {
-		text := func() string { return get(it.Get()) }
-		wui.Show(func() bool { return text() != "" }, func() {
-			x := wui.Text(text).Style(style.FontSize(capFont), style.SingleLine(true), style.NoShrink(true), look)
-			if more != nil {
-				more(x)
-			}
+}
+
+// label 是一项的无障碍标签：format 里填它写的字。
+func (b docBar) label(format string, get func(it docItems) string) func() string {
+	return func() string { return i18n.Tf(format, get(b.it.Get())) }
+}
+
+// notes 是忽有忽无的几项：blame 开着、在格式化、在片段里跳、和弦按了一半、还有冲突、这个标签的状态（没保存、只读）。
+// 摆在行列左边：来了走了只推更左边的，行列、语言、编码不动。
+func (b docBar) notes(actHist app.HistMod, actOps app.OpsMod) {
+	plain := style.Of()
+	b.docItem(func(it docItems) string { return it.extra }, false, plain, nil)
+	b.docItem(func(it docItems) string { return it.blame }, true, plain, func(x wui.Element) {
+		x.Tooltip(app.Tip(i18n.T("关掉 blame 装订线"), "view.blame")).OnClick(actHist.ToggleBlame)
+	})
+	b.docItem(func(it docItems) string { return it.formatting }, false, plain, nil)
+	b.docItem(func(it docItems) string { return it.snippet }, false, plain, func(x wui.Element) {
+		x.Tooltip(i18n.T("在片段的跳位之间：Tab 下一个，⇧Tab 上一个，Esc 结束"))
+	})
+	b.docItem(func(it docItems) string { return it.chord }, false, statusUrgent(), nil)
+	b.docItem(func(it docItems) string { return it.conflicts }, true, statusUrgent(), func(x wui.Element) {
+		x.Label(i18n.T("下一处冲突")).Tooltip(app.Tip(i18n.T("下一处冲突"), "merge.next")).OnClick(func() { actOps.GoToConflict(b.cur(), 1) })
+	})
+	b.docItem(func(it docItems) string { return it.state.text }, false, style.Dynamic(func() style.Attr {
+		if b.it.Get().state.warn {
+			return statusUrgent()
+		}
+		return plain
+	}), func(x wui.Element) { x.Tooltip(func() string { return b.it.Get().state.tip }) })
+}
+
+// facts 是常在的几项：光标位置（点了跳到行）、语言、缩进、换行、编码；diff 是第几处改动、加了删了几行、比的是哪两边。
+func (b docBar) facts(exec func(id string), actEd app.EdMod, actRepos app.ReposMod) {
+	t, plain := theme(), style.Of()
+	b.docItem(func(it docItems) string { return it.image }, false, plain, nil)
+	b.docItem(func(it docItems) string { return it.hex }, false, plain, nil)
+	b.docItem(func(it docItems) string { return it.pos }, true, plain, func(x wui.Element) {
+		x.Label(func() string { return b.it.Get().label }).Tooltip(app.Tip(i18n.T("跳到行…"), "edit.goToLine")).OnClick(func() { exec("edit.goToLine") })
+	})
+	b.docItem(func(it docItems) string { return it.hunk }, false, plain, func(x wui.Element) {
+		x.Label(func() string { return b.it.Get().hunkLabel })
+	})
+	added, deleted := func() string { return b.it.Get().added }, func() string { return b.it.Get().deleted }
+	wui.Show(func() bool { return added()+deleted() != "" }, func() {
+		statusItem(false).Children(func() {
+			wui.Show(func() bool { return added() != "" }, func() { statusText(added).Style(style.TextColor(t.Success)) })
+			wui.Show(func() bool { return deleted() != "" }, func() { statusText(deleted).Style(style.TextColor(t.Danger)) })
 		})
-	}
-	label := func(format string, get func(it docItems) string) func() string {
-		return func() string { return i18n.Tf(format, get(it.Get())) }
-	}
-	item(func(it docItems) string { return it.chord }, strong, nil)
-	item(func(it docItems) string { return it.image }, muted, nil)
-	item(func(it docItems) string { return it.hex }, muted, nil)
-	item(func(it docItems) string { return it.pos }, muted, func(x wui.Element) {
-		x.Label(func() string { return it.Get().label })
 	})
-	item(func(it docItems) string { return it.hunk }, muted, func(x wui.Element) {
-		x.Label(func() string { return it.Get().hunkLabel })
-	})
-	added, deleted := func(it docItems) string { return it.added }, func(it docItems) string { return it.deleted }
-	wui.Show(func() bool { return added(it.Get())+deleted(it.Get()) != "" }, func() {
-		wui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-			count := style.Of(style.Font(mono()), style.FontWeight(600))
-			item(added, style.Of(count, style.TextColor(t.Success)), nil)
-			item(deleted, style.Of(count, style.TextColor(t.Danger)), nil)
-		})
-	})
-	item(func(it docItems) string { return it.sides.label }, muted, func(x wui.Element) {
-		x.Tooltip(func() string { return it.Get().sides.tip })
+	b.docItem(func(it docItems) string { return it.sides.label }, false, plain, func(x wui.Element) {
+		x.Tooltip(func() string { return b.it.Get().sides.tip })
 	})
 	lang := func(it docItems) string { return it.lang }
-	item(lang, muted, func(x wui.Element) {
-		x.Label(label("语言 %s", lang)).Tooltip(i18n.T("按哪种语言高亮、缩进和注释；点开可以换一种"))
-		menuButton(x, func(m menu) { languageMenu(actRepos, m, cur()) })
+	b.docItem(lang, true, plain, func(x wui.Element) {
+		x.Label(b.label("语言 %s", lang)).Tooltip(i18n.T("按哪种语言高亮、缩进和注释；点开可以换一种"))
+		menuButton(x, func(m menu) { languageMenu(actRepos, m, b.cur()) })
 	})
 	indent := func(it docItems) string { return it.indent }
-	item(indent, muted, func(x wui.Element) {
-		x.Label(label("缩进 %s", indent)).Tooltip(i18n.T("这个文件的缩进；点开可以换，或把缩进转成空格 / Tab"))
-		menuButton(x, func(m menu) { indentMenu(actRepos, m, cur()) })
+	b.docItem(indent, true, plain, func(x wui.Element) {
+		x.Label(b.label("缩进 %s", indent)).Tooltip(i18n.T("这个文件的缩进；点开可以换，或把缩进转成空格 / Tab"))
+		menuButton(x, func(m menu) { indentMenu(actRepos, m, b.cur()) })
 	})
 	// 换行和编码只有能改的才点得开
 	eol := func(menu bool) func(it docItems) string {
 		return func(it docItems) string { return onlyIf(it.eolMenu == menu, it.eol) }
 	}
-	item(eol(true), muted, func(x wui.Element) {
-		x.Label(label("换行 %s", eol(true))).Tooltip(i18n.T("换行符；点开可以换成 LF 或 CRLF，保存时按它写"))
-		menuButton(x, func(m menu) { eolMenu(actEd, m, cur()) })
+	b.docItem(eol(true), true, plain, func(x wui.Element) {
+		x.Label(b.label("换行 %s", eol(true))).Tooltip(i18n.T("换行符；点开可以换成 LF 或 CRLF，保存时按它写"))
+		menuButton(x, func(m menu) { eolMenu(actEd, m, b.cur()) })
 	})
-	item(eol(false), muted, func(x wui.Element) { x.Tooltip(i18n.T("换行符")) })
+	b.docItem(eol(false), false, plain, func(x wui.Element) { x.Tooltip(i18n.T("换行符")) })
 	enc := func(menu bool) func(it docItems) string {
 		return func(it docItems) string { return onlyIf(it.encMenu == menu, it.enc) }
 	}
-	item(enc(true), muted, func(x wui.Element) {
-		x.Label(label("编码 %s", enc(true))).Tooltip(i18n.T("文件的编码；点开可以用别的编码重新打开"))
-		menuButton(x, func(m menu) { encodingMenu(actEd, m, cur()) })
+	b.docItem(enc(true), true, plain, func(x wui.Element) {
+		x.Label(b.label("编码 %s", enc(true))).Tooltip(i18n.T("文件的编码；点开可以用别的编码重新打开"))
+		menuButton(x, func(m menu) { encodingMenu(actEd, m, b.cur()) })
 	})
-	item(enc(false), muted, func(x wui.Element) { x.Tooltip(i18n.T("文件的编码；保存按同样的编码写回")) })
-	item(func(it docItems) string { return it.blame }, muted, func(x wui.Element) {
-		x.Tooltip(app.Tip(i18n.T("关掉 blame 装订线"), "view.blame")).OnClick(actHist.ToggleBlame)
-	})
-	item(func(it docItems) string { return it.formatting }, muted, nil)
-	item(func(it docItems) string { return it.snippet }, strong, func(x wui.Element) {
-		x.Tooltip(i18n.T("在片段的跳位之间：Tab 下一个，⇧Tab 上一个，Esc 结束"))
-	})
-	item(func(it docItems) string { return it.conflicts }, style.Of(strong, style.TextColor(t.Text)), func(x wui.Element) {
-		x.Label(i18n.T("下一处冲突")).Tooltip(app.Tip(i18n.T("下一处冲突"), "merge.next")).OnClick(func() { actOps.GoToConflict(cur(), 1) })
-	})
-	item(func(it docItems) string { return it.extra }, muted, nil)
-	item(func(it docItems) string { return it.state.text }, style.Dynamic(func() style.Attr {
-		if it.Get().state.warn {
-			return style.Of(strong, style.TextColor(t.Text))
-		}
-		return muted
-	}), func(x wui.Element) { x.Tooltip(func() string { return it.Get().state.tip }) })
+	b.docItem(enc(false), false, plain, func(x wui.Element) { x.Tooltip(i18n.T("文件的编码；保存按同样的编码写回")) })
 }
 
 // onlyIf 是 ok 时的 s，不然为空。

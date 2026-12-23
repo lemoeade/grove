@@ -100,7 +100,10 @@ Color says two things: how the code changed, and what has stopped and needs a de
   `toolSize` high (`titleButton`, `toolStyle`), an icon on its own is `iconTool`, one beside text `iconRow`, a chevron
   `iconInline`; the workspace's name is `bodyFont`, the rest `noteFont`. Gray only ever means the pointer is there: an open
   panel has its part of the icon filled (`panelToggle`). While another window or app has the keyboard the whole bar is drawn
-  at `offWindow` (`Context.WindowActive`). Before every beat and on window resize, `fitPanels` (`ui/panelfit.go`)
+  at `offWindow` (`Context.WindowActive`). Everything in the status bar is a `statusItem`: as tall as the bar, `capFont`,
+  regular weight in gray; what can be clicked gets the same gray under the pointer, what can't doesn't react, and only what
+  waits for you (unsaved, conflicts, half a chord) is heavier (`statusUrgent`). Things that come and go are on the left of
+  things that are always there (`TestStatusBarItems`). Before every beat and on window resize, `fitPanels` (`ui/panelfit.go`)
   calls `workspace.Panels.Fit` to keep the editor area at least `mainMinW` × `mainMinH` by shrinking open side/bottom
   panels proportionally (below minimums only at extreme zoom, capping the editor at half the window) and records handle
   limits in `winState.room`.
