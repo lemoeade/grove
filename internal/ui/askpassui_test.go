@@ -101,10 +101,10 @@ func TestCloneUI(t *testing.T) {
 
 // TestScreenshotCredClone 是凭据和克隆的截图（WORKBENCH_SHOT=目录 时才跑），浅色、深色各一套（-light / -dark）：
 //
-//	cred-user  HTTPS 要用户名：用户名 + 密码 / 令牌，令牌的说明，credential.helper 的小字
+//	cred-user  HTTPS 要用户名：用户名 + 密码 / 令牌，令牌的说明，记住它的 credential.helper 命令和“复制”
 //	cred-pass  只要密码（用户名在提示里）
-//	cred-key   SSH 密钥口令，ssh-add 的小字
-//	cred-host  第一次连主机：指纹原文等宽，继续连接
+//	cred-key   SSH 密钥口令，记住它的 ssh-add 命令和“复制”
+//	cred-host  第一次连主机：地址、密钥、指纹各一行，“复制指纹”，继续连接
 //	clone      克隆对话框，剪贴板里的地址预填
 //	cloning    侧栏文件页顶上的占位行：转圈、进度字、✕、进度条
 //	error      推送被拒：一句人话，git 原话的最后几行在下面

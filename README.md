@@ -143,6 +143,8 @@ about 79 MiB of memory when idle.
   default keep Chinese).
 - Light and dark themes, UI zoom (`⌘=` / `⌘-` / `⌘0`), and customizable
   shortcuts (Settings → Shortcuts).
+- Settings are searchable, mark what you changed, and restore one setting at a time; restoring or importing all of them can
+  be undone. They can also be edited as JSON.
 
 ## Installing
 

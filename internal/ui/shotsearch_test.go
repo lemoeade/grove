@@ -22,7 +22,7 @@ import (
 //	searchdoc  搜索编辑器：needle 的结果，每处前后 2 行，段间 ⋯，匹配标底色
 //	advanced   正则 \b(\w+) \1\b 的结果，摘要末尾" · 高级正则"
 //	deltag     删标签 v1：没有远程，说明只写"只删本地的"
-//	error      出错框：左下"Esc / ⏎ 好"
+//	error      出错框：按钮"好"上有 ⏎
 //	reopen     改了没存的 b.txt 按 GB18030 重新打开：红的问话
 func TestScreenshotSearchExtras(t *testing.T) {
 	dir := shotDir(t)
