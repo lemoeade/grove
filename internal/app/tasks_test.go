@@ -11,8 +11,10 @@ import (
 
 	"github.com/egoist/mygo/transfer"
 
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/tasks"
+	"github.com/lemoeade/grove/internal/termd"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -168,6 +170,66 @@ func TestTaskTermNeedsRepoRoot(t *testing.T) {
 	tm.selectIdleTerm(r, "test")
 	if tm.CurTermTab(r) != first || named() != 1 {
 		t.Fatalf("回到仓库根之后没用原来的：%d 个", named())
+	}
+}
+
+// 任务只用确实空着的终端。会话开在终端后台进程里、这边没接着的（重开后还没显示过，或者连接断了），里面可能还在跑东西：
+// 没接过的先接上再看，断了的不去动它（重新启动会把那个 shell 关掉），另开一个。
+func TestTaskLeavesBackgroundShells(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	stateDir := t.TempDir()
+	a, wait := newTestAppIn(t, ws, stateDir)
+	inProcTermd(t, a)
+	r := a.Ws.Repos[0]
+	tm := a.Term()
+	task := tasks.Task{Name: "dev", Cmd: "echo dev-$((6*7))"}
+	run := func() *TermPane {
+		t.Helper()
+		tm.RunTask(r, task)
+		var p *TermPane
+		wait("任务跑了", func() bool {
+			p = tm.CurTermTab(r).Current()
+			return p.Daemon() && !p.Exited && strings.Contains(p.Term.Text(), "dev-42")
+		})
+		return p
+	}
+	alive := func(sid string) bool {
+		infos, err := termd.List(termd.SockPath(stateDir))
+		return err == nil && slices.ContainsFunc(infos, func(in termd.Info) bool { return in.Sid == sid })
+	}
+	leave := func(p *TermPane) { // 关了窗口再开、还没显示过的样子
+		closePane(a.W.Proc, p, false)
+		p.Term, p.conn, p.gen = nil, nil, core.Latest{}
+	}
+
+	first := run()
+	sid := first.Sid
+	wait("跑完了", func() bool { return first.Job() == "" })
+	leave(first)
+	if p := run(); p != first || p.Sid != sid {
+		t.Errorf("空着的那个该接上接着用：%v %q（原来 %q）", p == first, p.Sid, sid)
+	}
+
+	first.Term.Send([]byte("sleep 60\r"))
+	wait("sleep 在跑", func() bool { return first.Job() == "sleep" })
+	leave(first)
+	second := run()
+	if second == first {
+		t.Error("敲进了还在跑 sleep 的终端")
+	}
+	if tm.CurTermTab(r).Name != "dev" {
+		t.Errorf("新开的叫 %q", tm.CurTermTab(r).Name)
+	}
+
+	second.conn.Close()
+	wait("连接断了", func() bool { return second.lost != "" })
+	sid = second.Sid
+	if third := run(); third == second {
+		t.Error("断了的那个被重新启动了")
+	}
+	time.Sleep(200 * time.Millisecond) // 关会话是后台做的
+	if !alive(sid) {
+		t.Error("断了的那个 shell 被关掉了")
 	}
 }
 

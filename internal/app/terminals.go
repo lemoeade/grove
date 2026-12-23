@@ -97,6 +97,28 @@ func (t *RepoTerms) restore(s *workspace.Terms) { t.saved = s }
 // TermHasFocus 是这一帧键盘在终端里（底栏或编辑器区）。
 func (tm TermMod) TermHasFocus() bool { return tm.st().focused }
 
+// free 是这一格空着，能拿来跑命令：前台没在跑东西，还没启动、shell 退出了也算（再启动就是）。会话记在终端后台进程里、
+// 这边没接着的不算，那里面在跑什么不知道。
+func (p *TermPane) free() bool {
+	job := p.Job()
+	return !p.away() && (job == "" || job == "?")
+}
+
+// away 是 shell 开在终端后台进程里、这一格没接着：重开后还没显示过，或者连接断了。
+func (p *TermPane) away() bool { return p.Sid != "" && (p.conn == nil || p.lost != "") }
+
+// joined 在 p 接上它记着的后台会话之后做 do（问了 p.free 才知道能不能用它）；没有会话要接的马上做。连接断了的不去接：
+// 重新启动会把那边的 shell 关掉，要不要由用户点。
+func (tm TermMod) joined(r *Repo, p *TermPane, do func()) {
+	if p != nil && p.away() && !p.Started() {
+		if tm.StartPane(r, p); p.dial != nil {
+			p.ready = append(p.ready, do)
+			return
+		}
+	}
+	do()
+}
+
 // selectIdleTerm 让仓库 r 的当前终端标签是叫 name、前台没在跑命令、shell 还在仓库根的那个；没有就在最后新开一个叫 name 的
 // （任务用）。任务说好在仓库根跑：上次跑完在那个终端里 cd 走了的不再用它，不然命令敲在别的目录里（跑的是别的项目的脚本）。
 func (tm TermMod) selectIdleTerm(r *Repo, name string) {
@@ -106,8 +128,7 @@ func (tm TermMod) selectIdleTerm(r *Repo, name string) {
 		if tab.Name != name {
 			continue
 		}
-		p := tab.Current()
-		if job := p.Job(); (job == "" || job == "?") && atRoot(r, tm.liveDir(p)) {
+		if p := tab.Current(); p.free() && atRoot(r, tm.liveDir(p)) {
 			at = i
 			break
 		}
@@ -1206,12 +1227,13 @@ func (tm TermMod) EndTermFind(p *TermPane) {
 func (tm TermMod) RunInTerminal(line string) { tm.termInput(tm.TermRepo(), line, false, false) }
 
 // termInput 把 line 放进仓库 r 当前终端标签有键盘的那一格的输入行（一个标签都没有、newTab 为真时新开一个），
-// enter 为真时再回车；切到这个仓库、打开底栏、键盘给终端。还没启动、已经退出的那一格先（重新）启动，出了提示符再放。
+// enter 为真时再回车；切到这个仓库、打开底栏、键盘给终端。还没启动、已经退出的那一格先（重新）启动，出了提示符再放；
+// 和后台会话断了的不重新启动（那边的 shell 会跟着关掉），新开一个。
 func (tm TermMod) termInput(r *Repo, line string, enter, newTab bool) {
 	if line == "" {
 		return
 	}
-	if newTab || tm.CurTermTab(r) == nil {
+	if tab := tm.CurTermTab(r); newTab || tab == nil || tab.Current().Exited && tab.Current().away() {
 		tm.NewTerminal(r, "")
 	}
 	p := tm.CurTermTab(r).Current()
@@ -1246,13 +1268,13 @@ func (tm TermMod) termInput(r *Repo, line string, enter, newTab bool) {
 // runGitInTerm 把要人输入的 git 命令（line 是 git 后面的原样参数）送进仓库 r 的终端回车跑（>git）。
 // 当前那一格前台有命令在跑、shell 不在这个仓库里（cd 走了、在套着的别的仓库里）就新开一个标签：免得敲进别的程序、跑错仓库。
 func (tm TermMod) runGitInTerm(r *Repo, line string) {
-	reuse := false
+	var p *TermPane
 	if tab := tm.CurTermTab(r); tab != nil {
-		p := tab.Current()
-		job := p.Job()
-		reuse = (job == "" || job == "?") && r.HasDir(tm.liveDir(p))
+		p = tab.Current()
 	}
-	tm.termInput(r, "git "+line, true, !reuse)
+	tm.joined(r, p, func() {
+		tm.termInput(r, "git "+line, true, p == nil || !p.free() || !r.HasDir(tm.liveDir(p)))
+	})
 }
 
 // typeLater 等终端 t 出了提示符（屏幕上有字，最多 5 秒）再把 line 放进输入行，enter 为真时再回车。

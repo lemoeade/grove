@@ -117,14 +117,19 @@ func (tm TermMod) RunTask(r *Repo, t tasks.Task) {
 	if t.Cmd == "" && len(t.Args) == 0 {
 		return
 	}
-	tm.selectIdleTerm(r, t.Name)
 	tm.noteTask(r, t)
-	var p *TermPane
-	if tab := tm.CurTermTab(r); tab != nil {
-		p = tab.Current()
-	}
-	tm.termInput(r, taskCommand(t, tm.paneShell(p)), true, false)
 	tm.a.MarkDirty()
+	tm.initTerms(r)
+	var last *TermPane // 上次开着窗口时跑它的那个：先接上，才知道空没空着
+	for _, tab := range TermsOf(r).Tabs {
+		if tab.Name == t.Name && last == nil {
+			last = tab.Current()
+		}
+	}
+	tm.joined(r, last, func() {
+		tm.selectIdleTerm(r, t.Name)
+		tm.termInput(r, taskCommand(t, tm.paneShell(tm.CurTermTab(r).Current())), true, false)
+	})
 }
 
 // noteTask 把跑过的任务记到最前面（去重，最多 workspace.MaxTaskHistory 条）。
