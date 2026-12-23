@@ -93,9 +93,8 @@ func refPlanOf(actOps app.OpsMod, r *app.Repo, d *app.RefDialog) refPlan {
 	case app.DlgDeleteTag:
 		p.title, p.button = i18n.Tf("删除标签 %s？", d.Old), i18n.T("删除标签")
 		rm := app.TagRemote(r)
-		p.note = i18n.T("只删本地的（git tag -d）；推送过的话远程上还在，要一起删就勾上下面那项。")
-		if rm == "" { // 没有远程就没有那个勾选框
-			p.note = i18n.T("只删本地的（git tag -d）。")
+		if rm != "" { // 没有远程就没有那个勾选框
+			p.note = i18n.T("推送过的话远程上还在，要一起删就勾上下面那项。")
 		}
 		p.ok = true
 		cmd = []string{"git tag -d", d.Old}

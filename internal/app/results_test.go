@@ -50,7 +50,7 @@ func TestTwoReposFail(t *testing.T) {
 			return ""
 		}
 		a.Win().Dismiss(al)
-		return al.Title + "|" + al.Msg
+		return al.Title + "|" + al.Msg + al.Detail
 	}
 	commit(alpha, "lint-old")
 	commit(beta, "lint-beta")

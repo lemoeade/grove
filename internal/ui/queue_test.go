@@ -101,7 +101,7 @@ func TestQueueUI(t *testing.T) {
 	// 退出前问在跑的命令：取消就不退
 	a.Space().RequestLeave("")
 	tt.Frame()
-	mustText(t, tt, "还有 git 命令在跑")
+	mustText(t, tt, "中断 git 命令再退出？")
 	mustText(t, tt, "demo：慢命令 还没跑完。退出会中断正在跑的、不跑排着的。")
 	mustClick(t, tt, "取消")
 	if uitest.Leave(a) != nil || uitest.ForceClose(a) || r.Running() == nil {

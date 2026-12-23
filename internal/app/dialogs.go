@@ -40,7 +40,7 @@ type Alert struct {
 	Err    bool   // 出错：对话框头是红的 ✕，否则是提示
 	Title  string // 标题
 	Msg    string // 说明
-	Detail string // git.Explain 认出来时 git 原话的最后几行（等宽小字，在说明下面），否则空
+	Detail string // git 原话的最后几行（等宽小字，带"复制"）：git.Explain 认出来时在说明下面，认不出时只有它；不是 git 说的是空的
 
 	ShowOutput func() // 翻到底栏的"输出"看完整的（多一个按钮），nil 为没有
 

@@ -650,7 +650,7 @@ func (hm HistMod) RestoreLocal(abs string, e history.Entry) {
 	}
 	switch {
 	case slices.ContainsFunc(hm.a.Ed().LiveDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == abs && d.Modified() }):
-		hm.a.AskDanger(i18n.Tf("%s 有没保存的改动，恢复会丢掉它们", filepath.Base(abs)), msg, i18n.T("恢复"), run)
+		hm.a.AskDanger(i18n.Tf("恢复 %s，丢掉没保存的改动？", filepath.Base(abs)), msg, i18n.T("恢复"), run)
 	case big:
 		hm.a.AskDanger(i18n.Tf("把 %s 恢复到 %s 的那一份？", filepath.Base(abs), LocalStamp(e.Time())), msg, i18n.T("恢复"), run)
 	default:
@@ -756,7 +756,7 @@ func (hm HistMod) ClearAllLocalHistory() {
 			hm.a.SayNot(i18n.T("还没有本地历史"))
 			return
 		}
-		hm.a.AskDanger(i18n.Tn("删掉全部 %d 个文件的本地历史（%s）？", n, docs.HumanSize(size)), i18n.T("比较、恢复都用不了了，不能撤销。"), i18n.T("全部删掉"), func() {
+		hm.a.AskDanger(i18n.Tn("清除全部 %d 个文件的本地历史（%s）？", n, docs.HumanSize(size)), i18n.T("比较、恢复都用不了了，不能撤销。"), i18n.T("清除"), func() {
 			if err := s.ClearAll(); err != nil {
 				hm.a.Fail(i18n.T("清除失败"), err)
 			}
@@ -900,7 +900,7 @@ func (hm HistMod) RestoreDeleted(abs string) {
 	switch {
 	case slices.ContainsFunc(hm.a.Ed().LiveDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == abs && d.Modified() }):
 		// 文件在磁盘上被删了、标签还开着改过：恢复后标签重读，没保存的改动会丢
-		hm.a.AskDanger(i18n.Tf("%s 有没保存的改动，恢复会丢掉它们", filepath.Base(abs)), msg, i18n.T("恢复"), run)
+		hm.a.AskDanger(i18n.Tf("恢复 %s，丢掉没保存的改动？", filepath.Base(abs)), msg, i18n.T("恢复"), run)
 	case fileExists(real):
 		hm.a.AskDanger(i18n.Tf("%s 又有了，覆盖它？", filepath.Base(abs)), msg, i18n.T("覆盖"), run)
 	default:

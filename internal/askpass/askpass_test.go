@@ -159,9 +159,19 @@ func TestAskpassClassify(t *testing.T) {
 		{"Enter passphrase for '/Users/x/my key': ", Prompt{Kind: Passphrase, Key: "/Users/x/my key"}},
 		{"The authenticity of host 'github.com (140.82.112.4)' can't be established.\nED25519 key fingerprint is SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU.\n" +
 			"This key is not known by any other names.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ",
-			Prompt{Kind: HostKey, Host: "github.com"}},
+			Prompt{Kind: HostKey, Host: "github.com", Addr: "140.82.112.4", KeyType: "ED25519", Finger: "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU"}},
+		// OpenSSH 10 多一个冒号；同一把钥匙在 known_hosts 里有别的名字：这句要给人看
+		{"The authenticity of host 'gh (140.82.112.4)' can't be established.\nED25519 key fingerprint is: SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU\n" +
+			"This host key is known by the following other names/addresses:\n    ~/.ssh/known_hosts:1: github.com\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ",
+			Prompt{Kind: HostKey, Host: "gh", Addr: "140.82.112.4", KeyType: "ED25519", Finger: "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU",
+				Extra: "This host key is known by the following other names/addresses:\n    ~/.ssh/known_hosts:1: github.com"}},
+		// 走代理时不知道地址，直接连地址时括号里是同一个
+		{"The authenticity of host 'h.test (<no hostip for proxy command>)' can't be established.\nRSA key fingerprint is MD5:16:27:ac:a5:76:28:2d:36:63:1b:56:4d:eb:df:a6:48.\nAre you sure you want to continue connecting (yes/no)? ",
+			Prompt{Kind: HostKey, Host: "h.test", KeyType: "RSA", Finger: "MD5:16:27:ac:a5:76:28:2d:36:63:1b:56:4d:eb:df:a6:48"}},
+		{"The authenticity of host '10.0.0.2 (10.0.0.2)' can't be established.\nAre you sure you want to continue connecting (yes/no)? ",
+			Prompt{Kind: HostKey, Host: "10.0.0.2"}},
 		{"The authenticity of host '[git.example.com]:2222 ([10.0.0.2]:2222)' can't be established.\nAre you sure you want to continue connecting (yes/no)? ",
-			Prompt{Kind: HostKey, Host: "[git.example.com]:2222"}},
+			Prompt{Kind: HostKey, Host: "[git.example.com]:2222", Addr: "[10.0.0.2]:2222"}},
 		{"git@example.com's password: ", Prompt{Kind: Other}},
 	}
 	for _, c := range cases {

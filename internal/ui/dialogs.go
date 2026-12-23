@@ -13,13 +13,17 @@ import (
 // 分支 / 标签 / 远程、克隆、关标签和退出时的"没保存"、凭据），后推的在上面。都走 dialogFrame（命令面板是自己的框，脸对齐）；
 // 在栈里就开着，Esc / 点遮罩 / 取消让应用把它拿掉（a.Dismiss）。
 func dialogs(a *app.App) {
+	copyText := func(text string) {
+		a.W.Proc.CopyText(text)
+		a.Say(i18n.T("已复制"))
+	}
 	palette(a.W.Settings(), a.Ws.PaletteView(), a, a.Palette(), a.Win())
 	wui.For(readList(a.Win().Dialogs), func(d app.Dialog) app.Dialog { return d }, func(d app.Dialog) {
 		switch d := d.(type) {
 		case *app.ConfirmReq:
 			confirmDialog(a.Win().AnswerConfirm, d)
 		case *app.Alert:
-			alertDialog(a.Win().Dismiss, d)
+			alertDialog(a.Win().Dismiss, d, copyText)
 		case *app.WorktreeDialog:
 			worktreeDialog(a.Ws, a, a.Win(), a.Wt(), d)
 		case *app.RefDialog:
@@ -31,7 +35,7 @@ func dialogs(a *app.App) {
 		case *app.Leave:
 			leaveDialog(a.Space().LeaveAnswer, a.Space().LeaveQuestion)
 		case *app.CredReq:
-			credDialog(a.Ops().AnswerCred, a.Ops().Cred, d)
+			credDialog(a.Ops().AnswerCred, a.Ops().Cred, d, copyText)
 		}
 	})
 }
@@ -49,8 +53,9 @@ func confirmDialog(answerConfirm func(q *app.ConfirmReq, yes bool), q *app.Confi
 	})
 }
 
-// alertDialog 是 a.Fail 的出错提示（红的 ✕），一个"好"。认出了 git 的原话时（AlertDetail）说明是一句人话，原话的最后几行等宽小字放在下面、能选中拷走。
-func alertDialog(dismiss func(d app.Dialog), al *app.Alert) {
+// alertDialog 是 a.Fail 的出错提示（红的 ✕），一个"好"。认出了 git 的原话时（AlertDetail）说明是一句人话，原话的最后几行等宽小字放在下面，
+// 带"复制"；没认出来的只有原话。
+func alertDialog(dismiss func(d app.Dialog), al *app.Alert, copyText func(text string)) {
 	kind := dlgInfo
 	if al.Err {
 		kind = dlgError
@@ -58,7 +63,7 @@ func alertDialog(dismiss func(d app.Dialog), al *app.Alert) {
 	var body func()
 	width := float32(dlgWidth)
 	if al.Detail != "" {
-		width, body = dlgWide, func() { dlgOutput(al.Detail) }
+		width, body = dlgWide, func() { dlgOutput(al.Detail, i18n.T("复制输出"), copyText) }
 	}
 	ok := func() { dismiss(al) }
 	dialogFrame(dialogOpts{Kind: kind, Title: al.Title, Note: al.Msg, Width: width, Enter: ok}, ok, body, func() {

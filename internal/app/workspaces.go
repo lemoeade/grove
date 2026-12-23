@@ -298,21 +298,29 @@ func (sp SpaceMod) LeaveQuestion() (title, msg string, buttons []string) {
 	switch l.Step {
 	case LeaveDirty:
 		var names []string
+		one := ""
 		for _, d := range sp.a.Ed().LiveDocs() {
 			if d.Modified() && d.Copy == 0 && len(names) < 3 {
-				names = append(names, d.FullTitle())
+				names, one = append(names, d.FullTitle()), d.Title
 			}
 		}
-		list := i18n.List(names)
-		if n := sp.a.Ed().DirtyDocs(); n > len(names) {
-			list += i18n.Tn(" 等 %d 个文件", n)
+		n := sp.a.Ed().DirtyDocs()
+		if n == 1 {
+			title = i18n.Tf("切换前保存 %s？", one)
+			if quit {
+				title = i18n.Tf("退出前保存 %s？", one)
+			}
+			return title, i18n.T("不保存的话这些改动就丢了。"), []string{i18n.T("取消"), pick("不保存退出", "不保存并切换"), pick("保存并退出", "保存并切换")}
 		}
+		title = i18n.Tn("切换前保存 %d 个文件？", n)
 		if quit {
-			msg = i18n.Tf("%s还没保存，退出前要保存吗？", list)
-		} else {
-			msg = i18n.Tf("%s还没保存，换工作区前要保存吗？", list)
+			title = i18n.Tn("退出前保存 %d 个文件？", n)
 		}
-		return i18n.T("有文件没保存"), msg, []string{i18n.T("取消"), pick("不保存退出", "不保存并切换"), pick("全部保存并退出", "全部保存并切换")}
+		list := i18n.List(names)
+		if n > len(names) {
+			list += i18n.T(" 等")
+		}
+		return title, i18n.Tf("%s 还没保存，不保存的话改动就丢了。", list), []string{i18n.T("取消"), pick("不保存退出", "不保存并切换"), pick("全部保存并退出", "全部保存并切换")}
 	case LeaveWrites:
 		ops := sp.a.Ops().WritesRunning()
 		list := i18n.List(ops[:min(len(ops), 3)])
@@ -324,7 +332,7 @@ func (sp SpaceMod) LeaveQuestion() (title, msg string, buttons []string) {
 		} else {
 			msg = i18n.Tf("%s 还没跑完。换工作区会中断正在跑的、不跑排着的。", list)
 		}
-		return i18n.T("还有 git 命令在跑"), msg, []string{i18n.T("取消"), pick("中断并退出", "中断并切换")}
+		return pick("中断 git 命令再退出？", "中断 git 命令再切换？"), msg, []string{i18n.T("取消"), pick("中断并退出", "中断并切换")}
 	case LeaveJobs:
 		return i18n.T("关掉终端？"), jobMessage(l.jobs), []string{i18n.T("取消"), i18n.T("结束并切换")}
 	}

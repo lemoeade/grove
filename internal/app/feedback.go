@@ -100,7 +100,9 @@ func (a *App) failShow(r *Repo, title string, err error, show func()) {
 	al := &Alert{ShowOutput: show, Err: true, Title: a.inRepo(r, title), repo: r, Msg: i18n.T(err.Error())} // 包里的固定错误（如 search.ErrEmpty）在表里
 	// 认出了 git / ssh 的原话：先一句人话，原话的最后几行放下面；我们自己写的话（humanErr）不认
 	var said humanErr
-	if why := git.Explain(err.Error()); why != "" && !errors.As(err, &said) {
+	switch why := git.Explain(err.Error()); {
+	case errors.As(err, &said):
+	case why != "" || show != nil: // 认不出的只放原话，整段在"输出"里
 		al.Msg, al.Detail = why, tailLines(err.Error(), alertTail)
 	}
 	a.Win().dismissIf(func(d Dialog) bool { old, ok := d.(*Alert); return ok && old.repo == r })

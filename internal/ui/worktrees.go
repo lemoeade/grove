@@ -397,14 +397,14 @@ func lockWorktreeDlg(lock func(), o dialogOpts, cancel func(), d *app.WorktreeDi
 	o.Note = i18n.T("锁着的工作树清理时不会被清掉（比如它在拔掉的 U 盘上），移除时要多确认一次。")
 	dialogFrame(o, cancel, func() {
 		reason := bound(func() *string { return d.Inputs().Reason }, nil)
-		textField(reason).Placeholder(i18n.T("原因（可不填）")).OnSubmit(lock).Label(i18n.T("锁定的原因")).AutoFocus()
+		dlgField(i18n.T("原因（可不填）"), "", func() { textField(reason).OnSubmit(lock).Label(i18n.T("锁定的原因")).AutoFocus() })
 	}, func() {
 		dlgCancel(cancel)
 		dlgButton(i18n.T("锁定"), btnPrimary, nil, false, lock)
 	})
 }
 
-// removeWorktreeDlg 是"移除工作树"：路径、分支、有几处改动，"同时删除分支"默认不勾；红的，⏎ 移除。
+// removeWorktreeDlg 是"移除工作树"：有几处改动，"同时删除分支"默认不勾，要跑的命令（路径在里面）；红的，⏎ 移除。
 func removeWorktreeDlg(remove func(), o dialogOpts, cancel func(), d *app.WorktreeDialog, r *app.Repo) {
 	w := d.Wt
 	o.Kind, o.Enter = dlgDanger, remove
@@ -412,10 +412,9 @@ func removeWorktreeDlg(remove func(), o dialogOpts, cancel func(), d *app.Worktr
 		if info := r.Wt.Info[w.Path]; info != nil && info.Dirty > 0 {
 			return i18n.Tf("这个工作树有 %s 处未提交的改动：git 会先拒绝，再问一次才强制移除，改动就丢了。", strconv.Itoa(info.Dirty))
 		}
-		return i18n.T("会删掉这个目录（git worktree remove），被忽略的文件（.env 之类）也在内；分支和提交还在。")
+		return i18n.T("会删掉这个目录，被忽略的文件（.env 之类）也在内；分支和提交还在。")
 	}
 	dialogFrame(o, cancel, func() {
-		wui.Text(w.Path).Style(s.Font(mono()), s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
 		if w.Locked {
 			wui.Text(i18n.T("它锁着：也要再确认一次。")).Style(s.FontSize(noteFont), s.TextColor(theme().Text))
 		}
@@ -423,6 +422,13 @@ func removeWorktreeDlg(remove func(), o dialogOpts, cancel func(), d *app.Worktr
 			also := bound(func() *bool { return d.Inputs().DeleteBranch }, nil)
 			wui.Checkbox(also, i18n.Tf("同时删除分支 %s", w.Branch)).Style(s.FontSize(noteFont)).Tooltip(i18n.T("git branch -d：没合并的分支会再问一次"))
 		}
+		dlgCommand(read(func() string {
+			cmd := "git worktree remove " + files.Tilde(w.Path)
+			if d.DeleteBranch && w.Branch != "" {
+				cmd += " && git branch -d " + w.Branch
+			}
+			return cmd
+		}))
 	}, func() {
 		dlgCancel(cancel)
 		dlgButton(i18n.T("移除"), btnDanger, nil, true, remove)

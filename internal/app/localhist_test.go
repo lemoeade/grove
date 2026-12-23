@@ -256,7 +256,7 @@ func TestLocalHistoryRestore(t *testing.T) {
 	// 有没保存的改动：先问，点了才恢复（磁盘上那份照样记）
 	d.Buf.Set("没存的\n")
 	a.Hist().RestoreLocal(abs, es[1])
-	if a.Win().Confirming() == nil || a.Win().Confirming().Button != "恢复" || !strings.Contains(a.Win().Confirming().Title, "r.txt 有没保存的改动") {
+	if a.Win().Confirming() == nil || a.Win().Confirming().Button != "恢复" || !strings.Contains(a.Win().Confirming().Title, "恢复 r.txt，丢掉没保存的改动？") {
 		t.Fatalf("没先问：%+v", a.Win().Confirming())
 	}
 	if testutil.ReadFile(t, abs) != "v1\n" {
@@ -650,7 +650,7 @@ func TestClearAllLocalHistoryAsync(t *testing.T) {
 	a.Hist().ClearAllLocalHistory()
 	wait("弹出红色确认框", func() bool { return a.Win().Confirming() != nil })
 	q := a.Win().Confirming()
-	if !q.Danger || q.Button != "全部删掉" {
+	if !q.Danger || q.Button != "清除" {
 		t.Fatalf("确认框异常：%+v", q)
 	}
 	a.Win().Accept()

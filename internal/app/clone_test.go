@@ -330,7 +330,7 @@ func TestCloneFailKeepsOthers(t *testing.T) {
 	failed := func(why string) {
 		t.Helper()
 		wait("克隆失败", func() bool { return len(a.Ws.Net.Clones) == 0 })
-		if a.Win().Alerting() == nil || !strings.Contains(a.Win().AlertShown().Msg, why) {
+		if a.Win().Alerting() == nil || !strings.Contains(a.Win().AlertShown().Msg+a.Win().AlertShown().Detail, why) {
 			t.Fatalf("失败框：%+v", a.Win().AlertShown())
 		}
 		a.Win().Dismiss(a.Win().Alerting())

@@ -169,6 +169,11 @@ What changed in each version, newest first.
     whole folder it clones to in the command.
   - Red is left for what can't be got back: the questions about saving a file and about unsaved files when quitting have a gray
     question mark. English titles are in sentence case.
+  - Signing in and unlocking a key show the command that makes Git or the keychain remember it in a block with Copy. The first
+    connection to a host shows its address, key type and fingerprint on one line each, with "Copy Fingerprint", instead of
+    ssh's whole text. Git's error output has Copy too.
+  - Quitting or switching with unsaved files asks "Save customers.go before quitting?", or says how many files. Removing a
+    worktree shows its folder and the command like other dialogs, and locking one has a label over the reason.
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.

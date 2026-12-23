@@ -3,6 +3,8 @@ package ui
 import (
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/i18n"
 )
 
 // dlgKind 是对话框头上的图标块：提示和问的（要不要保存、关终端也是）是灰的；红的只给危险（丢东西、改远程、改写历史，
@@ -146,9 +148,36 @@ func orBlank(s string, ok bool) string {
 	return s
 }
 
-// dlgOutput 是对话框里原样贴的字（git 的原话、主机指纹）：和命令预览一样的底和字，能选中拷走。
-func dlgOutput(text string) {
+// dlgOutput 是对话框里要拷走的字（git 的原话、要到终端里跑的命令）：和命令预览一样的底和字，右上角一个"复制"，也能选中。
+// name 是复制的是什么（读屏和提示里）。
+func dlgOutput(text, name string, copyText func(text string)) {
+	wui.Row().Style(quoteLook(theme()), style.Gap(8), style.Align(style.Start), style.MinWidth(0)).Children(func() {
+		wui.Column().Style(style.Grow(1), style.MinWidth(0)).Selectable().Children(func() { wui.Text(text).Style(dlgMono()) })
+		// 字和左边第一行对齐，悬停的底伸进块的留白里
+		textButton(i18n.T("复制"), name, func() { copyText(text) }).Style(style.Margin(-2, -textBtnPad, -2, 0))
+	})
+}
+
+// dlgQuote 是对话框里只用看的原文（ssh 说的话）：同一种块，没有"复制"。
+func dlgQuote(text string) {
 	wui.Column().Style(quoteLook(theme()), style.MinWidth(0)).Selectable().Children(func() { wui.Text(text).Style(dlgMono()) })
+}
+
+// dlgFacts 是对话框里几行"名字 值"（主机的地址、类型、指纹）：和 dlgOutput 同一种块，名字一列对齐，值能选中；空的那行不画。
+func dlgFacts(rows [][2]string) {
+	wui.Row().Style(quoteLook(theme()), style.Gap(12), style.MinWidth(0)).Children(func() {
+		col := func(i int, attr style.Attr) {
+			for _, r := range rows {
+				if r[1] != "" {
+					wui.Text(r[i]).Style(style.FontSize(capFont), style.LineHeight(16.0/capFont), style.SingleLine(true), attr)
+				}
+			}
+		}
+		wui.Column().Style(style.NoShrink(true)).Children(func() { col(0, style.TextColor(style.Palette.TextMuted)) })
+		wui.Column().Style(style.Grow(1), style.MinWidth(0)).Selectable().Children(func() {
+			col(1, style.Of(style.Font(mono()), style.TextColor(style.Palette.Text)))
+		})
+	})
 }
 
 // dlgMono 是对话框里命令、路径、原话的字。

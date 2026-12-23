@@ -406,7 +406,7 @@ func filesUnder(n *files.Node) int {
 	return c
 }
 
-// codeWord 是 git 状态字母说的事："已修改"、"新文件"……（不用"修改"、"复制"：那是提交框的修改上一次、菜单的复制）
+// codeWord 是 git 状态字母说的事："已修改"、"新文件"……（不用"修改"、"复制"：那是提交框的修改上一次、菜单的复制；"已复制"是提示里说的）
 func codeWord(code byte) string {
 	switch code {
 	case 'M':
@@ -418,7 +418,7 @@ func codeWord(code byte) string {
 	case 'R':
 		return i18n.T("已重命名")
 	case 'C':
-		return i18n.T("已复制")
+		return i18n.T("复制来的")
 	case 'T':
 		return i18n.T("类型变了")
 	}

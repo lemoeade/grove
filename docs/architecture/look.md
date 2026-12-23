@@ -155,6 +155,8 @@ radius and a shadow. The kind only says how big it is:
 - **The command preview** (`dlgCommand`) is there from the start, with `…` for what isn't filled in or can't be used yet. It
   takes up to two lines, then gives up its middle; the tooltip has all of it.
 - **Paths** are written with `~`, and a field too narrow for one (`pathField`) shows its end until you type in it.
+- **What you copy has a block of its own** with Copy in it (`dlgOutput`: Git's error, a command to run in a terminal), or a
+  button in the footer when it is one line among others (`dlgFacts`, the host's fingerprint). The dialog stays open.
 - **Keys**: `⏎` is drawn on the button it presses, `Esc` is in Cancel's tooltip.
 
 `TestDialogsFit` opens each of them in the smallest window, in both languages, with one repository and with several, and

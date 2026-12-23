@@ -178,8 +178,8 @@ func TestLeave(t *testing.T) {
 	// 退出：取消
 	a.Space().RequestLeave("")
 	title, msg, buttons := a.Space().LeaveQuestion()
-	if !a.Win().Shown(a.Ws.Quit.Leave) || a.Ws.Quit.Leave.Step != LeaveDirty || title != "有文件没保存" || msg != "a.txt还没保存，退出前要保存吗？" ||
-		!slices.Equal(buttons, []string{"取消", "不保存退出", "全部保存并退出"}) {
+	if !a.Win().Shown(a.Ws.Quit.Leave) || a.Ws.Quit.Leave.Step != LeaveDirty || title != "退出前保存 a.txt？" || msg != "不保存的话这些改动就丢了。" ||
+		!slices.Equal(buttons, []string{"取消", "不保存退出", "保存并退出"}) {
 		t.Fatalf("没保存的文件：%+v %q %q %q", a.Ws.Quit.Leave, title, msg, buttons)
 	}
 	a.Space().LeaveAnswer(0)
@@ -202,7 +202,7 @@ func TestLeave(t *testing.T) {
 	// 换工作区：先问文件；全部保存了再问在跑的命令；中断了等它结束再换
 	slowOp(a, r)
 	a.Space().RequestLeave(wsB)
-	if _, _, buttons := a.Space().LeaveQuestion(); !slices.Equal(buttons, []string{"取消", "不保存并切换", "全部保存并切换"}) {
+	if _, _, buttons := a.Space().LeaveQuestion(); !slices.Equal(buttons, []string{"取消", "不保存并切换", "保存并切换"}) {
 		t.Fatalf("换工作区的按钮：%q", buttons)
 	}
 	a.Space().LeaveAnswer(2)
@@ -210,7 +210,7 @@ func TestLeave(t *testing.T) {
 		t.Errorf("全部保存没存上：%q", got)
 	}
 	title, msg, buttons = a.Space().LeaveQuestion()
-	if a.Ws.Quit.Leave == nil || a.Ws.Quit.Leave.Step != LeaveWrites || title != "还有 git 命令在跑" || !strings.HasPrefix(msg, "demo：慢命令 还没跑完") ||
+	if a.Ws.Quit.Leave == nil || a.Ws.Quit.Leave.Step != LeaveWrites || title != "中断 git 命令再切换？" || !strings.HasPrefix(msg, "demo：慢命令 还没跑完") ||
 		!slices.Equal(buttons, []string{"取消", "中断并切换"}) {
 		t.Fatalf("在跑的命令：%+v %q %q %q", a.Ws.Quit.Leave, title, msg, buttons)
 	}

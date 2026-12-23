@@ -406,8 +406,9 @@ Long tasks with continuous output (like clone) use `RunStream` + `Keep`: `readCh
 `Touch` on progress to reset the timeout clock, so a task only times out once it stops making progress.
 
 On failure, `git.Explain` recognizes common errors (rejected, authentication failed, merge conflict, etc.) and gives a
-short explanation; the last few lines of git's raw output go into the dialog's details section (`Alert.Detail`), and its
-Show Output button opens the bottom panel at the full text. What is said when a command succeeds, fails, stops on a
+short explanation; the last few lines of git's raw output go into the dialog's details section (`Alert.Detail`), with Copy
+next to them, and its Show Output button opens the bottom panel at the full text. When the error isn't one of those, the
+raw lines are all there is. What is said when a command succeeds, fails, stops on a
 conflict or is canceled is decided in one place; see [Talking to the user](app.md#talking-to-the-user).
 
 Git commands that need a terminal (`git.NeedsTerminal`: `-i`, `-p`, `commit` without `-m` and the like), when typed in the
@@ -432,6 +433,9 @@ When git needs a username, password or SSH passphrase, Grove shows a credentials
 - The app finds the matching window and command by id (`askRegister` / `askDone`), `Classify` recognizes the kind of
   prompt (four kinds), and the prompt becomes a `CredReq` dialog (`OpsMod.Cred`); once the user answers, `AnswerCred`
   replies. Canceling shows a "Canceled" toast. Answers never go into the log.
+- For the first connection to a host, `Classify` also takes the address, the key type and the fingerprint out of ssh's text,
+  one line each in the dialog. Whatever else ssh says there (the key is known under another name, DNS has no matching
+  record) is quoted below them, and a text without a fingerprint line is quoted whole: nothing is left out silently.
 - While the dialog is open, the command's timeout clock is paused (`Keep`'s `Hold` / `Release`).
 - In the HTTPS username dialog you can fill in the password at the same time: the password is kept in memory
   (`credPass`, `credKeep` = 2 minutes) and used once, so the password prompt that follows doesn't show a dialog.

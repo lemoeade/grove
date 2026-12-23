@@ -423,8 +423,8 @@ func TestWindowsQuitSequence(t *testing.T) {
 	if len(h.w.Apps) != 3 || !a.Win().Shown(a.Ws.Quit.Leave) || b.Ws.Quit.Leave != nil || h.w.Focused() != a {
 		t.Fatalf("先问甲：%v leave=%+v/%+v focused=%q", winPaths(h.w), a.Ws.Quit.Leave, b.Ws.Quit.Leave, h.w.Focused().Ws.WsPath)
 	}
-	if _, msg, _ := a.Space().LeaveQuestion(); msg != "README.md还没保存，退出前要保存吗？" {
-		t.Errorf("问的：%q", msg)
+	if title, _, _ := a.Space().LeaveQuestion(); title != "退出前保存 README.md？" {
+		t.Errorf("问的：%q", title)
 	}
 	h.w.Focus(c)
 	h.quit() // 问的时候再按 ⌘Q：还是问甲，叫回前面
