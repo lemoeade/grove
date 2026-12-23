@@ -16,7 +16,7 @@ func ends(t *testing.T, name, text string) string {
 	return b.String()
 }
 
-// 粘性滚动要知道每个符号到哪一行为止（不含）：Go 按语法树、数花括号的到配对的 }、Python 按缩进、Markdown 到下一个同级标题、
+// 粘性滚动要知道每个符号到哪一行为止（不含）：Go 按语法树、JS 和数花括号的到配对的 }、Python 按缩进、Markdown 到下一个同级标题、
 // 按行认的到下一个符号，最后一个到文件末尾。
 func TestOutlineEnd(t *testing.T) {
 	for _, c := range []struct{ name, text, want string }{
@@ -29,7 +29,7 @@ func TestOutlineEnd(t *testing.T) {
 		{"a.md", "# 一\n\n## 甲\n\n正文\n\n### 子\n\n## 乙\n\n# 二\n",
 			"一 0-10\n  甲 2-8\n    子 6-8\n  乙 8-10\n二 10-12\n"},
 		{"a.js", "function a() {\n}\n\nconst b = () => 1\nlet x\n",
-			"a 0-3\nb 3-6\n"},
+			"a 0-2\nb 3-4\n"},
 	} {
 		if got := ends(t, c.name, c.text); got != c.want {
 			t.Errorf("%s 的 End：\n%s应为：\n%s", c.name, got, c.want)

@@ -1,4 +1,4 @@
-// Package outline 从文件的文字里列出大纲：Markdown 的标题、Go 的声明（go/parser），Python、JS / TS、Rust、
+// Package outline 从文件的文字里列出大纲：Markdown 的标题、Go 的声明（go/parser），JS / TS 切成词再认（js.go），Python、Rust、
 // Shell、YAML 按行用正则认，C、C++、Java、Kotlin、Swift、C# 按行认、数花括号嵌套（brace.go）。
 // 纯函数，不碰界面；侧栏的大纲模式和命令面板的 @ 用它。
 package outline
@@ -42,7 +42,7 @@ const (
 )
 
 // Symbol 是大纲里的一项：Line 从 0 起，Detail 是名字后面灰着写的（Go 方法的接收者、Rust 的关键字）。
-// End 是它到哪一行为止（不含）：Go 按语法树、数花括号的语言到配对的 } 那行、Python 按缩进、Markdown 到下一个同级或更高级的标题、
+// End 是它到哪一行为止（不含）：Go 按语法树、JS 和数花括号的语言到配对的 } 那行、Python 按缩进、Markdown 到下一个同级或更高级的标题、
 // 别的按行认的到下一个符号；最后一个到文件末尾。粘性滚动（Sticky）用它。
 type Symbol struct {
 	Name, Detail string
@@ -61,7 +61,7 @@ func lang(name string) func(string) []Symbol {
 	case ".py", ".pyw":
 		return parsePython
 	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts":
-		return byLine(jsRules)
+		return parseJS
 	case ".rs":
 		return byLine(rustRules)
 	case ".sh", ".bash", ".zsh":
@@ -518,11 +518,6 @@ func firstWord(line string) string {
 		n++
 	}
 	return line[:n]
-}
-
-var jsRules = []rule{
-	{re: regexp.MustCompile(`^\s*(export\s+)?(default\s+)?(async\s+)?(function\*?|class)\s+(\w+)`), name: 5, kind: Func, keyword: 4, first: []string{"export", "default", "async", "function", "class"}},
-	{re: regexp.MustCompile(`^\s*(export\s+)?(const|let|var)\s+(\w+)\s*=\s*(async\s*)?\(.*\)\s*=>`), name: 3, kind: Func, need: "=>"},
 }
 
 var rustRules = []rule{

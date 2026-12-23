@@ -431,14 +431,17 @@ crlf_end @13
 		"var spaced = ( a , b )   =>  { return a }",
 		"export default const bad = () => 1",
 		"const notArrow = (a) + 1",
-		"const fakeArrow = a => b",
+		"const oneArrow = a => b",
 		"const parenAfterArrow = x => (1)",
 		"  async handle(req) {}",
 		"export class\tTabbed {}",
 	}, "\n"), `gen1 @0
+nospace @1
 arrowNoSpace @2
 nestedArrow @3
 spaced @4
+oneArrow @7
+parenAfterArrow @8
 Tabbed [class] @10
 `)
 	check(t, "a.rs", strings.Join([]string{
