@@ -17,6 +17,7 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 问题面板（临时仓库，检查命令是 shell 一行）：两个仓库的问题一起列、按 仓库 → 文件 → 行 排；底栏标签和状态栏数
@@ -75,7 +76,7 @@ func TestProblemsPanel(t *testing.T) {
 	above(t, tt, "shadow", "just a note")
 	// 一个文件一段：标题行写文件名、在哪、几条，下面每条先写信息
 	var rows []string
-	for _, r := range problemRowsOf(list, a.Probs().ProblemDir) {
+	for _, r := range problemRowsOf(list, a.Probs().ProblemDir, false) {
 		if r.head {
 			rows = append(rows, fmt.Sprintf("%s（%s）%d", filepath.Base(r.q.Abs()), r.dir, r.n))
 		} else {
@@ -259,4 +260,106 @@ func TestStepProblem(t *testing.T) {
 		t.Fatal("a.go 不该开得成")
 	}
 	at("p2.go", 4)
+}
+
+// 问题页的“只看错误”：只列错误、标题行上的数也只数错误，标签上的数和 F8 走的不变；选中的那条没列出来时一行也不亮，再列出来还是它；
+// 一条错误也没有时说另有几条没列、能全部列出。标题行太窄时这几个按钮在“更多”里。一条问题也没有时能检查当前文件、打开设置。
+func TestProblemsErrorsOnly(t *testing.T) {
+	r1 := testutil.NewRepo(t, "shop")
+	r1.Write("a.go", "package a\n\nvar one = 1\nvar two = 2\nvar three = 3\n")
+	r1.Write("b.go", "package a\n\nvar four = 4\n")
+	r1.Commit("base")
+	a, tt, wait := newUI(t, testutil.Workspace(t, r1.Root), "")
+	uitest.Settings(a).Linters = map[string]string{"Go": "true"}
+	r := uitest.Repos(a)[0]
+	uitest.SetBottomTab(a, app.BottomProblems)
+	uitest.SetBottomBar(a, true)
+	tt.Frame()
+
+	// 空的：没有文件时检查不了；打开设置到“格式化”
+	mustText(t, tt, "没有问题")
+	if n, ok := tt.Access("检查当前文件"); !ok || !n.Disabled {
+		t.Errorf("没开文件时“检查当前文件”该是灰的：%+v %v", n, ok)
+	}
+	opened := ""
+	uitest.OnOpenSettings(a, func() { opened = a.W.Proc.TakeSettingsPage() })
+	mustClick(t, tt, "打开设置")
+	if opened != formatPageName {
+		t.Errorf("打开设置该翻到“格式化”：%q", opened)
+	}
+	if tt.HasText("只看错误") {
+		t.Error("一条问题也没有，不该有“只看错误”")
+	}
+
+	bad := func(rel string, line int, sev text.Severity, msg string) problems.Problem {
+		return problems.Problem{Root: r1.Root, Rel: rel, Line: line, Col: 5, Sev: sev, Msg: msg, Source: "vet"}
+	}
+	warn, one, two := bad("a.go", 3, text.SeverityWarning, "warn one"), bad("a.go", 4, text.SeverityError, "bad two"), bad("b.go", 3, text.SeverityWarning, "warn four")
+	set := func(ps ...problems.Problem) {
+		a.Probs().SetLint(r1.Root, "Go", ps)
+		tt.Frame()
+		tt.Frame()
+	}
+	set(warn, one, two)
+	sel := func() int { return *a.ListSel(app.ListProblems, nil) }
+	mustClickRow(t, tt, "warn one")
+	wait("开到 a.go", func() bool { tt.Frame(); d := a.Ed().CurrentDoc(); return d != nil && uitest.Ready(d) })
+	if sel() != 0 {
+		t.Fatalf("选中的该是第 0 条：%d", sel())
+	}
+	mustClick(t, tt, "只看错误")
+	tt.Frame()
+	mustText(t, tt, "bad two")
+	mustText(t, tt, "a.go，1 个问题")
+	if !shows(tt, "问题 3") {
+		t.Errorf("标签上的数不变：%q", tt.Texts())
+	}
+	if tt.HasText("warn one") || tt.HasText("warn four") || tt.HasText("b.go，1 个问题") {
+		t.Errorf("只看错误时还列着警告：%q", tt.Texts())
+	}
+	set(bad("a.go", 1, text.SeverityWarning, "warn zero"), warn, one, two) // 前面多了一条：选中的那条（没列出来）成了第 1 条
+	if sel() != 1 {
+		t.Errorf("没列出来的那条也该跟着：第 %d 条", sel())
+	}
+	set(warn, two)
+	mustText(t, tt, "没有错误")
+	mustText(t, tt, "另有 2 个警告和提示没列出来")
+	mustClick(t, tt, "全部列出")
+	tt.Frame()
+	mustText(t, tt, "warn one")
+	if tt.HasText("没有错误") || sel() != 0 {
+		t.Errorf("全部列出以后选中的还是那一条：第 %d 条；%q", sel(), tt.Texts())
+	}
+
+	// 放在右边、最窄：标题行上只剩更多和关闭
+	uitest.Settings(a).TermDock = "right"
+	uitest.SetRightBar(a, false)
+	uitest.Layout(a).TermW = workspace.TermMinW
+	tt.Frame()
+	tt.Frame()
+	again := app.Tip("重新检查当前文件", "lint.run")
+	for _, s := range []string{"只看错误", again, "清空"} {
+		if tt.HasText(s) {
+			t.Errorf("窄了 %q 该在“更多”里", s)
+		}
+	}
+	more := func(item string) {
+		t.Helper()
+		mustClick(t, tt, "更多底栏操作")
+		if err := chooseMenu(t, tt, item); err != nil {
+			t.Fatalf("“更多”里该有 %q：%v", item, err)
+		}
+		tt.Frame()
+	}
+	more("只看错误")
+	mustText(t, tt, "没有错误")
+	more("清空问题")
+	mustText(t, tt, "没有问题")
+	uitest.SetBottomTab(a, app.BottomOutput)
+	a.Log(r, "$ git fetch", "", false)
+	tt.Frame()
+	more("清空输出")
+	if n := len(uitest.Output(a)); n != 0 {
+		t.Errorf("从“更多”里清空输出：还有 %d 条", n)
+	}
 }

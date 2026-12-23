@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"testing"
 
+	wui "github.com/egoist/mygo/ui"
+
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 )
@@ -57,5 +60,88 @@ func TestOutputFollowsEnd(t *testing.T) {
 	log(62)
 	if !seen(62) {
 		t.Fatalf("翻回底下以后又该跟着：%q", tt.Texts())
+	}
+}
+
+// 输出的一条：没做成的只有命令那一行是红的，下面的输出和做成的一样是灰的；仓库名只在有几个仓库时写；指针在一条上时右边有个按钮，
+// 把命令和输出一起复制。
+func TestOutputEntry(t *testing.T) {
+	const scale = 2
+	// open 开输出栏、记两条，names 是记了以后多出来几处仓库名
+	open := func(t *testing.T, ws string) (a *app.App, tt *uitest.Tester, names int) {
+		a, tt, wait := newUI(t, ws, "")
+		tt.SetScale(scale)
+		r := uitest.Repos(a)[0]
+		count := func() (n int) {
+			tt.Frame()
+			for _, s := range tt.Texts() {
+				if s == uitest.RepoName(r) {
+					n++
+				}
+			}
+			return n
+		}
+		uitest.SetBottomTab(a, app.BottomOutput)
+		uitest.SetBottomBar(a, true)
+		was := count()
+		a.Log(r, "$ git fetch", "fetched", false)
+		a.Log(r, "$ git push", "rejected\nfetch first\n", true)
+		wait("输出栏", func() bool { tt.Frame(); return tt.HasText("$ git push") })
+		return a, tt, count() - was
+	}
+	_, one := testutil.TempRepo(t)
+	a, tt, names := open(t, one)
+	if names != 0 {
+		t.Errorf("只有一个仓库，输出里不用写它的名字：多了 %d 处", names)
+	}
+	find := func(s string) wui.Rect {
+		t.Helper()
+		b, ok := tt.Visible(s)
+		if !ok {
+			t.Fatalf("看不到 %q：%q", s, tt.Texts())
+		}
+		return b
+	}
+	// reds 数一段字里红的像素
+	reds := func(s string) int {
+		t.Helper()
+		b, img, n := find(s), tt.Image(), 0
+		for y := int(b.Y * scale); y < int((b.Y+b.H)*scale); y++ {
+			for x := int(b.X * scale); x < int((b.X+b.W)*scale); x++ {
+				if c := img.RGBAAt(x, y); int(c.R) > int(c.G)+60 && int(c.R) > int(c.B)+60 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	tt.Move(2, 2)
+	tt.Frame()
+	if n := reds("$ git push"); n == 0 {
+		t.Error("没做成的命令该是红的")
+	}
+	for _, s := range []string{"$ git fetch", "fetched", "rejected\nfetch first\n"} {
+		if n := reds(s); n != 0 {
+			t.Errorf("%q 不该有红字：%d 个像素", s, n)
+		}
+	}
+
+	var copied string
+	a.W.Proc.CopyText = func(s string) { copied = s }
+	tip := i18n.T("复制命令和输出")
+	if tt.HasText(tip) {
+		t.Error("指针没在上面，不该有复制按钮")
+	}
+	b := find("$ git push")
+	tt.Move(b.X+4, b.Y+4)
+	tt.Frame()
+	mustClick(t, tt, tip)
+	if copied != "$ git push\nrejected\nfetch first" {
+		t.Errorf("复制的是 %q", copied)
+	}
+
+	_, _, _, three := testutil.ThreeRepos(t)
+	if _, tt, names = open(t, three); names != 2 {
+		t.Errorf("几个仓库时两条都写是哪个仓库的，多了 %d 处：%q", names, tt.Texts())
 	}
 }

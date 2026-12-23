@@ -97,7 +97,13 @@ func TestAccessLabels(t *testing.T) {
 	accessCheck(t, tt, "终端退出条")
 	uitest.SetBottomTab(a, app.BottomOutput)
 	a.Log(r, "$ git fetch", "完成", false)
+	if at, ok := tt.Visible("$ git fetch"); ok { // 指针在上面才有复制按钮
+		tt.Move(at.X+2, at.Y+2)
+		tt.Frame()
+	}
 	accessCheck(t, tt, "输出")
+	uitest.SetBottomTab(a, app.BottomProblems)
+	accessCheck(t, tt, "没有问题")
 
 	a.Exec("view.git")
 	ch := uitest.Status(r).Changes[0]

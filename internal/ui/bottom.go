@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/plugins/terminal"
 	s "github.com/egoist/mygo/style"
@@ -50,9 +51,9 @@ func bottomBar(a *app.App) {
 			wui.DynamicOn(shown.Get, func(p page) {
 				switch r := repo.Peek(); {
 				case p.which == app.BottomProblems:
-					problemsPanel(a.W.Settings(), wsOf(a.W, a.Ws), func() *int { return a.ListSel(app.ListProblems, nil) }, a.Probs())
+					b.problemsPanel(func() *int { return a.ListSel(app.ListProblems, nil) })
 				case p.which == app.BottomOutput:
-					output(winOf(a.W).out, func() []app.LogEntry { return a.W.Output })
+					b.output(winOf(a.W).out)
 				case p.tab == nil:
 					noTerminal(func() { a.Term().NewTerminal(a.Term().TermRepo(), "") })
 				default:
@@ -85,6 +86,7 @@ type bottomPanel struct {
 type bottomHeadActs interface {
 	execActs
 	SetBottomTab(which int)
+	Say(msg string)
 }
 
 // bottomHead 是底栏的标题行，分三段：左边钉着问题和输出；一道竖线，后面是当前仓库的终端标签（几个仓库时前面用灰字写一次仓库名），
@@ -126,9 +128,9 @@ func (b *bottomPanel) bottomHead(repo *wui.Memo[*app.Repo]) {
 		remake(func() int { return b.win.BottomTab }, func(which int) {
 			switch which {
 			case app.BottomProblems:
-				b.problemsHeader()
+				wui.Show(func() bool { return !narrow.Get() }, func() { b.problemsHeader(text) })
 			case app.BottomOutput:
-				when(func() bool { return len(b.win.Output) > 0 }, func() { iconButton(iconTrash, i18n.T("清空输出"), b.git.ClearOutput) })
+				wui.Show(func() bool { return !narrow.Get() && len(b.win.Output) > 0 }, func() { iconButton(iconTrash, i18n.T("清空输出"), b.git.ClearOutput) })
 			default:
 				wui.Show(func() bool { return !narrow.Get() }, func() { splitButton(b.term, b.shownTab) })
 			}
@@ -146,7 +148,7 @@ func (b *bottomPanel) bottomHead(repo *wui.Memo[*app.Repo]) {
 }
 
 // 底栏比 bottomShort 窄时问题、输出只留图标，仓库名不写，地方让给终端标签；比 bottomNarrow 还窄（终端放在右边，最窄 TermMinW 240）
-// 时标签不画图标，右边只剩“更多”和关闭，左右分屏、最大化进“更多”，新建只留小箭头。
+// 时标签不画图标，右边只剩“更多”和关闭，左右分屏、最大化和问题、输出页的几个进“更多”，新建只留小箭头。
 const (
 	bottomShort   = 520
 	bottomNarrow  = 360
@@ -162,10 +164,16 @@ func (b *bottomPanel) shownTab() (*app.Repo, *app.TermTab) {
 	return r, b.term.CurTermTab(r)
 }
 
-// moreMenu 是底栏的“更多”：终端页上是对着有键盘的那一格的几个操作，最后是底栏自己的（换位置；narrow 时还有收进来的最大化）。
+// moreMenu 是底栏的“更多”：终端页上是对着有键盘的那一格的几个操作，最后是底栏自己的（换位置）。narrow 时标题行上放不下的也在这里：
+// 问题、输出页的几个，最大化。
 func (b *bottomPanel) moreMenu(m menu, narrow bool) {
-	if r, tab := b.shownTab(); tab != nil {
+	switch r, tab := b.shownTab(); {
+	case tab != nil:
 		paneItems(m, b.term, r, tab, narrow)
+	case narrow && b.win.BottomTab == app.BottomProblems:
+		b.problemItems(m)
+	case narrow && b.win.BottomTab == app.BottomOutput:
+		m.Item(i18n.T("清空输出")).Disabled(len(b.win.Output) == 0).Do(b.git.ClearOutput)
 	}
 	m.Separator()
 	if narrow {
@@ -497,10 +505,7 @@ func (v *termView) paneBody(p *app.TermPane) {
 			emptyNote(iconAlert, i18n.T("终端启动失败"), f.err, theme().Danger, func() {
 				wui.Row().Style(s.Gap(8)).Children(func() {
 					pushButton(i18n.T("重新启动"), btnPlain).OnClick(func() { v.term.RestartPane(v.r, p) })
-					pushButton(i18n.T("打开设置"), btnPlain).Tooltip(i18n.T("设置里的“终端”：shell 和终端配置")).OnClick(func() {
-						v.proc.WantSettingsPage(termPageName) // 设置窗口下一帧取走
-						v.app.Exec("app.settings")
-					})
+					pushButton(i18n.T("打开设置"), btnPlain).Tooltip(i18n.T("设置里的“终端”：shell 和终端配置")).OnClick(func() { openSettings(v.proc, v.app, termPageName) })
 				})
 			})
 		case f.connecting: // 在连终端后台进程（第一次要先起它）
@@ -616,33 +621,46 @@ func (b *bottomPanel) problemCount() (int, bool) {
 
 // output 是输出栏：每条一个时间、仓库、命令（或操作）和它的输出，最新的在最下面。列表跟着末尾（FollowEnd）：
 // 开着时新记的一条滚进来；往上翻了就停在那，翻回底下又接着跟。滚到哪记在 scroll 里。
-func output(scroll *wui.ScrollState, logs func() []app.LogEntry) {
+func (b *bottomPanel) output(scroll *wui.ScrollState) {
+	logs := func() []app.LogEntry { return b.win.Output }
 	when(func() bool { return len(logs()) == 0 }, func() {
 		message(iconOutput, i18n.T("还没有输出"), app.KeyHint("git.command", "git 操作和 %s 命令的输出会记在这里", "git 操作和 git 命令的输出会记在这里"))
 	}, func() {
 		self := func(e app.LogEntry) app.LogEntry { return e } // 带着时刻，没有两条一样的
-		list := wui.List(readList(logs), self, func(e app.LogEntry, _ wui.ListRow) { logEntry(e) }).RowLabel(func(e app.LogEntry) string { return e.Title }).FollowEnd()
-		list.Style(s.Grow(1), s.MinHeight(0), s.Padding(4)).TrackScroll(scroll)
+		list := wui.List(readList(logs), self, func(e app.LogEntry, row wui.ListRow) { b.logEntry(e, row.Element()) }).RowLabel(func(e app.LogEntry) string { return e.Title }).FollowEnd()
+		list.RowStyle(s.Of(s.Radius(0), s.Hover(s.Background(rowFills(theme()).hover)))).Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 0)).TrackScroll(scroll)
 	})
 }
 
-// logEntry 是输出栏的一条，字能选中复制。
-func logEntry(e app.LogEntry) {
+// logEntry 是输出栏的一条，画在列表的行 row 里：时间、仓库（几个仓库时）、命令，下面是它的输出。没做成的只有命令那一行是红的，
+// 输出照常读。字能选中复制；指针在上面时右边有个按钮，把命令和输出一起复制。
+func (b *bottomPanel) logEntry(e app.LogEntry, row wui.Element) {
 	t := theme()
-	title, body := t.Text, t.TextMuted
+	title := t.Text
 	if e.Failed {
-		title, body = t.Danger, t.Danger
+		title = t.Danger
 	}
-	wui.Column().Selectable().Style(s.Padding(4, 8), s.Gap(2)).Children(func() {
-		wui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			wui.Text(e.Time.Format("15:04:05")).Style(s.Font(mono()), s.FontSize(capFont), s.TextColor(t.TextMuted), s.NoShrink(true))
+	hot := wui.NewSignal(false)
+	row.OnHover(hot.Set)
+	wui.Column().Selectable().Style(s.Padding(4, sidePadR, 4, sideTextX)).Children(func() {
+		wui.Row().Style(s.Height(rowToolSize), s.Gap(8), s.Align(s.Center)).Children(func() {
+			wui.Text(e.Time.Format("15:04:05")).Style(s.Font(mono()), s.FontSize(noteFont), s.TextColor(t.TextMuted), s.NoShrink(true))
 			if e.Repo != "" {
-				wui.Text(e.Repo).Style(s.FontSize(capFont), s.TextColor(t.TextMuted), s.SingleLine(true), s.NoShrink(true))
+				wui.Show(func() bool { return len(b.wsp.Repos) > 1 }, func() {
+					wui.Text(e.Repo).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.SingleLine(true), s.NoShrink(true))
+				})
 			}
-			wui.Text(e.Title).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(600), s.TextColor(title), oneLine())
+			wui.Text(e.Title).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(600), s.TextColor(title), oneLine(), s.Shrink(1), s.MinWidth(0))
+			wui.Spacer()
+			hotActions(hot.Get, func() {
+				rowButton(iconCopy, i18n.T("复制命令和输出"), i18n.T("复制命令和输出"), func() {
+					b.win.Proc.CopyText(strings.TrimRight(e.Title+"\n"+e.Text, "\n"))
+					b.app.Say(i18n.T("已复制命令和输出"))
+				})
+			}, nil)
 		})
 		if e.Text != "" {
-			wui.Text(e.Text).Style(s.Font(mono()), s.FontSize(capFont), s.TextColor(body))
+			wui.Text(e.Text).Style(s.Font(mono()), s.FontSize(noteFont), s.TextColor(t.TextMuted))
 		}
 	})
 }

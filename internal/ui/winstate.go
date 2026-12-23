@@ -34,6 +34,8 @@ type wsView struct {
 	groups  map[*app.Group]*groupView       // 按编辑器组的（prune 去掉没了的）
 
 	tree *fileTree // 建着的文件树，没有是 nil
+
+	probs probView // 问题页
 }
 
 // winOf 是窗口 w 的 winState，第一次用时建。
@@ -50,7 +52,7 @@ func winOf(w *app.Window) *winState {
 func wsOf(w *app.Window, space *app.Workspace) *wsView {
 	s := winOf(w)
 	if s.ws.of != space {
-		s.ws = wsView{of: space}
+		s.ws = wsView{of: space, probs: probView{errsOnly: wui.NewSignal(false), cur: wui.NewSignal(probKey{}), was: -1}}
 	}
 	return &s.ws
 }

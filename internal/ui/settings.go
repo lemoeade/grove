@@ -29,12 +29,21 @@ const (
 	keysPage // 快捷键（keybind.go）
 )
 
-// termPageName 是“终端”那一页的名字（中文原文）。
-const termPageName = "终端"
+// 别处要翻到的几页的名字（中文原文）；“语言服务器”那页是 lspPageName。
+const (
+	formatPageName = "格式化"
+	termPageName   = "终端"
+)
+
+// openSettings 打开设置窗口，翻到名为 page 的那一页。
+func openSettings(proc *app.Process, act execActs, page string) {
+	proc.WantSettingsPage(page) // 设置窗口下一帧取走（app.Process.TakeSettingsPage）
+	act.Exec("app.settings")
+}
 
 // settingsPages 是设置窗口左边侧栏的分组；settingsPageIcons 是每组前面的图标，一一对应。
 var (
-	settingsPages     = []string{"外观", "编辑器", "格式化", "文件树", termPageName, "Git", "片段", "语言", lspPageName, "更新", "快捷键"}
+	settingsPages     = []string{"外观", "编辑器", formatPageName, "文件树", termPageName, "Git", "片段", "语言", lspPageName, "更新", "快捷键"}
 	settingsPageIcons = []*wui.SVG{iconPalette, iconType, iconOutput, iconFiles, iconTerminal, iconBranch, iconBraces, iconGlobe, iconCode, iconFetch, iconKeyboard}
 )
 
