@@ -136,13 +136,19 @@ func TestJSUnfinished(t *testing.T) {
 	check(t, "a.ts", "const s = 'it\nfunction after() {}\nconst t = `\nfunction last() {}\n", "after @1\nlast @3\n")
 	check(t, "a.ts", "const s = `${a.replace(/[\"`]/g, '')}`\nfunction last() {}\n", "last @1\n")
 	check(t, "a.ts", "class A {\n  go() {\n", "A [class] @0\n  go @1\n")
+	// 没写完的 => 和 : 不把下一条声明吞进去
+	check(t, "a.ts", "const f = (a) =>\n\nconst g = () => 1\nexport const h = () => 2\n", "f @0\ng @2\nh @3\n")
+	check(t, "a.ts", "const f = (a) =>\n\ninterface I {\n}\n", "f @0\nI [interface] @2\n")
+	check(t, "a.ts", "const x:\nconst g = () => 1\n", "g @1\n")
+	check(t, "a.ts", "type A =\ntype B = string\n", "A [type] @0\nB [type] @1\n")
+	check(t, "a.ts", "const f = () =>\n  type === 1 ? 2 : 3\nfunction g() {}\n", "f @0\ng @2\n") // type 是变量
 	check(t, "a.ts", "class\ninterface X\nfunction\nenum\ntype T\nconst\nfunction ok() {}\n", "ok @6\n")
 	for _, s := range []string{"", "@", "class A {@", "class A { get", "const x", "const x =", "const x: ", "export default", "type T =", "namespace", "(", "`${", "/", "'"} {
 		Parse("a.ts", s)
 	}
 }
 
-// 随手截断、打乱的源码不崩，行号和嵌套总说得通；接连的反引号、左花括号也不会慢下来。
+// 随手截断、打乱的源码不崩，行号和嵌套总说得通；一种写法接连写满 1 MB 也不会慢下来。
 func TestJSBroken(t *testing.T) {
 	parts := []string{"class A ", "{", "}", "(", ")", "<", ">", "=>", "=", ":", ";", "\n", "`", "${", "'", "\"", "/", "//", "/*", "*/", "[", "]", "@d", "x", "get ",
 		"function f", "const g", "async ", "type T", "interface I", "enum E", "namespace N", "export default ", "static ", ",", ".", "?", "é", "\\", "#p", " "}
@@ -166,13 +172,24 @@ func TestJSBroken(t *testing.T) {
 		}
 		see(Parse("a.ts", text), 0, lines)
 	}
-	for _, part := range []string{"`", "`${", "{", "(", "<", "class A {", "const f = (", "const x: ", "f<", "a = b => ", "/", "@a", "type T = <", "\nx\n", "\nx: a\n", "\ntype T = <", "\nconst x: a<"} {
-		text := "class A {" + strings.Repeat(part, MaxBytes/len(part)-10)
+	slow := func(what, text string) {
 		start := testutil.CPUTime(t)
 		Parse("a.ts", text)
 		if d := testutil.CPUTime(t) - start; d > testutil.Budget(2*time.Second) {
-			t.Errorf("1 MB 的 %q 用了 %v", part, d)
+			t.Errorf("1 MB 的 %q 用了 %v", what, d)
 		}
+	}
+	for _, part := range []string{"`", "`${", "{", "(", "<", "class A {", "const f = (", "const x: ", "f<", "a = b => ", "/", "@a", "type T = <", "\nx\n", "\nx: a\n", "\ntype T = <", "\nconst x: a<",
+		"/[", "'\\", "`${/[", "f(): (a) => ", "\n@a", "[)", "(}"} {
+		text := "class A {" + strings.Repeat(part, MaxBytes/len(part)-10)
+		slow(part, text)
+	}
+	for _, part := range []string{"\nconst f = (a) =>", "\nconst x: ", "\nexport "} { // 在类外面才是声明
+		slow(part, strings.Repeat(part, MaxBytes/len(part)))
+	}
+	for _, two := range [][2]string{{"[", ")"}, {"(", "}"}, {"<", ">"}} { // 先一串开头，再一串收尾
+		n := MaxBytes / 2
+		slow(two[0]+"…"+two[1]+"…", strings.Repeat(two[0], n)+strings.Repeat(two[1], n))
 	}
 }
 

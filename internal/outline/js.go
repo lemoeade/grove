@@ -21,7 +21,7 @@ type jsTok struct {
 	start, end int32
 	line       int32
 	last       int32 // 最后一个字在哪一行（模板能跨行）
-	match      int32 // 括号：配对的那个在第几个，没有配上的为 -1
+	match      int32 // 括号和 <：配对的那个在第几个，没有配上的为 -1（> 上不记）
 }
 
 // jsParser 是一个文件的词，和认声明的那些函数。
@@ -34,6 +34,7 @@ type jsParser struct {
 func parseJS(text string) []Symbol {
 	p := jsParser{text: text, toks: jsLex(text), bare: map[int]bool{}}
 	p.pair()
+	p.pairAngles()
 	return p.walk(0, len(p.toks))
 }
 
@@ -47,6 +48,7 @@ func isJSWord(c byte) bool { return isWord(c) || c == '$' || c >= 0x80 }
 func jsLex(text string) []jsTok {
 	toks := make([]jsTok, 0, len(text)/5)
 	line, first := int32(0), true
+	var ends jsEnds
 	badTemplate := false // 有一个 ` 找不到收尾：后面的 ` 都当普通的字，不再一个个找到文件末尾
 	add := func(kind jsKind, from, to int) {
 		t := jsTok{kind: kind, first: first, start: int32(from), end: int32(to), line: line, match: -1}
@@ -85,7 +87,7 @@ func jsLex(text string) []jsTok {
 			add(jsWord, i, j)
 			i = j
 		case (c == '"' || c == '\'') && !(i > 0 && isJSWord(text[i-1])): // 紧跟着字的（JSX 里的 Don't）不是字符串
-			j := jsClose(text, i+1, c)
+			j := ends.quote(text, i+1, c)
 			if j < 0 {
 				add(jsPunct, i, i+1)
 				i++
@@ -94,7 +96,7 @@ func jsLex(text string) []jsTok {
 			add(jsText, i, j)
 			i = j
 		case c == '`' && !badTemplate:
-			j := jsTemplate(text, i)
+			j := jsTemplate(text, i, &ends)
 			if badTemplate = j < 0; badTemplate {
 				add(jsPunct, i, i+1)
 				i++
@@ -103,7 +105,7 @@ func jsLex(text string) []jsTok {
 			add(jsText, i, j)
 			i = j
 		case c == '/' && jsRegexOK(text, toks, i):
-			j := jsRegexEnd(text, i+1)
+			j := ends.regex(text, i+1)
 			if j < 0 {
 				j = i + 1
 				add(jsPunct, i, j)
@@ -128,8 +130,23 @@ func jsLex(text string) []jsTok {
 	return toks
 }
 
-// jsClose 从 i 起找同一行里收尾的引号 q，返回它后面一个；没有为 -1（\ 接到下一行的也算没有：少见）。
-func jsClose(text string, i int, q byte) int {
+// jsEnds 找引号和正则收尾的地方，记着找过、没有的那一段：同一段里后面的不再一个个找到行尾（压缩过的文件一行就是整个文件）。
+type jsEnds struct{ dq, sq, re jsSpan }
+
+type jsSpan struct{ from, to int }
+
+func (s jsSpan) has(i int) bool { return s.from <= i && i <= s.to && s.to > 0 }
+
+// quote 从 i 起找同一行里收尾的引号 q（\ 能接到下一行），返回它后面一个；没有为 -1。
+func (e *jsEnds) quote(text string, i int, q byte) int {
+	none := &e.sq
+	if q == '"' {
+		none = &e.dq
+	}
+	if none.has(i) {
+		return -1
+	}
+	from := i
 	for ; i < len(text) && text[i] != '\n'; i++ {
 		switch text[i] {
 		case '\\':
@@ -138,11 +155,36 @@ func jsClose(text string, i int, q byte) int {
 			return i + 1
 		}
 	}
+	*none = jsSpan{from, i}
+	return -1
+}
+
+// regex 是从 i 起的正则到哪为止（收尾的 / 后面一个），这一行里没收尾为 -1。[…] 里的 / 不收尾。
+func (e *jsEnds) regex(text string, i int) int {
+	if e.re.has(i) {
+		return -1
+	}
+	from, set := i, false
+	for ; i < len(text) && text[i] != '\n'; i++ {
+		switch text[i] {
+		case '\\':
+			i++
+		case '[':
+			set = true
+		case ']':
+			set = false
+		case '/':
+			if !set {
+				return i + 1
+			}
+		}
+	}
+	e.re = jsSpan{from, i}
 	return -1
 }
 
 // jsTemplate 是 text[i]（一个 `）开头的模板到哪为止，没收尾为 -1。${…} 里还能有字符串和模板。
-func jsTemplate(text string, i int) int {
+func jsTemplate(text string, i int, ends *jsEnds) int {
 	in := []byte{'`'} // 从外到里：` 在模板的字里，{ 在 ${…} 或者它里面的花括号里
 	for i++; i < len(text); i++ {
 		c, top := text[i], in[len(in)-1]
@@ -161,11 +203,11 @@ func jsTemplate(text string, i int) int {
 		case top == '{' && c == '{':
 			in = append(in, '{')
 		case top == '{' && (c == '"' || c == '\''):
-			if j := jsClose(text, i+1, c); j > 0 {
+			if j := ends.quote(text, i+1, c); j > 0 {
 				i = j - 1
 			}
 		case top == '{' && c == '/' && strings.IndexByte("(,=:[!&|?{", text[i-1]) >= 0: // 正则：里面的引号和括号不算
-			if j := jsRegexEnd(text, i+1); j > 0 {
+			if j := ends.regex(text, i+1); j > 0 {
 				i = j - 1
 			}
 		}
@@ -192,49 +234,82 @@ func jsRegexOK(text string, toks []jsTok, i int) bool {
 	return false
 }
 
-// jsRegexEnd 是从 i 起的正则到哪为止（收尾的 / 后面一个），这一行里没收尾为 -1。[…] 里的 / 不收尾。
-func jsRegexEnd(text string, i int) int {
-	set := false
-	for ; i < len(text) && text[i] != '\n'; i++ {
-		switch text[i] {
-		case '\\':
-			i++
-		case '[':
-			set = true
-		case ']':
-			set = false
-		case '/':
-			if !set {
-				return i + 1
-			}
-		}
-	}
-	return -1
-}
-
-// pair 给括号配对。写到一半的：} 收掉里面没关的 ( [，没有开头的收尾不管。
+// pair 给括号配对。写到一半的：} 收掉里面没关的 ( [，) 和 ] 不跨过 { 去配，没有开头的收尾不管。
 func (p *jsParser) pair() {
-	var open []int32
+	const round, square, curly = 0, 1, 2
+	type opened struct{ at, kind, prev int } // 第几个词；哪种括号；外面同一种的在 open 的第几个
+	var open []opened
+	last := [3]int{-1, -1, -1} // 每种括号没关的里面最里面的一个在 open 的第几个：不一个个往外找
 	for i := range p.toks {
 		if p.toks[i].kind != jsPunct {
 			continue
 		}
-		switch c := p.text[p.toks[i].start]; c {
+		c := p.text[p.toks[i].start]
+		kind := round
+		switch c {
+		case '[', ']':
+			kind = square
+		case '{', '}':
+			kind = curly
+		}
+		switch c {
 		case '(', '[', '{':
-			open = append(open, int32(i))
+			open = append(open, opened{i, kind, last[kind]})
+			last[kind] = len(open) - 1
 		case ')', ']', '}':
-			want := map[byte]byte{')': '(', ']': '[', '}': '{'}[c]
-			for k := len(open) - 1; k >= 0; k-- {
-				o := p.text[p.toks[open[k]].start]
-				if o == want {
-					p.toks[i].match, p.toks[open[k]].match = open[k], int32(i)
-					open = open[:k]
-					break
-				}
-				if o == '{' { // ) 不跨过 { 去配
-					break
-				}
+			k := last[kind]
+			if k < 0 || k < last[curly] {
+				continue
 			}
+			p.toks[i].match, p.toks[open[k].at].match = int32(open[k].at), int32(i)
+			for n := len(open) - 1; n >= k; n-- {
+				last[open[n].kind] = open[n].prev
+			}
+			open = open[:k]
+		}
+	}
+}
+
+// maxAngle 是一对 < … > 里最多有几个词（括号里的算一个）：隔得更远的多半是小于和大于，不是一对。
+const maxAngle = 512
+
+// pairAngles 给 < 找配对的 >：在同一层括号里，中间没有 ; 和多出来的收尾括号。一遍配完：等用到了再从每个 < 往后找的话，
+// 一串配不上的（f<f<f<…）每个都要白看 maxAngle 个词。
+func (p *jsParser) pairAngles() {
+	type angle struct{ at, n int } // 第几个词，是这一层的第几个
+	type level struct {
+		n    int
+		open []angle
+	}
+	levels := []level{{}} // 从外到里：配上的括号一对是一层
+	for i := range p.toks {
+		if p.toks[i].kind == jsText {
+			levels[len(levels)-1].n++
+			continue
+		}
+		in, m := &levels[len(levels)-1], int(p.toks[i].match)
+		switch s := p.s(i); s {
+		case ")", "]", "}":
+			if m >= 0 { // 这一层完了
+				levels = levels[:len(levels)-1]
+				continue
+			}
+			in.open = in.open[:0]
+		case ";":
+			in.open = in.open[:0]
+		case "<":
+			in.open = append(in.open, angle{i, in.n})
+		case ">":
+			if k := len(in.open) - 1; k >= 0 {
+				if o := in.open[k]; in.n-o.n < maxAngle {
+					p.toks[o.at].match = int32(i)
+				}
+				in.open = in.open[:k]
+			}
+		}
+		in.n++
+		if m > i { // 开头的括号，配得上（< 的这时还没记）
+			levels = append(levels, level{})
 		}
 	}
 }
@@ -311,11 +386,18 @@ func (p *jsParser) add(out []Symbol, s Symbol) []Symbol {
 	return append(out, s)
 }
 
+// maxMods 是一条声明前面最多几个修饰词（export default abstract async…），maxDecorators 是最多几个装饰器：
+// 接连写的一长串，不从每一个起都看到头。
+const (
+	maxMods       = 5
+	maxDecorators = 64
+)
+
 // decl 认从第 i 个词起的一条声明，next 是它后面一个词。
 func (p *jsParser) decl(i, hi int) (s Symbol, next int, ok bool) {
 	i = p.decorators(i, hi)
 	from, exportDefault := i, false
-	for ; i < hi; i++ {
+	for ; i < min(hi, from+maxMods); i++ {
 		switch p.s(i) {
 		case "export", "declare", "abstract", "async":
 			continue
@@ -407,7 +489,7 @@ func (p *jsParser) decl(i, hi int) (s Symbol, next int, ok bool) {
 
 // decorators 跳过从第 i 个词起的装饰器（@Component({…})）。
 func (p *jsParser) decorators(i, hi int) int {
-	for p.s(i) == "@" && i+1 < hi {
+	for n := 0; n < maxDecorators && p.s(i) == "@" && i+1 < hi; n++ {
 		if i++; p.s(i) == "(" {
 			i = p.after(i, hi)
 			continue
@@ -424,6 +506,21 @@ func (p *jsParser) decorators(i, hi int) int {
 // jsDecls 是一条声明打头的词。
 var jsDecls = map[string]bool{"export": true, "import": true, "function": true, "class": true, "interface": true, "enum": true, "type": true,
 	"namespace": true, "const": true, "let": true, "var": true, "async": true, "declare": true, "abstract": true}
+
+// stmt 是第 i 个词起了一行新的声明，不会是上一行没写完的接着写：写到一半的 const f = (a) => 不把后面的声明都吞进去。
+// function、class、async 能写在 = 和 => 后面，不算。
+func (p *jsParser) stmt(i int) bool {
+	if !p.toks[i].first {
+		return false
+	}
+	switch p.s(i) {
+	case "export", "const", "let", "var":
+		return true
+	case "declare", "interface", "enum", "type", "namespace", "module": // 也能是变量名：后面跟着名字的才是
+		return p.name(i+1) && !p.toks[i+1].first && !jsTypeOps[p.s(i+1)] && p.s(i+1) != "instanceof"
+	}
+	return false
+}
 
 // block 是类、接口、枚举的名字后面自己的 { 在第几个词；先遇到 ; 或者下一条声明的为 -1。
 // extends Base<{ a: string }> 里的花括号不是。
@@ -443,23 +540,10 @@ func (p *jsParser) block(i, hi int) int {
 	return -1
 }
 
-// maxAngle 是一对 < … > 里最多看几个词（括号里的算一个）：配不上的 < 不一路找到文件末尾。
-const maxAngle = 512
-
-// angle 是第 i 个词（<）配对的 > 后面一个；配不上的是 i+1。
+// angle 是第 i 个词（<）配对的 > 后面一个；配不上的（或者配到 hi 外面去的）是 i+1。
 func (p *jsParser) angle(i, hi int) int {
-	depth := 0
-	for j, n := i, 0; j < hi && n < maxAngle; j, n = p.skip(j), n+1 {
-		switch p.s(j) {
-		case "<":
-			depth++
-		case ">":
-			if depth--; depth == 0 {
-				return j + 1
-			}
-		case ";", ")", "]", "}":
-			return i + 1
-		}
+	if m := int(p.toks[i].match); m > i && m < hi {
+		return m + 1
 	}
 	return i + 1
 }
@@ -485,14 +569,17 @@ var jsTypeOps = map[string]bool{":": true, "|": true, "&": true, "=>": true, ","
 
 // typeEnd 是从第 i 个词起的类型后面一个。{ 前面还缺一个类型时它是类型（: { a: string }），不缺时是函数体；=> 在 arrow 时接着算
 // 类型（变量的 : (e: Event) => void），不然是箭头函数自己的那个。
-func (p *jsParser) typeEnd(i, hi int, arrow bool) int {
+func (p *jsParser) typeEnd(i, hi int, arrow bool) int { return p.typeWithin(i, hi, arrow, hi) }
+
+// typeWithin 是最多看 most 个词（括号里的算一个）的 typeEnd，看不到头为 hi。
+func (p *jsParser) typeWithin(i, hi int, arrow bool, most int) int {
 	need := true // 还缺一个类型
-	for i < hi {
+	for ; i < hi && most > 0; most-- {
 		s := p.s(i)
 		switch {
 		case s == ";" || s == ")" || s == "]" || s == "}" || s == "=" || s == ",":
 			return i
-		case s == "{" && !need:
+		case s == "{" && !need || p.stmt(i):
 			return i
 		case s == "=>" && !arrow && p.s(i-1) != ")":
 			return i
@@ -510,9 +597,12 @@ func (p *jsParser) typeEnd(i, hi int, arrow bool) int {
 	return hi
 }
 
+// maxArrow 是 arrowType 最多往后看几个词。
+const maxArrow = 128
+
 // arrowType 是返回类型里 ) 后面的 => 是不是类型自己的：(a): (b: B) => C => body，后面还有一个 => 或者 { 才是。
 func (p *jsParser) arrowType(i, hi int) bool {
-	end := p.typeEnd(i+1, hi, true)
+	end := p.typeWithin(i+1, hi, true, maxArrow)
 	return end < hi && (p.s(end) == "{" || p.s(end) == "=>")
 }
 
@@ -645,6 +735,9 @@ func (p *jsParser) expr(i, hi int, typ bool) int {
 				continue
 			}
 		default:
+			if p.stmt(i) {
+				return i
+			}
 			if i == from || !p.toks[i].first {
 				break
 			}
