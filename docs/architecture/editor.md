@@ -142,7 +142,7 @@ Both formatting and linting call external commands; there are no built-in tools.
 
 `internal/outline`:
 
-- Markdown recognizes headings (front matter at the top is skipped, by the rule the preview uses: `mdprep.FrontMatterLines`); Go uses `go/parser`; Python / JS / TS / Rust / Shell / YAML use per-line regular expressions; C / C++ / Java / Kotlin / Swift / C# use brace nesting (`brace.go`).
+- Markdown recognizes headings (front matter at the top is skipped, by the rule the preview uses: `mdprep.FrontMatterLines`); Go uses `go/parser`; JS / TS read tokens (`js.go`: classes and their methods, interfaces, types, enums, functions and arrow functions, so comments and templates declare nothing); Python / Rust / Shell / YAML use per-line regular expressions; C / C++ / Java / Kotlin / Swift / C# use brace nesting (`brace.go`).
 - `Parse` → `Build` flattens into a `Tree`; `At(line)` finds the symbol at the caret, and `Symbol.End` is the line where it ends. A Go declaration whose closing `}` or `)` is missing (a brace typed and not closed yet) ends at the end of the file: `go/parser` reports its end one past it.
 - Files over `MaxBytes` 1 MB aren't parsed, and there are at most `MaxSymbols` 2000 entries. The ancestors in a `Flat.Path` ("parent › child") take at most about 1 KB (`maxPrefix`): beyond that the outermost ones are dropped ("… › parent › child") and a single over-long name keeps its beginning, so a tree nested 2000 deep or 2000 headings under a 300 KB one costs megabytes, not a gigabyte.
 - The sidebar's outline mode is in `ui/outline.go`.
@@ -155,38 +155,64 @@ Sticky scroll overlays, at the top of the editor, the first line of each not-yet
 
 ### Navigation and the Command Palette
 
-The ⌘P palette (`app/palette.go`) picks a mode by prefix:
+The ⌘P palette (`app/palette.go`) picks a mode by prefix. It opens over the search box in the title bar (`paletteAt` in
+`ui/palette.go`; below the title bar when the window is so narrow that it would touch the window buttons), and what it has to
+say is under the list, so rows don't move when a note comes or goes.
 
 | Input | Contents |
 |---|---|
-| Empty | Recently opened files, without the current one |
+| Empty | Recently opened files that still exist, without the current one |
 | Text | Files in all repositories, repositories and commands in one list (`app/palettemix.go`) |
 | `name@symbol` | Symbols in a given file (`app/palettesym.go`) |
 | `name:line[:col]` | A given file, opened at that line |
 | `@` | Symbols in the current file |
 | `#` | Workspace symbols (`app/langclient/symindex.go`) |
-| `>` | Commands |
+| `>` | Commands and settings; alone, the five commands last run come first |
 | `>git ` | Run a git command |
 | `>term ` / `>snip ` | Open a new terminal with a given terminal profile; insert a snippet |
 | `>restore ` | Restore a deleted file from local history |
 | `!` | Tasks |
 | `:line` | Go to line |
+| `?` | All of the above, one row each: how to type it, what it finds, its shortcut |
 
-Without a prefix (`mixItems`), files are matched as they always were (`fuzzy.Pattern` on `repository/path`, or on the path
-alone with a single repository). Commands and repositories go through the stricter `fuzzy.Words`: every word typed has to be found, in any order, in pieces that
-each start a word, so letters that merely occur somewhere in a name don't drag commands into a file search. Both
-languages' names count, and so does the menu group (`git push`); a query with a slash or of one letter finds no
-commands, and `name:line` finds files only. The list is up to 7 files that match in whole pieces (`fuzzy.Tight`), up to
-2 repositories, up to 3 commands, then the remaining files, so all three kinds are on the first screen of 12 rows. When
-the query is exactly a repository's name, files that match only by their folder come after it. Commands that can't run
-now sink below those that can, unless the query is exactly their name: then the row is there to say why. With one
-repository there are no repository rows.
+The table `finders` in `app/palettefind.go` has a row for each of them: the prefix, the command that opens it and the two
+texts of the `?` list. A new way to search is one more row there. `finderOf` reads it to say which one the input uses (the
+longest prefix wins, `>git ` before `>`), and `PaletteKey` to let the shortcuts of these commands work while the palette is
+open: the window's shortcuts are blocked by the overlay then, so the input asks `PaletteKey` first. Pressing the shortcut of
+the way already in use moves the selection down one row instead.
+
+What is typed is read by `paletteQuery` (`app/palettequery.go`) without changing the text in the box: full-width prefixes
+from a Chinese input method count as `:`, `>`, `@`, `#`, `!` and `?`; a pasted line of a compiler or grep loses the message
+after `file:line:col`; an absolute path, `~/`, `./`, `../` or `file://` is looked up on disk and opens that file, also
+outside the workspace.
+
+Without a prefix (`mixItems`), files are matched by `fuzzy.Pattern` on `repository/path`, or on the path alone with a single
+repository. Words may come in any order and each has to match. As soon as one file has the letters in one piece or at the
+starts of words, files that merely contain them in order are left out; they are listed only when there is nothing better, and
+the same goes for commands after `>`. Of equally good files the current repository's come first. Commands, repositories and
+settings go through the stricter `fuzzy.Words`: every word typed has to be found, in any order, in pieces that each start a
+word, so letters that merely occur somewhere in a name don't drag commands into a file search. Both languages' names count,
+and so does the menu group (`git push`); a name found in the other language is written out next to the one shown
+(`PaletteItem.Alt`), or nobody could tell why the row is there. A query with a slash or of one letter finds no commands, and
+`name:line` finds files only. The list is up to 7 files that match well, up to 2 repositories, 3 commands and 2 settings,
+then the remaining files, so every kind is on the first screen of 12 rows. When the query is exactly a repository's name,
+files that match only by their folder come after it. Commands that can't run now sink below those that can, unless the query
+is exactly their name: then the row is there to say why. With one repository there are no repository rows. When nothing at
+all matches, one row searches all files for the text.
+
+Settings come from the Settings window's own rows (`Window.OnListSettings`; `app` doesn't know them), with their page and
+present value. Return turns the Settings window to that row and never changes it.
 
 What Return does by default differs by kind. Typing a name and pressing Return is how files are opened, so when the first
 row is a command with `Command.Writes` set (it changes files, a repository, a remote, or stops or clears something), no
 row is selected and Return does nothing until ↓ is pressed. The same goes for a repository or command that is first only
 because a file list is still loading. After `>` the first command is selected as usual. `TestCommandWrites` makes every
 new Git, file, terminal, repository, app and language server command say which kind it is.
+
+While a line (`:line`) or a symbol of the current file (`@`) is selected, the editor shows it: it scrolls there and marks the
+line (`app/palettepeek.go` → `docs.Doc.Peek` → `ged/peek.go`), below the part the palette covers where the file is long
+enough. The caret, the selection, folds and Back / Forward don't change until Return; Esc or another way to search scrolls
+back. With `@` alone nothing moves until the selection does, because the symbol selected then is the one the caret is in.
 
 When the list is rebuilt while the text stays the same (a file list finished loading), a row the user moved to stays
 selected (`relist`); otherwise the first row is.

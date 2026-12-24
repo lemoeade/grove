@@ -72,7 +72,7 @@ func (pa PaletteMod) mixItems(q string) ([]PaletteItem, string) {
 	case it.Kind == ItemCommand && it.cmd.Writes:
 		pa.st().hold = true
 		if slices.ContainsFunc(extra, func(it PaletteItem) bool { return it.Kind == ItemCommand && !it.Off }) { // 都不能用时，各行写着为什么
-			note = i18n.T("会改东西的命令不预选：按 ↓ 选中再回车")
+			note = i18n.T("会改东西，按 ↓ 再回车")
 		}
 	}
 	return items, note

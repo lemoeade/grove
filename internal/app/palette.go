@@ -45,6 +45,7 @@ func (pa PaletteMod) st() *PaletteState { return &pa.a.Ws.Palette }
 //	>git 参数     在最后碰过的仓库（GitRepo）里跑一条 git 命令，下面列最近跑过的
 //	>term 名字    默认的 shell 和设置里的终端配置，回车在当前仓库开一个新终端（"用配置新建终端…"）
 //	>snip 前缀    当前语言和所有语言的代码片段，回车插到光标处、开始跳位（"插入片段…"，langclient 的 snippets.go）
+//	?名字         全部找法，每种一行，回车换过去（palettefind.go）
 //	!名字         所有仓库的任务（npm scripts、make / just 目标……），回车在那个仓库的终端里跑（tasks.go）
 //
 // ⌘P 打开时输入是空的，⇧⌘P 带着 ">"，“运行 git 命令…”带着 ">git "，⌘T 带着 "#"，⇧⌘B 带着 "!"。
@@ -363,6 +364,9 @@ func (pa PaletteMod) paletteItems(text string) ([]PaletteItem, string) {
 		return langPaletteRows(pa.a.LSP().ActionItems(ask, text))
 	}
 	text = paletteQuery(text)
+	if rest, ok := strings.CutPrefix(text, finderHelp); ok {
+		return pa.finderItems(strings.TrimSpace(rest))
+	}
 	if rest, ok := strings.CutPrefix(text, ":"); ok {
 		return pa.lineItems(rest)
 	}
@@ -422,11 +426,7 @@ func (pa PaletteMod) paletteItems(text string) ([]PaletteItem, string) {
 	}
 	name, j, at := splitLine(text)
 	if name == "" {
-		items := pa.recentItems()
-		if len(items) == 0 {
-			return nil, i18n.T("敲名字找文件和命令 · 名字:行号 打开到那一行 · :行号 在当前文件跳行 · @ 当前文件的符号 · 名字@符号 别的文件里的符号 · # 所有仓库里的符号 · > 命令 · >git 运行 git 命令 · ! 运行任务")
-		}
-		return items, ""
+		return pa.recentItems(), "" // 第一次用时什么都没有：输入框里那句够了，全部找法在 "?" 里
 	}
 	if at {
 		return pa.orSearch(pa.fileItems(name, j, at))
@@ -854,6 +854,8 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 		pa.ClosePalette()
 		pa.noteCommand(it.cmd)
 		pa.a.run(it.cmd)
+	case ItemFinder:
+		pa.OpenPalette(it.args)
 	case ItemSetting:
 		pa.ClosePalette()
 		pa.a.W.Proc.WantSetting(it.setting)

@@ -151,7 +151,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 
 #### Filtering, following, sticky rows
 
-- Filtering: typing in the input filters by fuzzy match (`files.Tree.Match`, `fuzzy.Pattern.ScorePath`; byte positions count an invalid UTF-8 byte as one byte, not as the three of U+FFFD; a query with non-ASCII
+- Filtering: typing in the input filters by fuzzy match (`files.Tree.Match`, `fuzzy.Pattern.ScorePath`, words in any order as in Quick Open; byte positions count an invalid UTF-8 byte as one byte, not as the three of U+FFFD; a query with non-ASCII
   characters is compared in NFC, and so is a name that isn't NFC, such as macOS's decomposed `e` + U+0301 for `é`, with the
   hits mapped back to the name's own bytes); hits from all
   repositories are scored together and only the best `FilterCap` (500) are kept (`topHits` in `app/tree.go`, using a heap).

@@ -108,8 +108,8 @@ func TestPaletteFiles(t *testing.T) {
 	}
 	wait("读文件列表", func() bool { return FilesOf(a.Ws.Repos[0]).Loaded && FilesOf(a.Ws.Repos[1]).Loaded })
 	a.Palette().UpdatePalette()
-	if len(p.Items) != 0 || !strings.HasPrefix(p.Note, "敲名字") {
-		t.Fatalf("没打开过文件时应只有提示：%v %q", itemTexts(p.Items), p.Note)
+	if len(p.Items) != 0 || p.Note != "" {
+		t.Fatalf("没打开过文件时该什么都不列：%v %q", itemTexts(p.Items), p.Note)
 	}
 
 	// 一样好时短的靠前；同样长按字母
@@ -359,9 +359,6 @@ func TestPaletteFileSymbols(t *testing.T) {
 	a.Palette().OpenPalette("")
 	wait("读文件列表", func() bool { return FilesOf(a.Ws.Repos[0]).Loaded })
 	a.Palette().UpdatePalette()
-	if !strings.Contains(p.Note, "名字@符号") {
-		t.Fatalf("空着时的提示没有 名字@符号：%q", p.Note)
-	}
 
 	p.Text = "svc@start"
 	a.Palette().UpdatePalette()

@@ -30,7 +30,9 @@ func TestPalette(t *testing.T) {
 	}
 	wait("文件列表", func() bool { return uitest.Files(r).Loaded })
 	tt.Frame()
-	mustText(t, tt, "敲名字找文件和命令")
+	if n := uitest.PaletteNote(a); len(uitest.PaletteItems(a)) != 0 || n != "" { // 第一次用：只有输入框和里面的灰字
+		t.Fatalf("没打开过文件时该什么都不列：%d 项 %q", len(uitest.PaletteItems(a)), n)
+	}
 	tt.Type("a.tx")
 	tt.Frame()
 	mustText(t, tt, "打开 a.txt")
@@ -272,7 +274,7 @@ func TestPaletteMixed(t *testing.T) {
 	tt.Type("stash")
 	tt.Frame()
 	tt.Frame()
-	mustText(t, tt, "会改东西的命令不预选：按 ↓ 选中再回车")
+	mustText(t, tt, "会改东西，按 ↓ 再回车")
 	mustText(t, tt, "命令 贮藏改动（stash）")
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
@@ -332,6 +334,7 @@ func mixedPalette(t *testing.T) (a *app.App, tt *uitest.Tester, wait func(string
 //	mix-file   敲 push：文件在前，命令在后
 //	mix-hold   敲 stash：会改东西的命令排第一，不预选
 //	mix-repo   敲 api：正好是仓库的名字
+//	mix-help   敲 ?：全部找法
 func TestScreenshotPaletteMix(t *testing.T) {
 	dir := shotDir(t)
 	a, tt, _, _, _ := mixedPalette(t)
@@ -339,7 +342,7 @@ func TestScreenshotPaletteMix(t *testing.T) {
 	tt.SetTitleBar(shotBar)
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
-		for name, q := range map[string]string{"mix-file": "push", "mix-hold": "stash", "mix-repo": "api", "mix-empty": ""} {
+		for name, q := range map[string]string{"mix-file": "push", "mix-hold": "stash", "mix-repo": "api", "mix-empty": "", "mix-help": "?"} {
 			a.Palette().OpenPalette(q)
 			tt.Frame()
 			tt.Frame()

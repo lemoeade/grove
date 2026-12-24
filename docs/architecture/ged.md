@@ -146,6 +146,9 @@ prefix and suffix of the two revisions, `linediff.Ends`), so `app` code works wi
   context (`revealCaret`) below sticky lines. Both editor and diffs scroll past the last line (`tail()`, VS Code's
   `scrollBeyondLastLine`). Non-trackpad mouse-wheel notches glide over 150 ms with cubic ease-out (instant with Reduce
   Motion).
+- **Previewing a line (`peek.go`)**: `Peek(line, cover)` scrolls to a line and marks it without touching the caret, the
+  selection or folds (a folded line shows the row it is folded into); `cover` is how much of the view's top something else
+  lies on. `PeekEnd(true)` scrolls back, `PeekEnd(false)` stays for the jump that follows. The Command Palette uses it.
 - **Horizontal scrolling and splitter (`viewport.go`, `split.go`)**: without soft wrap, both sides of a Side by side diff
   synchronize `scrollX` (driven by `layoutCache.widest` across both sides), each with a 10 pt bottom horizontal
   scrollbar (`Viewport.hbar`). Drag-selecting past left/right or top/bottom edges auto-scrolls; after a double or

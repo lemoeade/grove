@@ -2,7 +2,6 @@ package app
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -24,25 +23,54 @@ func (v peekView) PeekEnd(back bool) {
 	*v.log = append(*v.log, map[bool]string{true: "回去", false: "留下"}[back])
 }
 
-// 每种找法都认得出来，命令也都在；一个开头是另一个的开头时长的在前。
+// 每种找法都认得出来，命令也都在；">git " 这种比 ">" 长的认长的。
 func TestFinders(t *testing.T) {
-	for i, f := range finders {
-		if Find(f.cmd) == nil {
+	for _, f := range finders {
+		if f.cmd != "" && Find(f.cmd) == nil {
 			t.Errorf("没有命令 %s", f.cmd)
 		}
 		if got := finderOf(f.prefix + "x"); got != f.prefix {
 			t.Errorf("%q 认成了 %q", f.prefix+"x", got)
 		}
-		for _, g := range finders[:i] {
-			if strings.HasPrefix(f.prefix, g.prefix) {
-				t.Errorf("%q 该排在 %q 前面", f.prefix, g.prefix)
-			}
-		}
 	}
-	for q, want := range map[string]string{"a.go:12": "", "a.go@x": "", ">gitk": ">", "": ""} {
+	for q, want := range map[string]string{"a.go:12": "", "a.go@x": "", ">gitk": ">", "": "", "?": "?", "?git": "?"} {
 		if got := finderOf(q); got != want {
 			t.Errorf("%q 认成了 %q，应为 %q", q, got, want)
 		}
+	}
+}
+
+// "?" 列出全部找法，每种一行，写着快捷键；后面的字中英文都能筛，回车换过去、接着敲；⌘P 从这里回到找文件。
+func TestPaletteHelp(t *testing.T) {
+	a, _ := newTestApp(t, testutil.Workspace(t, testutil.NewRepo(t, "one").Root))
+	t.Cleanup(a.Close)
+	pal, p := a.Palette(), &a.Ws.Palette
+	ask := func(q string) []string {
+		pal.OpenPalette(q)
+		pal.UpdatePalette()
+		return itemTexts(p.Items)
+	}
+	got := ask("？")
+	if len(got) != len(finders) || got[0] != "名字 文件和命令一起找" || p.Items[0].Keys != "⌘P" || p.Sel != 0 || p.Note != "" {
+		t.Fatalf("? 列的：%q 选中 %d，快捷键 %q", got, p.Sel, p.Items[0].Keys)
+	}
+	for q, want := range map[string]string{"?git": ">git 运行 git 命令", "?符号": "名字@ 那个文件里的符号", "?snippet": ">snip 插入代码片段", "?#": "# 仓库里的符号"} {
+		if got := ask(q); len(got) == 0 || got[0] != want {
+			t.Errorf("%s：%q，第一个应为 %q", q, got, want)
+		}
+	}
+	if got := ask("?zzqx"); len(got) != 0 || p.Note != "没有这种找法" {
+		t.Errorf("?zzqx：%q %q", got, p.Note)
+	}
+	ask("?git")
+	pal.AcceptPalette(0)
+	if !p.Open || p.Text != ">git " {
+		t.Errorf("回车该换到 >git ：open=%v %q", p.Open, p.Text)
+	}
+	ask("?")
+	pal.FindWith("")
+	if !p.Open || p.Text != "" {
+		t.Errorf("? 里按 ⌘P 该回到找文件：open=%v %q", p.Open, p.Text)
 	}
 }
 

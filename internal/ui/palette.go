@@ -22,6 +22,7 @@ const (
 	paletteGap   = 8                                   // 图标和字之间
 	paletteTextX = palettePadX + iconTool + paletteGap // 名字从哪起：每种行都和输入的字对齐
 	paletteMax   = 640                                 // 面板多宽
+	finderHowW   = 72                                  // "?" 列表里“怎么敲”那一列多宽：放得下 >restore
 )
 
 // paletteWidth 是面板多宽：窗口窄了跟着窄。
@@ -88,9 +89,9 @@ func paletteField(p *app.PaletteState, actPalette app.PaletteMod) wui.Element {
 				return i18n.T("筛选代码操作，回车执行")
 			}
 			if actPalette.FindsRepos() {
-				return i18n.T("找文件、命令和仓库；> 只找命令，:行号 跳行")
+				return i18n.T("找文件、命令和仓库，? 看全部找法")
 			}
-			return i18n.T("找文件和命令；> 只找命令，:行号 跳行")
+			return i18n.T("找文件和命令，? 看全部找法")
 		}).OnTextKey(func(k wui.TextKey) bool { return actPalette.PaletteKey(k.Mods, k.Key, paletteRows) }).OnSubmit(func() { actPalette.AcceptPalette(p.Sel) })
 		in.Label(func() string {
 			switch mode.Get() {
@@ -235,6 +236,8 @@ func paletteLabel(v paletteItem) string {
 		return i18n.Tf("设置 %s", it.Text)
 	case app.ItemRepo:
 		return i18n.Tf("切到仓库 %s", it.Text)
+	case app.ItemFinder:
+		return it.Text[:it.Name-1] + i18n.Comma() + it.Text[it.Name:]
 	case app.ItemCodeAction:
 		if v.off {
 			return i18n.Tf("%s，不能用：%s", it.Text, v.detail)
@@ -271,7 +274,7 @@ func paletteRow(set *workspace.Settings, v paletteItem, on, picked func() bool, 
 		text = onColor(on, offInk(t), onMuted)
 	}
 	left := float32(palettePadX)
-	if it.Kind == app.ItemCommand && !it.Mixed { // ">" 里的命令没有图标
+	if it.Kind == app.ItemCommand && !it.Mixed || it.Kind == app.ItemFinder { // ">" 里的命令、"?" 里的找法没有图标
 		left = paletteTextX
 	}
 	name := func(size float32, more ...s.Attr) { // Text 里从 Name 开始的那段
@@ -347,6 +350,11 @@ func paletteRow(set *workspace.Settings, v paletteItem, on, picked func() bool, 
 			where()
 			wui.Spacer()
 			tail(it.Value, s.Ellipsis("…"), s.MaxWidth(200))
+		case app.ItemFinder: // 怎么敲（等宽，一样宽的一列）、找什么
+			hitText(it.Text[:it.Name-1], it.Hits, 0).Style(s.Font(mono()), s.FontSize(noteFont), text, s.SingleLine(true), s.Width(finderHowW), s.NoShrink(true))
+			name(bodyFont, cutW())
+			wui.Spacer()
+			tail(it.Keys, s.FontSize(noteFont))
 		case app.ItemSearch:
 			icon(iconSearch)
 			name(13, cutW())

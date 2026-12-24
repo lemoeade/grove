@@ -155,6 +155,26 @@ What changed in each version, newest first.
     the count is called "Changes", as in the Git panel, and a merge under way is only written next to the branch.
   - Right-click the file name in the title bar for the menu its tab has. In the workspace menu the recent workspaces line up
     with the other entries, and with a folder open its last two entries say "Reveal in Finder" and "Copy Path".
+- The Command Palette and Quick Open:
+  - They open over the search box in the title bar instead of in the middle of the editor. Names start under the text you type
+    in every mode, and notes are below the list, so rows no longer jump.
+  - Quick Open lists only the files your letters line up with: "page" no longer brings up every path with a p, an a, a g and
+    an e in it. Words can come in any order ("button design" finds `design/Button.tsx`), in the file tree's filter too, and of
+    equally good files those of the current repository come first. When nothing matches, one row searches all files for the
+    text.
+  - A pasted path or compiler message (`src/a.go:12:5: undefined: x`) opens the file at that line, also outside the workspace.
+    The full-width `：`, `》` and `＠` of Chinese input methods work like `:`, `>` and `@`.
+  - `⇧⌘P` starts with the five commands you ran last. It finds settings too, with their value, and Return shows the setting in
+    the Settings window. A command found by its name in the other language says so, and commands with the same name are listed
+    once.
+  - `:` and `@` show the line or symbol in the editor while you choose; `Esc` scrolls back.
+  - `?` lists every way to search with its shortcut. These shortcuts (`⌘P`, `⇧⌘P`, `⌘T`, `⌃G`…) also switch while the palette
+    is open, and `Page Up` / `Page Down` and `⌃N` / `⌃P` move the selection.
+  - The selected file has a button that opens it to the side (`⌘↩`).
+  - Recently opened files that were deleted are no longer offered, ignored files you opened before are found by name, and an
+    unknown command after `>` is no longer one Return away from running in the terminal.
+- Without a language server, the outline of TypeScript and JavaScript files has interfaces, types, enums and class methods,
+  and comments and templates no longer add entries to it.
 - Dialogs:
   - New Branch and the branch name of New Worktree say right away when a name is taken or Git won't accept it, like New Tag
     does. The answer used to be an error from Git after pressing the button.
@@ -253,8 +273,8 @@ What changed in each version, newest first.
 - Making the font larger or smaller keeps the line at the top of the editor where it was.
 - The status bar keeps to the file you're in: size and modification time moved to the tab's tooltip, and it no longer
   repeats that a file has uncommitted changes. The Output and Problems tabs of the bottom panel have their names on them.
-- `⌘P` finds files, commands and repositories in one list, by their English or Chinese names. `⇧⌘P` (or `>`) still lists
-  commands only.
+- `⌘P` finds files, commands and repositories in one list, by their English or Chinese names. `⇧⌘P` (or `>`) still leaves
+  files and repositories out.
   - Git commands say which repository and branch they act on, and why when they can't run ("Git · web · main · no
     stashes").
   - A command that changes something isn't preselected: Return does nothing until you press ↓, so typing a name and

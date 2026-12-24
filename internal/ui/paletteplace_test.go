@@ -130,7 +130,7 @@ func TestPaletteLines(t *testing.T) {
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("状态", uitest.Idle(r))
 	open("stash")
-	note, _ := tt.Find("会改东西的命令不预选：按 ↓ 选中再回车")
+	note, _ := tt.Find("会改东西，按 ↓ 再回车")
 	if last, _ := tt.Find("命令 贮藏改动（stash）"); note.Y < last.Y+last.H {
 		t.Errorf("说明在 %+v，应在列表 %+v 下面", note, last)
 	}

@@ -31,13 +31,14 @@ const (
 	ItemRepo                          // 切到这个仓库（和文件混着列）
 	ItemSearch                        // 在搜索页里搜输入的字（什么都没找到时）
 	ItemSetting                       // 打开设置窗口，停在这一项
+	ItemFinder                        // 换到这种找法（"?" 里的一行）
 )
 
 // PaletteItem 是面板列表的一项。
 type PaletteItem struct {
 	Kind   PaletteKind
 	Text   string       // 匹配和显示的文字：仓库/路径、命令名、git 命令
-	Name   int          // Text 里文件名开始的字节下标（"@" 符号是名字、"!" 任务和“在终端运行”是命令开始的；其他项为 0）
+	Name   int          // Text 里文件名开始的字节下标（"@" 符号是名字、"!" 任务和“在终端运行”是命令、"?" 找法是找什么开始的；其他项为 0）
 	Hits   []int        // 命中的字在 Text 里的字节下标
 	Detail string       // 右边的灰字：命令的分组、git 命令在哪个仓库跑
 	Keys   string       // 命令的快捷键

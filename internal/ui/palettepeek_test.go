@@ -119,3 +119,36 @@ func TestPalettePeek(t *testing.T) {
 		t.Errorf("Esc 该回到 %v，在 %v", at, g.ScrollY)
 	}
 }
+
+// "?" 列出全部找法：每行怎么敲、找什么、快捷键；回车换过去，接着敲的字在它后面；读屏念得出这一行。
+func TestPaletteHelp(t *testing.T) {
+	one := testutil.NewRepo(t, "one")
+	one.Write("a.txt", "a\n")
+	one.Commit("初始")
+	a, tt, _ := newUI(t, testutil.Workspace(t, one.Root), "")
+	key := func(m wui.Modifiers, k wui.Key) {
+		tt.Key(m, k)
+		tt.Frame()
+		tt.Frame()
+	}
+	key(wui.Cmd, wui.KeyP)
+	tt.Type("？")
+	tt.Frame()
+	tt.Frame()
+	items := uitest.PaletteItems(a)
+	if len(items) < 10 || uitest.PaletteSel(a) != 0 {
+		t.Fatalf("“？”列了 %d 种，选中 %d", len(items), uitest.PaletteSel(a))
+	}
+	for _, s := range []string{"名字:行", ">git", "命令和设置", "⇧⌘P", "文件和命令一起找", "仓库里的符号"} { // 单仓库的说法
+		mustText(t, tt, s)
+	}
+	for range 3 {
+		key(0, wui.KeyDown)
+	}
+	key(0, wui.KeyEnter)
+	tt.Type("git")
+	tt.Frame()
+	if !uitest.PaletteOpen(a) || uitest.PaletteText(a) != ">git" {
+		t.Errorf("在 > 那一行回车、再敲 git：open=%v %q", uitest.PaletteOpen(a), uitest.PaletteText(a))
+	}
+}
