@@ -23,6 +23,9 @@ import (
 // SearchContexts 是顶栏"上下文 N 行"菜单的几档。
 var SearchContexts = []int{0, 1, 2, 3, 5}
 
+// defaultSearchLines 是没选过时的那一档。
+const defaultSearchLines = 2
+
 // searchLineMax 是搜索编辑器里一行最多多少字节：再长的（压缩过的 JS）截成匹配附近的一段，前后加 …。
 const searchLineMax = 400
 
@@ -118,12 +121,7 @@ func (sm SearchMod) openSearchEditor() {
 		return
 	}
 	res := s.Res
-	res.Matches = make([]search.Match, 0, len(s.Res.Matches))
-	for _, m := range s.Res.Matches {
-		if !s.dismissed[keyOf(m)] {
-			res.Matches = append(res.Matches, m)
-		}
-	}
+	res.Matches = s.keptMatches()
 	src := &searchSrc{q: s.resQ, res: res, dismissed: s.Dismissed()}
 	if sc := s.Scope; sc != nil {
 		cp := *sc
@@ -138,9 +136,57 @@ func (sm SearchMod) openSearchEditor() {
 	} else {
 		sm.a.Ed().addDoc(d, true)
 	}
-	d.Search.Src, d.Search.Lines = src, sm.st().EditorLines
+	d.Search.Src, d.Search.Lines = src, sm.searchLines()
 	sm.fillSearchDoc(d)
 	sm.a.Win().RequestFocus(FocusEditor)
+}
+
+// keptMatches 是没排除的几处。
+func (s *SearchState) keptMatches() []search.Match {
+	idx := s.kept(0, len(s.Res.Matches))
+	out := make([]search.Match, len(idx))
+	for k, i := range idx {
+		out[k] = s.Res.Matches[i]
+	}
+	return out
+}
+
+// CopySearchLine 复制第 i 处那一整行代码（结果的右键菜单）：列表里的只是一截，从磁盘上读；读不到了就用列表里的。
+func (sm SearchMod) CopySearchLine(i int) {
+	s := sm.st()
+	if i < 0 || i >= len(s.Res.Matches) {
+		return
+	}
+	m, lines := s.Res.Matches[i], diskLines(s.resQ)
+	core.Go(wsScope(sm.a), func(context.Context) (string, error) {
+		if l, ok := lineAt(lines(m.Root, m.Path), m.Line); ok {
+			return l, nil
+		}
+		return m.Preview, nil
+	}, func(text string, err error) {
+		if err == nil {
+			sm.a.W.Proc.CopyText(text)
+			sm.a.Say(i18n.T("已复制这一行"))
+		}
+	})
+}
+
+// CopySearchResults 复制没排除的全部结果：一个文件一段，先是文件名，下面一行行带行号的代码（右键菜单）。
+func (sm SearchMod) CopySearchResults() {
+	ms, repos, lines := sm.st().keptMatches(), slices.Clone(sm.a.Ws.Repos), diskLines(sm.st().resQ)
+	if len(ms) == 0 {
+		return
+	}
+	core.Go(wsScope(sm.a), func(context.Context) (string, error) {
+		w := &searchWriter{repos: repos, noGaps: true}
+		w.files(ms, 0, lines)
+		return w.b.String() + "\n", nil
+	}, func(text string, err error) {
+		if err == nil {
+			sm.a.W.Proc.CopyText(text)
+			sm.a.Say(i18n.Tn("已复制 %d 处结果", len(ms)))
+		}
+	})
 }
 
 // searchDocTitle 是搜索编辑器标签的名字：搜的那个词（换行画成 ⏎，太长截到 40 个字）。
@@ -230,9 +276,20 @@ func (sm SearchMod) ResearchSearchDoc(d *docs.Doc) {
 	})
 }
 
-// SetSearchLines 是顶栏"上下文 N 行"菜单：记在窗口上（之后开的搜索编辑器也用它，不存设置），重写这个标签。
+// searchLines 是新开的搜索编辑器每处前后几行上下文：上次在顶栏菜单里选的，没选过是 2。
+func (sm SearchMod) searchLines() int {
+	if n := sm.a.W.Shared.SearchLines; n != nil && slices.Contains(SearchContexts, *n) {
+		return *n
+	}
+	return defaultSearchLines
+}
+
+// SetSearchLines 是顶栏"上下文 N 行"菜单：记住（之后开的搜索编辑器也用它，下次启动也是），重写这个标签。
 func (sm SearchMod) SetSearchLines(d *docs.Doc, n int) {
-	sm.st().EditorLines = n
+	if sm.searchLines() != n {
+		sm.a.W.Shared.SearchLines = &n
+		sm.a.MarkDirty()
+	}
 	if d.Search.Lines == n {
 		return
 	}
@@ -274,16 +331,7 @@ func (sm SearchMod) OpenSearchHit(d *docs.Doc, offset int) {
 func SearchEditorText(res search.Result, q search.Query, repos []*Repo, scope string, dismissed, ctx int, lines func(root, rel string) []string) (string, []docs.SearchHit) {
 	w := &searchWriter{repos: repos, hits: make([]docs.SearchHit, 0, min(len(res.Matches)*2+8, 16384))}
 	w.line(searchHeader(res, q, scope, dismissed), docs.SearchHit{})
-	ms := res.Matches
-	for i := 0; i < len(ms); {
-		j := i + 1
-		for j < len(ms) && ms[j].Root == ms[i].Root && ms[j].Path == ms[i].Path {
-			j++
-		}
-		w.line("", docs.SearchHit{})
-		w.file(ms[i:j], lines(ms[i].Root, ms[i].Path), ctx)
-		i = j
-	}
+	w.files(res.Matches, ctx, lines)
 	return w.b.String(), w.hits
 }
 
@@ -332,9 +380,25 @@ func searchHeader(res search.Result, q search.Query, scope string, dismissed int
 
 // searchWriter 一行一行往 Builder 里写搜索编辑器的文字，顺手记每行的命中位置。
 type searchWriter struct {
-	repos []*Repo // 工作区的仓库，写路径用（repo.Path）
-	b     strings.Builder
-	hits  []docs.SearchHit
+	repos  []*Repo // 工作区的仓库，写路径用（repo.Path）
+	noGaps bool    // 跳过的行不写 ⋯（复制结果）
+	b      strings.Builder
+	hits   []docs.SearchHit
+}
+
+// files 写 ms 里的每个文件，前面空一行（开头不空）。
+func (w *searchWriter) files(ms []search.Match, ctx int, lines func(root, rel string) []string) {
+	for i := 0; i < len(ms); {
+		j := i + 1
+		for j < len(ms) && ms[j].Root == ms[i].Root && ms[j].Path == ms[i].Path {
+			j++
+		}
+		if len(w.hits) > 0 {
+			w.line("", docs.SearchHit{})
+		}
+		w.file(ms[i:j], lines(ms[i].Root, ms[i].Path), ctx)
+		i = j
+	}
 }
 
 func (w *searchWriter) nextLine() {
@@ -372,7 +436,7 @@ func (w *searchWriter) file(ms []search.Match, ls []string, ctx int) {
 	width := len(strconv.Itoa(spans[len(spans)-1].hi + 1))
 	k := 0 // ms 里下一处
 	for si, sp := range spans {
-		if si > 0 {
+		if si > 0 && !w.noGaps {
 			w.line("  ⋯", docs.SearchHit{})
 		}
 		for ln := sp.lo; ln <= sp.hi; ln++ {

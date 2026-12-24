@@ -173,7 +173,7 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 	s.dropChanged(u)
 	logs, local := fileLogs{all: sm.a.Ws.Repos}, map[string][]history.Entry{}
 	var restored, changed int
-	fresh, moved := map[fileKey][]search.Match{}, map[fileKey][]matchKey{}
+	fresh, moved := map[fileKey][]search.Match{}, map[fileKey]map[matchKey]int{}
 	wants, unsaved := s.wants(), sm.a.Ed().unsavedFiles()
 	var buf []byte
 	for _, f := range u.files {
@@ -307,7 +307,7 @@ func (sm SearchMod) reportUndo(refactor bool, logs *fileLogs, restored, changed 
 
 // spliceBack 同 splice，结果里没有了的文件（替换之后没有配上的、撤销后又配上了）按仓库的顺序和路径插回去，
 // 和搜出来的顺序一样；排除了的几处跟着挪：moved 是按写回的改动算好的，别的照 carryDismissed；超过上限的截掉。
-func (sm SearchMod) spliceBack(fresh map[fileKey][]search.Match, moved map[fileKey][]matchKey) {
+func (sm SearchMod) spliceBack(fresh map[fileKey][]search.Match, moved map[fileKey]map[matchKey]int) {
 	s := sm.st()
 	old := s.fileMatches()
 	var add []search.Match

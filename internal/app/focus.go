@@ -30,6 +30,7 @@ const (
 	FocusHistory              // 右栏历史的搜索框
 	FocusHistList             // 右栏历史的提交列表（搜索框收起之后）
 	FocusSearch               // 侧栏搜索框
+	FocusResults              // 侧栏搜索的结果列表；都排除了时是中间的"恢复"
 	FocusReplace              // 侧栏搜索的替换框
 	FocusCommit               // 一个仓库的提交信息框（Repo）
 )

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"path"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -123,6 +125,60 @@ func dirLabel(text func(w float32) string, on func() bool) {
 	box.Children(func() {
 		wui.Text(func() string { return text(room.Get().Width) }).Style(s.FontSize(noteFont), mutedText(on), oneLine(), s.Shrink(1))
 	})
+}
+
+// namePlace 是搜索结果里文件行的两段字：文件名和它在哪。和 dirLabel 不同，放不下时两段一起缩：where 留到最短的写法，
+// 名字从尾巴截，至少留 minName 宽。
+func namePlace(name string, weight s.Weight, where place, on func() bool) {
+	const minName = 56
+	nameStyle, whereStyle := s.Of(s.FontSize(bodyFont), s.FontWeight(weight)), s.FontSize(noteFont)
+	width := func(t string, st s.Attr) float32 { return wui.ShapeText(t, st, 0).Width }
+	box := wui.Row().Style(s.Basis(0), s.Grow(1), s.MinWidth(0), s.Overflow(s.Clip), s.Gap(treeGap), s.Align(s.Center))
+	room := box.Size() // Basis(0) Grow(1)：和写了什么无关
+	nameW := width(name, nameStyle)
+	most := func() float32 { return max(0, room.Get().Width-treeGap-min(nameW, minName)) } // where 最多占多少
+	text := func() string {
+		if room.Get().Width <= 0 { // 还没排过
+			return ""
+		}
+		return where.fit(room.Get().Width-treeGap-nameW, most(), func(t string) float32 { return width(t, whereStyle) })
+	}
+	box.Children(func() {
+		wui.Text(name).Style(nameStyle, onAccentText(on, theme().Text), oneLine(), s.Shrink(1))
+		wui.Text(text).Style(whereStyle, mutedText(on), oneLine(), s.NoShrink(true), s.MaxWidth(most))
+	})
+}
+
+// place 是一个文件在哪："仓库 · 目录 · more"，没有的几段不写（只有一个仓库时不写仓库）。
+type place struct{ repo, dir, more string }
+
+// placeOf 是仓库 name 里的 rel 在哪。
+func placeOf(repos []*repo.Repo, name, rel, more string) place {
+	p := place{repo: repo.Dir(repos, name, "x"), dir: path.Dir(rel), more: more} // 仓库根上的文件：只有仓库名，或者什么都没有
+	if p.dir == "." {
+		p.dir = ""
+	}
+	return p
+}
+
+// fit 是 free 宽里放得下的最长的写法：放不下省目录的中间，仓库名和最后一级目录总在；这样也放不进 most（名字缩到最短以后剩下的）
+// 就只写仓库名，不留一个截断的目录。
+func (p place) fit(free, most float32, width func(string) float32) string {
+	write := func(dir string) string {
+		return strings.Join(slices.DeleteFunc([]string{p.repo, dir, p.more}, func(t string) bool { return t == "" }), " · ")
+	}
+	fits := func(dir string) bool { return width(write(dir)) <= free }
+	if fits(p.dir) {
+		return write(p.dir)
+	}
+	least := p.dir
+	if segs := strings.Split(p.dir, "/"); len(segs) > 1 {
+		least = midCut(segs, fits)
+	}
+	if t := write(least); p.repo == "" || width(t) <= most {
+		return t
+	}
+	return p.repo
 }
 
 // changeName 是没提交的改动的文件名，和文件树里的同一个颜色（statusName），也跟着设置“按 Git 状态给文件名着色”走。

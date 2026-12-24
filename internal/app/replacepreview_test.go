@@ -120,12 +120,12 @@ func TestReplacePreviewFollows(t *testing.T) {
 	was := d.DiffModel
 	m.SetKeepCase(true) // 小写的换成小写：两边一样，不重做
 	want("开了保留大小写", "x baz\r\ny baz\r\n", 2, 3, 4)
-	m.DismissMatch(matchAt(t, s, "clean.go", 1, 0))
+	dismissHit(s, matchAt(t, s, "clean.go", 1, 0))
 	want("排除了别的文件里的", "x baz\r\ny baz\r\n", 2, 3, 4)
 	if d.DiffModel != was {
 		t.Error("两边没变还重做了 diff")
 	}
-	m.DismissMatch(matchAt(t, s, "disk.txt", 1, 2))
+	m.DismissLine(matchAt(t, s, "disk.txt", 1, 2))
 	want("排除了一处", "x foo\r\ny baz\r\n", 1, 3, 4)
 
 	// 正在搜：等它完再说

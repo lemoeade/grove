@@ -111,7 +111,7 @@ func (p *searchPage) view() {
 						message(iconSearch, title, i18n.T("敲字就搜，回车立刻搜"))
 					})
 				case none:
-					nothingFound(p.act)
+					p.nothingFound()
 				case changed:
 					p.changed()
 				case list:
@@ -122,15 +122,23 @@ func (p *searchPage) view() {
 	})
 }
 
-// nothingFound 是搜完了一行都没有时列表中间的话；有让结果变少的条件时下面一个按钮，去掉它们再搜。
-func nothingFound(actSearch app.SearchMod) {
-	st := actSearch.State()
+// nothingFound 是搜完了一行都没有时列表中间的话。下面可以有一个按钮：都排除了的恢复（在列表里按 ⌫ 排除到最后一行时键盘交给它，
+// ⌘Z 照样一步步退）；有让结果变少的条件时去掉它们再搜。
+func (p *searchPage) nothingFound() {
+	actSearch, st := p.act, p.act.State()
+	back := func(fn func()) func() { // 放回来以后键盘在列表上
+		return func() {
+			fn()
+			p.focus.RequestFocus(app.FocusResults)
+		}
+	}
 	type empty struct {
-		title, why  string
-		bad, narrow bool
+		title, why       string
+		bad, narrow, out bool
 	}
 	remake(func() empty {
-		e := empty{narrow: st.SearchNarrowed() && st.Dismissed() == 0}
+		e := empty{out: st.Dismissed() > 0}
+		e.narrow = st.SearchNarrowed() && !e.out
 		e.title, e.why, e.bad = actSearch.SearchEmpty()
 		return e
 	}, func(e empty) {
@@ -139,7 +147,14 @@ func nothingFound(actSearch app.SearchMod) {
 			return
 		}
 		var more func()
-		if e.narrow {
+		switch {
+		case e.out:
+			more = func() {
+				btn := pushButton(i18n.T("恢复"), btnPlain).Tooltip(i18n.T("把排除的都放回列表")).OnClick(back(actSearch.RestoreDismissed))
+				onKey(btn, "search.undoDismiss", back(actSearch.UndoDismiss))
+				takeFocus(btn, func() bool { return p.focus.TakeFocus(app.FocusResults) })
+			}
+		case e.narrow:
 			more = func() {
 				pushButton(i18n.T("去掉条件再搜"), btnPlain).Tooltip(i18n.T("去掉区分大小写、全字匹配、包含 / 排除的文件和范围，再搜一遍")).OnClick(actSearch.WidenSearch)
 			}
@@ -178,6 +193,9 @@ func searchSummary(actSearch app.SearchMod) {
 		ctxMenu(row, func(m menu) {
 			if st.CanOpenSearchEditor() {
 				m.Item(i18n.T("在编辑器里打开")).Do(actSearch.OpenSearchEditor)
+				if st.Done {
+					m.Item(i18n.T("复制全部结果")).Do(actSearch.CopySearchResults)
+				}
 			}
 		})
 		row.Children(func() {
@@ -528,8 +546,9 @@ func recentRow(lk *listLook, e workspace.SearchEntry, use, forget func()) {
 type searchItem struct {
 	app.SearchRow
 	m      search.Match
-	one    bool // 工作区里只有一个仓库：行里不写仓库。加了、移除了仓库以后行要重画
-	digits int  // 这个文件里最大的行号几位：行号右对齐
+	last   search.Match // 一行里不止一处时的最后一处：它变了，行要重画
+	one    bool         // 工作区里只有一个仓库：行里不写仓库。加了、移除了仓库以后行要重画
+	digits int          // 这个文件里最大的行号几位：行号右对齐
 }
 
 // key 是行的键：重搜、排除别的行以后没变的行不重做，打开着的右键菜单不会错位到别处。
@@ -541,10 +560,13 @@ func (sr searchRow) label(it searchItem) string {
 	if it.File {
 		return i18n.Tf("结果文件 %s", file)
 	}
+	if it.Count > 1 {
+		return i18n.Tn("结果 %s:%s，%d 处", file, strconv.Itoa(it.m.Line+1), it.Count)
+	}
 	return i18n.Tf("结果 %s:%s:%s", file, strconv.Itoa(it.m.Line+1), strconv.Itoa(it.m.Col+1))
 }
 
-// list 是按文件分组的结果列表。键盘在列表上时 ⌘↩ 替换选中的一处 / 文件（替换框开着时），⌫ 排除它。
+// list 是按文件分组的结果列表，一行代码占一行。键盘在列表上时 ⌘↩ 替换选中的一行 / 文件（替换框开着时），⌫ 排除它，⌘Z 一步步放回来。
 func (p *searchPage) list() {
 	actSearch, st := p.act, p.act.State()
 	// 结果可以有几万处：版本变了才重读，不是每次跳都读一遍
@@ -561,7 +583,11 @@ func (p *searchPage) list() {
 			if !r.File {
 				digits = max(digits, len(strconv.Itoa(m.Line+1)))
 			}
-			out[i] = searchItem{r, m, one.Get(), digits}
+			out[i] = searchItem{SearchRow: r, m: m, one: one.Get(), digits: digits}
+			if !r.File && r.Count > 1 {
+				hits := st.LineHits(r.Match)
+				out[i].last = st.Res.Matches[hits[len(hits)-1]]
+			}
 			if r.File {
 				starts, digits = append(starts, i), 0
 			}
@@ -596,7 +622,13 @@ func (p *searchPage) list() {
 			}
 		}
 	}
-	onKey(list.Element, "search.dismiss", chosen(row.dismiss))
+	takeFocus(list.Element, func() bool { return p.focus.TakeFocus(app.FocusResults) })
+	onKey(list.Element, "search.dismiss", chosen(func(r app.SearchRow) {
+		if row.dismiss(r); len(st.Rows) == 0 {
+			p.focus.RequestFocus(app.FocusResults)
+		}
+	}))
+	onKey(list.Element, "search.undoDismiss", actSearch.UndoDismiss)
 	list.OnKey(func(ev wui.KeyEvent) bool { // 第一行再往上是搜索框
 		if ev.Key != wui.KeyUp || ev.Mods != 0 || st.SelRow() > 0 {
 			return false
@@ -646,8 +678,7 @@ func (p *searchPage) changed() {
 			t := theme()
 			wui.Row().Style(s.Height(treeRowH), s.Padding(0, sidePadR, 0, sideTextX), s.Gap(treeGap), s.Align(s.Center)).Children(func() {
 				fileGlyphSize(p.win.Settings(), f.Rel, on, false, iconTool)
-				wui.Text(path.Base(f.Rel)).Style(s.FontSize(bodyFont), onAccentText(on, t.Text), oneLine(), s.Shrink(1))
-				dirLabel(func(w float32) string { return midDir(repo.Dir(repos, f.Repo.Name, f.Rel), w) }, on)
+				namePlace(path.Base(f.Rel), 400, placeOf(repos, f.Repo.Name, f.Rel, ""), on)
 				pill(strconv.Itoa(f.N), t.TextMuted, on)
 			})
 		})
@@ -685,12 +716,12 @@ type searchRow struct {
 	rows           map[app.SearchKey]wui.ListRow // 建着的行，钉文件行时看它们在哪（searchPin）
 }
 
-// replace 替换一行：文件行是这个文件里没排除的全部，一处就是那一处。
+// replace 替换一行：文件行是这个文件里没排除的全部，一行代码是它的几处。
 func (sr searchRow) replace(r app.SearchRow) {
 	if r.File {
 		sr.act.ReplaceFile(r.Match)
 	} else {
-		sr.act.ReplaceOne(r.Match)
+		sr.act.ReplaceLine(r.Match)
 	}
 }
 
@@ -699,7 +730,7 @@ func (sr searchRow) dismiss(r app.SearchRow) {
 	if r.File {
 		sr.act.DismissFile(r.Match)
 	} else {
-		sr.act.DismissMatch(r.Match)
+		sr.act.DismissLine(r.Match)
 	}
 }
 
@@ -747,15 +778,11 @@ func (sr searchRow) file(lk *listLook, it searchItem, on func() bool, hover *wui
 			arrowBox(iconRow, open, muted)
 		}
 		fileGlyphSize(sr.set, m.Path, on, false, iconTool)
-		wui.Text(path.Base(m.Path)).Style(s.FontSize(bodyFont), s.FontWeight(600), onAccentText(on, t.Text), oneLine(), s.Shrink(1))
-		where := make([]string, 0, 2)
-		if dir := repo.Dir(sr.wsp.Repos, m.Repo, m.Path); dir != "" {
-			where = append(where, dir)
-		}
+		enc := ""
 		if m.Enc != "" && m.Enc != textenc.UTF8BOM { // 不是 UTF-8、按认出的编码解了再搜的
-			where = append(where, m.Enc.Label())
+			enc = m.Enc.Label()
 		}
-		dirLabel(func(w float32) string { return midDir(strings.Join(where, " · "), w) }, on)
+		namePlace(path.Base(m.Path), 600, placeOf(sr.wsp.Repos, m.Repo, m.Path, enc), on)
 		wui.Show(hover, func() {
 			rowTools(lk, func() {
 				wui.Show(sr.can, func() {
@@ -768,15 +795,50 @@ func (sr searchRow) file(lk *listLook, it searchItem, on func() bool, hover *wui
 	})
 }
 
+// match 画一行代码：行号、这一行，里面的几处都标出来，不止一处时右边写有几处。
 func (sr searchRow) match(lk *listLook, it searchItem, on func() bool, hover *wui.Signal[bool]) {
 	t := theme()
-	full, hit, after := previewParts(it.m)
+	idx := sr.st.LineHits(it.Match)
+	ms := make([]search.Match, len(idx))
+	for k, i := range idx {
+		ms[k] = sr.st.Res.Matches[i]
+	}
+	if len(ms) == 0 {
+		return
+	}
+	full, parts := search.LineParts(ms)
 	line, code := strconv.Itoa(it.m.Line+1), s.Of(s.Font(mono()), s.FontSize(noteFont))
-	const gap = 8
+	const gap, newGap = 8, 4
 	width := func(t string) float32 { return wui.ShapeText(t, code, 0).Width }
 	lineW := width(strings.Repeat("0", max(3, it.digits))) // 一个文件里的行号右对齐；至少三位宽，小文件之间代码也对得齐
-	before := read(func() string {                         // 前面的字太长时从开头截，命中的字总看得见
-		return hitBefore(full, hit, after, sr.width.Get()+grabW-sideRowX-sidePadR-gap-lineW, width)
+	other := sideRowX + sidePadR + gap + lineW             // 代码以外占的宽
+	if it.Count > 1 {
+		other += gap + pillWidth(strconv.Itoa(it.Count))
+	}
+	with := read(func() string { // 每一处换成什么，\x00 隔开；替换框收着是空的
+		if !sr.st.Replacing {
+			return ""
+		}
+		out := make([]string, len(parts))
+		for k := range parts {
+			out[k] = sr.act.Preview(idx[k])
+		}
+		return strings.Join(out, "\x00")
+	})
+	type head struct{ before, hit string }
+	first := read(func() head { // 放不下时先截旁边的字：命中的字、换成的字总看得见
+		new, _, _ := strings.Cut(with.Get(), "\x00")
+		other := other
+		if new != "" {
+			other += newGap
+		}
+		var rest strings.Builder
+		rest.WriteString(parts[0].After)
+		for _, p := range parts[1:] {
+			rest.WriteString(p.Hit + p.After)
+		}
+		before, hit := fitHit(full, parts[0].Hit, new, rest.String(), sr.width.Get()+grabW-other, width)
+		return head{before, hit}
 	})
 	mark := func(c s.Color, more ...s.Attr) s.Attr { // 一段字的底；在强调色的选中块上换成 AccentText 的一层
 		if on != nil && on() {
@@ -784,48 +846,69 @@ func (sr searchRow) match(lk *listLook, it searchItem, on func() bool, hover *wu
 		}
 		return s.Of(append(more, s.Background(c), s.Radius(tinyRadius))...)
 	}
-	repl := read(func() string {
-		if !sr.st.Replacing {
-			return ""
-		}
-		return sr.act.Preview(it.Match)
-	})
 	wui.Row().Style(s.Height(treeRowH), s.Padding(0, sidePadR, 0, sideRowX), s.Gap(gap), s.Align(s.Center)).Children(func() {
 		wui.Text(line).Style(code, mutedText(on), s.SingleLine(true), s.NoShrink(true), s.Width(lineW), s.TextAlign(s.End))
 		wui.Spans(func() []wui.Span {
-			if !sr.replacing.Get() {
-				return []wui.Span{{Text: before.Get()}, {Text: hit, Style: mark(gray(t, grayPress), s.FontWeight(600))}, {Text: after}}
+			replacing, news := sr.replacing.Get(), strings.Split(with.Get(), "\x00")
+			spans := make([]wui.Span, 0, 1+3*len(parts))
+			spans = append(spans, wui.Span{Text: first.Get().before})
+			for k, p := range parts {
+				hit := p.Hit
+				if k == 0 {
+					hit = first.Get().hit
+				}
+				if !replacing {
+					spans = append(spans, wui.Span{Text: hit, Style: mark(gray(t, grayPress), s.FontWeight(600))}, wui.Span{Text: p.After})
+					continue
+				}
+				spans = append(spans, wui.Span{Text: hit, Style: mark(changeWord(t, t.Danger), s.Strikethrough(true))})
+				if k < len(news) && news[k] != "" { // 空开一点：底比字宽，挨着的两块会叠
+					spans = append(spans, wui.Span{Text: news[k], Style: mark(changeWord(t, t.Success), s.MarginLeft(newGap))})
+				}
+				spans = append(spans, wui.Span{Text: p.After})
 			}
-			spans := []wui.Span{{Text: before.Get()}, {Text: hit, Style: mark(changeWord(t, t.Danger), s.Strikethrough(true))}}
-			if with := repl.Get(); with != "" { // 空开一点：底比字宽，挨着的两块会叠
-				spans = append(spans, wui.Span{Text: with, Style: mark(changeWord(t, t.Success), s.MarginLeft(4))})
-			}
-			return append(spans, wui.Span{Text: after})
+			return spans
 		}).Style(code, onAccentText(on, t.Text), oneLine(), s.Grow(1), s.Shrink(1))
 		wui.Show(hover, func() {
+			replace, dismiss := sr.lineWords(it)
 			rowTools(lk, func() {
 				wui.Show(sr.can, func() {
-					rowButton(iconReplace, i18n.T("替换这一处"), app.Tip(i18n.T("替换这一处"), "search.replaceOne"), func() { sr.act.ReplaceOne(it.Match) })
+					rowButton(iconReplace, replace, app.Tip(replace, "search.replaceOne"), func() { sr.act.ReplaceLine(it.Match) })
 				})
-				rowButton(iconClose, i18n.T("排除"), app.Tip(i18n.T("排除这一处（不显示，全部替换时跳过）"), "search.dismiss"), func() { sr.act.DismissMatch(it.Match) })
+				rowButton(iconClose, i18n.T("排除"), app.Tip(i18n.Tf("%s（不显示，全部替换时跳过）", dismiss), "search.dismiss"), func() { sr.act.DismissLine(it.Match) })
 			})
+		}, func() {
+			if it.Count > 1 {
+				pill(strconv.Itoa(it.Count), t.TextMuted, on)
+			}
 		})
 	})
 }
 
-// matchMenu 是结果里一处的右键菜单。结果变了、这一行没了或换了，菜单跟着行一起关掉。
+// lineWords 是替换、排除 it 那一行叫什么：一行里不止一处时写明几处，它们一起换、一起排除。
+func (sr searchRow) lineWords(it searchItem) (replace, dismiss string) {
+	if it.Count > 1 {
+		return i18n.Tf("替换这一行的 %d 处", it.Count), i18n.Tf("排除这一行的 %d 处", it.Count)
+	}
+	return i18n.T("替换这一处"), i18n.T("排除这一处")
+}
+
+// matchMenu 是结果里一行代码的右键菜单。结果变了、这一行没了或换了，菜单跟着行一起关掉。
 func (sr searchRow) matchMenu(m menu, it searchItem) {
 	can := sr.st.CanReplace()
+	replace, dismiss := sr.lineWords(it)
 	if sr.st.Replacing {
-		shortcut(m.Item(i18n.T("替换这一处")), "search.replaceOne").Disabled(!can).Do(func() { sr.act.ReplaceOne(it.Match) })
+		shortcut(m.Item(replace), "search.replaceOne").Disabled(!can).Do(func() { sr.act.ReplaceLine(it.Match) })
 		m.Item(i18n.Tn("替换这个文件里的 %d 处", sr.st.FileCount(it.Match))).Disabled(!can).Do(func() { sr.act.ReplaceFile(it.Match) })
 		m.Item(i18n.T("预览替换…")).Disabled(!can).Do(func() { sr.act.PreviewReplace(it.Match, true) })
 	}
-	shortcut(m.Item(i18n.T("排除这一处")), "search.dismiss").Do(func() { sr.act.DismissMatch(it.Match) })
+	shortcut(m.Item(dismiss), "search.dismiss").Do(func() { sr.act.DismissLine(it.Match) })
 	m.Item(i18n.T("排除这个文件")).Do(func() { sr.act.DismissFile(it.Match) })
 	m.Separator()
 	m.Item(i18n.T("在侧边打开")).Do(func() { sr.act.OpenSearchMatchSide(it.Match) })
+	m.Item(i18n.T("复制这一行")).Do(func() { sr.act.CopySearchLine(it.Match) })
 	m.Item(i18n.T("复制路径")).Do(func() { sr.copyPath(it.m) })
+	m.Item(i18n.T("复制全部结果")).Do(sr.act.CopySearchResults)
 }
 
 // fileMenu 是结果里文件行的右键菜单。
@@ -846,39 +929,56 @@ func (sr searchRow) fileMenu(m menu, it searchItem) {
 		sr.act.SearchIn(r, dir)
 	})
 	m.Item(i18n.T("复制路径")).Do(func() { sr.copyPath(it.m) })
+	m.Item(i18n.T("复制全部结果")).Do(sr.act.CopySearchResults)
 }
 
 func (sr searchRow) copyPath(m search.Match) {
 	sr.proc.CopyText(filepath.Join(m.Root, filepath.FromSlash(m.Path)))
 }
 
-// previewParts 把一处结果的预览切成命中前、命中的字、命中后三段。
-func previewParts(m search.Match) (before, hit, after string) {
-	p := m.Preview
-	lo := min(m.PreviewCol, len(p))
-	hi := min(lo+m.Len, len(p))
-	return p[:lo], p[lo:hi], p[hi:]
+// fitHit 是一行代码在 room 里放不下时怎么截：先截第一处前面的字（最多占剩下的 hitBeforeMax，从开头截，多的换成"…"），
+// 后面的字由排版从尾巴截；命中的字和换成的字 with 都放不下时再截命中的字，换成的字留到最后。width 量一段字多宽。
+func fitHit(before, hit, with, rest string, room float32, width func(string) float32) (b, h string) {
+	if width(before+hit+with+rest) <= room {
+		return before, hit
+	}
+	if rest != "" {
+		room -= width("…") // 尾巴上的"…"不占换成的字
+	}
+	left := room - width(hit+with)
+	if left < 0 {
+		return "", cutTo(hit, room-width(with), width)
+	}
+	if most := left * hitBeforeMax; width(before) > most {
+		return cutHead(before, most, width), hit
+	}
+	return before, hit
 }
 
-// hitBefore 是一处结果命中前面留多少：整行在 room 里放得下就全留；放不下时最多占命中以外的 hitBeforeMax，
-// 多的从开头截掉换成"…"。width 量一段字多宽。
-func hitBefore(before, hit, after string, room float32, width func(string) float32) string {
-	if width(before+hit+after) <= room {
-		return before
-	}
-	most := max(0, room-width(hit)) * hitBeforeMax
-	if width(before) <= most {
-		return before
+// cutHead 把 t 从开头截到 w 宽，前面加"…"；连"…"都放不下是空的。
+func cutHead(t string, w float32, width func(string) float32) string {
+	if width("…") > w {
+		return ""
 	}
 	var at []int // 从哪些字起可以接着写
-	for i := range before {
+	for i := range t {
 		at = append(at, i)
 	}
-	k := sort.Search(len(at), func(k int) bool { return width("…"+before[at[k]:]) <= most })
+	k := sort.Search(len(at), func(k int) bool { return width("…"+t[at[k]:]) <= w })
 	if k == len(at) {
 		return "…"
 	}
-	return "…" + strings.TrimLeft(before[at[k]:], " ")
+	return "…" + strings.TrimLeft(t[at[k]:], " ")
+}
+
+// cutTo 把 t 从尾巴截到 w 宽，后面加"…"，至少留一个字。
+func cutTo(t string, w float32, width func(string) float32) string {
+	r := []rune(t)
+	k := sort.Search(len(r), func(k int) bool { return width(string(r[:k+1])+"…") > w })
+	if k = max(k, 1); k >= len(r) {
+		return t
+	}
+	return string(r[:k]) + "…"
 }
 
 // hitBeforeMax 是放不下的结果行里，命中前面的字最多占命中以外的几成：后面的字更能说明这一行是什么。

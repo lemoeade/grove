@@ -38,7 +38,7 @@ func TestContinueSearch(t *testing.T) {
 	}
 	first := s.Res.Matches[:search.MaxMatches:search.MaxMatches]
 	a.Search().ToggleSearchFile(0) // 收起 a.txt
-	a.Search().DismissMatch(2000)  // b.txt 第 1 行
+	a.Search().DismissLine(2000)   // b.txt 第 1 行
 	s.pickRow(2)
 	gen := s.Searches()
 	a.Search().SearchMore()
@@ -75,7 +75,7 @@ func where(s *SearchState) string {
 	var out []string
 	for _, m := range s.Res.Matches {
 		w := fmt.Sprintf("%s:%d:%d", m.Path, m.Line, m.Col)
-		if s.dismissed[keyOf(m)] {
+		if s.dismissed[keyOf(m)] > 0 {
 			w += "x"
 		}
 		out = append(out, w)
@@ -112,8 +112,8 @@ func TestSearchFollowsDisk(t *testing.T) {
 	if got := where(s); got != "a.txt:0:0 a.txt:1:4 b.txt:0:0 sub/d.txt:0:0 sub/d.txt:0:4" {
 		t.Fatalf("搜出来 %s", got)
 	}
-	a.Search().DismissMatch(1) // a.txt:1:4
-	a.Search().DismissMatch(4) // sub/d.txt:0:4
+	dismissHit(s, 1) // a.txt:1:4
+	dismissHit(s, 4) // sub/d.txt:0:4
 	gen := s.Searches()
 
 	write := func(name, text string) {
@@ -159,7 +159,7 @@ func TestSearchFollowsDisk(t *testing.T) {
 	if !s.following {
 		t.Fatal("没在后台重搜")
 	}
-	a.Search().DismissMatch(0) // a.txt:0:2
+	dismissHit(s, 0) // a.txt:0:2
 	wait("再读一次", func() bool { return where(s) == "a.txt:0:2x a.txt:1:4x a.txt:2:0 sub/d.txt:0:0" && followIdle(s) })
 
 	// 重新搜索：c.txt 进来，排除的留着
@@ -454,9 +454,9 @@ func TestDismissedFollowsEdits(t *testing.T) {
 	repo := a.Ws.Current()
 	s := &a.Ws.Search
 	searchFor(t, a, wait, search.Query{Text: "foo"})
-	a.Search().DismissMatch(matchAt(t, s, "a.txt", 2, 0))
-	a.Search().DismissMatch(matchAt(t, s, "a.txt", 4, 0))
-	a.Search().DismissMatch(matchAt(t, s, "b.txt", 2, 4))
+	dismissHit(s, matchAt(t, s, "a.txt", 2, 0))
+	dismissHit(s, matchAt(t, s, "a.txt", 4, 0))
+	dismissHit(s, matchAt(t, s, "b.txt", 2, 4))
 	follow := func(want string) {
 		t.Helper()
 		a.Search().SearchFilesChanged(repo, nil, true)
@@ -496,8 +496,8 @@ func TestUndoReplaceKeepsDismissed(t *testing.T) {
 	t.Cleanup(a.Close)
 	s := &a.Ws.Search
 	searchFor(t, a, wait, search.Query{Text: "foo"})
-	a.Search().DismissMatch(matchAt(t, s, "cr.txt", 3, 4))
-	a.Search().DismissMatch(matchAt(t, s, "lf.txt", 1, 4))
+	dismissHit(s, matchAt(t, s, "cr.txt", 3, 4))
+	dismissHit(s, matchAt(t, s, "lf.txt", 1, 4))
 	s.Replace = "long foo"
 	a.Search().ReplaceAll()
 	confirm(t, a, wait, "把 4 处换成 “long foo”？")
@@ -578,7 +578,7 @@ func TestSearchSelKeepsMatch(t *testing.T) {
 	s.splice(map[fileKey][]search.Match{key: nil})
 	at("b.txt:2")
 	row, _ := s.CurRow()
-	a.Search().DismissMatch(row.Match)
+	a.Search().DismissLine(row.Match)
 	at("b.txt:3")
 	a.Search().FoldAllSearchFiles(true)
 	at("b.txt")

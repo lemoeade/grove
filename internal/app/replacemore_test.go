@@ -39,7 +39,7 @@ func TestReplaceKeepCase(t *testing.T) {
 			t.Errorf("第 %d 处预览 %q，要 %q", i+1, got, want)
 		}
 	}
-	m.ReplaceOne(matchAt(t, s, "a.txt", 1, 8))
+	m.ReplaceMatches([]int{matchAt(t, s, "a.txt", 1, 8)})
 	waitReplace(wait, a)
 	if got := testutil.ReadFile(t, filepath.Join(r.Root, "a.txt")); got != "foo Foo NEW NAME\n" {
 		t.Fatalf("换一处 %q", got)

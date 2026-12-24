@@ -231,7 +231,7 @@ func TestShowSearchKeepsHit(t *testing.T) {
 	d := a.Ed().OpenFile(a.Ws.Repos[0], "a.txt", true)
 	wait("读文件", func() bool { return d.Buf != nil })
 	searchFor(t, a, wait, search.Query{Text: `foo\d`, Regexp: true})
-	a.Search().DismissMatch(0)
+	a.Search().DismissLine(0)
 	n := s.Searches()
 	for _, at := range [][2]int{{7, 11}, {0, 4}} { // 正则配到的；大小写不一样、已经去掉的一处
 		d.Select(at[0], at[1])
@@ -306,7 +306,7 @@ func TestSearchSummaryCounts(t *testing.T) {
 		t.Fatalf("SearchSummary = %q failed=%v", sum, failed)
 	}
 
-	a.Search().DismissMatch(0)
+	a.Search().DismissLine(0)
 	if n, f := s.Count(); n != 2 || f != 2 || s.Dismissed() != 1 {
 		t.Fatalf("排除 1 处后：n=%d f=%d dis=%d", n, f, s.Dismissed())
 	}

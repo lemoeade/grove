@@ -288,7 +288,6 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 	a.Ws.Editor.init()
 	a.Ws.Git.init(st.Settings.ShowWorktrees, st.Settings.ShowStashes)
 	a.Ws.Tree.init(st.Settings.Exclude)
-	a.Ws.Search.init()
 	a.Ed().Editors()
 	if wsPath == "" {
 		return a

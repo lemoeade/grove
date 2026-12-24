@@ -299,3 +299,52 @@ func TestSearchInMenu(t *testing.T) {
 		t.Fatalf("在此搜索：%+v", uitest.SearchScope(a))
 	}
 }
+
+// 一行里有好几处是一行：右边写几处，指针放上去的按钮替换、排除的是整行；键盘在列表上时 ⌘Z 一步步放回来；全排除了给一个恢复。
+func TestSearchLineRow(t *testing.T) {
+	repo := testutil.NewRepo(t, "p")
+	repo.Write("a.txt", "foo(foo, foo)\nfoo\n")
+	repo.Commit("初始")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	a.Ed().ShowSidebar(workspace.ModeSearch)
+	uitest.SetSearchText(a, "foo")
+	a.Search().SearchNow()
+	wait("搜索", func() bool {
+		return uitest.SearchDone(a) && !uitest.SearchRunning(a) && tt.HasText("4 处，1 个文件")
+	})
+	row := "结果 a.txt:1，3 处"
+	mustText(t, tt, row)
+	mustText(t, tt, "foo(foo, foo)")
+	accessCheck(t, tt, "一行里有好几处")
+
+	a.Search().ShowReplace()
+	uitest.SetReplaceText(a, "bar")
+	tt.Frame()
+	mustText(t, tt, "foobar(foobar, foobar)")
+	hoverOn(t, tt, row)
+	mustText(t, tt, "替换这一行的 3 处")
+	mustClickRow(t, tt, "排除")
+	if tt.HasText(row) {
+		t.Fatal("排除的那一行还在")
+	}
+	mustClickRow(t, tt, "结果 a.txt:2:1")
+	tt.Key(0, wui.KeyBackspace)
+	tt.Frame()
+	mustText(t, tt, "结果都排除了")
+	tt.Frame()
+	tt.Key(wui.Cmd, wui.KeyZ)
+	tt.Frame()
+	tt.Frame()
+	mustText(t, tt, "1 处，1 个文件（排除了 3 处）")
+	tt.Key(wui.Cmd, wui.KeyZ)
+	tt.Frame()
+	mustText(t, tt, row)
+	a.Search().DismissFile(0)
+	tt.Frame()
+	mustText(t, tt, "一共 4 处")
+	accessCheck(t, tt, "全排除了")
+	mustClick(t, tt, "恢复")
+	tt.Frame()
+	mustText(t, tt, row)
+	mustText(t, tt, "4 处，1 个文件")
+}

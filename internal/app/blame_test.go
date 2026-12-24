@@ -80,7 +80,7 @@ func TestInlineBlamePreviewPlaceAndChangedIn(t *testing.T) {
 		{Root: alpha.Root, Path: "a.txt", Line: 2, Col: 0},
 		{Root: alpha.Root, Path: "a.txt", Line: 3, Col: 0},
 	}
-	s.dismissed = map[matchKey]bool{keyOf(s.Res.Matches[1]): true}
+	s.dismissed = map[matchKey]int{keyOf(s.Res.Matches[1]): 1}
 	pd := docs.NewReplacePreview(alpha.Root, "a.txt")
 	if got, at, files := a.Search().PreviewPlace(pd); got != 2 || at != 1 || files != 1 {
 		t.Fatalf("PreviewPlace = %d %d %d，要 2 1 1", got, at, files)

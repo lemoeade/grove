@@ -53,7 +53,10 @@ func matchAt(t *testing.T, s *SearchState, rel string, line, col int) int {
 	return -1
 }
 
-// rowsOf 是结果列表的样子：文件行 "path×N"，一处 "行:列"。
+// dismissHit 只排除第 i 处：一行里别的几处还在（排除了一行以后，那一行上又冒出新的几处时就是这样）。
+func dismissHit(s *SearchState, i int) { s.dismiss(i, i+1) }
+
+// rowsOf 是结果列表的样子：文件行 "path×N"，一行代码是它的几处 "行:列"。
 func rowsOf(s *SearchState) string {
 	var out []string
 	for _, r := range s.Rows {
@@ -61,7 +64,9 @@ func rowsOf(s *SearchState) string {
 		if r.File {
 			out = append(out, m.Path+"×"+strconv.Itoa(r.Count))
 		} else {
-			out = append(out, strconv.Itoa(m.Line+1)+":"+strconv.Itoa(m.Col))
+			for _, i := range s.LineHits(r.Match) {
+				out = append(out, strconv.Itoa(m.Line+1)+":"+strconv.Itoa(s.Res.Matches[i].Col))
+			}
 		}
 	}
 	return strings.Join(out, " ")
@@ -95,7 +100,7 @@ func TestReplaceOne(t *testing.T) {
 
 	// 开着、没改过：改缓冲区，顺手存盘；选中留在原位（同一个文件剩下的那处）
 	s.pickRow(2)
-	a.Search().ReplaceOne(matchAt(t, s, "clean.go", 1, 4))
+	a.Search().ReplaceMatches([]int{matchAt(t, s, "clean.go", 1, 4)})
 	waitReplace(wait, a)
 	if clean.Buf.String() != "foo bar\n" || clean.Modified() || testutil.ReadFile(t, filepath.Join(one.Root, "clean.go")) != "foo bar\n" {
 		t.Fatalf("clean.go：缓冲区 %q modified=%v", clean.Buf.String(), clean.Modified())
@@ -115,14 +120,14 @@ func TestReplaceOne(t *testing.T) {
 	}
 
 	// 没开着的：读盘、换好写回，CRLF 不变
-	a.Search().ReplaceOne(matchAt(t, s, "disk.txt", 2, 2))
+	a.Search().ReplaceLine(matchAt(t, s, "disk.txt", 2, 2))
 	waitReplace(wait, a)
 	if got := testutil.ReadFile(t, filepath.Join(one.Root, "disk.txt")); got != "x foo\r\ny bar\r\n" {
 		t.Fatalf("disk.txt：%q", got)
 	}
 
 	// 开着、改了没存：只改缓冲区，磁盘不动、还是改过的
-	a.Search().ReplaceOne(matchAt(t, s, "dirty.go", 1, 0))
+	a.Search().ReplaceLine(matchAt(t, s, "dirty.go", 1, 0))
 	waitReplace(wait, a)
 	if dirty.Buf.String() != "bar 1\nfoo 2\nfoo 3\n" || !dirty.Modified() || testutil.ReadFile(t, filepath.Join(one.Root, "dirty.go")) != "foo 1\nfoo 2\n" {
 		t.Fatalf("dirty.go：%q modified=%v", dirty.Buf.String(), dirty.Modified())
@@ -137,7 +142,7 @@ func TestReplaceOne(t *testing.T) {
 
 	// 搜完之后改过的：不动，结果跟着现在的内容
 	os.WriteFile(filepath.Join(one.Root, "disk.txt"), []byte("x fox\r\ny bar\r\n"), 0o644)
-	a.Search().ReplaceOne(matchAt(t, s, "disk.txt", 1, 2))
+	a.Search().ReplaceLine(matchAt(t, s, "disk.txt", 1, 2))
 	waitReplace(wait, a)
 	if got := testutil.ReadFile(t, filepath.Join(one.Root, "disk.txt")); got != "x fox\r\ny bar\r\n" || a.Ws.saying.Text != "这 1 处在搜完后变了，没动" {
 		t.Fatalf("变了的也换了：%q %q", got, a.Ws.saying.Text)
@@ -212,7 +217,7 @@ func TestReplaceAllAsks(t *testing.T) {
 	// 问着的时候排除了一处：点了也不换
 	fn := a.Win().Confirming().Fn
 	a.Win().Cancel()
-	a.Search().DismissMatch(matchAt(t, s, "t.txt", 1, 0))
+	a.Search().DismissLine(matchAt(t, s, "t.txt", 1, 0))
 	fn()
 	if a.Ws.saying.Text != "搜索结果变了，没有替换；再看一眼再换" || testutil.ReadFile(t, filepath.Join(one.Root, "disk.txt")) != "x foo\r\ny foo\r\n" {
 		t.Fatalf("结果变了还换了：%q", a.Ws.saying.Text)
@@ -259,6 +264,71 @@ func TestReplaceAllAsks(t *testing.T) {
 	}
 }
 
+// 一行里有好几处合成一行：排除、替换一起；⌘Z 一步步退回来，恢复是一次全放回来；复制一行、复制全部结果。
+func TestSearchLineRows(t *testing.T) {
+	r := testutil.NewRepo(t, "p")
+	r.Write("a.txt", "\tfoo(foo, foo)\nx\nfoo\n")
+	r.Write("sub/b.txt", "foo\n")
+	r.Commit("初始")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	var copied string
+	a.W.Proc.CopyText = func(s string) { copied = s }
+	s, m := &a.Ws.Search, a.Search()
+	searchFor(t, a, wait, search.Query{Text: "foo"})
+	rows := func(want string) {
+		t.Helper()
+		if got := rowsOf(s); got != want {
+			t.Fatalf("结果 %q，要 %q", got, want)
+		}
+	}
+	rows("a.txt×4 1:1 1:5 1:10 3:0 sub/b.txt×1 1:0")
+	if len(s.Rows) != 5 || s.Rows[1].Count != 3 || s.Rows[2].Count != 1 {
+		t.Fatalf("一行里的几处没合成一行：%+v", s.Rows)
+	}
+
+	m.CopySearchLine(s.Rows[1].Match)
+	wait("复制一行", func() bool { return copied == "\tfoo(foo, foo)" })
+	m.CopySearchResults()
+	wait("复制全部", func() bool { return copied == "a.txt:\n  1: \tfoo(foo, foo)\n  3: foo\n\nsub/b.txt:\n  1: foo\n" })
+
+	// 排除三步：一行、一个文件、又一行
+	m.DismissLine(s.Rows[1].Match)
+	rows("a.txt×1 3:0 sub/b.txt×1 1:0")
+	m.DismissFile(s.Rows[2].Match)
+	rows("a.txt×1 3:0")
+	m.CopySearchResults()
+	wait("复制剩下的", func() bool { return copied == "a.txt:\n  3: foo\n" })
+	m.DismissLine(s.Rows[1].Match)
+	rows("")
+	if title, why, _ := m.SearchEmpty(); title != "结果都排除了" || why != "一共 5 处" {
+		t.Errorf("都排除了：%q %q", title, why)
+	}
+	m.UndoDismiss()
+	rows("a.txt×1 3:0")
+	if s.SelRow() != 1 {
+		t.Errorf("放回来的没选中：第 %d 行", s.SelRow())
+	}
+	m.UndoDismiss()
+	rows("a.txt×1 3:0 sub/b.txt×1 1:0")
+	m.UndoDismiss()
+	rows("a.txt×4 1:1 1:5 1:10 3:0 sub/b.txt×1 1:0")
+	m.UndoDismiss() // 没有可退的了
+	m.DismissFile(0)
+	m.DismissFile(4)
+	m.RestoreDismissed()
+	rows("a.txt×4 1:1 1:5 1:10 3:0 sub/b.txt×1 1:0")
+
+	// 换一行：那一行的三处都换
+	s.Replace = "bar"
+	m.ReplaceLine(s.Rows[1].Match)
+	waitReplace(wait, a)
+	if got := testutil.ReadFile(t, filepath.Join(r.Root, "a.txt")); got != "\tbar(bar, bar)\nx\nfoo\n" {
+		t.Errorf("换一行 %q", got)
+	}
+	rows("a.txt×1 3:0 sub/b.txt×1 1:0")
+}
+
 // 排除：不显示、全部替换时跳过；文件整个排除；换完别处后排除的那处挪了位置也还排除着。
 func TestDismiss(t *testing.T) {
 	one, _, ws := replaceRepos(t)
@@ -269,7 +339,7 @@ func TestDismiss(t *testing.T) {
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "bazz"
 
-	a.Search().DismissMatch(matchAt(t, s, "three.txt", 1, 4))
+	dismissHit(s, matchAt(t, s, "three.txt", 1, 4))
 	if text, _ := a.Search().SearchSummary(); !strings.HasPrefix(text, "9 处，5 个文件（排除了 1 处）") {
 		t.Errorf("摘要 %q", text)
 	}
@@ -576,7 +646,7 @@ func TestReplaceAllInBackground(t *testing.T) {
 	open := a.Ed().OpenFile(r, "open.txt", true)
 	wait("读文件", func() bool { return open.Buf != nil })
 	searchFor(t, a, wait, search.Query{Text: "foo"})
-	a.Search().DismissMatch(matchAt(t, s, "f00.txt", 2, 0)) // 排除第二行那处：第一行换长了它也还排除着
+	a.Search().DismissLine(matchAt(t, s, "f00.txt", 2, 0)) // 排除第二行那处：第一行换长了它也还排除着
 	s.Replace = "barbar"
 
 	a.Search().ReplaceAll()

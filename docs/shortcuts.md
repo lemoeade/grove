@@ -162,8 +162,9 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 
 | Shortcut | Command |
 | --- | --- |
-| ⌘↩ | Replace Selected Match / File |
-| ⌫ | Dismiss Selected Match / File |
+| ⌘↩ | Replace Selected Line / File |
+| ⌫ | Dismiss Selected Line / File |
+| ⌘Z | Undo Last Dismiss |
 
 ## Git Sidebar
 

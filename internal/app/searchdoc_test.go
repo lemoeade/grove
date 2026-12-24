@@ -174,10 +174,10 @@ func TestSearchEditor(t *testing.T) {
 		t.Error("点表头打开了别的")
 	}
 
-	// 上下文 0 行：重写，记在窗口上
+	// 上下文 0 行：重写，记住
 	a.Search().SetSearchLines(d, 0)
 	wait("重写", func() bool { return strings.Count(d.Buf.String(), "\n") == 5 })
-	if a.Ws.Search.EditorLines != 0 || !strings.HasSuffix(d.Buf.String(), "  2: two foo\n  ⋯\n  7: seven foo") {
+	if a.Search().searchLines() != 0 || !strings.HasSuffix(d.Buf.String(), "  2: two foo\n  ⋯\n  7: seven foo") {
 		t.Errorf("0 行：%q", d.Buf.String())
 	}
 

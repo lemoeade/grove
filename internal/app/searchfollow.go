@@ -165,27 +165,27 @@ func (s *SearchState) fileMatches() map[fileKey][]search.Match {
 // 变了，照旧认会落到别的一处上，全部替换就换掉了排除的、留下了没排除的。原来的几处（old）和新的按预览对齐，
 // 一样的对一样的，中间改了的几处前后数目相同时一个对一个；对不上的看原来的（行，列）上还有没有，也没有就丢掉。
 func (s *SearchState) carryDismissed(old, fresh map[fileKey][]search.Match) {
-	files := map[fileKey]map[matchKey]bool{} // 每个文件里排除了的
-	for k := range s.dismissed {
+	files := map[fileKey]map[matchKey]int{} // 每个文件里排除了的
+	for k, step := range s.dismissed {
 		f := fileKey{k.root, k.path}
 		if _, ok := fresh[f]; !ok {
 			continue
 		}
 		if files[f] == nil {
-			files[f] = map[matchKey]bool{}
+			files[f] = map[matchKey]int{}
 		}
-		files[f][k] = true
+		files[f][k] = step
 	}
 	for f, left := range files {
 		was, now := old[f], fresh[f]
-		var moved []matchKey
+		moved := map[matchKey]int{}
 		free := map[matchKey]bool{} // 新的里没有和原来哪一处对上的
 		o, n := 0, 0
 		pair := func(to int) { // 从 o、n 起一处对一处，直到原来的第 to 处
 			for ; o < to; o, n = o+1, n+1 {
-				if k := keyOf(was[o]); left[k] {
+				if k := keyOf(was[o]); left[k] > 0 {
+					moved[keyOf(now[n])] = left[k]
 					delete(left, k)
-					moved = append(moved, keyOf(now[n]))
 				}
 			}
 		}
@@ -200,9 +200,9 @@ func (s *SearchState) carryDismissed(old, fresh map[fileKey][]search.Match) {
 			o = h.OldEnd
 		}
 		pair(len(was))
-		for k := range left {
+		for k, step := range left {
 			if free[k] {
-				moved = append(moved, k)
+				moved[k] = step
 			}
 		}
 		s.setDismissedIn(f.root, f.path, moved)

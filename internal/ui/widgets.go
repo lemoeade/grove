@@ -543,6 +543,11 @@ func pill[V wui.StringValue](text V, color style.Color, on func() bool) wui.Elem
 	})
 }
 
+// pillWidth 是写着 text 的 pill 占多宽。
+func pillWidth(text string) float32 {
+	return wui.ShapeText(text, style.Of(style.FontSize(capFont), style.FontWeight(600)), 0).Width + 2*6
+}
+
 // 小标签只有两种：pill 是一个数或一个词；前面带图标的（分支、标签、筛选条件、出错）都照 chipLook 排，只有颜色不同。
 const (
 	chipH   = 18

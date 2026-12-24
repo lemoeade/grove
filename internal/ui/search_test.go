@@ -471,22 +471,54 @@ func TestSearchKeyOverHoveredFile(t *testing.T) {
 	}
 }
 
-// 结果行放不下时从开头截，命中的字留在看得见的地方；放得下就不动。
-func TestHitBefore(t *testing.T) {
+// 结果行放不下时先截命中前面的字，换成的字留到最后。
+func TestFitHit(t *testing.T) {
 	width := func(s string) float32 { return float32(len([]rune(s))) }
+	long := strings.Repeat("x", 100)
 	for _, c := range []struct {
-		before, hit, after string
-		room               float32
-		want               string
+		before, hit, with, rest string
+		room                    float32
+		wantBefore, wantHit     string
 	}{
-		{"return ", "foo", "()", 40, "return "},
-		{"if err := ", "foo", strings.Repeat("x", 100), 40, "if err := "},
-		{strings.Repeat("a", 60), "foo", "", 23, "…" + strings.Repeat("a", 7)},
-		{"一二三四五六七八九十", "foo", strings.Repeat("x", 100), 13, "…八九十"},
-		{"long prefix here", "foo", "tail", 3, "…"},
+		{"return ", "foo", "", "()", 40, "return ", "foo"},
+		{"if err := ", "foo", "", long, 40, "if err := ", "foo"},
+		{strings.Repeat("a", 60), "foo", "", "", 23, "…" + strings.Repeat("a", 7), "foo"},
+		{"一二三四五六七八九十", "foo", "", long, 14, "…八九十", "foo"},
+		{"long prefix here", "foo", "", "tail", 4, "", "foo"},
+		{"const price = ", "discount", "reduction", "(x)", 27, "…= ", "discount"},
+		{"const price = ", "discount", "reduction", "(x)", 18, "", "discount"},
+		{"const price = ", "discount", "reduction", "(x)", 14, "", "dis…"},
+		{"const price = ", "discount", "reduction", "(x)", 5, "", "d…"},
 	} {
-		if got := hitBefore(c.before, c.hit, c.after, c.room, width); got != c.want {
-			t.Errorf("hitBefore(%q, %q, 宽 %v) = %q，要 %q", c.before, c.hit, c.room, got, c.want)
+		if b, h := fitHit(c.before, c.hit, c.with, c.rest, c.room, width); b != c.wantBefore || h != c.wantHit {
+			t.Errorf("fitHit(%q, %q, %q, 宽 %v) = %q %q，要 %q %q", c.before, c.hit, c.with, c.room, b, h, c.wantBefore, c.wantHit)
+		}
+	}
+}
+
+// 文件在哪放不下时省目录的中间，仓库名和最后一级目录总在；名字缩到最短也放不下就只写仓库名。
+func TestPlaceFit(t *testing.T) {
+	const steps = "src/checkout/steps"
+	for _, c := range []struct {
+		at   place
+		free int
+		want string
+	}{
+		{place{"web", "", ""}, 1, "web"},
+		{place{"", "", ""}, 1, ""},
+		{place{"", "", "GBK"}, 1, "GBK"},
+		{place{"", steps, ""}, 18, steps},
+		{place{"", steps, ""}, 17, "src/…/steps"},
+		{place{"web", steps, ""}, 17, "web · src/…/steps"},
+		{place{"web", steps, ""}, 3, "web · …/steps"},
+		{place{"web", steps, ""}, -9, "web"},
+		{place{"", steps, ""}, -9, "…/steps"},
+		{place{"web", steps, "GBK"}, 30, "web · src/checkout/steps · GBK"},
+		{place{"web", steps, "GBK"}, 23, "web · src/…/steps · GBK"},
+	} {
+		got := c.at.fit(float32(c.free), float32(c.free+12), func(s string) float32 { return float32(len([]rune(s))) })
+		if got != c.want {
+			t.Errorf("%+v 宽 %d：%q，要 %q", c.at, c.free, got, c.want)
 		}
 	}
 }

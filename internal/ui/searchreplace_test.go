@@ -41,10 +41,10 @@ func TestReplaceToggleAndChanged(t *testing.T) {
 	mustClickRow(t, tt, "替换为")
 	tt.Type("bar")
 	tt.Frame()
-	mustText(t, tt, "foo Foobar")
+	mustText(t, tt, "foobar Foobar") // 一行里的两处在一行里
 	mustClick(t, tt, "保留大小写")
 	tt.Frame()
-	mustText(t, tt, "foo FooBar")
+	mustText(t, tt, "foobar FooBar")
 	mustText(t, tt, "FOOBAR")
 
 	// 查找条里的跟着亮；从那里关掉，这里也灭

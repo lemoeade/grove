@@ -29,7 +29,8 @@ func searchMenuCommands() []*Command {
 func searchKeyCommands() []*Command {
 	cmd := ui.Cmd
 	return []*Command{
-		{ID: "search.replaceOne", Title: "替换选中的一处 / 文件", Mods: cmd, Key: ui.KeyEnter, Context: SearchList},
-		{ID: "search.dismiss", Title: "排除选中的一处 / 文件", Key: ui.KeyBackspace, Context: SearchList},
+		{ID: "search.replaceOne", Title: "替换选中的一行 / 文件", Mods: cmd, Key: ui.KeyEnter, Context: SearchList},
+		{ID: "search.dismiss", Title: "排除选中的一行 / 文件", Key: ui.KeyBackspace, Context: SearchList},
+		{ID: "search.undoDismiss", Title: "放回上一次排除的", Mods: cmd, Key: ui.KeyZ, Context: SearchList},
 	}
 }

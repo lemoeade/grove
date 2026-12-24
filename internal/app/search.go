@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"errors"
+	"maps"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -50,13 +52,13 @@ type SearchState struct {
 	sel     SearchKey     // 选中的行，零值为没有
 	selRow  int           // 它在 Rows 里的行号（keepSel）
 
-	resQ          search.Query      // Res 是按它搜出来的：替换按它核对（框里可能已经改了、还没搜）
-	matcher       *search.Matcher   // resQ 编译好的，替换和预览里展开 $1 用
-	dismissed     map[matchKey]bool // 排除了的几处：不显示、不替换；新搜一次就清掉
-	ver           int               // Res 或排除的变了就递增（问"全部替换？"时记下，点了再核对）
-	hist          RecentWalk        // ↑ ↓ 翻最近搜索的状态
-	aux           searchAux         // 收起的文件、停手计时、搜完开编辑器、缓存的统计
-	gen           core.Latest       // 每次开始搜一次，旧的结果作废
+	resQ          search.Query     // Res 是按它搜出来的：替换按它核对（框里可能已经改了、还没搜）
+	matcher       *search.Matcher  // resQ 编译好的，替换和预览里展开 $1 用
+	dismissed     map[matchKey]int // 排除了的几处 → 第几步排除的（从 1 起，⌘Z 一步步退）：不显示、不替换；新搜一次就清掉
+	ver           int              // Res 或排除的变了就递增（问"全部替换？"时记下，点了再核对）
+	hist          RecentWalk       // ↑ ↓ 翻最近搜索的状态
+	aux           searchAux        // 收起的文件、停手计时、搜完开编辑器、缓存的统计
+	gen           core.Latest      // 每次开始搜一次，旧的结果作废
 	cancel        context.CancelFunc
 	undos         []*replaceUndo     // 一次次替换、重构直接写了盘的文件，最近的在后，"撤销上次替换"用（replaceundo.go）；换了搜索词也留着
 	changed       changedFiles       // 这次搜索替换过的文件（replacechanged.go）
@@ -66,8 +68,6 @@ type SearchState struct {
 	touched       []searchTouch      // 搜着的时候变了的，搜完再看
 	followTimer   *time.Timer
 	following     bool // 在后台重搜，回来之前不再起定时器
-
-	EditorLines int // 搜索编辑器每处前后几行上下文（顶栏的菜单，默认 2；只在这个窗口里，不存设置）
 }
 
 // searchCounts 是 rebuild 顺手算好的结果统计，避免 SearchSummary 每帧全扫两次 Res.Matches。
@@ -102,7 +102,7 @@ func (sc *SearchScope) Label(repos []*Repo) string {
 	return repo.Path(repos, sc.Repo, sc.Dir)
 }
 
-// SearchRow 是结果列表的一行：File 时是一个文件（Match 是它的第一处、Count 是处数），否则是第 Match 处。
+// SearchRow 是结果列表的一行：File 时是一个文件，否则是有结果的一行代码；Match 是它的第一处，Count 是有几处（没排除的）。
 type SearchRow struct {
 	File  bool
 	Match int
@@ -110,7 +110,7 @@ type SearchRow struct {
 	Open  bool
 }
 
-// SearchKey 是结果列表里一行的身份：一个文件，或文件里的一处。按位置而不是结果的下标认，重搜、排除了别的行以后
+// SearchKey 是结果列表里一行的身份：一个文件，或文件里的一行（它的第一处）。按位置而不是结果的下标认，重搜、排除了别的行以后
 // 没变的行还是它。零值是没有。
 type SearchKey struct {
 	matchKey
@@ -137,6 +137,11 @@ func (s *SearchState) SelRow() int {
 		return -1
 	}
 	return s.selRow
+}
+
+// rowOf 是第 i 处（没排除的）在第几行；它的文件收着时是文件那一行。
+func (s *SearchState) rowOf(i int) int {
+	return sort.Search(len(s.Rows), func(k int) bool { return s.Rows[k].Match > i }) - 1
 }
 
 // CurRow 是选中的那一行，没有为 false。
@@ -323,9 +328,6 @@ func (sm SearchMod) search(limit int, more bool) {
 // Searches 是开始过几次搜索（测试用它等"又搜了一次"）。
 func (s *SearchState) Searches() int { return s.gen.Count() }
 
-// init 是新工作区里搜索的初值：搜索编辑器每处前后 2 行。
-func (s *SearchState) init() { s.EditorLines = 2 }
-
 // close 停掉在跑的搜索、跟随定时器、停手计时和后台替换（工作区关了）。
 func (s *SearchState) close() {
 	s.stop()
@@ -454,11 +456,6 @@ func (s *SearchState) rebuild() {
 	s.ver++
 	s.Rows = s.Rows[:0]
 	ms := s.Res.Matches
-	hasDismissed := len(s.dismissed) > 0
-	hasCollapsed := len(s.aux.collapsed) > 0
-	if !hasDismissed && !hasCollapsed && len(ms) > 0 {
-		s.Rows = slices.Grow(s.Rows, len(ms))
-	}
 	matches, files, dismissed := 0, 0, 0
 	var keep []int
 	for i := 0; i < len(ms); {
@@ -466,37 +463,20 @@ func (s *SearchState) rebuild() {
 		for j < len(ms) && ms[j].Root == ms[i].Root && ms[j].Path == ms[i].Path {
 			j++
 		}
-		if !hasDismissed {
-			count := j - i
-			matches += count
-			files++
-			open := !hasCollapsed || !s.aux.collapsed[fileKey{ms[i].Root, ms[i].Path}]
-			s.Rows = append(s.Rows, SearchRow{File: true, Match: i, Count: count, Open: open})
-			if open {
-				for k := i; k < j; k++ {
-					s.Rows = append(s.Rows, SearchRow{Match: k})
-				}
-			}
-			i = j
-			continue
-		}
-		keep = keep[:0]
-		for k := i; k < j; k++ {
-			if !s.dismissed[keyOf(ms[k])] {
-				keep = append(keep, k)
-			} else {
-				dismissed++
-			}
-		}
+		keep = s.keptTo(keep[:0], i, j)
+		dismissed += j - i - len(keep)
 		if len(keep) > 0 {
 			matches += len(keep)
 			files++
-			open := !hasCollapsed || !s.aux.collapsed[fileKey{ms[i].Root, ms[i].Path}]
+			open := !s.aux.collapsed[fileKey{ms[i].Root, ms[i].Path}]
 			s.Rows = append(s.Rows, SearchRow{File: true, Match: keep[0], Count: len(keep), Open: open})
-			if open {
-				for _, k := range keep {
-					s.Rows = append(s.Rows, SearchRow{Match: k})
+			for a := 0; open && a < len(keep); {
+				b := a + 1
+				for b < len(keep) && ms[keep[b]].Line == ms[keep[a]].Line {
+					b++
 				}
+				s.Rows = append(s.Rows, SearchRow{Match: keep[a], Count: b - a})
+				a = b
 			}
 		}
 		i = j
@@ -515,7 +495,7 @@ func (s *SearchState) Count() (matches, files int) {
 		_, j := s.fileRange(i)
 		n := 0
 		for k := i; k < j; k++ {
-			if !s.dismissed[keyOf(ms[k])] {
+			if s.dismissed[keyOf(ms[k])] == 0 {
 				n++
 			}
 		}
@@ -541,13 +521,37 @@ func (s *SearchState) fileRange(i int) (lo, hi int) {
 	return lo, hi
 }
 
-// DismissMatch 把第 i 处排除：不显示、全部替换时跳过（结果列表的 ×、⌫）。
-func (sm SearchMod) DismissMatch(i int) {
+// LineHits 是和第 i 处在同一行的几处（含它自己，没排除的），列表里合成一行。没有这一处是 nil。
+func (s *SearchState) LineHits(i int) []int {
+	if i < 0 || i >= len(s.Res.Matches) {
+		return nil
+	}
+	return s.kept(s.lineRange(i))
+}
+
+// lineRange 是和第 i 处在同一行的几处在 Res.Matches 里的下标范围 [lo, hi)。
+func (s *SearchState) lineRange(i int) (lo, hi int) {
+	ms := s.Res.Matches
+	same := func(k int) bool {
+		return ms[k].Line == ms[i].Line && ms[k].Path == ms[i].Path && ms[k].Root == ms[i].Root
+	}
+	lo, hi = i, i+1
+	for lo > 0 && same(lo-1) {
+		lo--
+	}
+	for hi < len(ms) && same(hi) {
+		hi++
+	}
+	return lo, hi
+}
+
+// DismissLine 把第 i 处那一行的几处都排除：不显示、全部替换时跳过（结果列表的 ×、⌫）。
+func (sm SearchMod) DismissLine(i int) {
 	s := sm.st()
 	if i < 0 || i >= len(s.Res.Matches) {
 		return
 	}
-	s.dismiss(i, i+1)
+	s.dismiss(s.lineRange(i))
 }
 
 // DismissFile 把第 i 处所在的文件整个排除。
@@ -559,14 +563,49 @@ func (sm SearchMod) DismissFile(i int) {
 	s.dismiss(s.fileRange(i))
 }
 
+// dismiss 排除 [lo, hi) 这几处，记成一步（UndoDismiss 一步步退）；早就排除了的还算原来那一步。
 func (s *SearchState) dismiss(lo, hi int) {
 	if s.dismissed == nil {
-		s.dismissed = map[matchKey]bool{}
+		s.dismissed = map[matchKey]int{}
 	}
+	step := s.lastDismiss() + 1
 	for k := lo; k < hi; k++ {
-		s.dismissed[keyOf(s.Res.Matches[k])] = true
+		if at := keyOf(s.Res.Matches[k]); s.dismissed[at] == 0 {
+			s.dismissed[at] = step
+		}
 	}
 	s.rebuild()
+}
+
+// lastDismiss 是最近一次排除是第几步，没有排除的是 0。
+func (s *SearchState) lastDismiss() int {
+	last := 0
+	for _, step := range s.dismissed {
+		last = max(last, step)
+	}
+	return last
+}
+
+// UndoDismiss 是结果列表里的 ⌘Z：最近一次排除的（一行，或一个文件）放回来，选中它。没有排除的不动。
+func (sm SearchMod) UndoDismiss() {
+	s := sm.st()
+	last := s.lastDismiss()
+	if last == 0 {
+		return
+	}
+	back := slices.IndexFunc(s.Res.Matches, func(m search.Match) bool { return s.dismissed[keyOf(m)] == last })
+	maps.DeleteFunc(s.dismissed, func(_ matchKey, step int) bool { return step == last })
+	s.rebuild()
+	if back >= 0 {
+		s.pickRow(s.rowOf(back))
+		sm.a.Win().ListDoAt(ListSearch, ScrollIntoView, s.SelRow)
+	}
+}
+
+// RestoreDismissed 把排除了的全都放回来（都排除了时列表中间的“恢复”）。
+func (sm SearchMod) RestoreDismissed() {
+	sm.st().dismissed = nil
+	sm.st().rebuild()
 }
 
 // Dismissed 是排除了几处。
@@ -576,7 +615,7 @@ func (s *SearchState) Dismissed() int {
 	}
 	n := 0
 	for _, m := range s.Res.Matches {
-		if s.dismissed[keyOf(m)] {
+		if s.dismissed[keyOf(m)] > 0 {
 			n++
 		}
 	}
@@ -705,17 +744,20 @@ func (sm SearchMod) SearchSummary() (text string, failed bool) {
 		return i18n.T(s.Res.Err.Error()), true
 	}
 	n, files := s.Count()
+	d := s.Dismissed()
 	switch {
 	case s.ShowsChanged():
 		text = s.changedSummary()
 	case len(s.Res.Matches) == 0:
 		text = i18n.T("没有结果")
+	case s.Res.Truncated && d > 0: // 写明还剩几处，不再另说排除了几处
+		return i18n.Tn("还剩 %d 处，%d 个文件（只搜了前 %d 处）", n, files, s.resQ.MatchCap()) + sm.searchNotes(), false
 	case s.Res.Truncated:
 		text = i18n.Tn("只显示前 %d 处，%d 个文件", s.resQ.MatchCap(), files)
 	default:
 		text = i18n.Tn("%d 处，%d 个文件", n, files)
 	}
-	if d := s.Dismissed(); d > 0 {
+	if d > 0 {
 		text += i18n.Tf("（排除了 %d 处）", d)
 	}
 	return text + sm.searchNotes(), false
@@ -746,7 +788,7 @@ func (sm SearchMod) SearchEmpty() (title, why string, bad bool) {
 	case s.Res.Err != nil:
 		return i18n.T("搜不了"), i18n.T(s.Res.Err.Error()), true
 	case d > 0:
-		return i18n.T("结果都排除了"), i18n.T("在搜索框里按回车重新搜"), false
+		return i18n.T("结果都排除了"), i18n.Tn("一共 %d 处", d), false
 	}
 	limits := queryLimits(s.Query)
 	if s.Scope != nil {

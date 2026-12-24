@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -81,8 +82,8 @@ func (sm SearchMod) Preview(i int) string {
 	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "⏎"), "\n", "⏎")
 }
 
-// ReplaceOne 换掉第 i 处（行上的按钮、⌘↩、右键菜单），不问。
-func (sm SearchMod) ReplaceOne(i int) { sm.ReplaceMatches([]int{i}) }
+// ReplaceLine 换掉第 i 处那一行的几处（行上的按钮、⌘↩、右键菜单），不问。
+func (sm SearchMod) ReplaceLine(i int) { sm.ReplaceMatches(sm.st().LineHits(i)) }
 
 // ReplaceFile 换掉第 i 处所在的文件里没排除的全部，不问。
 func (sm SearchMod) ReplaceFile(i int) {
@@ -103,10 +104,12 @@ func (s *SearchState) FileCount(i int) int {
 }
 
 // kept 是 [lo, hi) 里没排除的那几处的下标。
-func (s *SearchState) kept(lo, hi int) []int {
-	var idx []int
+func (s *SearchState) kept(lo, hi int) []int { return s.keptTo(nil, lo, hi) }
+
+// keptTo 是 kept，接在 idx 后面。
+func (s *SearchState) keptTo(idx []int, lo, hi int) []int {
 	for k := lo; k < hi; k++ {
-		if !s.dismissed[keyOf(s.Res.Matches[k])] {
+		if len(s.dismissed) == 0 || s.dismissed[keyOf(s.Res.Matches[k])] == 0 {
 			idx = append(idx, k)
 		}
 	}
@@ -244,7 +247,7 @@ func (s *SearchState) byFile(idx []int) []*fileMatches {
 	var groups []*fileMatches
 	at := map[fileKey]*fileMatches{}
 	for _, i := range idx {
-		if i < 0 || i >= len(s.Res.Matches) || s.dismissed[keyOf(s.Res.Matches[i])] {
+		if i < 0 || i >= len(s.Res.Matches) || s.dismissed[keyOf(s.Res.Matches[i])] > 0 {
 			continue
 		}
 		m := s.Res.Matches[i]
@@ -311,8 +314,8 @@ type diskJob struct {
 	name, root string
 	rel        string
 	ms         []search.Match
-	dismissed  []matchKey     // 这个文件里排除了的几处：换完跟着挪
-	hist       *history.Store // 记进哪个本地历史，不记的是 nil
+	dismissed  map[matchKey]int // 这个文件里排除了的几处：换完跟着挪
+	hist       *history.Store   // 记进哪个本地历史，不记的是 nil
 }
 
 // diskJob 是换掉 repo 里没开着的 rel 的几处 ms 要带到后台的。
@@ -326,7 +329,7 @@ type diskDone struct {
 	i         int
 	root, rel string
 	res       replaced
-	moved     []matchKey
+	moved     map[matchKey]int
 	changed   bool
 }
 
@@ -495,41 +498,35 @@ func (s *SearchState) moveDismissed(root, rel string, data, out []byte, edits []
 }
 
 // dismissedIn 是这个文件里排除了的几处。
-func (s *SearchState) dismissedIn(root, rel string) []matchKey {
-	var ks []matchKey
-	for k := range s.dismissed {
+func (s *SearchState) dismissedIn(root, rel string) map[matchKey]int {
+	ks := map[matchKey]int{}
+	for k, step := range s.dismissed {
 		if k.root == root && k.path == rel {
-			ks = append(ks, k)
+			ks[k] = step
 		}
 	}
 	return ks
 }
 
 // setDismissedIn 把这个文件里排除了的几处换成 ks。
-func (s *SearchState) setDismissedIn(root, rel string, ks []matchKey) {
-	for k := range s.dismissed {
-		if k.root == root && k.path == rel {
-			delete(s.dismissed, k)
-		}
+func (s *SearchState) setDismissedIn(root, rel string, ks map[matchKey]int) {
+	maps.DeleteFunc(s.dismissed, func(k matchKey, _ int) bool { return k.root == root && k.path == rel })
+	if s.dismissed == nil {
+		s.dismissed = map[matchKey]int{}
 	}
-	for _, k := range ks {
-		if s.dismissed == nil {
-			s.dismissed = map[matchKey]bool{}
-		}
-		s.dismissed[k] = true
-	}
+	maps.Copy(s.dismissed, ks)
 }
 
 // shiftDismissed 是排除了的几处 ks 在 data 按 edits 改成 out 之后挪到哪（那一处被换掉了的不要）。不碰状态，后台可以调。
-func shiftDismissed(m *search.Matcher, ks []matchKey, data, out []byte, edits []search.Edit) []matchKey {
+func shiftDismissed(m *search.Matcher, ks map[matchKey]int, data, out []byte, edits []search.Edit) map[matchKey]int {
 	if len(ks) == 0 {
 		return nil
 	}
-	var moved []matchKey
+	moved := map[matchKey]int{}
 	data, out = m.Breaks(data), m.Breaks(out)
-	for _, k := range ks {
+	for k, step := range ks {
 		if line, col, ok := search.Shift(data, out, edits, k.line, k.col); ok {
-			moved = append(moved, matchKey{k.root, k.path, line, col})
+			moved[matchKey{k.root, k.path, line, col}] = step
 		}
 	}
 	return moved

@@ -90,7 +90,7 @@ func (sm SearchMod) PreviewPlace(d *docs.Doc) (n, at, files int) {
 		_, j := s.fileRange(i)
 		kept := 0
 		for k := i; k < j; k++ {
-			if len(s.dismissed) == 0 || !s.dismissed[keyOf(ms[k])] {
+			if len(s.dismissed) == 0 || s.dismissed[keyOf(ms[k])] == 0 {
 				kept++
 			}
 		}
@@ -125,14 +125,14 @@ func (sm SearchMod) previewNext(d *docs.Doc, dir int) int {
 	lo, hi := sm.previewAt(d)
 	if dir > 0 {
 		for i := hi; i < len(s.Res.Matches); i++ {
-			if !s.dismissed[keyOf(s.Res.Matches[i])] {
+			if s.dismissed[keyOf(s.Res.Matches[i])] == 0 {
 				return i
 			}
 		}
 		return -1
 	}
 	for i := lo - 1; i >= 0; i-- {
-		if !s.dismissed[keyOf(s.Res.Matches[i])] {
+		if s.dismissed[keyOf(s.Res.Matches[i])] == 0 {
 			return i
 		}
 	}
