@@ -279,8 +279,8 @@ Open files update in memory (unsaved); unopened files write atomically (`files.W
 and line endings (line breaks in the new text, `\n`, `\r\n` or a lone `\r`, take the file's line ending,
 `textenc.LineEnding`: the one most of its lines have; in open buffers they become `\n` and the buffer gives each the
 ending of the line it splits),
-record local history (`history.WhyRefactor`), log to Output, refresh repos (`WhyFileOp`), and save original bytes (≤ 20 MB)
-to `"Undo Last Replace or Refactor…"` (`app/replaceundo.go`). If a disk write fails mid-apply, earlier edits remain,
+record local history (`history.WhyRefactor`), log to Output, refresh repos (`WhyFileOp`), and put original bytes (≤ 20 MB)
+on the undo stack of `"Undo Last Replace or Refactor…"` (`app/replaceundo.go`). If a disk write fails mid-apply, earlier edits remain,
 subsequent files stop, an alert names the failed and skipped files, and undo covers only what was written.
 
 ### Rename Symbol

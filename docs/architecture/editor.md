@@ -368,7 +368,8 @@ Command Palette…), looking up displayed shortcuts from `EdMod.EditorBindings()
 - By default, binaries and files over `MaxFileSize` 2 MB are skipped; checking "Also search files over 2 MB" raises the limit to `MaxBigFileSize` 32 MB, and checking "Also search ignored files (.gitignore)" adds ignored files (`Query.Big` / `Ignored`).
 - At most `MaxMatches` 5000 matches; "Load 5000 more" raises it, up to `MaxLimit` 50,000.
 - `⇧⌘F` / `⇧⌘H` start from the text selected in the editor when it is on one line (`ShowSearch`), escaped with
-  `regexp.QuoteMeta` while Regular expression is on: what was selected is text to find, not an expression.
+  `regexp.QuoteMeta` while Regular expression is on: what was selected is text to find, not an expression. A selection that
+  is one of the results (`hitAt`) leaves the term alone, and with it the results and what was dismissed.
 - Non-UTF-8 files have their encoding detected with `textenc.Sniff` and are decoded to text before searching, so
   positions are positions in the editor buffer (`Match.Enc`).
 - Multi-line literal terms are converted to regular expressions, with line breaks written as `\r?\n`. `Match.Len` extends only to the end of the line, `Match.Span` is the length of the whole match, and `CR` / `BufLen` convert byte positions in CRLF files to buffer positions.
@@ -382,12 +383,17 @@ Command Palette…), looking up displayed shortcuts from `EdMod.EditorBindings()
 
 App side (`app/search.go`): searching starts 150 ms after typing stops, and a new search cancels the previous one; results are grouped by file. The memory of the candidate list and the file contents read goes back to the system once the window is quiet (`app/memtrim.go`, see [app.md](app.md)).
 
-- Recent searches: `SearchHistory` (up to 20 entries, including toggles and globs), browsed with ↑↓ in the box.
+- Recent searches: `SearchHistory` (up to 20 entries, including toggles and globs), browsed with ↑↓ in the box. The find bar of an editor or a diff has its own (`FindHistory`).
+- Rows: a file, then one row per line with matches (`SearchRow`, `LineHits`), however many the line has. What a row does (open, replace, dismiss) it does for its whole line. The selection is a `SearchKey` (file, line, column) rather than an index, so it stays on its row when results above it come and go.
+- Conditions: files to include and exclude, ignored files, large files and the scope show as pills while their row is folded (`Limits`), and × drops one (`DropLimit`).
 - Scope: right-click a folder and choose "Search Only in This Folder" (`SearchScope`, `Root.Sub`).
-- Dismissing: click × in the results to remove one match or a whole file (`DismissMatch` / `DismissFile`); dismissed items are skipped when replacing. They are stored by line and column, so when a file's matches are searched again (following, "Search again", undoing a replace) `carryDismissed` lines the old matches up with the new ones by their previews and moves the dismissals along; otherwise a line added above would leave the dismissal on a different match.
+- Errors: `search.RegexpError` says what is wrong with an expression in the UI's language (`regexpWhy`), without the flags Grove puts in front of it.
+- Dismissing: click × in the results to remove a line or a whole file (`DismissLine` / `DismissFile`); dismissed items are skipped when replacing. Each dismissal has a number (`dismissed` maps a match to it), so ⌘Z in the list (`UndoDismiss`) puts back the last one, and "Restore" all of them. They are stored by line and column, so when a file's matches are searched again (following, "Search again", undoing a replace) `carryDismissed` lines the old matches up with the new ones by their previews and moves the dismissals along; otherwise a line added above would leave the dismissal on a different match.
 - Following: when a file in the results changes, after `FollowDelay` 300 ms only those files are reread and searched again (`app/searchfollow.go`), without redoing the whole search. Changes that arrive while a search is running are looked at once it is done, since the search may have read the file before it changed.
 - ⇧⏎ turns the search box into a multi-line one.
-- Search editor (`app/searchdoc.go`): opens the results as a read-only text tab with context lines; Return jumps to a match.
+- Search editor (`app/searchdoc.go`): opens the results as a read-only text tab with context lines (as many as were chosen last, `searchLines` in state.json); Return jumps to a match.
+- Results in open files (`app/searchhits.go`): `Found` gives the matches in a tab while the sidebar shows the Search page, and the ged widget paints them and puts them in the middle lane of the overview ruler (`Style.Found`; the find bar's own matches take their place while it searches). Results carry the lines and columns of the file on disk, so `syncHits`, an attachment of the tab, keeps the buffer's version that was last equal to the disk, places the matches there and moves them along the edits since (`Snapshot.Since`). A match that has been typed into isn't marked, and is again after an undo.
+- `F4` / `⇧F4` (`StepResult`): the next or previous match counted from the caret, then across files, wrapping around at the ends. A tab that isn't in the results counts from the list's selection instead, and a file that is still loading from the last step. The list's selection follows.
 
 ### Replace
 
@@ -400,23 +406,27 @@ new break the ending of the line it splits; the two are the same in any file who
 file with mixed endings. Whether the file has any `\r\n` still decides how a match's length is checked (`Span` on disk,
 `BufLen` in a buffer).
 
+"Preserve Case" (`Matcher.KeepCase`, `text.KeepCase`) gives each replacement the case of what it replaces: all capitals, or a capital first letter, also part by part when both sides have the same number of parts. One setting, `keepCase` in state.json, serves the Search page and the find bar.
+
 `ReplaceMatches` in `app/replace.go`:
 
-- Open files have their buffer modified (undoable) and, if they had no unsaved changes, saved like ⌘S does (`diskWrite`, so local history keeps the previous copy); files that aren't open are written straight to disk and covered by "Undo last replace" below, not by local history. A file that is a symbolic link on disk (`lstat`) is skipped with an error naming it, whether or not it is open in a tab (an open one would have its target rewritten on the next save): writing would change the link's target, possibly outside the workspace, while the confirmation and the Git panel only show the link. Undo likewise skips a file that is no longer a regular file.
+- Open files have their buffer modified (undoable) and, if they had no unsaved changes, saved like ⌘S does (`diskWrite`, so local history keeps the previous copy); files that aren't open are written straight to disk, recorded in local history before and after (`history.WhyReplace`, only up to its size limit) and covered by "Undo last replace" below. A file that is a symbolic link on disk (`lstat`) is skipped with an error naming it, whether or not it is open in a tab (an open one would have its target rewritten on the next save): writing would change the link's target, possibly outside the workspace, while the confirmation and the Git panel only show the link. Undo likewise skips a file that is no longer a regular file.
 - Files that aren't open are read, replaced, encoded and written in one background job (`replaceOnDisk` under `core.Go(wsScope)`), so thousands of files don't freeze the window; open files are still edited on the main thread first. The job gets only values taken on the main thread (the compiled matcher, the replacement text, the size limit, the file's dismissed matches) and returns the results; `finishReplace` then splices, records the undo and reports on the main thread, as for a synchronous replace. While it runs (`SearchState.replaceRun`) Replace and "Undo last replace" are disabled, and it is listed by `WritesRunning`, so quitting or switching workspaces asks first: "Stop and Quit" / "Stop and Switch" stops it after the file in hand (`CancelReplace`), and `writesStopped` continues from there. Closing the window cancels the scope. Either way, files not reached yet are left alone.
 - After replacing, the search isn't redone wholesale: only the replaced files are rematched in memory against their new contents and spliced into the results (`splice`), with dismissed items moved along (`moveDismissed`).
-- Replace operations are logged in the Output panel.
+- Replace operations are logged in the Output panel. The toast says "Replacing…" and turns into the result (`About(replaceTopic)`).
+- What was replaced in this search is kept per file (`app/replacechanged.go`): once no results are left, the list shows those files instead, and a click opens the diff. A new term clears the list; undoing a replace takes its part out of it.
 
-Replace preview (`app/replacepreview.go`): opens a diff-style tab with the original on the left and the replaced content on the right. When the search results or the replacement text have changed since it was generated (`PreviewStale`), the preview is flagged as out of date and can be regenerated.
+Replace preview (`app/replacepreview.go`): a diff-style tab with the original on the left and the replaced content on the right, one per window (`showPreview` turns the open one to the next file). `SyncPreview` runs before it is drawn and fills it again when the results or the replacement have changed since. `PreviewStep` goes to the previous or next file that has something to replace, and so does replacing from the preview.
 
-"Undo last replace" (`app/replaceundo.go`, the command "Undo Last Replace or Refactor…") handles only files written directly to disk. It also covers a language server's refactor that wrote files to disk ([lsp.md](lsp.md#refactor-preview)): whichever of the two came last is the one undone, and the link in the search summary then reads "Undo last refactor".
+"Undo last replace" (`app/replaceundo.go`, the command "Undo Last Replace or Refactor…") handles only files written directly to disk. It also covers a language server's refactor that wrote files to disk ([lsp.md](lsp.md#refactor-preview)): both go on one stack, the last one is undone first, and the link in the search summary reads "Undo last refactor" when that is what it would undo.
 
-- The pre-replace contents are recorded (at most `MaxUndoReplace` 20 MB per replace; beyond that, that replace can't be undone), and undo restores only files that haven't changed again since the replace.
-- Only the most recent operation is recorded, and it isn't persisted; open files are undone with the editor's ⌘Z.
+- The contents before are kept, at most `MaxUndoReplace` 20 MB for the whole stack: the oldest go first, and an operation larger than that by itself can't be undone. Undo restores only files that haven't changed again since.
+- The "Undo" on the toast acts at once, and only while its replace is still the last one (`undoIfLast`); the command and the link ask first.
+- The stack isn't persisted; open files are undone with the editor's ⌘Z.
 
 ## Local history
 
-`internal/history` only does storage: `Store{Dir, Now}`, one directory per file at `<state folder>/history/<first 12 hex digits of the path's sha256>/`, containing `index.json` plus content files (named by the millisecond timestamp `T`). Each entry has a `Why`: Save, On disk before save, Before restore, Renamed from, or Refactor (a file a language server's refactor wrote to disk, or wrote back on undo).
+`internal/history` only does storage: `Store{Dir, Now}`, one directory per file at `<state folder>/history/<first 12 hex digits of the path's sha256>/`, containing `index.json` plus content files (named by the millisecond timestamp `T`). Each entry has a `Why`: Save, On disk before save, Before restore, Renamed from, Refactor (a file a language server's refactor wrote to disk, or wrote back on undo), or Replace (the same for replacing across files).
 
 - A new "Save" entry less than `MergeWindow` 10 seconds after the previous one replaces it, so auto save doesn't produce piles of entries.
 - Files over `MaxSnapshot` 256 KB aren't recorded; each file has at most `MaxEntries` 50 entries, and the total is capped at `MaxTotal` 200 MB. Over 50, the oldest entries go (`trim`), except the newest content: "Renamed from" markers count as entries but hold no content, so 50 renames since the last save would otherwise cut the only copy, and the markers, left pointing at nothing, with it. The oldest marker goes in its place.
@@ -427,7 +437,7 @@ Replace preview (`app/replacepreview.go`): opens a diff-style tab with the origi
 `app/localhist.go` decides when to record:
 
 - Every save of an open file goes through `diskWrite` (save, save all, save after formatting, auto save, convert to UTF-8 and replacing in an open file all use it).
-- Writing and recording is one step, `HistMod.recorded`, which refactors and undoing them use too. Before writing, if the copy on disk hasn't been recorded yet, an "On disk before save" entry is recorded first (on the first save, or when another program has changed the file); after a successful write, the written copy is recorded.
+- Writing and recording is one step, `HistMod.recorded`, which refactors and undoing them use too; a replace writes in the background and records with `recordWrite` there. Before writing, if the copy on disk hasn't been recorded yet, an "On disk before save" entry is recorded first (on the first save, or when another program has changed the file); after a successful write, the written copy is recorded.
 - Files in the state folder, under `.git`, images, and files hidden by `files.exclude` aren't recorded (`keepsHistory`).
 - Renames and moves inside the app carry the history along (`localMoved` → `Store.Move`). The move runs in the background (a folder move walks the whole store), in the order the renames happened (`Store.Mover` hands out moves that each wait for the previous one: renaming `a/` to `b/` and then `b/x` to `b/y` needs the first move done before the second can find `b/x`). The path-mode history panel and local history compare tabs switch to the new path at once; a compare tab's left side (the content file, which moves with the history) is switched and reloaded when the move is done. Side-by-side Markdown previews follow their source tab's new path (`sidePreviewsMoved`).
 

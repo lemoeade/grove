@@ -17,8 +17,9 @@ import (
 
 // TestScreenshotSearchExtras 是搜索小功能的截图（WORKBENCH_SHOT=目录 时才跑），浅色、深色各一套（-light / -dark），临时仓库 demo（没有远程）：
 //
-//	preview    替换预览：a.txt 的三处 needle 换成 pin 的只读 Diff，顶栏"替换这个文件（3 处）"
-//	stale      改了替换词之后：顶栏"搜索结果变了，这个预览是旧的"、"重新生成"
+//	preview    替换预览：a.txt 的三处 needle 换成 pin 的只读 Diff，顶栏"换掉这个文件里的 3 处"、第几个文件和上一个 / 下一个
+//	found      打开的 a.txt 里标着搜到的三处，标尺上也有；F4 走到第二处，列表跟着选中
+//	replaced   预览里换完一个文件：接着看下一个，提示里能撤销
 //	searchdoc  搜索编辑器：needle 的结果，每处前后 2 行，段间 ⋯，匹配标底色
 //	advanced   正则 \b(\w+) \1\b 的结果，摘要末尾" · 高级正则"
 //	deltag     删标签 v1：没有远程，说明只写"只删本地的"
@@ -78,12 +79,24 @@ func TestScreenshotSearchExtras(t *testing.T) {
 			return d != nil && uitest.Kind(d) == docs.ReplacePreview && uitest.DiffModel(d) != nil
 		})
 		shot("preview", dark)
-		uitest.SetReplaceText(a, "pins")
-		shot("stale", dark)
-		uitest.SetReplaceText(a, "pin")
+		a.Search().ReplaceFromPreview(a.Ed().CurrentDoc())
+		wait("替换完", uitest.Replaced(a))
+		tt.Frame()
+		shot("replaced", dark)
+		a.Search().UndoReplace()
+		a.Win().Accept()
+		wait("撤销完", func() bool { return len(uitest.SearchResult(a).Matches) == 4 })
 
 		closeAll()
 		uitest.SetReplacing(a, false)
+		first := a.Ed().OpenFile(r, "a.txt", true)
+		wait("a.txt", func() bool { return uitest.Buf(first) != nil })
+		a.Exec("editor.nextResult")
+		a.Exec("editor.nextResult")
+		tt.Frame()
+		shot("found", dark)
+
+		closeAll()
 		a.Search().OpenSearchEditor()
 		wait("搜索编辑器", func() bool {
 			d := a.Ed().CurrentDoc()

@@ -121,7 +121,7 @@ What changed in each version, newest first.
 - The bars above the text and the card of a change say what their buttons do.
   - The conflict bar writes out Accept Ours, Accept Theirs and Accept Both, with a dot in the color of the side, and the two
     that take a whole file. They were icons that had to be learned. "Mark as Resolved" is the main button once nothing is left.
-  - Refresh, Search Again, Copy All and the like are words too, and "Replace in This File" is the main button of a
+  - Refresh, Search Again, Copy All and the like are words too, and "Replace 3 in This File" is the main button of a
     replacement's preview.
   - The card that opens from a changed line says which change it is, then +12 −3 like every other count, and the keyboard
     stays in the editor when you press one of its buttons. The old lines in it are colored like in the Diff, with what
@@ -131,6 +131,10 @@ What changed in each version, newest first.
     a regular expression is said next to the box.
   - "Replace" and "Replace All" are written out, and the two boxes are the same size.
   - The match you jump to is never under the find bar or the lines that stick to the top.
+  - With a match selected, `⌘F` starts at that match and keeps the term, which matters for a regular expression. Esc leaves
+    the caret on the match you got to instead of taking it back to where it was.
+  - `↑` `↓` in the box step through what you looked for before, also after a restart. A button limits the search to the
+    selected lines, and Replace All says how many it replaced.
 - The Markdown preview keeps your place and has one right edge:
   - `⇧⌘V` shows the same place in the preview and in the source, both ways, and the keyboard goes along: Space and Page Down
     scroll the preview at once. It used to open at the top and leave the source where it was.
@@ -296,6 +300,32 @@ What changed in each version, newest first.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.
   - Collapse all files leaves just the file names with their counts. Line numbers are right-aligned.
   - When nothing is found it says which conditions were on, and "Search Without Filters" drops them and searches again.
+  - Several matches on one line are one row, with all of them marked and their number at the end. Replacing or dismissing the
+    row acts on all of them.
+  - `⌘Z` in the list puts back what you dismissed, one step at a time; a list with nothing left offers "Restore". The context
+    menus copy a line or all results.
+  - `⇧⌘F` on a match you just jumped to keeps the term, the results and what you dismissed. Any other selection becomes the
+    term, already selected, so typing replaces it. `↑` on the first result goes back to the box.
+  - Folding "Files to include / exclude" no longer clears them: conditions that are on show as pills under the box, and ×
+    drops one.
+  - A mistake in a regular expression is explained in your language, and the box gets a red edge.
+  - In a narrow sidebar a file's name and its folder shrink together, and with the replacement open the code around a match
+    gives way before the new text does.
+  - "Open Search Results in Editor" remembers how many lines of context you chose last.
+- From a search result to the editor:
+  - While the Search page is open, every match in the file you're looking at is marked, in the text and along the scroll bar.
+    The marks move with your edits and go away when you leave the page.
+  - `F4` goes to the next result and `⇧F4` to the previous one without leaving the editor, across files; the list follows.
+- Replacing across files is easier to look over and to take back:
+  - "Preserve Case" (off by default) writes the replacement like the text it replaces: `discount` → `rebate` also turns
+    `Discount` into `Rebate` and `DISCOUNT` into `REBATE`. The find bar has it too.
+  - "Undo" on the message after a replace works at once, without a question. Earlier replaces can be undone as well, the last
+    one first; the command in the Command Palette and the link above the results still ask.
+  - Files that aren't open are kept in local history before they are replaced, up to 256 KB each.
+  - The preview follows the results and the replacement by itself. `↑` `↓` in its bar go to the previous and next file, and
+    after replacing in one file it shows the next.
+  - When nothing is left to replace, the list shows the files that were changed, and "Replacing…" turns into the result in
+    the same message.
 - Small things you look at all day:
   - A search result keeps the match in view when the line is too long for the sidebar, and the line above the results shows
     in full, on two lines if it has to.
