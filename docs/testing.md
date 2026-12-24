@@ -122,6 +122,15 @@ so fix it instead of retrying. The causes found so far:
   `TestRunStream` ran its last three commands under the 800 ms "no progress" limit it had set for the step before. On a
   busy machine the healthy steps ran past those limits. A test that shortens a limit puts it back before the steps that
   aren't about it.
+- **Comparing pictures while something else moves.** `TestTipsSwitchInPlace` compares the first frame of a tooltip with one
+  five frames later, over the whole window. The history panel was still loading at a load of 57, so its spinner had turned
+  in between and every pair differed. Hide or finish whatever moves by itself before comparing; to see whether that is the
+  cause, slow the read down for one run (a `time.Sleep` in `git.Log` made it fail every time).
+- **Standing in for a restart by clearing the old object.** `TestTaskLeavesBackgroundShells` made a terminal look like one
+  from a reopened window by detaching it and emptying its fields, then attached the same `TermPane` again. When the old
+  connection had not gone yet, termd told it that the session was taken over; that callback checks the pane's generation,
+  which the test had reset to the same number, so it cleared the session of the new connection. In the app a reopened
+  window has new panes. Build a new object, as the real path does.
 - **A request that waits behind work the test started.** `termd.List` takes every session's lock and gives up after
   5 s, and a session holds its lock while it draws the first frame with the whole scrollback: 80 ms for 50,000 lines,
   1.4 s under `-race`, over 5 s under `-race` on a busy machine. `TestKillBeforeFirstFrame` and
