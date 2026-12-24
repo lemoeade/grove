@@ -52,7 +52,7 @@ func TestContinueRebase(t *testing.T) {
 		t.Fatalf("Busy = %q", r.Ops.Busy)
 	}
 	wait("继续变基", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
-	if a.Ws.saying.Text != "继续变基完成" {
+	if a.Ws.saying.Text != "topic 变基到 main 了" {
 		t.Errorf("toast %q", a.Ws.saying.Text)
 	}
 	if log := repo.Git("log", "--format=%s"); log != "topic two\ntopic one\nmain change\nbase" {
@@ -132,7 +132,7 @@ func TestSkipRebase(t *testing.T) {
 	}
 	a.Win().Accept()
 	wait("跳过", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
-	if a.Ws.saying.Text != "跳过这个提交完成" {
+	if a.Ws.saying.Text != "topic 变基到 main 了" {
 		t.Errorf("toast %q", a.Ws.saying.Text)
 	}
 	if log := repo.Git("log", "--format=%s"); log != "topic two\nmain change\nbase" {

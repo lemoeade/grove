@@ -250,13 +250,16 @@ type Extra struct {
 	// UnpushedCut 是没推送的不止 MaxUnpushed 个，Unpushed 只列了最新的那些：不在里面的不一定推送过。
 	// 当前分支的历史读得比它多时，历史模块按读到的条数另列一份（UnpushedN），见 HistMod.Unpushed。
 	UnpushedCut bool
-	Stashes     []Stash     // 贮藏，最新的在前（最多 MaxStashes 条）
-	Remotes     []Remote    // 远程，按名字排（git remote -v）
-	Web         Web         // origin（没有就第一个远程）在 GitHub / GitLab 上的网页；不认识的主机为零值
-	GitDir      string      // 这个工作树的 git 目录（绝对路径）
-	CommonDir   string      // 公共 git 目录：普通仓库和 GitDir 一样，链接的工作树是主仓库的 .git
-	Linked      bool        // 这个仓库是 git worktree add 出来的链接工作树（GitDir 在主仓库的 .git/worktrees 下）
-	Subs        []Submodule // 子模块（.gitmodules 里登记的，最多 MaxSubmodules 个）；没有为 nil
+	// Rewrote 是当前分支改写过推送了的提交（变基、修改上次提交、重置）：和上游各有新的，可上游的最后一个提交这个分支自己待过，
+	// 落后的那几个就是改写之前的，拉下来只会又合回去，要的是强制推送。别人推了新的（这里从没有过）时为假。
+	Rewrote   bool
+	Stashes   []Stash     // 贮藏，最新的在前（最多 MaxStashes 条）
+	Remotes   []Remote    // 远程，按名字排（git remote -v）
+	Web       Web         // origin（没有就第一个远程）在 GitHub / GitLab 上的网页；不认识的主机为零值
+	GitDir    string      // 这个工作树的 git 目录（绝对路径）
+	CommonDir string      // 公共 git 目录：普通仓库和 GitDir 一样，链接的工作树是主仓库的 .git
+	Linked    bool        // 这个仓库是 git worktree add 出来的链接工作树（GitDir 在主仓库的 .git/worktrees 下）
+	Subs      []Submodule // 子模块（.gitmodules 里登记的，最多 MaxSubmodules 个）；没有为 nil
 }
 
 // HeadPushed 是 HEAD 已经在某个远程分支里了（这时 amend 会改掉别人可能已经拿到的提交）。
@@ -398,7 +401,38 @@ func (r *refresh) readRest() {
 	if hasHead && refs.HasRemote && !synced {
 		r.wg.Go(func() { x.Unpushed, x.UnpushedCut, _ = UnpushedN(r.ctx, r.root, MaxUnpushed) })
 	}
+	if st.HasAB && st.Ahead > 0 && st.Behind > 0 && st.Branch == refs.CurrentBranch && st.HeadOID == refs.Head {
+		r.wg.Go(func() { x.Rewrote = refs.rewrote(r.ctx, r.root) })
+	}
 }
+
+// Rewrote 同 Extra.Rewrote，现读一遍：一条命令刚跑完、状态还没重读时用。
+func Rewrote(ctx context.Context, root string) bool {
+	refs, err := ReadRefs(ctx, root)
+	if err != nil || !refs.rewrote(ctx, root) {
+		return false
+	}
+	ahead, behind, err := AheadBehind(ctx, root, "@{upstream}", "HEAD")
+	return err == nil && ahead > 0 && behind > 0
+}
+
+// rewrote 是当前分支往上游推，而上游的最后一个提交是这个分支自己待过的（在它的 reflog 里）。只对和上游各有新提交的有意义。
+func (refs RefsResult) rewrote(ctx context.Context, root string) bool {
+	i := slices.IndexFunc(refs.Branches, func(b Branch) bool { return b.Current })
+	if i < 0 || !refs.UpstreamRemote || refs.Branches[i].Push != refs.Branches[i].Upstream {
+		return false
+	}
+	cur := refs.Branches[i]
+	j := slices.IndexFunc(refs.Branches, func(b Branch) bool { return b.Remote && b.Name == cur.Upstream })
+	if j < 0 {
+		return false
+	}
+	out, err := RunCtx(ctx, root, "rev-list", "-g", "-n", strconv.Itoa(maxTips), "refs/heads/"+cur.Name, "--")
+	return err == nil && slices.ContainsFunc(strings.Fields(string(out)), func(h string) bool { return strings.HasPrefix(h, refs.Branches[j].Hash) })
+}
+
+// maxTips 是 rewrote 在 reflog 里往回看几步。
+const maxTips = 1000
 
 // UnpushedN 列 HEAD 上还没在任何远程分支里的提交，按 --date-order 最新的 n 个；cut 是不止 n 个。
 // 和历史（git log --date-order HEAD）同一个次序：推送过的提交的祖先都推送过，没推送的提交的子提交也都没推送，

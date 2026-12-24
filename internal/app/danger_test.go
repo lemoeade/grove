@@ -47,11 +47,11 @@ func TestConfirmInRepo(t *testing.T) {
 	want := []string{
 		"AbortOngoing", "ApplyStashFiles", "Checkout", "DeleteBranch", "DeleteRemote", "DeleteRemoteBranch", "DiscardAll", "DoRemoveWorktree",
 		"InitAllSubmodules", "InitSubmodule", "MergeWorktree", "Optimize", "PruneWorktrees", "PushForce", "RebaseOnto", "ResetTo", "Revert",
-		"SkipOngoing", "StageAll", "StartRebase", "StashDrop", "SwitchBranch", "UndoCommit", "UpdateSubmodule", "commit", "deleteBranch", "removeWorktree",
+		"SkipOngoing", "StageAll", "StartRebase", "StashDrop", "SwitchBranch", "UndoCommit", "UpdateSubmodule", "askDiverged", "commit", "deleteBranch", "removeWorktree",
 	}
 	got, _ := funcsUsing(t, ".", "inRepo", "")
 	// 说结果的（report、failShow）也写仓库名，不是确认
-	got = slices.DeleteFunc(got, func(s string) bool { return s == "inRepo" || s == "report" || s == "failShow" })
+	got = slices.DeleteFunc(got, func(s string) bool { return s == "inRepo" || s == "report" || s == "failShow" || s == "followPutBack" })
 	if !slices.Equal(got, want) {
 		t.Errorf("用 inRepo 的函数\n  有 %v\n  该 %v", got, want)
 	}

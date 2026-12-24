@@ -52,6 +52,7 @@ type Halt struct {
 	Ongoing   git.Ongoing  // 进行到一半的操作；放回贮藏有冲突时是 NoOp
 	At        git.Progress // 停在哪一步
 	Conflicts []string     // 有冲突的文件，按路径排
+	Merged    []string     // 放回贮藏有冲突时，没冲突的里 git 留在暂存区里的（改了、删了的）
 	Empty     bool         // 停在的拣选 / 还原没剩下改动
 }
 
@@ -63,6 +64,7 @@ type Ending struct {
 	Done    string // 做成了说的，空是"X完成"
 	Err     error  // 代替原来的错误（补一句该怎么办）
 	Log     string // 做成了时输出栏里的正文，空是命令的输出
+	Mixed   bool   // 做成了，可还有要接着处理的（放回自动贮藏时有冲突）：Done 照 Stopped 的样子说
 	Quiet   bool   // 只记进输出栏不说：批量的在汇总里说，git 不肯的接着问要不要强制
 	Output  bool   // 用户敲的命令：跑完翻到输出栏给他看，做成了不另说
 	Next    func() // 说完之后跑，成不成都跑（仓库关了也跑）

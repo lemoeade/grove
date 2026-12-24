@@ -269,6 +269,12 @@ func revCount(ctx context.Context, root string, args ...string) (int, error) {
 	return strconv.Atoi(strings.TrimSpace(string(out)))
 }
 
+// StagedEdits 是暂存区里改了、删了的文件（新加的不算，改名算删了一个；相对仓库根）。
+func StagedEdits(ctx context.Context, root string) ([]string, error) {
+	out, err := RunCtx(ctx, root, "diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=MDT", "--")
+	return splitZ(out), err
+}
+
 // UnstagedPaths 是工作区里和暂存区不一样的已跟踪文件（相对仓库根），不看子模块里面。
 func UnstagedPaths(ctx context.Context, root string) ([]string, error) {
 	out, err := RunCtx(ctx, root, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=all", "--")

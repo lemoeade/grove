@@ -40,6 +40,15 @@ What changed in each version, newest first.
   - Start Rebase and Reset in that tab are words. When Start Rebase can't be used, the reason is next to it. The author and
     the time of the commits give way to their titles when the tab is narrow, and messages no longer cover the buttons.
   - Questions mention that uncommitted changes are stashed only when there are any.
+  - The message at the end says what came of it: "paging merged into main", "topic rebased onto main", "main is back to before
+    the merge". It used to name the command.
+  - After you rewrite commits that were already pushed, by rebasing, amending or resetting, Force Push… takes the place of
+    Pull and Push, and the message after a rebase has it too. It still asks first, and it isn't offered when the remote has
+    commits that were never on your branch.
+  - Pulling when both sides have new commits asks whether to rebase or merge this once, instead of failing.
+  - When uncommitted changes conflict on their way back, after a pull or rebase or from a stash, one message says so and opens
+    the file. They stay unstaged, also after you resolve them, and then a message says the stash is still there.
+  - Aborting names the files with unsaved edits that would be lost, and their tabs show the old content afterwards.
 - Grove has one look. The second style (rounded cards on a window backdrop) is gone, and with it the Style, Window backdrop
   and Material settings; if you had picked it, Grove now opens in the look everyone else had. Python docstrings are always
   colored as strings.

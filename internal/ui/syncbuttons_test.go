@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -165,4 +166,102 @@ func TestPushMissingUpstream(t *testing.T) {
 	repo.Write("b.txt", "b\n")
 	repo.Commit("second")
 	push("远端的分支删了")
+}
+
+// 推送过的提交改写过了：标题栏和段头上的拉取、推送换成一个"强制推送…"，点了先问，推完就没了；"全部拉取"也不为它亮。
+// 别人又推了新的就还是拉取、推送。
+func TestForcePushButton(t *testing.T) {
+	ra, _, _, ws := testutil.ThreeRepos(t)
+	bare := filepath.Join(t.TempDir(), "alpha.git")
+	ra.Git("init", "-q", "--bare", bare)
+	ra.Git("remote", "add", "origin", bare)
+	ra.Git("push", "-q", "-u", "origin", "HEAD")
+	ra.Git("commit", "-q", "--amend", "-m", "改写了")
+	a, tt, wait := newUI(t, ws, "")
+	a.Exec("view.git")
+	alpha := uitest.Repos(a)[0]
+	for _, r := range uitest.Repos(a) {
+		a.Repos().RefreshRepo(r, app.WhyManual)
+	}
+	wait("状态", uitest.AllLoaded(a))
+	tt.Frame()
+	for name, want := range map[string]bool{"强制推送 alpha": true, "拉取 alpha": false, "推送 alpha": false, "全部拉取": false} {
+		if hasLabel(tt, name) != want {
+			t.Errorf("%q 在不在：%v", name, !want)
+		}
+	}
+	tip := "推送过的提交改写过了：远端的 1 个换成本地的 1 个（git push --force-with-lease）"
+	mustClick(t, tt, tip) // 标题栏的
+	if got := uitest.ConfirmTitle(a); !strings.HasPrefix(got, "alpha：强制推送") {
+		t.Fatalf("该先问：%q", got)
+	}
+	a.Win().Cancel()
+	tt.Frame()
+
+	mustClick(t, tt, "强制推送 alpha")
+	a.Win().Accept()
+	wait("推完", func() bool {
+		tt.Frame()
+		return uitest.Idle(alpha)() && uitest.Status(alpha).Behind == 0 && !hasLabel(tt, "强制推送 alpha")
+	})
+
+	br := ra.Git("branch", "--show-current")
+	ra.Git("switch", "-q", "-c", "others")
+	ra.Write("theirs.txt", "x\n")
+	ra.Commit("theirs")
+	ra.Git("push", "-q", "origin", "others:"+br)
+	ra.Git("switch", "-q", br)
+	ra.Write("mine.txt", "x\n")
+	ra.Commit("mine")
+	a.Repos().RefreshRepo(alpha, app.WhyManual)
+	wait("两边都有新的", func() bool {
+		tt.Frame()
+		return uitest.Idle(alpha)() && hasLabel(tt, "拉取 alpha") && hasLabel(tt, "推送 alpha")
+	})
+	if hasLabel(tt, "强制推送 alpha") {
+		t.Error("别人推了新的，不该再给强制推送")
+	}
+}
+
+// 拉取时两边都有新提交：对话框里两种做法都是按钮，取消最左；点哪个就用哪种拉这一次。
+func TestPullAskDialog(t *testing.T) {
+	repo := testutil.NewRepo(t, "solo")
+	repo.Write("a.txt", "a\n")
+	repo.Commit("base")
+	bare := filepath.Join(t.TempDir(), "solo.git")
+	repo.Git("init", "-q", "--bare", bare)
+	repo.Git("remote", "add", "origin", bare)
+	repo.Git("push", "-q", "-u", "origin", "HEAD")
+	br := repo.Git("branch", "--show-current")
+	repo.Git("switch", "-q", "-c", "others")
+	repo.Write("theirs.txt", "x\n")
+	repo.Commit("theirs")
+	repo.Git("push", "-q", "origin", "others:"+br)
+	repo.Git("switch", "-q", br)
+	repo.Write("mine.txt", "x\n")
+	repo.Commit("mine")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("状态", uitest.Idle(r))
+	a.Exec("git.pull")
+	wait("问怎么拉", func() bool { tt.Frame(); return uitest.ConfirmTitle(a) != "" })
+	mustText(t, tt, br+" 和 origin/"+br+" 都有新提交")
+	accessCheck(t, tt, "两种做法的确认")
+	var at []float32
+	for _, s := range []string{"取消", "用变基拉取", "用合并拉取"} {
+		r, ok := showsIn(tt, s, 0, 1e4)
+		if !ok {
+			t.Fatalf("没有 %q", s)
+		}
+		at = append(at, r.X)
+	}
+	if !slices.IsSorted(at) {
+		t.Errorf("从左到右该是取消、变基、合并：%v", at)
+	}
+	mustClick(t, tt, "用变基拉取")
+	wait("变基拉取", func() bool { tt.Frame(); return uitest.Idle(r)() && uitest.Status(r).Behind == 0 })
+	if got := repo.Git("log", "-2", "--format=%s"); got != "mine\ntheirs" {
+		t.Errorf("变基拉取后的历史：%q", got)
+	}
 }

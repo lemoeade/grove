@@ -239,16 +239,52 @@ func stillStopped(r *Repo) func(ctx context.Context, root string) error {
 }
 
 // AbortOngoing 中止进行到一半的合并 / 变基 / 拣选 / 还原（git merge --abort 之类），先问一声：
-// 解决到一半的冲突会丢掉。
+// 解决到一半的冲突会丢掉。它要改回去的文件里编辑器中有没保存的也丢掉，问的时候点名，中止以后照磁盘上的重读：留着的话
+// 标签上还是冲突标记，存一次又写回去了。
 func (om OpsMod) AbortOngoing(r *Repo) {
 	op := r.Extra.Ongoing
 	if op == git.NoOp {
 		return
 	}
-	label, check := op.AbortLabel(), stillStopped(r)
-	om.a.AskDanger(om.a.inRepo(r, i18n.Tf("中止进行到一半的%s？", op.String())),
-		i18n.Tf("仓库会回到开始%s之前的样子，已经解决的冲突和这中间改的文件都会丢掉，不能撤销。", op.String()),
-		i18n.T("中止"), func() { om.runChecked(r, label, check, nil, op.AbortArgs()...) })
+	args := op.AbortArgs()
+	o := &Op{Label: op.AbortLabel(), Cmd: opCmdLine(args), Args: args, Check: stillStopped(r)}
+	msg := i18n.Tf("仓库会回到开始%s之前的样子，已经解决的冲突和这中间改的文件都会丢掉，不能撤销。", op.String())
+	loose := om.looseEdits(r)
+	if len(loose) > 0 {
+		names := make([]string, len(loose))
+		for i, d := range loose {
+			names[i] = path.Base(d.Rel)
+		}
+		msg = i18n.Sentences(msg, i18n.Tf("编辑器里没保存的也会丢掉：%s。", i18n.List(names)))
+	}
+	branch := r.HeadName()
+	if p := r.Extra.Progress; p.Branch != "" { // 变基停着时 HEAD 不在分支上
+		branch = p.Branch
+	}
+	o.End = func(_ string, err error) Ending {
+		if err != nil {
+			return Ending{Err: err}
+		}
+		for _, d := range om.a.Ed().LiveDocs() {
+			if slices.Contains(loose, d) {
+				om.a.Ed().Reload(d)
+			}
+		}
+		return Ending{Done: i18n.Tf("%s 回到了%s之前", branch, op.String())}
+	}
+	om.a.AskDanger(om.a.inRepo(r, i18n.Tf("中止进行到一半的%s？", op.String())), msg, i18n.T("中止"), func() { om.enqueue(r, o) })
+}
+
+// looseEdits 是中止会改回去的文件（有改动的：冲突、合进来的）里，标签上有没保存的字的。别的文件没保存的不动。
+func (om OpsMod) looseEdits(r *Repo) []*docs.Doc {
+	changed := r.Status.ByPath()
+	var out []*docs.Doc
+	for _, d := range om.a.Ed().LiveDocs() {
+		if _, ok := changed[d.Rel]; ok && d.IsFile() && d.Root == r.Root && d.Copy == 0 && d.Modified() {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // nothingLeft 是不问就跳过之前在后台再看一眼：真的什么改动都没有。状态重读之前又改了、暂存了的，跳过会丢掉它们。
@@ -263,8 +299,11 @@ func nothingLeft(ctx context.Context, root string) error {
 // runStep 排继续 / 跳过：变基、拣选好几个时 git 做完这一步又停在下一处，那不算失败（halted）。还停在原来那处的才是没成，
 // 照常弹；git 说这个提交没有改动了就补一句用"跳过"。
 func (om OpsMod) runStep(r *Repo, label string, check func(ctx context.Context, root string) error, args []string) {
-	was := r.Extra.Progress
+	was, done := r.Extra.Progress, stepLanding(r, slices.Contains(args, "--skip"))
 	o := &Op{Label: label, Cmd: opCmdLine(args), Args: args, Check: check, Halts: true}
+	if r.Extra.Ongoing == git.Rebasing {
+		done.rewrote = watchPushed(o)
+	}
 	o.End = func(out string, err error) Ending {
 		h := o.Halted
 		if h != nil && h.Ongoing != git.NoOp && (err == nil || strings.Contains(out, "CONFLICT (") || h.At.Head != was.Head || h.At.Step != was.Step) {
@@ -272,7 +311,7 @@ func (om OpsMod) runStep(r *Repo, label string, check func(ctx context.Context, 
 		}
 		if err == nil {
 			om.rebaseFinished(r)
-			return Ending{}
+			return om.landed(r, o, out, done)
 		}
 		return Ending{Err: skipHint(args, err)}
 	}
@@ -280,14 +319,17 @@ func (om OpsMod) runStep(r *Repo, label string, check func(ctx context.Context, 
 }
 
 // haltOp 让 o 成为可能停在半路的命令（合并、变基到、拣选、还原、拉取）：停下了（输出里有 CONFLICT，或 git 目录里有了进行中的
-// 记号）不算失败，见 halted；真失败照常弹。排队之前就停在半路的不看记号：那不是这条命令停下的。
-func (om OpsMod) haltOp(r *Repo, o *Op) *Op {
+// 记号）不算失败，见 halted；真失败照常弹。排队之前就停在半路的不看记号：那不是这条命令停下的。做成了说 done。
+func (om OpsMod) haltOp(r *Repo, o *Op, done landing) *Op {
 	idle := r.Extra.Ongoing == git.NoOp
 	o.Halts, o.End = true, func(out string, err error) Ending {
 		if h := o.Halted; err != nil && h != nil && (strings.Contains(out, "CONFLICT (") || idle && h.Ongoing != git.NoOp) {
 			return om.halted(r, o, false)
 		}
-		return Ending{}
+		if err != nil {
+			return Ending{}
+		}
+		return om.landed(r, o, out, done)
 	}
 	return o
 }
@@ -315,8 +357,7 @@ func (om OpsMod) halted(r *Repo, o *Op, again bool) Ending {
 	}
 	switch {
 	case n > 0:
-		first := h.Conflicts[0]
-		e.Action, e.Do = i18n.Tf("打开 %s", path.Base(first)), func() { om.showConflict(r, first) }
+		return om.openFirst(r, e, h.Conflicts)
 	case h.Empty:
 		e.Action, e.Do = i18n.T("跳过"), func() { om.SkipOngoing(r) }
 	case p.Stop != "" && p.Stop != "exec": // edit、break：是计划里写的，没什么可看

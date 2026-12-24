@@ -48,6 +48,8 @@ type ConfirmReq struct {
 	Title, Message, Button string
 	Danger                 bool // 找不回来的：丢东西、改远程、改写历史，红的警告图标和红按钮（AskDanger）
 	Fn                     func()
+	Alt                    string // 另一个做法的按钮，在 Button 左边；空是没有
+	AltFn                  func()
 	overSettings           bool        // 画在设置窗口上（askSettings）
 	back                   FocusTarget // 答完（取消也算）键盘给谁：问之前拿着键盘的输入框收起了，对话框关掉时没处还
 }
@@ -570,11 +572,13 @@ func (ws *Workspace) TotalChanges() int {
 	return n
 }
 
-// TotalBehind 是所有仓库加起来落后几个提交（按上次抓取算）。
+// TotalBehind 是所有仓库加起来落后几个提交（按上次抓取算）。改写过推送的不算：远端那几个是改写之前的，不用拉。
 func (ws *Workspace) TotalBehind() int {
 	n := 0
 	for _, r := range ws.Repos {
-		n += r.Status.Behind
+		if !Rewrote(r) {
+			n += r.Status.Behind
+		}
 	}
 	return n
 }

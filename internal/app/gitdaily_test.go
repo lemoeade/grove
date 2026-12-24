@@ -83,6 +83,17 @@ func bareRemote(t *testing.T, repo *testutil.Repo) string {
 	return remote
 }
 
+// pushedByOthers 在 main 上由别人推了一个提交（把 file 写成 text），本地抓取过、没拉。不在本地的 main 上提交再退回来：
+// 那样推送过的提交是本地改写掉的（Rewrote），该强制推送，不是拉取。
+func pushedByOthers(repo *testutil.Repo, file, text, msg string) {
+	repo.Git("switch", "-q", "-c", "others")
+	repo.Write(file, text)
+	repo.Commit(msg)
+	repo.Git("push", "-q", "origin", "others:main")
+	repo.Git("switch", "-q", "main")
+	repo.Git("branch", "-q", "-D", "others")
+}
+
 // 合并：能快进的、两边都有提交的（生成合并提交）、冲突的（停在 Merging，交给横幅，不弹失败）；
 // HEAD 分离、有进行中的操作时两个子菜单灰着。
 func TestMergeBranch(t *testing.T) {
@@ -106,7 +117,7 @@ func TestMergeBranch(t *testing.T) {
 
 	a.Ops().Merge(r, branchNamed(t, r, "ff"))
 	wait("合并 ff", idle(r))
-	if a.Ws.saying.Text != "合并 ff 完成" || a.Win().Alerting() != nil {
+	if a.Ws.saying.Text != "ff 合并进了 main" || a.Win().Alerting() != nil {
 		t.Fatalf("toast %q alert %v %q", a.Ws.saying.Text, a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
 	}
 	repo.Git("merge-base", "--is-ancestor", "ff", "HEAD")
@@ -181,7 +192,7 @@ func TestRebaseOnto(t *testing.T) {
 		}
 	}
 	wait("变基到 main", idle(r))
-	if a.Ws.saying.Text != "变基到 main 完成" || a.Win().Alerting() != nil {
+	if a.Ws.saying.Text != "topic 变基到 main 了，和推送过的不一样了" || a.Win().Alerting() != nil {
 		t.Fatalf("toast %q alert %v %q", a.Ws.saying.Text, a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
 	}
 	if log := repo.Git("log", "--format=%s"); log != "topic two\ntopic one\nmain change\nbase" {
@@ -274,7 +285,7 @@ func TestCherryPickRevert(t *testing.T) {
 		t.Fatal("拣选不该问")
 	}
 	wait("拣选", idle(r))
-	if a.Ws.saying.Text != "拣选 "+x.Short+" 完成" {
+	if a.Ws.saying.Text != x.Short+" 拣选到 main 了" {
 		t.Fatalf("toast %q alert %q", a.Ws.saying.Text, a.Win().AlertShown().Msg)
 	}
 	if _, err := os.Stat(filepath.Join(repo.Root, "x.txt")); err != nil {
@@ -830,19 +841,83 @@ func TestSync(t *testing.T) {
 	repo.Git("fetch", "-q", "origin")
 	refresh(a, r, wait)
 	before := len(a.W.Output)
-	a.W.Shared.Settings.PullMode = "" // 只快进：两边都有提交时拉取失败
+	a.W.Shared.Settings.PullMode = "" // 只快进：两边都有提交时问怎么拉
 	a.Ops().Sync(r)
-	wait("同步", idle(r))
-	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "拉取失败" {
-		t.Fatalf("拉取应失败：alert %v %q", a.Win().Alerting() != nil, a.Win().AlertShown().Title)
+	wait("问怎么拉", func() bool { return idle(r)() && a.Win().Confirming() != nil })
+	q := a.Win().Confirming()
+	if q.Title != "main 和 origin/main 都有新提交" || q.Danger || q.Alt != "用变基拉取" || q.Button != "用合并拉取" || !strings.Contains(q.Message, "本地有 1 个，远端有 1 个") ||
+		!strings.Contains(q.Message, "拉取方式") || a.Win().Alerting() != nil {
+		t.Fatalf("问的是 %+v", q)
 	}
 	for _, e := range a.W.Output[before:] {
 		if strings.Contains(e.Title, "push") {
-			t.Fatalf("拉取失败了不该推：%s", e.Title)
+			t.Fatalf("没拉下来不该推：%s", e.Title)
 		}
 	}
 	if got := testutil.GitOut(t, remote, "log", "-1", "--format=%s", "main"); got != "theirs" {
 		t.Fatalf("远程不该变：%q", got)
+	}
+	a.Win().AnswerAlt(q)
+	if a.Win().Confirming() != nil {
+		t.Fatal("选了变基还开着")
+	}
+	wait("变基拉取再推送", func() bool { return idle(r)() && r.Status.Ahead == 0 && r.Status.Behind == 0 })
+	if got := testutil.GitOut(t, remote, "log", "-2", "--format=%s", "main"); got != "mine again\ntheirs" {
+		t.Fatalf("同步该接着推上去：%q", got)
+	}
+	if a.W.Shared.Settings.PullMode != "" {
+		t.Error("只这一次，设置不该变")
+	}
+}
+
+// 只快进地拉取、两边都有新提交：不弹 git 的英文，问用合并还是变基；取消什么都不做。推送过的提交改写过了的说一声用强制推送。
+func TestPullDiverged(t *testing.T) {
+	repo := testutil.NewRepo(t, "pull")
+	repo.Write("a.txt", "1\n")
+	repo.Commit("base")
+	bareRemote(t, repo)
+	pushedByOthers(repo, "b.txt", "别人的\n", "theirs")
+	repo.Write("a.txt", "2\n")
+	repo.Commit("mine")
+	a, r, wait := dailyApp(t, repo)
+	a.W.Shared.Settings.PullMode = ""
+	ask := func() *ConfirmReq {
+		t.Helper()
+		a.Ops().Pull(r)
+		wait("问怎么拉", func() bool { return idle(r)() && a.Win().Confirming() != nil })
+		if a.Win().Alerting() != nil || a.Said().Text != "" {
+			t.Fatalf("问的时候不该再说失败：%q，出错框 %+v", a.Said().Text, a.Win().AlertShown())
+		}
+		return a.Win().Confirming()
+	}
+	head := repo.Git("rev-parse", "HEAD")
+	if q := ask(); strings.Contains(q.Message, "强制推送") {
+		t.Errorf("别人推的，不该说强制推送：%s", q.Message)
+	}
+	a.Win().Cancel()
+	if got := repo.Git("rev-parse", "HEAD"); got != head || r.Running() != nil {
+		t.Error("取消了还在拉")
+	}
+	ask()
+	a.Win().Accept()
+	wait("合并拉取", func() bool { return idle(r)() && r.Status.Behind == 0 })
+	if got := repo.Git("log", "-1", "--format=%P"); len(strings.Fields(got)) != 2 {
+		t.Errorf("用合并拉取该有合并提交：父提交 %q", got)
+	}
+
+	repo.Git("push", "-q")
+	repo.Git("commit", "-q", "--amend", "-m", "改写了")
+	refresh(a, r, wait)
+	a.TakeSaid()
+	if q := ask(); !strings.Contains(q.Message, "改写之前的提交") {
+		t.Errorf("改写过的该说用强制推送：%s", q.Message)
+	}
+	a.Win().Cancel()
+
+	a.Ops().PullAll() // 全部拉取不问，改写过的跳过
+	wait("全部拉取", func() bool { return a.Ws.Net.Batch == nil && idle(r)() })
+	if a.Win().Confirming() != nil || a.Said().Text != "全部拉取完成：成功 0 个，跳过 1 个" {
+		t.Errorf("全部拉取：%q，在问 %+v", a.Said().Text, a.Win().Confirming())
 	}
 }
 

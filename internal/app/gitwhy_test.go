@@ -45,6 +45,12 @@ func TestGitWhy(t *testing.T) {
 			repo.Commit("ours")
 			repo.Git("fetch", "-q")
 		}, PushWhy, "和 origin 分叉，先拉取或强制推送"},
+		{"推送：推送过的提交改写过了", func(t *testing.T, repo *testutil.Repo) {
+			bareRemote(t, repo)
+			repo.Git("commit", "-q", "--amend", "-m", "改写了")
+		}, PushWhy, "推送过的提交改写过了，要用强制推送"},
+		{"推送：进行中的合并最根本", mergeConflict, PushWhy, "先处理进行中的合并"},
+		{"强制推送：进行中的合并最根本", mergeConflict, PushForceWhy, "先处理进行中的合并"},
 		{"拉取：没有上游", nil, PullWhy, "没有上游"},
 		{"拉取：进行中的合并比没有上游根本", mergeConflict, PullWhy, "先处理进行中的合并"},
 		{"强制推送：没有上游", nil, PushForceWhy, "没有上游"},

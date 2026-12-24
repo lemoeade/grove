@@ -29,7 +29,7 @@ func (p *gitPanel) headOf(r *app.Repo) headState {
 	h := headState{plain: r.Plain, ready: r.Loaded && r.Err == nil && !r.Plain, current: r == p.wsp.Current(), open: p.git.GitOpen(r), linked: r.Wt.Linked, ongoing: r.Extra.Ongoing}
 	if h.ready {
 		st := syncOf(p.win.Settings(), r)
-		h.sync = st.canPull() || st.canPush()
+		h.sync = st.canPull() || st.canPush() || st.canForce()
 	}
 	if !h.open {
 		if p.win.Settings().ShowStashes {

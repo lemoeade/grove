@@ -299,6 +299,11 @@ func (om OpsMod) dropRebaseFiles(p *docs.RebasePlan) {
 	p.Files = nil
 }
 
+// planLanding 是交互式变基做完了说的：几个提交变成了几个。
+func planLanding(p *docs.RebasePlan) landing {
+	return landing{said: i18n.Tn("变基完成：%d 个提交 → %d 个", len(p.Steps), RebaseResult(p))}
+}
+
 // StartWhy 是变基标签 d 现在不能开始的原因，能开始是空的：先看仓库（有冲突、有进行中的操作、还有命令没跑完、HEAD 挪了），
 // 再看计划自己（RebaseProblem）。标签底下那一栏写着它，"开始变基"跟着灰。
 func (om OpsMod) StartWhy(d *docs.Doc) string {
@@ -377,10 +382,11 @@ func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 	} else {
 		args = append(args, "--root")
 	}
-	n, m := len(p.Steps), RebaseResult(p)
+	n, done := len(p.Steps), planLanding(p)
 	label := i18n.T("交互式变基")
 	o := &Op{Label: label, Cmd: i18n.Tn("$ git rebase -i %s（%d 个提交：%s）", from, n, RebaseCounts(p)), Args: args, Halts: true,
 		Env: []string{"GIT_SEQUENCE_EDITOR=cp " + shellQuote(todo)}, Check: rebaseCheck(p.Head)}
+	done.rewrote = watchPushed(o)
 	p.Files, p.Running, p.Stopped = files, true, false
 	*rebaseOf(r) = repoRebase{plan: p}
 	o.End = func(out string, err error) Ending {
@@ -391,7 +397,10 @@ func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 		}
 		rebaseOf(r).plan = nil
 		om.dropRebaseFiles(p)
-		return Ending{Done: i18n.Tn("变基完成：%d 个提交 → %d 个", n, m)}
+		if err != nil {
+			return Ending{}
+		}
+		return om.landed(r, o, out, done)
 	}
 	o.Then = func(string) { om.closePlan(p) }
 	om.enqueue(r, o)

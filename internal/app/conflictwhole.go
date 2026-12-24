@@ -285,7 +285,8 @@ func (om OpsMod) KeepFile(r *Repo, rel string) {
 		flag = "--theirs"
 	}
 	o := &Op{Label: i18n.T("保留文件"), Args: onPaths([]string{rel}, "checkout", flag), Check: stillConflict(rel)}
-	o.Rest = func(context.Context, string) ([]string, error) { return onPaths([]string{rel}, "add", "-A"), nil }
+	settle := onPaths([]string{rel}, settleArgs(r, rel)...)
+	o.Rest = func(context.Context, string) ([]string, error) { return settle, nil }
 	o.Cmd = opCmdLine(o.Args)
 	om.markAndRun(r, []string{rel}, true, o)
 }
@@ -299,6 +300,9 @@ func (om OpsMod) DropFile(r *Repo, rel string) {
 	run := func() {
 		o := pathOp(i18n.T("删除"), []string{rel}, "rm", "-fq")
 		o.Check = stillConflict(rel)
+		if settle := settleArgs(r, rel); settle[0] == "reset" {
+			o.Rest = func(context.Context, string) ([]string, error) { return onPaths([]string{rel}, settle...), nil }
+		}
 		o.Then = func(string) {
 			for _, d := range om.conflictTabs(r, rel) {
 				docs.Ext(d, conflictSeenKey()).dropped = true

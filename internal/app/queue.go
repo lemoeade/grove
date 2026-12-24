@@ -150,6 +150,8 @@ func readHalt(ctx context.Context, root, gitDir string) *repo.Halt {
 		h.Empty = (h.Ongoing == git.CherryPicking || h.Ongoing == git.Reverting) && len(un) == 0 && nothingLeft(ctx, root) == nil
 	case len(un) == 0:
 		return nil
+	default:
+		h.Merged, _ = git.StagedEdits(ctx, root)
 	}
 	return h
 }
@@ -254,14 +256,17 @@ func (om OpsMod) FetchAll() {
 }
 
 // PullAll 是全部拉取：每个有上游分支的仓库按设置里的拉取方式拉（和单个仓库的拉取一样，默认 --ff-only）；
-// 没有上游的跳过。只快进、合并时改到同一个文件的 git 自己会拒绝，算失败；变基的会先贮藏（PullArgs），
+// 没有上游的、改写过推送的提交的（拉下来又把改写之前的合回来了）跳过。只快进、合并时改到同一个文件的 git 自己会拒绝，算失败；变基的会先贮藏（PullArgs），
 // 放回时有冲突的在汇总里点名。
 func (om OpsMod) PullAll() {
 	om.runAll(i18n.T("拉取"), func(r *Repo) (*Op, string) {
 		if Upstream(r) == "" {
 			return nil, i18n.T("没有上游分支，跳过")
 		}
-		return om.pullOp(r), ""
+		if Rewrote(r) {
+			return nil, i18n.T("推送过的提交改写过了，要用强制推送，跳过")
+		}
+		return om.pullOp(r, om.a.W.Shared.Settings.PullMode), "" // 一个个问合并还是变基太打断：不能快进的算失败，汇总里列着
 	})
 }
 
@@ -325,7 +330,12 @@ func (om OpsMod) batchNext(b *Batch) {
 				}
 			}
 			b.Done++
-			return Ending{Quiet: true, Stopped: e.Stopped, Next: func() { om.batchNext(b) }}
+			return Ending{Quiet: true, Stopped: e.Stopped, Next: func() {
+				if e.Next != nil {
+					e.Next()
+				}
+				om.batchNext(b)
+			}}
 		}
 		b.op = o
 		om.enqueue(r, o)

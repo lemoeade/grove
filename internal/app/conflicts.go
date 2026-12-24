@@ -218,10 +218,10 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 	om.askResolved(r, d.Rel, leftover{marks: len(d.ConflictBlocks())}, mark)
 }
 
-// addResolved 是标记为已解决的 git add：就是要暂存冲突的文件，不做 Stage 那个核对。做成了只说 said（空是不说）：列表里
+// addResolved 是标记为已解决的 git add（放回贮藏时有冲突的是 git reset，见 settleArgs）：就是要暂存冲突的文件，不做 Stage 那个核对。做成了只说 said（空是不说）：列表里
 // 挪走了，冲突条换成下一步（ConflictDone），只有留下了哪一边看不出来（keptSaid）。选中的行往下挪，主区留在原来的标签上。
 func (om OpsMod) addResolved(r *Repo, rel, said string) {
-	o := pathOp(i18n.T("暂存"), []string{rel}, "add", "-A")
+	o := pathOp(i18n.T("标记为已解决"), []string{rel}, settleArgs(r, rel)...)
 	if said != "" {
 		o.Then = func(string) { om.a.Say(said) }
 	}

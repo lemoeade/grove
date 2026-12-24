@@ -28,19 +28,19 @@ func (gm GitMod) StashPop(r *Repo) {
 	if gm.a.Ops().Blocked(StashPopWhy(r)) {
 		return
 	}
-	gm.a.Ops().RunOp(r, i18n.T("弹出贮藏"), "stash", "pop", "-q")
+	gm.a.Ops().putStash(r, &Op{Label: i18n.T("弹出贮藏"), Args: []string{"stash", "pop"}}, git.Stash{}, false)
 }
 
 // StashApply 把一条贮藏的改动放回工作区，贮藏留着。按提交（s.Hash）应用，不按 stash@{n}：点下去到排到它之间
 // 别处贮藏 / 弹出过，序号会挪，提交不会。
 func (gm GitMod) StashApply(r *Repo, s git.Stash) {
-	gm.a.Ops().RunOp(r, i18n.T("应用贮藏"), "stash", "apply", "-q", s.Hash)
+	gm.a.Ops().putStash(r, &Op{Label: i18n.T("应用贮藏"), Args: []string{"stash", "apply", s.Hash}}, s, true)
 }
 
 // StashPopRef 把一条贮藏的改动放回工作区，成功了就删掉它（有冲突时 git 留着它）。pop 只认 stash@{n}：
 // 排到它时先核对序号还指着这条（stashCheck），挪了就不跑。
 func (gm GitMod) StashPopRef(r *Repo, s git.Stash) {
-	gm.a.Ops().runChecked(r, i18n.T("弹出贮藏"), stashCheck(s), nil, "stash", "pop", "-q", s.Ref)
+	gm.a.Ops().putStash(r, &Op{Label: i18n.T("弹出贮藏"), Args: []string{"stash", "pop", s.Ref}, Check: stashCheck(s)}, s, false)
 }
 
 // StashDrop 丢掉一条贮藏；先问。排到它时再核对一次 stash@{n} 还指着它（stashCheck），挪了就不丢。

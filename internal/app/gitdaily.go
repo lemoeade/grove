@@ -45,7 +45,7 @@ func (om OpsMod) Merge(r *Repo, b git.Branch) {
 		return
 	}
 	rev := branchRev(r, b)
-	om.stopOp(r, i18n.Tf("合并 %s", b.Name), keepsIgnored("HEAD..."+rev), "merge", "--end-of-options", rev)
+	om.stopOp(r, i18n.Tf("合并 %s", b.Name), mergedInto(r, b.Name), keepsIgnored("HEAD..."+rev), "merge", "--end-of-options", rev)
 }
 
 // RebaseOnto 把当前分支变基到 b 上（git rebase --autostash b）。先在后台数当前分支上有几个提交会重写、
@@ -90,7 +90,10 @@ func (om OpsMod) RebaseOnto(r *Repo, b git.Branch) {
 		msg = i18n.Sentences(msg, StashNote(r))
 		label := i18n.Tf("变基到 %s", b.Name)
 		ask(om.a.inRepo(r, i18n.Tf("把 %s 变基到 %s？", cur.Name, b.Name)), msg, i18n.T("开始变基"), func() {
-			om.stopOp(r, label, keepsIgnored("HEAD..."+onto), "rebase", "--autostash", "--end-of-options", onto)
+			args := []string{"rebase", "--autostash", "--end-of-options", onto}
+			o, done := &Op{Label: label, Cmd: opCmdLine(args), Args: args, Check: keepsIgnored("HEAD..." + onto)}, rebasedOnto(r, cur.Name, b.Name)
+			done.rewrote = watchPushed(o)
+			om.enqueue(r, om.haltOp(r, o, done))
 		})
 	})
 }
@@ -100,7 +103,7 @@ func (om OpsMod) CherryPick(r *Repo, cm git.Commit) {
 	if om.Blocked(PickWhy(r, cm)) {
 		return
 	}
-	om.stopOp(r, i18n.Tf("拣选 %s", cm.Short), keepsIgnored(cm.Hash+"^.."+cm.Hash), "cherry-pick", "--end-of-options", cm.Hash)
+	om.stopOp(r, i18n.Tf("拣选 %s", cm.Short), pickedOnto(r, cm.Short), keepsIgnored(cm.Hash+"^.."+cm.Hash), "cherry-pick", "--end-of-options", cm.Hash)
 }
 
 // Revert 生成一个把这个提交的改动反过来的新提交（git revert --no-edit），先问。
@@ -110,7 +113,7 @@ func (om OpsMod) Revert(r *Repo, cm git.Commit) {
 	}
 	om.a.Ask(om.a.inRepo(r, i18n.Tf("还原 %s？", cm.Short)), i18n.Tf("会生成一个新的提交把 %s 的改动反过来（“%s”）。", cm.Short, cm.Subject),
 		i18n.T("还原提交"), func() {
-			om.stopOp(r, i18n.Tf("还原 %s", cm.Short), keepsIgnored(cm.Hash+".."+cm.Hash+"^"), "revert", "--no-edit", "--end-of-options", cm.Hash)
+			om.stopOp(r, i18n.Tf("还原 %s", cm.Short), reverted(cm.Short), keepsIgnored(cm.Hash+".."+cm.Hash+"^"), "revert", "--no-edit", "--end-of-options", cm.Hash)
 		})
 }
 
@@ -340,7 +343,7 @@ func (om OpsMod) Sync(r *Repo) {
 	case Upstream(r) == "" || UpstreamMissing(r):
 		om.pushNow(r, "")
 	default:
-		o := om.pullOp(r)
+		o := om.pullOrAsk(r, om.a.W.Shared.Settings.PullMode)
 		o.Then = func(string) { om.pushNow(r, "") }
 		om.enqueue(r, o)
 	}
@@ -372,7 +375,7 @@ func (om OpsMod) Optimize(r *Repo) {
 		})
 }
 
-// stopOp 排一条可能停在冲突上的命令（合并、变基到、拣选、还原），停下了不算失败（haltOp）。check 同 Op.Check。
-func (om OpsMod) stopOp(r *Repo, label string, check func(ctx context.Context, root string) error, args ...string) {
-	om.enqueue(r, om.haltOp(r, &Op{Label: label, Cmd: opCmdLine(args), Args: args, Check: check}))
+// stopOp 排一条可能停在冲突上的命令（合并、拣选、还原），停下了不算失败，做成了说 done（haltOp）。check 同 Op.Check。
+func (om OpsMod) stopOp(r *Repo, label string, done landing, check func(ctx context.Context, root string) error, args ...string) {
+	om.enqueue(r, om.haltOp(r, &Op{Label: label, Cmd: opCmdLine(args), Args: args, Check: check}, done))
 }

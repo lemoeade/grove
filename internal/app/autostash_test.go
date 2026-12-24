@@ -20,10 +20,7 @@ func pullRepos(t *testing.T) (repos map[string]*testutil.Repo, ws string) {
 		r.Write("b.txt", "b\n")
 		r.Commit("base")
 		bareRemote(t, r)
-		r.Write("a.txt", "远程\n2\n3\n")
-		r.Commit("theirs")
-		r.Git("push", "-q", "origin", "main")
-		r.Git("reset", "-q", "--hard", "HEAD~1")
+		pushedByOthers(r, "a.txt", "远程\n2\n3\n", "theirs")
 		if name == "mine" {
 			r.Write("c.txt", "c\n")
 			r.Commit("mine")
@@ -81,8 +78,8 @@ func TestPullRebaseAutostash(t *testing.T) {
 	clash := repo("clash")
 	a.Ops().Pull(clash)
 	wait("拉取 clash", func() bool { return idle(clash)() && clash.Status.Conflicts == 1 })
-	if al := a.Win().Alerting(); al == nil || al.Title != "clash：拉取完成，没提交的改动放回时有冲突" || !strings.Contains(al.Msg, "还在贮藏里") {
-		t.Fatalf("放回有冲突没说：%+v", al)
+	if got := a.Said(); a.Win().Alerting() != nil || got.Kind != SayingNot || got.Text != "clash：拉取完成；没提交的改动放回时 1 个文件有冲突" || got.Action != "打开 a.txt" {
+		t.Fatalf("放回有冲突没说：%+v，出错框 %+v", got, a.Win().AlertShown())
 	}
 	if s := repos["clash"].Git("stash", "show", "-p", "stash@{0}"); !strings.Contains(s, "+本地") {
 		t.Errorf("贮藏里没有原来的改动：%s", s)
@@ -158,8 +155,8 @@ func TestRebaseOntoAutostashConflict(t *testing.T) {
 	a.Ops().RebaseOnto(r, branchNamed(t, r, "main"))
 	confirm(t, a, wait, "把 topic 变基到 main？")
 	wait("变基到 main", func() bool { return idle(r)() && r.Status.Conflicts == 1 })
-	if al := a.Win().Alerting(); al == nil || al.Title != "变基到 main 完成，没提交的改动放回时有冲突" {
-		t.Fatalf("放回有冲突没说：%+v", al)
+	if got := a.Said(); a.Win().Alerting() != nil || got.Kind != SayingNot || got.Text != "topic 变基到 main 了；没提交的改动放回时 1 个文件有冲突" {
+		t.Fatalf("放回有冲突没说：%+v，出错框 %+v", got, a.Win().AlertShown())
 	}
 }
 
@@ -171,10 +168,7 @@ func TestPullStopsOnConflict(t *testing.T) {
 			mine.Write("a.txt", "1\n")
 			mine.Commit("base")
 			bareRemote(t, mine)
-			mine.Write("a.txt", "远程\n")
-			mine.Commit("theirs")
-			mine.Git("push", "-q", "origin", "main")
-			mine.Git("reset", "-q", "--hard", "HEAD~1")
+			pushedByOthers(mine, "a.txt", "远程\n", "theirs")
 			mine.Write("a.txt", "本地\n")
 			mine.Commit("mine")
 

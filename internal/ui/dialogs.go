@@ -52,14 +52,15 @@ func settingsDialogs(win app.WinMod, copyText func(string)) {
 func plainDialog(win app.WinMod, d app.Dialog, copyText func(string)) {
 	switch d := d.(type) {
 	case *app.ConfirmReq:
-		confirmDialog(win.AnswerConfirm, d)
+		confirmDialog(win.AnswerConfirm, win.AnswerAlt, d)
 	case *app.Alert:
 		alertDialog(win.Dismiss, d, copyText)
 	}
 }
 
 // confirmDialog 是 a.Ask / a.AskDanger 的确认：问号（危险的是红的警告和红按钮），⏎ 是确认、Esc 和点遮罩是取消。
-func confirmDialog(answerConfirm func(q *app.ConfirmReq, yes bool), q *app.ConfirmReq) {
+// 有两种做法的（q.Alt）另一种是取消和确认之间的普通按钮。
+func confirmDialog(answerConfirm func(q *app.ConfirmReq, yes bool), answerAlt func(q *app.ConfirmReq), q *app.ConfirmReq) {
 	kind, btn := dlgQuestion, btnPrimary
 	if q.Danger {
 		kind, btn = dlgDanger, btnDanger
@@ -67,6 +68,9 @@ func confirmDialog(answerConfirm func(q *app.ConfirmReq, yes bool), q *app.Confi
 	no, yes := func() { answerConfirm(q, false) }, func() { answerConfirm(q, true) } // 应用先关掉再跑 Fn：Fn 可能接着问下一个
 	dialogFrame(dialogOpts{Kind: kind, Title: q.Title, Note: q.Message, Enter: yes}, no, nil, func() {
 		dlgCancel(no)
+		if q.Alt != "" {
+			dlgButton(q.Alt, btnPlain, nil, false, func() { answerAlt(q) })
+		}
 		dlgButton(q.Button, btn, nil, true, yes)
 	})
 }

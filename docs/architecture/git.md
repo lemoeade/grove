@@ -159,7 +159,7 @@ the wait is over (`wakeIn`). Every git operation refreshes, and so does the watc
 milliseconds, and showing the spinner at once made the header's right side jump between spinner and count (moving Pull /
 Push).
 
-The pull / push buttons are `syncPair` in `ui/sync.go`, the same in the title bar and in section headers: Pull is there
+The pull / push buttons are `syncPair` in `ui/sync.go`, in the title bar and in section headers: Pull is there
 when the repository is behind (`canPull`), Push when it is ahead or the remote doesn't have its branch yet (`canPush`),
 each with the number of commits after the icon, and both stay, spinning, while `Pulling(r)` / `Pushing(r)` is running or
 queued. Clicking goes through `OpsMod.Pull` / `Push`; there is no separate set of git calls. "Doesn't have it yet" is a
@@ -167,6 +167,13 @@ branch without an upstream (pushed with `-u`), or one whose upstream is configur
 last fetch (`UpstreamMissing`: the first commit in a clone of an empty repository, or a branch deleted on the remote),
 for which Git reports no ahead / behind at all. The panel header's Pull All appears by the same rule (`TotalBehind`),
 and the title bar's Fetch only when the repository has a remote.
+
+Once commits that were pushed have been rewritten (rebased, amended, reset), neither pulling nor pushing is right, and one
+button, "Force Push…", stands in for the pair (`syncState.canForce`; it asks, like the menu item). `app.Rewrote` decides:
+nothing is stopped, there are commits on both sides, and the remote branch as last fetched is a commit this branch itself
+once stood on (`Extra.Rewrote`, read from the reflog of the branch by `git.Rewrote`). What someone else pushed was never the
+tip of this branch, so then the pair stays; so it does when the branch pushes somewhere other than its upstream.
+`TestRewroteRandom` compares the rule with a record of every commit the branch ever had.
 
 #### Selection, multi-select and inline buttons
 
@@ -385,7 +392,10 @@ environment together): `pathOp` then feeds them to `add`, `restore`, `reset` and
   never deletes them, since another git process may be running.
 - "Fetch All / Pull All" is a `Batch`: repositories are processed one after another in Git panel order, a failure in one
   doesn't affect the rest, the status bar shows progress (`batchLine`), and `StopBatch` cancels the running one and skips the rest.
-- Pull defaults to `--ff-only`; Settings can switch it to rebase or merge (`PullArgs`). Rebase runs as
+- Pull defaults to `--ff-only`; Settings can switch it to rebase or merge (`PullArgs`). When both sides have new commits
+  that can't work, so after the fetch Grove asks which way to pull this once, Pull with Rebase or Pull with Merge
+  (`pullOrAsk`, `askDiverged`), instead of showing Git's refusal. If the reason is that pushed commits were rewritten, the
+  question says so. Pull All asks nothing: it counts such a repository as failed and skips the rewritten ones. Rebase runs as
   `pull --rebase --autostash`, because without it git refuses whenever anything is uncommitted, even unrelated files.
 - A pull is one `Op` that runs two commands (`pullOp`): `git fetch`, then `Op.Rest` (`git.AfterFetch`) looks at what came in and
   names the rest. `git pull` goes straight on to merging and silently replaces an ignored file (`.env`) when the other side
@@ -402,9 +412,14 @@ environment together): `pathOp` then feeds them to `add`, `restore`, `reset` and
   some disks don't update, so `dirTimes` tries that first; and a clone without trees (`--filter=tree:0`) gets a commit-graph without
   changed paths, which would fetch the trees one by one. The operation has no time limit (`Op.Slow`), only Cancel.
 - When `--autostash` can't put the changes back cleanly (pull, rebase onto, interactive rebase), git still exits with 0,
-  leaves conflict markers in the files and keeps the original changes as a stash. `report` looks for that in the output
-  (`autostashKept`, which knows the wording from before and since git 2.55) and says so in an alert; Pull All names those
-  repositories once at the end (`Batch.Kept`).
+  leaves conflict markers in the files and keeps the original changes as a stash. `landed` looks for that in the output
+  (`autostashKept`, which knows the wording from before and since git 2.55) and says both in one message with a button that
+  opens the first file; Pull All names those repositories once at the end (`Batch.Kept`).
+- Popping or applying a stash that conflicts ends the same way (`putStash` in `app/putback.go`): that isn't an operation in
+  progress, there is nothing to continue. What was never committed isn't staged by it either. Git leaves the files that did
+  merge in the index, so Grove takes those out again, except new files and what was staged before; and marking a conflict as
+  resolved resets the file in the index (`settleArgs`) instead of adding it. After the last conflict the message says that
+  the stash is still there, with a button to drop it (asks), unless it was applied, which keeps it anyway.
 
 Long tasks with continuous output (like clone) use `RunStream` + `Keep`: `readChunks` reads output in chunks and calls
 `Touch` on progress to reset the timeout clock, so a task only times out once it stops making progress.
@@ -519,6 +534,11 @@ When two of them show the same step only one is black (`PrimaryStep`): the one i
   same queue slot, so the message never describes the state before. `OpsMod.halted` turns it into one sentence and one button,
   "Open <file>", "Show Output" or "Skip", for a merge, rebase, pull, cherry-pick, revert, Continue and Skip alike. With the
   tab of that rebase in front there is no message: its bar says the same.
+- What finished is told by its result, "paging merged into main", "topic rebased onto main", in the same words whether it ran
+  through at once or stopped on the way (`landing` in `app/landed.go`). A rebase that leaves the branch different from what
+  was pushed adds a "Force Push…" button.
+- Abort throws away unsaved edits too when Git puts those files back, so the question names them; afterwards their tabs are
+  read again from disk. Unsaved edits in files the operation didn't touch stay.
 
 Everyday operations are in `app/gitdaily.go`: `Merge`, `RebaseOnto`, `CherryPick`, `Revert`, `ResetTo` (soft / mixed /
 hard; the question for hard also names the untracked files it would overwrite, `git.ResetOverwrites`), `UndoCommit` (soft-resets one commit and puts its message back in the commit box),

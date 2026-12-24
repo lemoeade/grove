@@ -203,15 +203,30 @@ func (wi WinMod) Alerting() *Alert { return Top[*Alert](wi.a) }
 
 // AnswerConfirm 回答确认 q：yes 先关掉再跑它的 Fn（Fn 可能接着问下一个），否则只关掉。
 func (wi WinMod) AnswerConfirm(q *ConfirmReq, yes bool) {
-	if q == nil || !wi.Shown(q) {
+	if q == nil {
+		return
+	}
+	fn := q.Fn
+	if !yes {
+		fn = nil
+	}
+	wi.answer(q, fn)
+}
+
+// AnswerAlt 是选了确认 q 的另一个做法。
+func (wi WinMod) AnswerAlt(q *ConfirmReq) { wi.answer(q, q.AltFn) }
+
+// answer 关掉 q，再跑选的 fn（取消是 nil）。
+func (wi WinMod) answer(q *ConfirmReq, fn func()) {
+	if !wi.Shown(q) {
 		return
 	}
 	wi.Dismiss(q)
 	if q.back != FocusNone {
 		wi.RequestFocus(q.back)
 	}
-	if yes {
-		q.Fn()
+	if fn != nil {
+		fn()
 	}
 }
 

@@ -44,7 +44,7 @@ func endOf(o *Op, res opResult) Ending {
 //	取消了       提示"已取消：X"；留下了锁文件的是出错框，得用户自己去删
 //	停在了半路   提示 e.Stopped（带 e.Action 按钮），不算失败（取消时停在半路的也是：横幅还在，得接着处理）
 //	失败         出错框"X失败"，能翻到输出栏
-//	做成了       提示 e.Done 或"X完成"（带 e.Action 按钮）；自动贮藏的改动放回时有冲突的再弹一框
+//	做成了       提示 e.Done 或"X完成"（带 e.Action 按钮）；自动贮藏的改动放回时有冲突的（e.Mixed）也写在这一句里
 //
 // 工作区里有几个仓库时每句前面都写上仓库名（inRepo）：命令跑完时人可能已经在看别的仓库了。r 是 nil 的是没有仓库的命令（克隆）。
 func (om OpsMod) report(r *Repo, label, cmd string, res opResult, e Ending) {
@@ -93,12 +93,12 @@ func (om OpsMod) report(r *Repo, label, cmd string, res opResult, e Ending) {
 		}
 		om.a.failShow(r, i18n.Tf("%s失败", i18n.Gap(label)), err, show)
 	case !e.Output:
-		om.a.Say(om.a.inRepo(r, cmp.Or(e.Done, i18n.Tf("%s完成", i18n.Gap(label)))))
+		say := om.a.Say
+		if e.Mixed {
+			say = om.a.SayNot
+		}
+		say(om.a.inRepo(r, cmp.Or(e.Done, i18n.Tf("%s完成", i18n.Gap(label)))))
 		om.offer(r, e)
-	}
-	if err == nil && autostashKept(res.out) {
-		om.a.failShow(r, i18n.Tf("%s完成，没提交的改动放回时有冲突", i18n.Gap(label)),
-			humanErr(i18n.T("同一处两边都改了，文件里留着冲突标记，在 Git 栏里解决。改动原样的一份还在贮藏里（autostash），解决完可以删掉它。")), nil)
 	}
 }
 

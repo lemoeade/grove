@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"path"
 	"path/filepath"
@@ -504,22 +505,82 @@ func (om OpsMod) Pull(r *Repo) {
 	if om.Blocked(PullWhy(r)) {
 		return
 	}
-	om.enqueue(r, om.pullOp(r))
+	om.enqueue(r, om.pullOrAsk(r, om.a.W.Shared.Settings.PullMode))
 }
 
-// pullOp 是按设置里的拉取方式拉取的那条命令。git pull 抓完马上就合，会不说一声盖掉被忽略的文件，所以分成两半：先抓取，
+// pullOp 是按拉取方式 mode（设置里的 PullMode）拉取的那条命令。git pull 抓完马上就合，会不说一声盖掉被忽略的文件，所以分成两半：先抓取，
 // 核对过再合进来（git.AfterFetch）。输出栏和 reflog 里照样记成 git pull。
 // 拉取方式是合并、变基时会停在冲突上，和合并、变基一样不算失败（haltOp）。
-func (om OpsMod) pullOp(r *Repo) *Op {
-	pull := PullArgs(om.a.W.Shared.Settings.PullMode)
+func (om OpsMod) pullOp(r *Repo, mode string) *Op {
+	pull := PullArgs(mode)
 	return om.haltOp(r, &Op{Kind: repo.PullOp, Label: i18n.T("拉取"), Cmd: opCmdLine(pull), Args: []string{"fetch"}, Env: []string{"GIT_REFLOG_ACTION=" + strings.Join(pull, " ")},
 		Rest: func(ctx context.Context, root string) ([]string, error) {
 			rest, over, err := git.AfterFetch(ctx, root, pull)
 			if err == nil && len(over) > 0 {
 				err = wouldOverwrite(over)
 			}
+			if err == nil && slices.Contains(pull, "--ff-only") {
+				err = canForward(ctx, root)
+			}
 			return rest, err
-		}})
+		}}, landing{})
+}
+
+// diverged 是只快进地拉取时，抓取完发现本地和上游都有新提交：git 的原话（Not possible to fast-forward）没说能怎么办。
+type diverged struct {
+	ahead, behind int
+	rewrote       bool // 上游那几个是这个分支改写之前的
+}
+
+func (d *diverged) Error() string { return i18n.T("本地和远端都有新提交，不能只快进") }
+
+// canForward 看能不能快进到上游（抓取完以后）；两边都有新的返回 *diverged。
+func canForward(ctx context.Context, root string) error {
+	ahead, behind, err := git.AheadBehind(ctx, root, "@{upstream}", "HEAD")
+	if err != nil || ahead == 0 || behind == 0 { // 看不出来的让 git 自己说
+		return nil
+	}
+	return &diverged{ahead: ahead, behind: behind, rewrote: git.Rewrote(ctx, root)}
+}
+
+// pullOrAsk 同 pullOp，不能只快进时不当失败，接着问用合并还是变基拉（只这一次，设置不动），做成了照样跑它的 Then。
+func (om OpsMod) pullOrAsk(r *Repo, mode string) *Op {
+	o := om.pullOp(r, mode)
+	end := o.End
+	o.End = func(out string, err error) Ending {
+		if d := (*diverged)(nil); errors.As(err, &d) {
+			return Ending{Quiet: true, Next: func() { om.askDiverged(r, d, o.Then) }}
+		}
+		return end(out, err)
+	}
+	return o
+}
+
+// askDiverged 问两边都有新提交时怎么拉；then 是拉完接着做的（同步的推送）。
+func (om OpsMod) askDiverged(r *Repo, d *diverged, then func(out string)) {
+	if r.Gone() {
+		return
+	}
+	pull := func(mode string) func() {
+		return func() {
+			if om.Blocked(PullWhy(r)) {
+				return
+			}
+			o := om.pullOp(r, mode)
+			o.Then = then
+			om.enqueue(r, o)
+		}
+	}
+	msg := i18n.Tf("本地有 %d 个，远端有 %d 个，要合到一起才能拉下来。", d.ahead, d.behind)
+	if d.rewrote {
+		msg = i18n.Tf("本地有 %d 个，远端有 %d 个。远端的是这个分支改写之前的提交：要留下改写后的，用强制推送，不用拉。", d.ahead, d.behind)
+	}
+	om.a.Win().ShowDialog(&ConfirmReq{
+		Title:   om.a.inRepo(r, i18n.Tf("%s 和 %s 都有新提交", r.HeadName(), Upstream(r))),
+		Message: i18n.Sentences(msg, i18n.T("以后都用同一种，可以在设置里改“拉取方式”。")),
+		Alt:     i18n.T("用变基拉取"), AltFn: pull("rebase"),
+		Button: i18n.T("用合并拉取"), Fn: pull("merge"),
+	})
 }
 
 // Push 推送当前分支；没有上游时推到 origin 并设置上游。

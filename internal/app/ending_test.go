@@ -16,7 +16,6 @@ func TestEndOp(t *testing.T) {
 	r := a.Ws.Repos[0]
 	boom := errors.New("fatal: boom")
 	end := func(e Ending) func(string, error) Ending { return func(string, error) Ending { return e } }
-	const kept = "Applying autostash resulted in conflicts.\n"
 	next := 0
 	for _, c := range []struct {
 		name string
@@ -45,7 +44,7 @@ func TestEndOp(t *testing.T) {
 		{name: "只记不说", op: Op{End: end(Ending{Quiet: true})}, res: opResult{err: boom}, log: "fatal: boom", failed: true},
 		{name: "只记不说，锁文件照说", op: Op{End: end(Ending{Quiet: true})}, res: opResult{err: git.ErrCanceled, locks: []string{"index.lock"}}, alert: "取消后留下了锁文件",
 			log: "已取消：推送\n" + locksText([]string{"index.lock"}), failed: true},
-		{name: "自动贮藏放回时有冲突", res: opResult{out: kept}, say: "推送完成", alert: "推送完成，没提交的改动放回时有冲突", log: strings.TrimSpace(kept), then: true},
+		{name: "做成了，还有要接着处理的", op: Op{End: end(Ending{Mixed: true, Done: "推送完成；有冲突"})}, res: opResult{out: "ok"}, kind: SayingNot, say: "推送完成；有冲突", log: "ok", then: true},
 		{name: "用户敲的，做成了", op: Op{End: end(Ending{Output: true})}, res: opResult{out: "ok"}, log: "ok", then: true},
 		{name: "用户敲的，失败", op: Op{End: end(Ending{Output: true})}, res: opResult{err: boom}, kind: SayingFailed, say: "推送失败，输出在底栏", log: "fatal: boom", failed: true},
 	} {

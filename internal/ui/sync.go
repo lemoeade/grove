@@ -23,6 +23,9 @@ type syncState struct {
 	pullRun, pushRun bool // 在跑：图标换成转圈
 	noUpstream       bool
 	publish          bool // 远端还没有这个分支，但推得出去；没有上游的，推送会顺便设上游
+	rewrote          bool // 推送过的提交改写过了：两个按钮换成一个"强制推送…"
+	forceTip         string
+	forceOff         bool
 	ahead, behind    int
 }
 
@@ -60,6 +63,12 @@ func syncOf(set *workspace.Settings, r *app.Repo) syncState {
 	if why := app.PushWhy(r); why != "" {
 		s.pushTip, s.pushOff = withWhy(i18n.T("推送"), why), true
 	}
+	if s.rewrote = app.Rewrote(r); s.rewrote {
+		s.forceTip = i18n.Tf("推送过的提交改写过了：远端的 %d 个换成本地的 %d 个（git push --force-with-lease）", s.behind, s.ahead)
+		if why := app.PushForceWhy(r); why != "" {
+			s.forceTip, s.forceOff = withWhy(i18n.T("强制推送"), why), true
+		}
+	}
 	switch {
 	case s.pullRun:
 		s.pullTip = i18n.Tf("正在%s…", i18n.T("拉取"))
@@ -76,10 +85,12 @@ func syncOf(set *workspace.Settings, r *app.Repo) syncState {
 }
 
 // canPull / canPush 是按钮在不在：有落后 / 领先的提交、没推过的分支，或者正在拉 / 推。
-func (st syncState) canPull() bool { return st.behind > 0 || st.pulling }
-func (st syncState) canPush() bool { return st.ahead > 0 || st.publish || st.pushing }
+// 推送过的提交改写过了的只有一个 canForce：拉取会把改写之前的合回来，推送远端不收，亮着一个点不成的、灰着一个都没用。
+func (st syncState) canPull() bool  { return st.behind > 0 && !st.rewrote || st.pulling }
+func (st syncState) canPush() bool  { return (st.ahead > 0 || st.publish) && !st.rewrote || st.pushing }
+func (st syncState) canForce() bool { return st.rewrote && !st.pulling && !st.pushing }
 
-// syncPair 画仓库 r 的拉取、推送两个按钮，h 高。named 时名字带仓库名（Git 栏每个仓库一对，读屏和测试按它找），
+// syncPair 画仓库 r 的拉取、推送两个按钮（推送过的提交改写过了的是一个"强制推送…"，点了先问），h 高。named 时名字带仓库名（Git 栏每个仓库一对，读屏和测试按它找），
 // 不然名字就是提示。before 是点了以后、跑之前要做的（Git 栏里先切到这个仓库），可以是 nil。
 func syncPair(set *workspace.Settings, ops app.OpsMod, r *app.Repo, h float32, named bool, before func()) {
 	sync := read(func() syncState { return syncOf(set, r) })
@@ -108,6 +119,10 @@ func syncPair(set *workspace.Settings, ops app.OpsMod, r *app.Repo, h float32, n
 			func() bool { return sync.Get().pushOff }, func() bool { return sync.Get().pushRun }, run(ops.Push))
 		ctxMenu(push, func(m menu) { pushMenu(ops, m, r) })
 	})
+	wui.Show(func() bool { return sync.Get().canForce() }, func() {
+		tip := func() string { return sync.Get().forceTip }
+		forceButton(h, label(i18n.Tf("强制推送 %s", r.Name), tip), tip, func() bool { return sync.Get().forceOff }, run(ops.PushForce))
+	})
 }
 
 // syncPad 是拉取 / 推送按钮左右的留白。
@@ -121,6 +136,29 @@ func syncButton(ic *wui.SVG, h float32, label, tip func() string, n func() int, 
 	if h == toolSize {
 		icon, count, spin = s.FontSize(iconTool), s.FontSize(noteFont), iconRow
 	}
+	return syncBase(h, label, tip, off, fn).Children(func() {
+		wui.Show(busy, func() { spinner(spin) }, func() { wui.Icon(ic).Style(icon) })
+		wui.Show(func() bool { return n() > 0 }, func() {
+			// NoWrap 而不是 SingleLine：SingleLine 的字算成能缩到 0，标题栏挤的时候就少给它留一截
+			wui.Text(func() string { return strconv.Itoa(n()) }).Style(count, s.FontWeight(500), s.NoWrap(true), s.FontFeatures("tnum"), s.Margin(0, 0, textNudge, 0))
+		})
+	})
+}
+
+// forceButton 是"强制推送…"：写成字，不和推送用同一个图标，点之前就看得出它不一样。标题栏上前面有推送的图标，段头里窄，只有字。
+func forceButton(h float32, label, tip func() string, off func() bool, fn func()) wui.Element {
+	return syncBase(h, label, tip, off, fn).Children(func() {
+		size := s.FontSize(capFont)
+		if h == toolSize {
+			size = s.FontSize(noteFont)
+			wui.Icon(iconPush).Style(s.FontSize(iconTool))
+		}
+		wui.Text(i18n.T("强制推送…")).Style(size, s.FontWeight(500), s.NoWrap(true), s.Margin(0, 0, textNudge, 0))
+	})
+}
+
+// syncBase 是标题栏、段头里这几个按钮的底：off 时画灰、点了没反应。
+func syncBase(h float32, label, tip func() string, off func() bool, fn func()) wui.Element {
 	b := wui.Row().Label(label).Style(s.Height(h), s.MinWidth(h), s.Padding(0, syncPad), s.Gap(2), s.NoShrink(true), s.Dynamic(func() s.Attr {
 		if off() {
 			return toolOff()
@@ -132,12 +170,6 @@ func syncButton(ic *wui.SVG, h float32, label, tip func() string, n func() int, 
 		if !off() {
 			fn()
 		}
-	}).Children(func() {
-		wui.Show(busy, func() { spinner(spin) }, func() { wui.Icon(ic).Style(icon) })
-		wui.Show(func() bool { return n() > 0 }, func() {
-			// NoWrap 而不是 SingleLine：SingleLine 的字算成能缩到 0，标题栏挤的时候就少给它留一截
-			wui.Text(func() string { return strconv.Itoa(n()) }).Style(count, s.FontWeight(500), s.NoWrap(true), s.FontFeatures("tnum"), s.Margin(0, 0, textNudge, 0))
-		})
 	})
 }
 

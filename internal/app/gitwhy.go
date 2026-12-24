@@ -86,12 +86,21 @@ func UpstreamMissing(r *Repo) bool {
 	return Upstream(r) != "" && r.Loaded && !r.Status.HasAB
 }
 
-// PushWhy 是"推送"不能做的原因：正在拉取 / 推送 → HEAD 不在分支上 → 没有上游又没有 origin
-// （有 origin 时不灰，变成"推送并设置上游"；上游还不在远端的也不灰）→ 和远端一致 → 落后 / 分叉（先拉取，或强制推送）。
-// 领先落后按上次抓取算。
+// Rewrote 是 r 当前分支推送过的提交改写过了（变基、修改提交、重置），远端留着改写之前的，没有别人的新提交：按上次抓取算。
+// 这时要的是强制推送，不是拉取。停在半路时不算：还没改写完。
+func Rewrote(r *Repo) bool {
+	return r.Extra.Rewrote && r.Status.Ahead > 0 && r.Status.Behind > 0 && r.Extra.Ongoing == git.NoOp
+}
+
+// PushWhy 是"推送"不能做的原因：正在拉取 / 推送 → 有进行中的操作 → HEAD 不在分支上 → 没有上游又没有 origin
+// （有 origin 时不灰，变成"推送并设置上游"；上游还不在远端的也不灰）→ 和远端一致 → 落后 / 改写过（强制推送） / 分叉
+// （先拉取，或强制推送）。领先落后按上次抓取算。
 func PushWhy(r *Repo) string {
 	if why := busyWhy(r); why != "" {
 		return why
+	}
+	if r.Extra.Ongoing != git.NoOp {
+		return i18n.Tf("先处理进行中的%s", r.Extra.Ongoing.String())
 	}
 	if _, ok := CurrentBranch(r); !ok {
 		return i18n.T("HEAD 不在分支上")
@@ -109,18 +118,22 @@ func PushWhy(r *Repo) string {
 		return i18n.Tf("和 %s 一致", upstreamRemote(r))
 	case st.Ahead == 0:
 		return i18n.Tf("落后 %s，没有要推的", strconv.Itoa(st.Behind))
+	case Rewrote(r):
+		return i18n.T("推送过的提交改写过了，要用强制推送")
 	case st.Behind > 0:
 		return i18n.Tf("和 %s 分叉，先拉取或强制推送", upstreamRemote(r))
 	}
 	return ""
 }
 
-// PushForceWhy 是"强制推送"不能做的原因：正在拉取 / 推送 → 没有上游 → 上游还不在远端 → 和远端一致。
+// PushForceWhy 是"强制推送"不能做的原因：正在拉取 / 推送 → 有进行中的操作 → 没有上游 → 上游还不在远端 → 和远端一致。
 func PushForceWhy(r *Repo) string {
 	if why := busyWhy(r); why != "" {
 		return why
 	}
 	switch {
+	case r.Extra.Ongoing != git.NoOp:
+		return i18n.Tf("先处理进行中的%s", r.Extra.Ongoing.String())
 	case Upstream(r) == "":
 		return i18n.T("没有上游")
 	case UpstreamMissing(r):
