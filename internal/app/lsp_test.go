@@ -669,14 +669,14 @@ func TestLSPSyncCost(t *testing.T) {
 		a.LSP().SyncLSP(d)
 	}
 	wait("都交过去", func() bool { return len(sp.Live()) == 1 && len(sp.Live()[0].Open()) == len(ds) })
-	start := time.Now()
+	start := testutil.CPUTime(t) // 不用墙上时间：机器忙时等核的那段会算进来
 	const frames = 20
 	for range frames {
 		for _, d := range ds {
 			a.LSP().SyncLSP(d)
 		}
 	}
-	per := time.Since(start) / frames
+	per := (testutil.CPUTime(t) - start) / frames
 	if per > testutil.Budget(2*time.Millisecond) {
 		t.Errorf("%d 个标签一帧 SyncLSP 用了 %v", len(ds), per)
 	}

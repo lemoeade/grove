@@ -67,9 +67,13 @@ func TestLineStaging(t *testing.T) {
 	if !strings.Contains(uitest.EntryTitle(uitest.LastOutput(a)), "git apply --cached -（h.txt 第 3 行起选中的 1 行改动）") {
 		t.Errorf("输出栏没记这条命令: %q", uitest.EntryTitle(uitest.LastOutput(a)))
 	}
-	wait("diff 重读、选择没了", func() bool {
+	wait("diff 重读、选择没了", func() bool { // 处数前后都是 2，选择又比重读先清掉：看第一处是不是只剩 3y 了
 		d := diffDoc(a, "")
-		return d != nil && len(uitest.DiffModel(d).Hunks()) == 2 && app.SelectedLineCount(d) == 0
+		if d == nil || app.SelectedLineCount(d) != 0 {
+			return false
+		}
+		hs := uitest.DiffModel(d).Hunks()
+		return len(hs) == 2 && hs[0].NewEnd-hs[0].NewStart == 1
 	})
 	tt.Frame()
 	if shows(tt, "暂存选中的行") {
@@ -108,7 +112,10 @@ func TestLineStaging(t *testing.T) {
 
 	// 已暂存的 diff：取消暂存 3x，索引回到 HEAD，工作区不动
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Staged, Code: 'M', Path: "h.txt"}, true)
-	wait("已暂存的 diff", func() bool { d := diffDoc(a, ""); return d != nil && uitest.Change(d).Kind == git.Staged })
+	wait("已暂存的 diff", func() bool {
+		d := diffDoc(a, "")
+		return d != nil && uitest.Change(d).Kind == git.Staged && len(uitest.DiffModel(d).Hunks()) == 1
+	})
 	pick(text.DiffNew, 2, 2)
 	if !shows(tt, "取消暂存选中的行") || shows(tt, "暂存选中的行") || shows(tt, "丢弃选中的行") {
 		t.Errorf("已暂存的 diff 那一栏的按钮不对：%q", tt.Texts())
