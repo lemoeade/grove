@@ -11,6 +11,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -142,14 +143,84 @@ func TestWorktreeBlock(t *testing.T) {
 	mustRightClickRow(t, tt, "feat2", i18n.T("移除工作树…"))
 	mustText(t, tt, i18n.Tf("移除工作树 %s？", "feat2"))
 	mustText(t, tt, newDir)
+	mustText(t, tt, "它在工作区里打开的那一段和标签也会关掉。")
 	mustClick(t, tt, i18n.Tf("同时删除分支 %s", "feat2"))
 	accessCheck(t, tt, "移除工作树的对话框")
+	wait("看完会丢什么", func() bool { tt.Frame(); n, ok := tt.AccessByRole(wui.RoleButton, "移除"); return ok && !n.Disabled })
 	mustClick(t, tt, i18n.T("移除"))
 	wait("移除", func() bool {
 		return len(uitest.Repos(a)) == 2 && uitest.Idle(pr)() && r.Git("branch", "--list", "feat2") == ""
 	})
 	if _, err := os.Stat(newDir); !os.IsNotExist(err) {
 		t.Errorf("目录还在：%v", err)
+	}
+}
+
+// 新建对话框说得出为什么不能建（指针放上去看得到），起点、已有分支点开时才列、有远程的；移除有改动的工作树只问一次：
+// 写着会丢几处，按钮换成"移除并丢掉改动"，命令里有 --force。
+func TestWorktreeDialogs(t *testing.T) {
+	r := testutil.NewRepo(t, "proj")
+	r.Write("a.txt", "一\n")
+	r.Commit("初始")
+	up := filepath.Join(t.TempDir(), "up.git")
+	r.Git("init", "-q", "--bare", up)
+	r.Git("remote", "add", "origin", up)
+	r.Git("branch", "far")
+	r.Git("push", "-q", "origin", "main", "far")
+	r.Git("branch", "-D", "far")
+	dir := filepath.Join(filepath.Dir(r.Root), "proj-feat")
+	r.Git("worktree", "add", "-q", "-b", "feat", dir)
+	r.In(dir).Write("a.txt", "改\n")
+	r.In(dir).Write("new.txt", "新\n")
+
+	a, tt, wait := newUI(t, testutil.NamedWorkspace(t, "demo", r.Root), termState(t, false))
+	pr := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(pr, app.WhyManual)
+	wait("工作树", func() bool {
+		return uitest.AllLoaded(a)() && len(uitest.Worktrees(pr)) == 1 && len(uitest.Branches(pr)) == 4
+	})
+
+	a.Wt().NewWorktree(pr)
+	tt.Frame()
+	tt.Advance(time.Second) // 对话框出来的动画
+	hoverOn(t, tt, "新建")
+	tt.Advance(time.Second)
+	mustText(t, tt, "新建（还没填分支名）")
+	if n, ok := tt.AccessByRole(wui.RoleButton, "新建"); !ok || !n.Disabled {
+		t.Error("还没填分支名就能新建")
+	}
+	tt.Type("x")
+	tt.Frame()
+	if n, ok := tt.AccessByRole(wui.RoleButton, "新建"); !ok || n.Disabled || tt.HasText("还没填分支名") {
+		t.Errorf("填好了还不能新建：%q", tt.Texts())
+	}
+	mustClick(t, tt, "当前 HEAD（main）")
+	mustClick(t, tt, "origin/far")
+	tt.Frame()
+	mustText(t, tt, "git worktree add --no-track -b x "+files.Tilde(filepath.Join(filepath.Dir(r.Root), "proj-x"))+" origin/far")
+	mustClick(t, tt, "已有分支")
+	tt.Frame()
+	mustText(t, tt, "git worktree add --track -b far "+files.Tilde(filepath.Join(filepath.Dir(r.Root), "proj-far"))+" origin/far")
+	accessCheck(t, tt, "用远程分支新建工作树的对话框")
+	r.Git("update-ref", "-d", "refs/remotes/origin/far")
+	a.Repos().RefreshRepo(pr, app.WhyManual)
+	wait("分支没了", func() bool { return len(uitest.Branches(pr)) == 3 })
+	tt.Frame()
+	mustText(t, tt, "这个分支刚刚被删掉了，换一个")
+	tt.Key(0, wui.KeyEscape)
+
+	a.Wt().RemoveWorktree(pr, uitest.Worktrees(pr)[0])
+	wait("看完会丢什么", func() bool { tt.Frame(); return tt.HasText("移除并丢掉改动") })
+	mustText(t, tt, "里面有 2 处没提交的改动，移除就丢了，不能撤销。")
+	mustText(t, tt, "git worktree remove --force "+files.Tilde(uitest.Worktrees(pr)[0].Path))
+	if tt.HasText("它在工作区里打开的那一段") {
+		t.Error("没打开的工作树说会关掉一段")
+	}
+	accessCheck(t, tt, "移除有改动的工作树的对话框")
+	tt.Key(0, wui.KeyEnter)
+	wait("移除", func() bool { _, err := os.Stat(dir); return os.IsNotExist(err) && uitest.Idle(pr)() })
+	if a.Win().Confirming() != nil || a.Win().Alerting() != nil {
+		t.Errorf("又问了一次：%+v", a.Win().Confirming())
 	}
 }
 

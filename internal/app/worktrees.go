@@ -1,11 +1,8 @@
 package app
 
 import (
-	"cmp"
 	"context"
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -276,19 +274,28 @@ type WorktreeDialog struct {
 
 	NewBranch bool   // 新建：建一个新分支（否则检出一个已有的本地分支）
 	Name      string // 新分支的名字
-	Existing  string // 已有的本地分支
-	Base      string // 新分支的起点：空为当前 HEAD，或一个分支名
+	Existing  string // 已有的分支：本地的，或远程的（origin/x，建一个跟着它的本地分支）
+	Base      string // 新分支的起点：空为当前 HEAD，或一个分支名（本地的、远程的）
 	Dir       string // 工作树的目录
 	DirEdited bool   // 用户改过目录：分支名再变就不跟着改
 	OpenAfter bool   // 建好后在工作区中打开
 
 	Reason       string // 锁定的原因（可空）
 	DeleteBranch bool   // 移除后同时删除它的分支
+	Loss         WtLoss // 移除会丢掉什么：打开时在后台看一次
 
 	dirAsked   string // 最后一次叫后台看的目录（WtDirExists）
 	dirSeen    string // dirExists 是后台对哪个目录看的
 	dirExists  bool
 	dirProbing core.Latest // 只认最后一次
+}
+
+// WtLoss 是移除对话框里写的、会丢掉的东西。
+type WtLoss struct {
+	git.WorktreeLoss
+	Read     bool  // 看完了
+	Err      error // 没能看清有没有没提交的改动：不强制，有的话 git 自己会拒绝；锁着的非强制不可，不让移除
+	LooseErr error // 没能数出提交：不让移除
 }
 
 // NewWorktree 打开"新建工作树"对话框：默认建新分支、从当前 HEAD、目录是仓库旁边的 <仓库名>-<分支最后一段>。
@@ -304,17 +311,111 @@ func (wm WtMod) NewWorktree(r *Repo) {
 func (wm WtMod) WtDlg() *WorktreeDialog { return Top[*WorktreeDialog](wm.a) }
 
 // WtGone 是锁定 / 移除对话框里的那个工作树已经不在仓库的工作树列表里了（终端里或另一个窗口移除了）：
-// 对话框该关掉，确认了也不跑注定失败的 git（不然还会接着问"强制移除"）。
+// 对话框该关掉，确认了也不跑注定失败的 git。
 func (wm WtMod) WtGone(d *WorktreeDialog) bool {
 	return d.Kind != WtNew && !slices.ContainsFunc(d.Repo.Wt.List, func(w Worktree) bool { return w.Path == d.Wt.Path })
 }
 
-// WtBranch 是对话框里要检出的分支：新建的名字或选的已有分支。
+// WtBranch 是对话框里要检出的本地分支：新建的名字、选的已有分支；选的是远程分支时是要建的那个。
 func (d *WorktreeDialog) WtBranch() string {
-	if d.NewBranch {
+	switch {
+	case d.NewBranch:
 		return strings.TrimSpace(d.Name)
+	case d.WtRemote():
+		_, name := splitRemote(d.Repo, d.Existing)
+		return name
 	}
 	return d.Existing
+}
+
+// WtRemote 是"已有分支"里选的是一个远程分支：本地没有，新建时建一个跟着它的。
+func (d *WorktreeDialog) WtRemote() bool {
+	b, ok := findBranch(d.Repo, d.Existing)
+	return !d.NewBranch && ok && b.Remote
+}
+
+// WtBaseRemote 是新分支的起点选的是一个远程分支：新分支不跟着它。
+func (d *WorktreeDialog) WtBaseRemote() bool {
+	b, ok := findBranch(d.Repo, d.Base)
+	return d.NewBranch && ok && b.Remote
+}
+
+// findBranch 是 r 里显示成 name 的分支：本地的和远程的写出来一样时认本地的。
+func findBranch(r *Repo, name string) (git.Branch, bool) {
+	var remote git.Branch
+	for _, b := range r.Branches {
+		if b.Name == name {
+			if !b.Remote {
+				return b, true
+			}
+			remote = b
+		}
+	}
+	return remote, remote.Name != ""
+}
+
+// WtBases 是新分支能选的起点："" 是当前 HEAD，然后是本地分支、远程分支。
+func WtBases(r *Repo) []string {
+	return append([]string{""}, wtNames(r, func(git.Branch, map[string]bool) bool { return true })...)
+}
+
+// WtBranches 是"已有分支"能选的：没在别的工作树里检出的本地分支，再是本地还没有的远程分支。
+func WtBranches(r *Repo) []string {
+	return wtNames(r, func(b git.Branch, local map[string]bool) bool {
+		if !b.Remote {
+			return b.Worktree == ""
+		}
+		_, name := splitRemote(r, b.Name)
+		return !local[name]
+	})
+}
+
+// wtNames 是 r 的分支里 ok（拿到分支和全部本地分支的名字）的那些的名字：本地的在前；和本地分支写出来一样的远程分支不列
+// （findBranch 认本地的）。
+func wtNames(r *Repo, ok func(b git.Branch, local map[string]bool) bool) []string {
+	local := map[string]bool{}
+	for _, b := range r.Branches {
+		if !b.Remote {
+			local[b.Name] = true
+		}
+	}
+	var names, remote []string
+	for _, b := range r.Branches {
+		switch {
+		case !ok(b, local) || b.Remote && local[b.Name]:
+		case b.Remote:
+			remote = append(remote, b.Name)
+		default:
+			names = append(names, b.Name)
+		}
+	}
+	return append(names, remote...)
+}
+
+// WtBaseErr 是起点下面的红字：对话框开着时选的那个分支没了。
+func (d *WorktreeDialog) WtBaseErr() string {
+	if _, ok := findBranch(d.Repo, d.Base); !d.NewBranch || d.Base == "" || ok {
+		return ""
+	}
+	return i18n.T("这个分支刚刚被删掉了，换一个")
+}
+
+// WtBranchErr 是已有分支下面的红字：对话框开着时选的那个没了、在别处检出了，或远程的那个本地已经有了。
+func (d *WorktreeDialog) WtBranchErr() string {
+	if d.NewBranch || d.Existing == "" {
+		return ""
+	}
+	switch b, ok := findBranch(d.Repo, d.Existing); {
+	case !ok:
+		return i18n.T("这个分支刚刚被删掉了，换一个")
+	case b.Remote && HasBranch(d.Repo, d.WtBranch()):
+		return i18n.Tf("本地已经有 %s 了，选本地的那个", d.WtBranch())
+	case b.Remote:
+		return BranchNameErr(d.Repo, d.WtBranch(), "")
+	case b.Worktree != "":
+		return i18n.T("这个分支刚刚在别的工作树里检出了，换一个")
+	}
+	return ""
 }
 
 // WtDirFollow 在分支变了之后（用户没改过目录时）把目录换成默认的。
@@ -376,15 +477,47 @@ func (d *WorktreeDialog) WtNameErr() string {
 	return BranchNameErr(d.Repo, strings.TrimSpace(d.Name), "")
 }
 
-// WtCanCreate 是新建对话框里填的能建：有分支、名字 git 收得下，目录是绝对路径且还不存在。
-func (wm WtMod) WtCanCreate() bool {
+// WtDirErr 是目录框下面的红字。
+func (wm WtMod) WtDirErr() string {
 	d := wm.WtDlg()
 	if d == nil {
-		return false
+		return ""
 	}
-	dir := d.WtDir()
-	return d.WtBranch() != "" && d.WtNameErr() == "" && filepath.IsAbs(dir) && !wm.WtDirExists()
+	switch dir := d.WtDir(); {
+	case dir == "":
+	case !filepath.IsAbs(dir):
+		return i18n.T("要写绝对路径")
+	case wm.WtDirExists():
+		return i18n.T("这个目录已经有了")
+	}
+	return ""
 }
+
+// WtCreateWhy 是新建对话框的"新建"为什么点不了，"" 是能点：分支、起点、目录里第一样没填、填得不对的。
+func (wm WtMod) WtCreateWhy() string {
+	d := wm.WtDlg()
+	if d == nil {
+		return ""
+	}
+	switch {
+	case d.NewBranch && d.WtBranch() == "":
+		return i18n.T("还没填分支名")
+	case d.WtBranch() == "":
+		return i18n.T("还没选分支")
+	}
+	for _, msg := range []string{d.WtNameErr(), d.WtBaseErr(), d.WtBranchErr()} {
+		if msg != "" {
+			return msg
+		}
+	}
+	if d.WtDir() == "" {
+		return i18n.T("还没填目录")
+	}
+	return wm.WtDirErr()
+}
+
+// WtCanCreate 是新建对话框里填的能建。
+func (wm WtMod) WtCanCreate() bool { return wm.WtDlg() != nil && wm.WtCreateWhy() == "" }
 
 // CreateWorktree 按对话框建工作树（git worktree add），建好后（勾着的话）在工作区中打开。
 func (wm WtMod) CreateWorktree() {
@@ -396,13 +529,18 @@ func (wm WtMod) CreateWorktree() {
 	wm.a.Win().Dismiss(d)
 	dir := d.WtDir()
 	branch := d.WtBranch()
+	// 分支写全名：有同名的标签时短名字 git 不肯，ambiguous object name
 	args := []string{"worktree", "add"}
-	if d.NewBranch {
+	switch {
+	case d.NewBranch && d.Base == "":
 		args = append(args, "-b", branch, "--end-of-options", dir)
-		if d.Base != "" {
-			args = append(args, "refs/heads/"+d.Base) // 有同名的标签时短名字 git 不肯：ambiguous object name
-		}
-	} else {
+	case d.WtBaseRemote(): // 不跟着起点：名字不一样，推送时 git 会拒绝，要的是推成自己的名字
+		args = append(args, "--no-track", "-b", branch, "--end-of-options", dir, "refs/remotes/"+d.Base)
+	case d.NewBranch:
+		args = append(args, "-b", branch, "--end-of-options", dir, "refs/heads/"+d.Base)
+	case d.WtRemote():
+		args = append(args, "--track", "-b", branch, "--end-of-options", dir, "refs/remotes/"+d.Existing)
+	default:
 		args = append(args, "--end-of-options", dir, branch)
 	}
 	wm.a.Ops().RunOpThen(r, i18n.Tf("新建工作树 %s", branch), func(string) {
@@ -446,12 +584,19 @@ func (wm WtMod) UnlockWorktree(r *Repo, w Worktree) {
 	wm.a.Ops().RunOp(r, i18n.Tf("解锁工作树 %s", w.Name()), "worktree", "unlock", "--end-of-options", w.Path)
 }
 
-// RemoveWorktree 打开"移除工作树"对话框：写着路径、分支、有几处未提交的改动，一个"同时删除分支"的勾（默认不勾）。
+// RemoveWorktree 打开"移除工作树"对话框：写着会丢掉几处改动、几个提交（打开时在后台看，看完才能点），一个"同时删除分支"的勾
+// （默认不勾）。
 func (wm WtMod) RemoveWorktree(r *Repo, w Worktree) {
 	if wm.a.Ops().Blocked(RemoveWorktreeWhy(r, w)) {
 		return
 	}
-	wm.a.Win().ShowDialog(&WorktreeDialog{Kind: WtRemove, Repo: r, Wt: w})
+	d := &WorktreeDialog{Kind: WtRemove, Repo: r, Wt: w}
+	wm.a.Win().ShowDialog(d)
+	core.Go(repoScope(wm.a, r), func(ctx context.Context) (l WtLoss, _ error) {
+		l.WorktreeLoss, l.Err, l.LooseErr = git.ReadWorktreeLoss(ctx, r.Root, w.Worktree)
+		l.Read = true
+		return l, nil
+	}, func(l WtLoss, _ error) { d.Loss = l })
 }
 
 // removeAt 是合并完的提示上的"移除工作树…"：照旧打开对话框问。提示还在时那个工作树已经没了的不做。
@@ -461,104 +606,111 @@ func (wm WtMod) removeAt(r *Repo, path string) {
 	}
 }
 
-// DoRemoveWorktree 按对话框移除。它的 HEAD 不在分支上时先数有几个提交别处都没有：移除后它的 reflog 也没了，有就再问一次。
+// WtRemoveWhy 是移除对话框的"移除"为什么点不了，"" 是能点：还没看完里面有什么会丢，没能数出提交，锁着又没能看清改动。
+func (wm WtMod) WtRemoveWhy() string {
+	switch d := wm.WtDlg(); {
+	case d == nil:
+		return ""
+	case !d.Loss.Read:
+		return i18n.T("正在看里面有什么会丢…")
+	case d.Loss.LooseErr != nil:
+		return i18n.T("没能数出有几个提交只在这里")
+	case d.Loss.Err != nil && d.Wt.Locked: // 锁着的要强制，git 就不拦了，改动跟着丢
+		return i18n.T("没能看清里面有没有改动，锁着时不能强制移除；先解锁")
+	}
+	return ""
+}
+
+// WtForce 是移除时要给 git 几个 --force：有没提交的改动一个，锁着的两个。
+func (d *WorktreeDialog) WtForce() int {
+	switch {
+	case d.Wt.Locked:
+		return 2
+	case d.Loss.Dirty > 0:
+		return 1
+	}
+	return 0
+}
+
+// WtCloses 是移除时跟着关掉的：它在工作区里打开的那一段、里面在跑的命令。没有打开是空的。
+func (wm WtMod) WtCloses(w Worktree) string {
+	r := wm.WtRepo(w)
+	if r == nil {
+		return ""
+	}
+	line := i18n.T("它在工作区里打开的那一段和标签也会关掉。")
+	if slices.ContainsFunc(wm.a.Ed().AllDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Root == r.Root && d.Modified() }) {
+		line = i18n.T("它在工作区里打开的那一段和标签也会关掉，没保存的标签留着。")
+	}
+	if jobs := wm.a.Term().repoJobs(r); len(jobs) > 0 {
+		line = i18n.Sentences(line, jobMessage(jobs))
+	}
+	return line
+}
+
+// DoRemoveWorktree 按对话框移除：会丢什么都写在那里了，不再问；锁着的再确认一次（锁定的对话框里这么说的）。
 func (wm WtMod) DoRemoveWorktree() {
 	d := wm.WtDlg()
 	if d == nil {
 		return
 	}
-	wm.a.Win().Dismiss(d)
 	if wm.WtGone(d) {
+		wm.a.Win().Dismiss(d)
 		return
 	}
+	if wm.WtRemoveWhy() != "" {
+		return
+	}
+	wm.a.Win().Dismiss(d)
 	r, w := d.Repo, d.Wt
-	if w.Branch != "" {
-		wm.removeWorktree(r, w, d.DeleteBranch, false, nil)
+	if !w.Locked {
+		wm.removeWorktree(d)
 		return
 	}
-	head := func(ctx context.Context) string { return cmp.Or(git.RevHash(ctx, w.Path, "HEAD"), w.Head) }
-	var counted string // 数的是哪个提交：后台写，数完了主线程才读
-	core.Go(repoScope(wm.a, r), func(ctx context.Context) (int, error) {
-		counted = head(ctx)
-		return git.CountLoose(ctx, r.Root, counted)
-	}, func(n int, err error) {
-		remove := func() { wm.removeWorktree(r, w, d.DeleteBranch, false, wtSame(w, counted, head)) }
-		switch {
-		case err != nil:
-			wm.a.Fail(i18n.T("数提交失败"), err)
-		case n == 0:
-			remove()
-		default:
-			wm.a.AskDanger(wm.a.inRepo(r, i18n.Tf("移除工作树 %s？", w.Name())),
-				i18n.Tn("它不在分支上，有 %d 个提交哪个分支、标签里都没有，移除后就找不回来了。要留着就先在上面建个分支。", n),
-				i18n.T("移除"), remove)
-		}
-	})
+	why := i18n.T("它锁着，没写原因。")
+	if w.LockReason != "" {
+		why = i18n.Tf("它锁着，原因是“%s”。", w.LockReason)
+	}
+	wm.a.AskDanger(wm.a.inRepo(r, i18n.Tf("强制移除工作树 %s？", w.Name())), i18n.Sentences(why, i18n.T("锁着的工作树要强制才能移除。")),
+		i18n.T("强制移除"), func() { wm.removeWorktree(d) })
 }
 
-// wtSame 是移除工作树之前在后台的核对：look 看到的还是问的时候的 asked。里面可能有 agent 还在干活，问着的时候多出来的
-// 提交、改动用户没看到，不能跟着丢。
-func wtSame(w Worktree, asked string, look func(ctx context.Context) string) func(ctx context.Context, root string) error {
+// wtSame 是移除工作树之前在后台的核对：它还是对话框里看的时候的样子（mark，空的是没看清、不核对）。里面可能有 agent
+// 还在干活，问着的时候多出来的提交、改动用户没看到，不能跟着丢。
+func wtSame(w Worktree, mark string) func(ctx context.Context, root string) error {
+	if mark == "" {
+		return nil
+	}
 	return func(ctx context.Context, _ string) error {
-		now := look(ctx)
-		if ctx.Err() != nil {
+		now, err := git.WorktreeMark(ctx, w.Worktree)
+		switch {
+		case ctx.Err() != nil:
 			return git.ErrCanceled
-		}
-		if now != asked {
+		case err != nil:
+			return err
+		case now != mark:
 			return humanErr(i18n.Tf("工作树 %s 里又有了新的提交或改动，这次没做；看一眼再试", w.Name()))
 		}
 		return nil
 	}
 }
 
-// wtLook 是工作树 w 现在的样子（强制移除会丢的）：在哪个提交上、哪些文件有改动（未跟踪的逐个列）。读不了的是空的。
-func wtLook(ctx context.Context, w Worktree) string {
-	out, _ := git.RunCtx(ctx, w.Path, "status", "--porcelain", "--untracked-files=all", "-z")
-	return fmt.Sprintf("%s %x", git.RevHash(ctx, w.Path, "HEAD"), sha256.Sum256(out))
-}
-
-// removeWorktree 是 git worktree remove，跑之前先在后台核对 check（见 wtSame）。git 因为有改动或锁着不肯时再问一次，点了才 --force；
-// 移除了的工作树是工作区里的一段就把那段拿掉、关掉它没改过的文件标签；勾了"同时删除分支"再删分支。
-func (wm WtMod) removeWorktree(r *Repo, w Worktree, deleteBranch, force bool, check func(ctx context.Context, root string) error) {
+// removeWorktree 是 git worktree remove，跑之前先在后台核对里面没有多出新的来（wtSame）。移除了的工作树是工作区里的一段
+// 就把那段拿掉、关掉它没改过的文件标签；勾了"同时删除分支"再删分支。
+func (wm WtMod) removeWorktree(d *WorktreeDialog) {
+	r, w := d.Repo, d.Wt
 	// 用户设了 status.showUntrackedFiles=no 的话，git 自己检查有没有改动时也看不到未跟踪的文件，不说一声就连它们一起删了
 	args := []string{"-c", "status.showUntrackedFiles=normal", "worktree", "remove"}
-	if force {
+	for range d.WtForce() {
 		args = append(args, "--force")
-		if w.Locked {
-			args = append(args, "--force") // 锁着的要两个
-		}
 	}
 	args = append(args, "--end-of-options", w.Path)
-	label := i18n.Tf("移除工作树 %s", w.Name())
-	o := &Op{Label: label, Cmd: opCmdLine(args), Args: args, Check: check}
-	o.End = func(_ string, err error) Ending {
-		if err == nil || force || errors.Is(err, git.ErrCanceled) || r.Gone() || !wtRefused(err) {
-			return Ending{}
-		}
-		look := func(ctx context.Context) string { return wtLook(ctx, w) }
-		return Ending{Quiet: true, Next: func() {
-			core.Go(repoScope(wm.a, r), func(ctx context.Context) (string, error) { return look(ctx), nil }, func(asked string, _ error) {
-				wm.a.AskDanger(wm.a.inRepo(r, i18n.Tf("强制移除工作树 %s？", w.Name())),
-					i18n.Tf("git 不肯移除：%s\n\n强制移除会丢掉它里面未提交的改动和未跟踪的文件，不能撤销。", err.Error()),
-					i18n.T("强制移除"), func() { wm.removeWorktree(r, w, deleteBranch, true, wtSame(w, asked, look)) })
-			})
-		}}
-	}
-	o.Then = func(string) {
+	wm.a.Ops().enqueue(r, &Op{Label: i18n.Tf("移除工作树 %s", w.Name()), Cmd: opCmdLine(args), Args: args, Check: wtSame(w, d.Loss.Mark), Then: func(string) {
 		wm.dropWorktreeRepo(w)
-		if deleteBranch && w.Branch != "" {
+		if d.DeleteBranch && w.Branch != "" {
 			wm.deleteBranch(r, w.Branch, false)
 		}
-	}
-	wm.a.Ops().enqueue(r, o)
-}
-
-// wtRefused 是 git worktree remove 因为有改动、未跟踪的文件或锁着而不肯（加 --force 就行）。
-func wtRefused(err error) bool {
-	var ours humanErr // wtSame 说的，里面带着工作树的名字
-	msg := err.Error()
-	return !errors.As(err, &ours) && (strings.Contains(msg, "--force") || strings.Contains(msg, "-f -f") || strings.Contains(msg, "locked") ||
-		strings.Contains(msg, "modified or untracked"))
+	}})
 }
 
 // dropWorktreeRepo 是移除了的工作树在工作区里的那一段：拿掉，关掉它没改过的文件标签（改过的留着，保存会报错）。
@@ -626,17 +778,12 @@ func (wm WtMod) WtSetNewBranch(on bool) {
 		return
 	}
 	d.NewBranch = on
-	if free := d.Repo.WtFreeBranches(); !on && d.Existing == "" && len(free) > 0 {
-		d.Existing = free[0]
+	if !on && d.Existing == "" {
+		if names := WtBranches(d.Repo); len(names) > 0 {
+			d.Existing = names[0]
+		}
 	}
 	wm.WtDirFollow()
-}
-
-// WtSetBase 选新分支的起点：空为当前 HEAD，或一个分支名。
-func (wm WtMod) WtSetBase(base string) {
-	if d := wm.WtDlg(); d != nil {
-		d.Base = base
-	}
 }
 
 // WtDirEdited 是用户改了目录：之后分支名再变也不跟着改。

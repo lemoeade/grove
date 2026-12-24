@@ -154,8 +154,8 @@ func wtAt(t *testing.T, r *Repo, dir string) Worktree {
 	return Worktree{}
 }
 
-// 写操作只在临时仓库上：新建（默认同级目录、已存在不让建）→ 自动打开；锁定；移除锁着又有改动的先被拒、
-// 问过才强制，"同时删除分支"没合并的再问才 -D；检出已有分支；目录删了之后清理。
+// 写操作只在临时仓库上：新建（默认同级目录、已存在不让建）→ 自动打开；锁定；移除锁着又有改动的，对话框里写着会丢几处、
+// 再确认一次锁着的，"同时删除分支"没合并的再问才 -D；检出已有分支；目录删了之后清理。
 func TestWorktreeOps(t *testing.T) {
 	m := testutil.NewRepo(t, "proj")
 	m.Write("a.txt", "一\n")
@@ -186,7 +186,7 @@ func TestWorktreeOps(t *testing.T) {
 	os.Remove(dir)
 	d.dirAsked = ""
 	wait("后台看到目录没了", a.Wt().WtCanCreate)
-	if got := r.WtFreeBranches(); !slices.Equal(got, []string{"free"}) {
+	if got := WtBranches(r); !slices.Equal(got, []string{"free"}) {
 		t.Errorf("能检出的已有分支：%v", got)
 	}
 
@@ -211,7 +211,7 @@ func TestWorktreeOps(t *testing.T) {
 		t.Errorf("锁定原因 %q", w.LockReason)
 	}
 
-	// 工作树里提交一次（分支就没合并）、再留一个未跟踪的文件；移除：先被拒 → 问 → 强制；再问删分支 → -D
+	// 工作树里提交一次（分支就没合并）、再留一个未跟踪的文件；移除：写着 1 处 → 锁着的再确认；再问删分支 → -D
 	m.In(dir).Write("b.txt", "工作树\n")
 	m.In(dir).Commit("工作树的提交")
 	m.In(dir).Write("scratch.txt", "没提交\n")
@@ -220,10 +220,16 @@ func TestWorktreeOps(t *testing.T) {
 		t.Fatalf("移除对话框：%+v", a.Wt().WtDlg())
 	}
 	a.Wt().WtDlg().DeleteBranch = true
+	if a.Wt().DoRemoveWorktree(); a.Wt().WtDlg() == nil || a.Wt().WtRemoveWhy() == "" {
+		t.Fatal("还没看完会丢什么就能移除")
+	}
+	lossRead(a, wait)
+	if d := a.Wt().WtDlg(); d.Loss.Dirty != 1 || d.Loss.Loose != 0 || d.WtForce() != 2 {
+		t.Fatalf("会丢的：%+v", d.Loss)
+	}
 	a.Wt().DoRemoveWorktree()
-	wait("被拒", func() bool { return idle(r)() && a.Win().Confirming() != nil })
-	if a.Win().Confirming().Button != "强制移除" {
-		t.Fatalf("没问强制：%+v", a.Win().Confirming())
+	if c := a.Win().Confirming(); c == nil || c.Button != "强制移除" || !strings.Contains(c.Message, "在 U 盘上") {
+		t.Fatalf("锁着的没再确认：%+v", c)
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatal("还没确认就删了")
@@ -246,7 +252,7 @@ func TestWorktreeOps(t *testing.T) {
 	m.Git("tag", "free")
 	a.Wt().NewWorktree(r)
 	a.Wt().WtDlg().Name, a.Wt().WtDlg().OpenAfter = "from-free", false
-	a.Wt().WtSetBase("free")
+	a.Wt().WtDlg().Base = "free"
 	a.Wt().WtDirFollow()
 	fromDir := a.Wt().WtDlg().Dir
 	a.Wt().CreateWorktree()
@@ -291,8 +297,129 @@ func TestWorktreeOps(t *testing.T) {
 	}
 }
 
-// 工作树的 HEAD 不在分支上（agent 常这么建）、里面的提交哪个分支都没有：移除后找不回来（它的 reflog 也跟着删），先问；
-// 有分支留着那些提交时不多问。问着的时候里面又多了提交、改动（agent 还在干活）就不移除。
+// lossRead 等移除对话框看完里面会丢什么。
+func lossRead(a *App, wait func(string, func() bool)) {
+	wait("看完会丢什么", func() bool { return a.Wt().WtDlg().Loss.Read })
+}
+
+// 新建工作树的对话框开着时分支变了：列表跟着变，选中的没了、在别处检出了就写明、不让建；还缺什么说得出来。
+// 远程分支两处都能选：检出它是建一个跟着它的本地分支，当起点时新分支不跟着它。
+func TestNewWorktreeBranches(t *testing.T) {
+	m := testutil.NewRepo(t, "proj")
+	m.Write("a.txt", "一\n")
+	m.Commit("初始")
+	up := filepath.Join(t.TempDir(), "up.git")
+	m.Git("init", "-q", "--bare", up)
+	m.Git("remote", "add", "origin", up)
+	m.Git("branch", "free")
+	m.Git("branch", "team/far")
+	m.Git("push", "-q", "origin", "main", "team/far")
+	m.Git("branch", "-D", "team/far")
+	side := filepath.Dir(m.Root)
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "分支", m.Root))
+	r := a.Ws.Repos[0]
+	refresh(a, r, wait)
+
+	a.Wt().NewWorktree(r)
+	d := a.Wt().WtDlg()
+	d.OpenAfter = false
+	why := func(what, want string) {
+		t.Helper()
+		if got := a.Wt().WtCreateWhy(); got != want || a.Wt().WtCanCreate() != (want == "") {
+			t.Errorf("%s：不能建的原因 %q，要 %q", what, got, want)
+		}
+	}
+	why("刚打开", "还没填分支名")
+	d.Name = "main"
+	why("重名", "已经有这个名字了")
+	d.Name, d.Dir, d.DirEdited = "mine", "", true
+	why("没有目录", "还没填目录")
+	d.Dir = "proj-mine"
+	why("相对的目录", "要写绝对路径")
+	d.DirEdited = false
+	a.Wt().WtDirFollow()
+	why("都填了", "")
+	if got := WtBases(r); !slices.Equal(got, []string{"", "free", "main", "origin/main", "origin/team/far"}) {
+		t.Errorf("起点：%q", got)
+	}
+	d.Base = "free"
+	why("起点是 free", "")
+
+	a.Wt().WtSetNewBranch(false)
+	if d.Existing != "free" || !slices.Equal(WtBranches(r), []string{"free", "origin/team/far"}) {
+		t.Errorf("已有分支：选了 %q，能选 %q", d.Existing, WtBranches(r))
+	}
+	why("已有的 free", "")
+	m.Git("worktree", "add", "-q", filepath.Join(side, "elsewhere"), "free")
+	refresh(a, r, wait)
+	why("在别处检出了", "这个分支刚刚在别的工作树里检出了，换一个")
+	m.Git("worktree", "remove", filepath.Join(side, "elsewhere"))
+	m.Git("branch", "-D", "free")
+	refresh(a, r, wait)
+	why("删掉了", "这个分支刚刚被删掉了，换一个")
+	if !slices.Equal(WtBranches(r), []string{"origin/team/far"}) {
+		t.Errorf("删掉的还在列表里：%q", WtBranches(r))
+	}
+	a.Wt().WtSetNewBranch(true)
+	why("起点删掉了", "这个分支刚刚被删掉了，换一个")
+
+	// 起点是远程分支：新分支不跟着它
+	d.Base = "origin/team/far"
+	why("起点是远程分支", "")
+	a.Wt().CreateWorktree()
+	wait("从远程分支新建", func() bool { return idle(r)() && len(r.Wt.List) == 1 })
+	if got := testutil.GitOut(t, filepath.Join(side, "proj-mine"), "status", "-sb"); got != "## mine" {
+		t.Errorf("从远程分支新建的：%q", got)
+	}
+
+	// 检出远程分支：建一个同名的、跟着它的本地分支
+	a.Wt().NewWorktree(r)
+	d = a.Wt().WtDlg()
+	d.OpenAfter = false
+	a.Wt().WtSetNewBranch(false)
+	dir := filepath.Join(side, "proj-far")
+	if d.Existing != "origin/team/far" || !d.WtRemote() || d.WtBranch() != "team/far" || d.WtDir() != dir {
+		t.Fatalf("远程分支：%q → %q，目录 %q", d.Existing, d.WtBranch(), d.WtDir())
+	}
+	a.Wt().CreateWorktree()
+	wait("检出远程分支", func() bool { return idle(r)() && len(r.Wt.List) == 2 })
+	if got := testutil.GitOut(t, dir, "status", "-sb"); got != "## team/far...origin/team/far" {
+		t.Errorf("检出的远程分支：%q", got)
+	}
+	if got := WtBranches(r); len(got) != 0 {
+		t.Errorf("本地已经有了的远程分支还在列表里：%q", got)
+	}
+}
+
+// 移除开着的工作树：说一声那一段和标签也会关掉，没保存的标签留着。
+func TestRemoveOpenWorktree(t *testing.T) {
+	m := testutil.NewRepo(t, "proj")
+	m.Write("a.txt", "一\n")
+	m.Commit("初始")
+	dir := filepath.Join(filepath.Dir(m.Root), "proj-feat")
+	m.Git("worktree", "add", "-q", "-b", "feat", dir)
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "开着", m.Root, dir))
+	r, wr := a.Ws.Repos[0], a.Ws.Repos[1]
+	refresh(a, r, wait)
+	refresh(a, wr, wait)
+	w := r.Wt.List[0]
+	if got := a.Wt().WtCloses(w); got != "它在工作区里打开的那一段和标签也会关掉。" {
+		t.Errorf("开着的：%q", got)
+	}
+	a.Wt().RemoveWorktree(r, w)
+	lossRead(a, wait)
+	if d := a.Wt().WtDlg(); d.Loss.Dirty != 0 || d.WtForce() != 0 {
+		t.Errorf("没有改动的：%+v", d.Loss)
+	}
+	a.Wt().DoRemoveWorktree()
+	wait("移除", func() bool { return idle(r)() && len(r.Wt.List) == 0 })
+	if len(a.Ws.Repos) != 1 || a.Win().Confirming() != nil || a.Wt().WtCloses(w) != "" {
+		t.Errorf("移除后：%d 段，%+v", len(a.Ws.Repos), a.Win().Confirming())
+	}
+}
+
+// 工作树的 HEAD 不在分支上（agent 常这么建）、里面的提交哪个分支都没有：移除后找不回来（它的 reflog 也跟着删），对话框里
+// 写着；有分支留着那些提交时不写。只问一次：问着的时候里面又多了提交、改动（agent 还在干活）就不移除。
 func TestRemoveDetachedWorktree(t *testing.T) {
 	m := testutil.NewRepo(t, "proj")
 	m.Write("a.txt", "一\n")
@@ -306,15 +433,17 @@ func TestRemoveDetachedWorktree(t *testing.T) {
 	a.Repos().RefreshRepo(r, WhyOpen)
 	wait("读状态", func() bool { return idle(r)() && len(r.Wt.List) == 1 })
 	gone := func() bool { _, err := os.Stat(dir); return os.IsNotExist(err) }
-	a.Wt().RemoveWorktree(r, r.Wt.List[0])
-	a.Wt().DoRemoveWorktree()
-	wait("先问", func() bool { return a.Win().Confirming() != nil || gone() })
-	if q := a.Win().Confirming(); q == nil || gone() || !strings.Contains(q.Message, "1 个提交") {
-		t.Fatalf("没问就移除了：%+v", q)
+	ask := func(dirty, loose int) {
+		t.Helper()
+		a.Wt().RemoveWorktree(r, r.Wt.List[0])
+		lossRead(a, wait)
+		if l := a.Wt().WtDlg().Loss; l.Dirty != dirty || l.Loose != loose || l.Err != nil || l.LooseErr != nil {
+			t.Fatalf("会丢的：%+v，要 %d 处改动、%d 个提交", l, dirty, loose)
+		}
 	}
 	kept := func(what string) {
 		t.Helper()
-		a.Win().Accept()
+		a.Wt().DoRemoveWorktree()
 		wait(what, func() bool { return a.Win().Alerting() != nil || gone() })
 		if al := a.Win().AlertShown(); gone() || al.Msg != "工作树 proj-agent 里又有了新的提交或改动，这次没做；看一眼再试" {
 			t.Fatalf("%s：%+v", what, al)
@@ -322,29 +451,32 @@ func TestRemoveDetachedWorktree(t *testing.T) {
 		a.Win().Dismiss(a.Win().Alerting())
 		wait(what, idle(r))
 	}
+	ask(0, 1)
 	m.In(dir).Write("b.txt", "三\n")
 	m.In(dir).Commit("问着的时候又提交了")
 	kept("只说了 1 个提交")
 
 	m.In(dir).Git("branch", "keep")
 	m.In(dir).Write("scratch.txt", "没提交\n")
-	a.Wt().RemoveWorktree(r, r.Wt.List[0])
-	a.Wt().DoRemoveWorktree()
-	wait("有改动，再问", func() bool { return a.Win().Confirming() != nil || gone() })
+	ask(1, 0)
 	m.In(dir).Write("later.txt", "问着的时候 agent 又写了\n")
-	kept("强制移除")
+	kept("只说了 1 处改动")
 
 	m.In(dir).Git("clean", "-fdq")
-	a.Wt().RemoveWorktree(r, r.Wt.List[0])
+	ask(0, 0)
+	m.In(dir).Write("late.txt", "没有改动的，问着的时候也多了\n")
+	kept("说的是没有改动")
+
+	ask(1, 0)
 	a.Wt().DoRemoveWorktree()
-	wait("移除", func() bool { return gone() || a.Win().Confirming() != nil })
-	if a.Win().Confirming() != nil {
-		t.Errorf("提交都在 keep 上，不该再问：%+v", a.Win().Confirming())
+	wait("移除", func() bool { return gone() || a.Win().Confirming() != nil || a.Win().Alerting() != nil })
+	if a.Win().Confirming() != nil || a.Win().Alerting() != nil {
+		t.Errorf("已经写明了会丢 1 处改动，不该再问：%+v", a.Win().Confirming())
 	}
 	wait("跑完", idle(r))
 }
 
-// 用户设了 status.showUntrackedFiles=no：git worktree remove 自己检查时也看不到未跟踪的文件，会直接删掉。照样要再问一次。
+// 用户设了 status.showUntrackedFiles=no：git worktree remove 自己检查时也看不到未跟踪的文件，会直接删掉。对话框照样写着。
 func TestRemoveWorktreeHiddenUntracked(t *testing.T) {
 	m := testutil.NewRepo(t, "proj")
 	m.Write("a.txt", "一\n")
@@ -359,16 +491,61 @@ func TestRemoveWorktreeHiddenUntracked(t *testing.T) {
 	wait("读状态", func() bool { return idle(r)() && len(r.Wt.List) == 1 })
 	gone := func() bool { _, err := os.Stat(dir); return os.IsNotExist(err) }
 	a.Wt().RemoveWorktree(r, r.Wt.List[0])
-	a.Wt().DoRemoveWorktree()
-	wait("再问", func() bool { return a.Win().Confirming() != nil || gone() })
-	if gone() {
-		t.Fatal("没问就把未跟踪的文件一起删了")
+	lossRead(a, wait)
+	if d := a.Wt().WtDlg(); d.Loss.Dirty != 1 || d.WtForce() != 1 {
+		t.Fatalf("没说未跟踪的文件会一起删：%+v", d.Loss)
 	}
-	a.Win().Accept()
-	wait("强制移除", func() bool { return gone() && idle(r)() })
+	a.Wt().DoRemoveWorktree()
+	wait("移除", func() bool { return gone() && idle(r)() })
 }
 
-// 锁定 / 移除对话框开着时工作树在终端里被移除了：对话框关掉，确认也不跑 git、不问"强制移除"。
+// 没能看清里面有没有改动时：锁着的不让移除（强制的话 git 不拦，改动就没了）；没锁的不带 --force，由 git 自己拒绝。
+func TestRemoveWorktreeUnread(t *testing.T) {
+	m := testutil.NewRepo(t, "proj")
+	m.Write("a.txt", "一\n")
+	m.Commit("初始")
+	dir := filepath.Join(filepath.Dir(m.Root), "proj-feat")
+	m.Git("worktree", "add", "-q", "-b", "feat", dir)
+	m.In(dir).Write("notes.md", "还没提交过\n")
+	m.Git("worktree", "lock", dir)
+	if err := os.WriteFile(filepath.Join(m.Root, ".git", "worktrees", "proj-feat", "index"), []byte("坏的索引"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "看不清", m.Root))
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyOpen)
+	wait("读状态", func() bool { return idle(r)() && len(r.Wt.List) == 1 })
+	kept := func() {
+		t.Helper()
+		if _, err := os.Stat(filepath.Join(dir, "notes.md")); err != nil {
+			t.Fatalf("没提交的文件没了：%v", err)
+		}
+	}
+	a.Wt().RemoveWorktree(r, r.Wt.List[0])
+	lossRead(a, wait)
+	d := a.Wt().WtDlg()
+	if d.Loss.Err == nil || !strings.Contains(a.Wt().WtRemoveWhy(), "先解锁") {
+		t.Fatalf("锁着又没看清的能移除：%+v %q", d.Loss, a.Wt().WtRemoveWhy())
+	}
+	if a.Wt().DoRemoveWorktree(); a.Wt().WtDlg() != d || a.Win().Confirming() != nil {
+		t.Fatal("点不了的移除往下走了")
+	}
+	kept()
+	a.Win().Dismiss(d)
+
+	a.Wt().UnlockWorktree(r, r.Wt.List[0])
+	wait("解锁", func() bool { return idle(r)() && len(r.Wt.List) == 1 && !r.Wt.List[0].Locked })
+	a.Wt().RemoveWorktree(r, r.Wt.List[0])
+	lossRead(a, wait)
+	if d := a.Wt().WtDlg(); a.Wt().WtRemoveWhy() != "" || d.WtForce() != 0 {
+		t.Fatalf("没锁的：%q --force %d 个", a.Wt().WtRemoveWhy(), d.WtForce())
+	}
+	a.Wt().DoRemoveWorktree()
+	wait("git 不肯", func() bool { return idle(r)() && a.Win().Alerting() != nil })
+	kept()
+}
+
+// 锁定 / 移除对话框开着时工作树在终端里被移除了：对话框关掉，确认也不跑 git。
 func TestWorktreeDialogGone(t *testing.T) {
 	m := testutil.NewRepo(t, "proj")
 	m.Write("a.txt", "一\n")

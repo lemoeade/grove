@@ -24,6 +24,7 @@ import (
 //	tag       新建标签的表单
 //	deltag    删标签 v1：红的、"同时删除远程上的"勾选
 //	worktree  新建工作树的表单（新分支 / 已有分支两段）
+//	wtremove  移除有改动的工作树：会丢几处、锁着、命令里的 --force
 //	closetab  关改过没存的 b.txt
 //	diff      a.txt 的 Diff 标签：标签条右端 ↑ ↓、只看改动附近、并排 / 统一，状态栏"第 2 / 3 处改动"
 //	toggles   搜索栏的 Aa / ab / .*、右栏历史头上的全部分支 / 图
@@ -52,6 +53,10 @@ func TestScreenshotDialogs(t *testing.T) {
 		lines[i-1] = fmt.Sprintf("改了第 %d 行", i)
 	}
 	repo.Write("a.txt", strings.Join(lines, "\n")+"\n")
+	side := filepath.Join(filepath.Dir(repo.Root), "demo-search")
+	repo.Git("worktree", "add", "-q", "-b", "wt/search", side)
+	repo.Git("worktree", "lock", "--reason", "在 U 盘上", side)
+	repo.In(side).Write("b.txt", "还没提交\n")
 
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	tt.SetScale(2)
@@ -59,7 +64,7 @@ func TestScreenshotDialogs(t *testing.T) {
 	uitest.SetBottomBar(a, false) // 测试里不起 shell，空终端占地方
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("git status", uitest.Idle(r))
+	wait("git status", func() bool { return uitest.Idle(r)() && len(uitest.Worktrees(r)) == 1 })
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
@@ -129,6 +134,11 @@ func TestScreenshotDialogs(t *testing.T) {
 		tt.Frame()
 		tt.Type("try-it")
 		shot("worktree", dark)
+		a.Win().Dismiss(a.Wt().WtDlg())
+
+		a.Wt().RemoveWorktree(r, uitest.Worktrees(r)[0])
+		wait("会丢什么", func() bool { return uitest.WtLossRead(a) })
+		shot("wtremove", dark)
 		a.Win().Dismiss(a.Wt().WtDlg())
 
 		d := a.Ed().OpenFile(r, "b.txt", true)

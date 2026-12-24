@@ -356,12 +356,12 @@ func worktreeDialog(wsp *app.Workspace, actApp repoForActs, actWin app.WinMod, a
 		lockWorktreeDlg(actWt.DoLockWorktree, o, cancel, d)
 	case app.WtRemove:
 		o.Title = wsp.InRepo(r, i18n.Tf("移除工作树 %s？", app.WtTitle(d.Wt)))
-		removeWorktreeDlg(actWt.DoRemoveWorktree, o, cancel, d, r)
+		removeWorktreeDlg(actWt, o, cancel, d, r)
 	}
 }
 
-// newWorktreeDlg 是"新建工作树"：新分支（名字、起点）或已有的本地分支，目录（默认跟着分支名），建好后打开的勾。
-// 名字、目录框里 ⏎ 是新建。
+// newWorktreeDlg 是"新建工作树"：新分支（名字、起点）或已有的分支，目录（默认跟着分支名），建好后打开的勾。
+// 名字、目录框里 ⏎ 是新建；还不能建时"新建"的提示里写缺什么。
 func newWorktreeDlg(actWt app.WtMod, o dialogOpts, cancel func(), d *app.WorktreeDialog, r *app.Repo) {
 	o.Note = i18n.T("再检出一份，在另一个目录里同时改另一个分支")
 	submit := func() {
@@ -377,81 +377,60 @@ func newWorktreeDlg(actWt app.WtMod, o dialogOpts, cancel func(), d *app.Worktre
 		}
 		segTabs(mode, seg{label: i18n.T("新分支")}, seg{label: i18n.T("已有分支")}).Label(i18n.T("分支从哪来")).
 			OnChange(act(func() { actWt.WtSetNewBranch(mode.Peek() == 0) }))
-		when(func() bool { return d.NewBranch }, func() { wtNewBranchFields(actWt, d, r, submit) }, func() { wtOldBranchField(actWt, in.Existing, r) })
-		dlgField(i18n.T("目录"), read(func() string { return wtDirErr(actWt, d) }), func() {
+		when(func() bool { return d.NewBranch }, func() { wtNewBranchFields(actWt, d, r, submit) }, func() { wtOldBranchField(actWt, d, r) })
+		dlgField(i18n.T("目录"), read(actWt.WtDirErr), func() {
 			pathField(bound(func() *string { return in.Dir }, actWt.WtDirEdited), i18n.T("目录"), submit)
 		})
 		checkBox(bound(func() *bool { return in.OpenAfter }, nil), i18n.T("建好后在工作区中打开")).Style(s.FontSize(noteFont))
 		dlgCommand(read(func() string { return newWorktreeCmd(d) }))
 	}, func() {
 		dlgCancel(cancel)
-		dlgButton(i18n.T("新建"), btnPrimary, func() bool { return !actWt.WtCanCreate() }, false, actWt.CreateWorktree)
+		dlgButtonWhy(func() string { return i18n.T("新建") }, btnPrimary, actWt.WtCreateWhy, false, actWt.CreateWorktree)
 	})
 }
 
-// wtNewBranchFields 是建新分支时的两项：分支名、起点。
+// wtNewBranchFields 是建新分支时的两项：分支名、起点（当前 HEAD、本地和远程的分支，点开时才列，跟着仓库变）。
 func wtNewBranchFields(actWt app.WtMod, d *app.WorktreeDialog, r *app.Repo, submit func()) {
 	dlgField(i18n.T("分支名"), read(d.WtNameErr), func() {
 		name := bound(func() *string { return d.Inputs().Name }, actWt.WtDirFollow)
 		textField(name).Keyboard(wui.KeyboardASCII).Placeholder(i18n.T("如 wt/fix-io")).OnSubmit(submit).Label(i18n.T("分支名")).AutoFocus()
 	})
-	head := i18n.Tf("当前 HEAD（%s）", r.HeadName())
-	opts := []string{head}
-	for _, b := range r.Branches {
-		if !b.Remote {
-			opts = append(opts, b.Name)
-		}
-	}
-	from := wui.NewSignal(head)
-	if d.Base != "" {
-		from.Set(d.Base)
-	}
-	dlgField(i18n.T("起点"), "", func() {
-		selectBox(from, func() []string { return opts }, nil).Label(i18n.T("起点")).OnChange(act(func() {
-			base := from.Peek()
-			if base == head {
-				base = ""
+	head := read(func() string { return i18n.Tf("当前 HEAD（%s）", r.HeadName()) }) // 开着对话框时切了分支也跟着
+	dlgField(i18n.T("起点"), read(d.WtBaseErr), func() {
+		selectBox(bound(func() *string { return d.Inputs().Base }, nil), func() []string { return app.WtBases(r) }, func(v string) string {
+			if v == "" {
+				return head.Get()
 			}
-			actWt.WtSetBase(base)
-		}))
+			return v
+		}).Label(i18n.T("起点"))
 	})
 }
 
-// wtOldBranchField 是检出已有分支时的那一项：空着的本地分支里选一个。
-func wtOldBranchField(actWt app.WtMod, existing *string, r *app.Repo) {
-	dlgField(i18n.T("分支"), "", func() {
-		free := r.WtFreeBranches()
-		if len(free) == 0 {
-			wui.Text(i18n.T("没有空着的本地分支：都在别的工作树里检出了")).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted))
-			return
-		}
-		selectBox(bound(func() *string { return existing }, actWt.WtDirFollow), func() []string { return free }, nil).Label(i18n.T("分支"))
+// wtOldBranchField 是检出已有分支时的那一项：空着的本地分支、本地还没有的远程分支里选一个，点开时才列。
+func wtOldBranchField(actWt app.WtMod, d *app.WorktreeDialog, r *app.Repo) {
+	dlgField(i18n.T("分支"), read(d.WtBranchErr), func() {
+		when(func() bool { return d.Existing != "" || len(app.WtBranches(r)) > 0 }, func() {
+			selectBox(bound(func() *string { return d.Inputs().Existing }, actWt.WtDirFollow), func() []string { return app.WtBranches(r) }, nil).Label(i18n.T("分支"))
+		}, func() {
+			wui.Text(i18n.T("没有能检出的分支：都在工作树里检出了")).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted))
+		})
 	})
-}
-
-// wtDirErr 是目录框下面的红字。
-func wtDirErr(actWt app.WtMod, d *app.WorktreeDialog) string {
-	switch dir := d.WtDir(); {
-	case dir == "":
-	case !filepath.IsAbs(dir):
-		return i18n.T("要写绝对路径")
-	case actWt.WtDirExists():
-		return i18n.T("这个目录已经有了")
-	}
-	return ""
 }
 
 // newWorktreeCmd 是对话框底下灰字写的、点"新建"会跑的命令。
 func newWorktreeCmd(d *app.WorktreeDialog) string {
 	dir := orBlank(files.Tilde(d.WtDir()), true)
-	if !d.NewBranch {
+	switch {
+	case d.WtRemote():
+		return "git worktree add --track -b " + d.WtBranch() + " " + dir + " " + d.Existing
+	case !d.NewBranch:
 		return "git worktree add " + dir + " " + orBlank(d.Existing, true)
 	}
-	cmd := "git worktree add -b " + orBlank(d.WtBranch(), d.WtNameErr() == "") + " " + dir
-	if d.Base != "" {
-		cmd += " " + d.Base
+	add := "git worktree add "
+	if d.WtBaseRemote() {
+		add += "--no-track "
 	}
-	return cmd
+	return strings.TrimSpace(add + "-b " + orBlank(d.WtBranch(), d.WtNameErr() == "") + " " + dir + " " + d.Base)
 }
 
 // lockWorktreeDlg 是"锁定工作树"：原因可空。
@@ -466,26 +445,57 @@ func lockWorktreeDlg(lock func(), o dialogOpts, cancel func(), d *app.WorktreeDi
 	})
 }
 
-// removeWorktreeDlg 是"移除工作树"：有几处改动，"同时删除分支"默认不勾，要跑的命令（路径在里面）；红的，⏎ 移除。
-func removeWorktreeDlg(remove func(), o dialogOpts, cancel func(), d *app.WorktreeDialog, r *app.Repo) {
-	w := d.Wt
-	o.Kind, o.Enter = dlgDanger, remove
-	o.LiveNote = func() string {
-		if info := r.Wt.Info[w.Path]; info != nil && info.Dirty > 0 {
-			return i18n.Tf("这个工作树有 %s 处未提交的改动：git 会先拒绝，再问一次才强制移除，改动就丢了。", strconv.Itoa(info.Dirty))
+// wtLossNote 是移除对话框说的会丢掉什么：没提交的改动、别处都没有的提交；还没看完时先写列表里算过的那个数。
+func wtLossNote(d *app.WorktreeDialog, r *app.Repo) string {
+	l := d.Loss
+	if !l.Read {
+		info := r.Wt.Info[d.Wt.Path]
+		if info == nil || info.Dirty == 0 {
+			return i18n.T("正在看里面有什么会丢…")
 		}
+		l.Dirty = info.Dirty
+	}
+	var lines []string
+	if l.Dirty > 0 {
+		lines = append(lines, i18n.Tn("里面有 %d 处没提交的改动，移除就丢了，不能撤销。", l.Dirty))
+	}
+	switch {
+	case l.Err == nil:
+	case d.Wt.Locked:
+		lines = append(lines, i18n.Tf("没能看清里面有没有改动，锁着时不能强制移除，先解锁：%s", l.Err.Error()))
+	default:
+		lines = append(lines, i18n.Tf("没能看清里面有没有改动，有的话 git 不会移除：%s", l.Err.Error()))
+	}
+	if l.Loose > 0 {
+		lines = append(lines, i18n.Tn("它不在分支上，有 %d 个提交哪个分支、标签里都没有，移除后就找不回来了。要留着就先在上面建个分支。", l.Loose))
+	}
+	if l.LooseErr != nil {
+		lines = append(lines, i18n.Tf("没能数出有几个提交只在这里：%s", l.LooseErr.Error()))
+	}
+	if len(lines) == 0 {
 		return i18n.T("会删掉这个目录，被忽略的文件（.env 之类）也在内；分支和提交还在。")
 	}
+	return i18n.Sentences(lines...)
+}
+
+// removeWorktreeDlg 是"移除工作树"：会丢掉什么、跟着关掉什么，"同时删除分支"默认不勾，要跑的命令（路径在里面）；红的，⏎ 移除。
+func removeWorktreeDlg(actWt app.WtMod, o dialogOpts, cancel func(), d *app.WorktreeDialog, r *app.Repo) {
+	w, remove := d.Wt, actWt.DoRemoveWorktree
+	o.Kind, o.Enter = dlgDanger, remove
+	o.LiveNote = func() string { return wtLossNote(d, r) }
 	dialogFrame(o, cancel, func() {
+		line := s.Of(s.FontSize(noteFont), s.TextColor(theme().Text))
+		closes := read(func() string { return actWt.WtCloses(w) })
+		when(func() bool { return closes.Get() != "" }, func() { wui.Text(closes).Style(line) })
 		if w.Locked {
-			wui.Text(i18n.T("它锁着：也要再确认一次。")).Style(s.FontSize(noteFont), s.TextColor(theme().Text))
+			wui.Text(i18n.T("它锁着：点了移除还会再确认一次。")).Style(line)
 		}
 		if w.Branch != "" {
 			also := bound(func() *bool { return d.Inputs().DeleteBranch }, nil)
 			checkBox(also, i18n.Tf("同时删除分支 %s", w.Branch)).Style(s.FontSize(noteFont)).Tooltip(i18n.T("git branch -d：没合并的分支会再问一次"))
 		}
 		dlgCommand(read(func() string {
-			cmd := "git worktree remove " + files.Tilde(w.Path)
+			cmd := "git worktree remove " + strings.Repeat("--force ", d.WtForce()) + files.Tilde(w.Path)
 			if d.DeleteBranch && w.Branch != "" {
 				cmd += " && git branch -d " + w.Branch
 			}
@@ -493,6 +503,11 @@ func removeWorktreeDlg(remove func(), o dialogOpts, cancel func(), d *app.Worktr
 		}))
 	}, func() {
 		dlgCancel(cancel)
-		dlgButton(i18n.T("移除"), btnDanger, nil, true, remove)
+		dlgButtonWhy(func() string {
+			if d.Loss.Dirty > 0 {
+				return i18n.T("移除并丢掉改动")
+			}
+			return i18n.T("移除")
+		}, btnDanger, actWt.WtRemoveWhy, true, remove)
 	})
 }

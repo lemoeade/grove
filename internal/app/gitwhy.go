@@ -289,7 +289,7 @@ func PushTagWhy(r *Repo) string {
 }
 
 // RemoveWorktreeWhy 是"移除工作树"不能做的原因：主工作树 → 目录已经没了（用"清理"）→ 仓库里有 git 命令在跑。
-// 有未提交的改动、锁着的不灰：对话框里写着有几处改动，git 不肯时再问要不要强制移除。
+// 有未提交的改动、锁着的不灰：对话框里写着会丢掉几处改动，锁着的再确认一次。
 func RemoveWorktreeWhy(r *Repo, w Worktree) string {
 	switch {
 	case w.Main:

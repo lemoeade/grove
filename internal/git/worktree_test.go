@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -185,6 +186,46 @@ func TestWorktreeDirty(t *testing.T) {
 	}
 	if _, err := WorktreeDirty(context.Background(), filepath.Join(dir, "nope")); err == nil {
 		t.Error("不在的目录应报错")
+	}
+}
+
+// 移除工作树会丢掉什么：改了几处（用户关了未跟踪的文件也数）、不在分支上时只在这里的提交；样子变了 Mark 就不一样，
+// 新目录里多一个文件也算。
+func TestReadWorktreeLoss(t *testing.T) {
+	t.Parallel()
+	r, dir := wtRepo(t)
+	ctx := context.Background()
+	wt := filepath.Join(dir, "main-loose")
+	r.Git("worktree", "add", "-q", "--detach", wt)
+	r.Git("config", "status.showUntrackedFiles", "no")
+	w := Worktree{Path: wt, Head: RevHash(ctx, r.Root, "HEAD")}
+	read := func(dirty, loose int) WorktreeLoss {
+		t.Helper()
+		l, err, looseErr := ReadWorktreeLoss(ctx, r.Root, w)
+		if err != nil || looseErr != nil || l.Dirty != dirty || l.Loose != loose {
+			t.Fatalf("会丢的 %+v（%v，%v），要 %d 处改动、%d 个提交", l, err, looseErr, dirty, loose)
+		}
+		if mark, err := WorktreeMark(ctx, w); err != nil || mark != l.Mark {
+			t.Errorf("没动过，样子却变了：%q → %q（%v）", l.Mark, mark, err)
+		}
+		return l
+	}
+	marks := []string{read(0, 0).Mark}
+	in := r.In(wt)
+	in.Write("a.txt", "改\n")
+	in.Commit("只在这里") // w.Head 还是原来读到的那个：数的是现在的 HEAD
+	marks = append(marks, read(0, 1).Mark)
+	in.Write("dir/x.txt", "x\n")
+	marks = append(marks, read(1, 1).Mark)
+	in.Write("dir/y.txt", "y\n")
+	marks = append(marks, read(1, 1).Mark)
+	slices.Sort(marks)
+	if len(slices.Compact(marks)) != 4 {
+		t.Errorf("里面变了，样子没变：%q", marks)
+	}
+	os.RemoveAll(wt)
+	if l, err, _ := ReadWorktreeLoss(ctx, r.Root, w); err == nil || l.Mark != "" {
+		t.Errorf("目录没了：%+v，%v", l, err)
 	}
 }
 

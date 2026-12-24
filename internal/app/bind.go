@@ -88,13 +88,13 @@ func (d *StashPick) Inputs() *string { return &d.Hash }
 
 // WtInputs 是工作树框绑到控件上的几项（分支名、已有分支变了调 WtDirFollow，目录改了调 WtDirEdited）。
 type WtInputs struct {
-	Name, Existing, Dir, Reason *string
-	OpenAfter, DeleteBranch     *bool
+	Name, Existing, Base, Dir, Reason *string
+	OpenAfter, DeleteBranch           *bool
 }
 
 // Inputs 是 d 的输入框、选择框和开关。
 func (d *WorktreeDialog) Inputs() WtInputs {
-	return WtInputs{&d.Name, &d.Existing, &d.Dir, &d.Reason, &d.OpenAfter, &d.DeleteBranch}
+	return WtInputs{&d.Name, &d.Existing, &d.Base, &d.Dir, &d.Reason, &d.OpenAfter, &d.DeleteBranch}
 }
 
 // 界面读的几份状态：画的函数拿它们的指针，不拿整个 App（ui 写 app 的字段照样被 arch 的 ui/state-writes 数出来）。

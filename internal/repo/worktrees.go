@@ -128,14 +128,3 @@ func (w *Worktrees) Watching() int {
 
 // HasWorktrees 是 Git 栏里这个仓库段有"工作树"块：有别的工作树，或者自己就是链接的工作树。
 func (r *Repo) HasWorktrees() bool { return len(r.Wt.List) > 0 || r.Wt.Linked }
-
-// WtFreeBranches 是新建工作树时可以检出的已有本地分支：没在任何工作树里检出的。
-func (r *Repo) WtFreeBranches() []string {
-	var names []string
-	for _, b := range r.Branches {
-		if !b.Remote && b.Worktree == "" {
-			names = append(names, b.Name)
-		}
-	}
-	return names
-}

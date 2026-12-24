@@ -29,7 +29,7 @@ func TestConfirmDanger(t *testing.T) {
 		"PushForce", "RebaseOnto", "RegenSettingsDoc", "ReopenWithEncoding", "ResetTo",
 		"RestoreDeleted", "RestoreLocal", "askDrop", "askOverwrite",
 		"SkipOngoing", "StartRebase", "TakeSide", "UndoCommit",
-		"commit", "deleteBranch", "discard", "removeWorktree",
+		"commit", "deleteBranch", "discard",
 	}
 	got, asks := funcsUsing(t, ".", "AskDanger", "Ask")
 	slices.Sort(want)
@@ -47,7 +47,7 @@ func TestConfirmInRepo(t *testing.T) {
 	want := []string{
 		"AbortOngoing", "ApplyStashFiles", "Checkout", "DeleteBranch", "DeleteRemote", "DeleteRemoteBranch", "DiscardAll", "DoRemoveWorktree",
 		"InitAllSubmodules", "InitSubmodule", "MergeWorktree", "Optimize", "PruneWorktrees", "PushForce", "RebaseOnto", "ResetTo", "Revert",
-		"SkipOngoing", "StageAll", "StartRebase", "SwitchBranch", "UndoCommit", "UpdateSubmodule", "askDiverged", "askDrop", "commit", "deleteBranch", "removeWorktree",
+		"SkipOngoing", "StageAll", "StartRebase", "SwitchBranch", "UndoCommit", "UpdateSubmodule", "askDiverged", "askDrop", "commit", "deleteBranch",
 	}
 	got, _ := funcsUsing(t, ".", "inRepo", "")
 	// 说结果的（report、failShow、popHash）也写仓库名，不是确认

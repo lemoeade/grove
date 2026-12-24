@@ -93,6 +93,12 @@ func WtDlgDir(a *app.App) string {
 	return ""
 }
 
+// WtLossRead 报告移除工作树的对话框是不是看完了里面会丢什么。
+func WtLossRead(a *app.App) bool {
+	d := a.Wt().WtDlg()
+	return d != nil && d.Loss.Read
+}
+
 // TreeEditRepo 是文件树里正在新建 / 重命名的那一行所在的仓库；没有输入框为 nil。
 func TreeEditRepo(a *app.App) *app.Repo {
 	if e := TreeEdit(a); e != nil {

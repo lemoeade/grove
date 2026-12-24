@@ -83,7 +83,7 @@ func pushButtonWith[V wui.StringValue](label V, k btnKind, tail func()) wui.Elem
 func dlgButton(label string, k btnKind, disabled func() bool, focus bool, fn func()) wui.Element {
 	var key func()
 	if k != btnPlain {
-		key = func() { wui.Text("⏎").Style(style.FontSize(noteFont), style.Opacity(returnInk)) } // 读屏念按钮的名字，不念它
+		key = returnMark
 	}
 	b := pushButtonWith(label, k, key)
 	if disabled != nil {
@@ -92,7 +92,40 @@ func dlgButton(label string, k btnKind, disabled func() bool, focus bool, fn fun
 	if focus {
 		b.AutoFocus()
 	}
-	run := act(fn)
+	return pressOnReturn(b, act(fn))
+}
+
+// dlgButtonWhy 是灰着时说得出原因的主按钮（label 会变）：why 不空时变淡、点了和按 ⏎ 都没用，提示里写原因。不调 Disabled，
+// 照 bannerButton：Tab 停得到它，读屏念得到原因。
+func dlgButtonWhy(label func() string, k btnKind, why func() string, focus bool, fn func()) wui.Element {
+	no, name := read(why), read(label)
+	b := pushButtonWith(name, k, returnMark).Style(style.Dynamic(func() style.Attr {
+		if no.Get() == "" {
+			return style.Of()
+		}
+		off := buttonOff()
+		return style.Of(off, style.Hover(off), style.Pressed(off))
+	})).AccessDisabled(func() bool { return no.Get() != "" }).Tooltip(func() string {
+		if w := no.Get(); w != "" {
+			return withWhy(name.Get(), w)
+		}
+		return ""
+	})
+	if focus {
+		b.AutoFocus()
+	}
+	return pressOnReturn(b, act(func() {
+		if why() == "" {
+			fn()
+		}
+	}))
+}
+
+// returnMark 是主按钮上字后面那个淡淡的 ⏎：读屏念按钮的名字，不念它。
+func returnMark() { wui.Text("⏎").Style(style.FontSize(noteFont), style.Opacity(returnInk)) }
+
+// pressOnReturn 让对话框底部的按钮点了、有焦点时按 ⏎ 都是 run。
+func pressOnReturn(b wui.Element, run func()) wui.Element {
 	return b.OnClick(run).OnKey(func(k wui.KeyEvent) bool { // 有焦点的按钮自己接 ⏎：不然先到对话框的 Enter，焦点在"取消"上也是主按钮
 		if k.Key != wui.KeyEnter || k.Mods != 0 {
 			return false

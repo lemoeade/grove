@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -174,6 +176,39 @@ func readDirty(ctx context.Context, wt string, args ...string) ([]dirtyFile, err
 func WorktreeDirty(ctx context.Context, wt string) (int, error) {
 	fs, err := readDirty(ctx, wt)
 	return len(fs), err
+}
+
+// WorktreeLoss 是移除一个工作树会丢掉的东西（只读）。
+type WorktreeLoss struct {
+	Dirty int    // 几处没提交的改动，未跟踪的也算（一个目录算一处）
+	Loose int    // HEAD 不在分支上时，几个提交别的分支、标签里都没有
+	Mark  string // 看的时候它是什么样（WorktreeMark）；没看清是空的
+}
+
+// ReadWorktreeLoss 看移除工作树 w 会丢掉什么，root 是它的仓库。先记下样子再数：中间又多出来的，和 Mark 对不上。
+// 看不清有没有改动时 err 不空、Mark 是空的；数不出提交时错误在 looseErr 里。
+func ReadWorktreeLoss(ctx context.Context, root string, w Worktree) (l WorktreeLoss, err, looseErr error) {
+	mark, err := WorktreeMark(ctx, w)
+	if err == nil {
+		var fs []dirtyFile
+		fs, err = readDirty(ctx, w.Path, "--untracked-files=normal") // 用户设了 status.showUntrackedFiles=no 也要看到
+		if err == nil {
+			l.Dirty, l.Mark = len(fs), mark
+		}
+	}
+	if w.Branch == "" {
+		l.Loose, looseErr = CountLoose(ctx, root, cmp.Or(RevHash(ctx, w.Path, "HEAD"), w.Head))
+	}
+	return l, err, looseErr
+}
+
+// WorktreeMark 是工作树 w 现在的样子：在哪个提交上、哪些文件有改动（未跟踪的一个个列）。两次一样，就没有多出新的来。
+func WorktreeMark(ctx context.Context, w Worktree) (string, error) {
+	out, err := RunCtx(ctx, w.Path, "status", "--porcelain", "--untracked-files=all", "-z")
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s %x", RevHash(ctx, w.Path, "HEAD"), sha256.Sum256(out)), nil
 }
 
 // AheadBehind 是 head 比 base 多几个提交（领先）、少几个（落后），在 root 里跑

@@ -101,7 +101,7 @@ func (tr TreeMod) RepoTip(r *Repo) string {
 // LinkedTip 说链接的工作树 r 的主仓库在哪。
 func LinkedTip(r *Repo) string {
 	if r.Wt.MainRoot != "" {
-		return i18n.Tf("主仓库 %s", r.Wt.MainRoot)
+		return i18n.Tf("主仓库 %s", files.Tilde(r.Wt.MainRoot))
 	}
 	return i18n.T("这是一个链接的工作树")
 }
