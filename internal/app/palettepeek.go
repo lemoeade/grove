@@ -41,7 +41,7 @@ func (pa PaletteMod) syncPeek() {
 // 选中时不算，那是光标所在的符号，本来就在这儿。
 func (pa PaletteMod) peekAt() (*docs.Doc, int) {
 	p := pa.st()
-	if p.Mode() != PaletteNormal || p.Sel < 0 || p.Sel >= len(p.Items) {
+	if p.Sel < 0 || p.Sel >= len(p.Items) {
 		return nil, 0
 	}
 	q := p.query()

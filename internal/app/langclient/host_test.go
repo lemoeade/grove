@@ -192,11 +192,6 @@ func (h *fakeHost) Recorded(_, _ string, w func() error) error { return w() }
 func (h *fakeHost) Refactored(string, []Refactored) error      { return nil }
 
 func (h *fakeHost) ShowDefs(string, *docs.Doc, string, []Item, string) {}
-func (h *fakeHost) AskRename(*RenameAsk, string, string)               {}
-func (h *fakeHost) AskAction(*ActionAsk, string)                       {}
-func (h *fakeHost) AskingAction(*ActionAsk) bool                       { return false }
-func (h *fakeHost) ActionBusy(*ActionAsk, int, string)                 {}
-func (h *fakeHost) ClosePalette()                                      {}
 func (h *fakeHost) SymbolsChanged()                                    {}
 
 func (h *fakeHost) FindingPlaces(*PlacesAsk)                    {}

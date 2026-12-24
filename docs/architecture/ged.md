@@ -191,7 +191,8 @@ code works with or without a mounted view:
   (`text.Edits.Caret`), and the view doesn't scroll for it.
 - After `ged` handles an event, `Style.Changed` → `edWire.push` writes changed carets back via `Doc.SetSelections`. It syncs
   first: on text `ged` hasn't caught up with, its lines and columns mean another place.
-- Overlays (`edPopups` in `ui/edpopup.go`: completion list + doc panel, hover / Signature Help card, peek card) and the
+- Overlays (`edPopups` in `ui/edpopup.go`: completion list + doc panel, hover / Signature Help card, rename box or
+  Code Actions menu, peek card) and the
   left `blameColumn` (`ui/blame.go`) reposition from `Style.Placed` (`edView.geom`) using `CharBox` and
   `Viewport.LineTop`, so they follow scrolls, folds and wrapping automatically.
 

@@ -21,10 +21,12 @@ type edPopups struct {
 	w                    *edWire
 	layer                wui.Element
 	list, doc, tip, peek popup
-	overTip              bool    // 指针在悬停提示上：留着，好点里面的链接
-	had                  bool    // 上次跳时编辑器有键盘
-	docH                 float32 // 补全的说明卡刚才多高
-	docWaits             bool    // 说明还在问：卡至少还是那么高
+	box                  popup               // 光标旁边的改名框、代码操作的菜单（edbox.go）
+	asked                *langclient.EditBox // 上次跳时光标旁边开着的那一样
+	overTip              bool                // 指针在悬停提示上：留着，好点里面的链接
+	had                  bool                // 上次跳时编辑器有键盘
+	docH                 float32             // 补全的说明卡刚才多高
+	docWaits             bool                // 说明还在问：卡至少还是那么高
 }
 
 // popup 是层里的一张卡，on 是开着；off 是开着但没地方放，藏起来（读屏、找字都看不到它）。
@@ -69,11 +71,13 @@ func (p *edPopups) build() {
 		p.buildList()
 		remake(p.complCard, p.buildDoc)
 		remake(p.tipKey, p.buildTip)
+		p.boxFocus()
+		remake(p.boxKey, p.buildBox)
 	})
 }
 
 // open 是有没有哪张卡开着。
-func (p *edPopups) open() bool { return p.list.on || p.doc.on || p.tip.on || p.peek.on }
+func (p *edPopups) open() bool { return p.list.on || p.doc.on || p.tip.on || p.peek.on || p.box.on }
 
 func (p *edPopups) relayout() {
 	if p.open() {
@@ -84,6 +88,12 @@ func (p *edPopups) relayout() {
 // beat 在每次跳之后：键盘走了收掉补全列表，选中的补全项去要文档，该收的提示收掉，卡重摆。
 func (p *edPopups) beat() {
 	d, pop := p.w.d, langclient.PopupsOf(p.w.d)
+	if b := p.w.lsp.EditBoxOf(d); b != p.asked {
+		if p.asked = b; b != nil && b.Rename == nil && !p.w.g.Focused() { // 点悬停卡上的“快速修复…”来的：键盘在那个按钮上，先还给编辑器
+			p.w.g.Focus()
+			p.had = false // 下一跳才到
+		}
+	}
 	switch on := p.w.g.Focused(); {
 	case on:
 		p.had = true
@@ -92,6 +102,10 @@ func (p *edPopups) beat() {
 		if pop.Compl != nil { // 去打查找框、终端了：上下键、回车已经不归它，别还挡着字
 			pop.CloseCompl()
 			p.w.lsp.CancelCompletion(d)
+			p.w.h.changed()
+		}
+		if b := p.w.lsp.EditBoxOf(d); b != nil && b.Rename == nil { // 改名框有自己的键盘，见 renameBox
+			p.w.lsp.CloseEditBox()
 			p.w.h.changed()
 		}
 	}
@@ -139,6 +153,9 @@ func (p *edPopups) Place(w, h float32) {
 	}
 	if p.peek.on {
 		p.peek.put(p.peekRect(area))
+	}
+	if p.box.on {
+		p.box.put(p.boxRect(area))
 	}
 }
 
@@ -339,6 +356,10 @@ type tipKey struct {
 func (p *edPopups) tipKey() tipKey {
 	d, pop := p.w.d, langclient.PopupsOf(p.w.d)
 	if pop.Tip == nil {
+		return tipKey{}
+	}
+	if k := p.boxKey(); k.rename != nil || k.actions != nil { // 指针停在那儿出来的，别叠在改名框、菜单上
+		pop.CloseTip()
 		return tipKey{}
 	}
 	if _, ok := p.charBox(pop.Tip.Start); !ok { // 那一行删了、折起来了

@@ -274,7 +274,7 @@ func TestAccessLabels(t *testing.T) {
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "end"})
 	wait("进度完了", func() bool { tt.Frame(); return shows(tt, ready) })
 
-	// 语言服务器的写操作：问新名字的面板、改到别的仓库时的重构预览（按仓库分组的文件列表、diff、取消 / 应用）、代码操作列表（带灰掉的）
+	// 语言服务器的写操作：光标旁问新名字的框、改到别的仓库时的重构预览（按仓库分组的文件列表、diff、取消 / 应用）、代码操作列表（带灰掉的）
 	usePath := filepath.Join(clean.Root, "use.go")
 	if err := os.WriteFile(usePath, []byte("package clean\n\nvar _ = add\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -285,12 +285,11 @@ func TestAccessLabels(t *testing.T) {
 	a.Exec("editor.rename")
 	wait("问新名字", func() bool {
 		tt.Frame()
-		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteRename
+		return uitest.RenameBox(a) != nil && tt.Focused(i18n.T("新名字"))
 	})
 	accessCheck(t, tt, "改名的输入框")
-	uitest.SetPaletteText(a, "plus")
-	a.Palette().UpdatePalette()
-	a.Palette().AcceptPalette(0)
+	*uitest.RenameBox(a).Input() = "plus"
+	a.LSP().AcceptRename(uitest.RenameBox(a))
 	wait("重构预览", func() bool {
 		tt.Frame()
 		cur := a.Ed().CurrentDoc()
@@ -308,10 +307,10 @@ func TestAccessLabels(t *testing.T) {
 	a.Exec("editor.codeAction")
 	wait("代码操作列表", func() bool {
 		tt.Frame()
-		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteCodeAction && shows(tt, lsptest.DisabledReason)
+		return uitest.ActionMenu(a) != nil && shows(tt, lsptest.DisabledReason)
 	})
-	accessCheck(t, tt, "代码操作列表")
-	a.Palette().ClosePalette()
+	accessCheck(t, tt, "代码操作菜单")
+	a.LSP().CloseEditBox()
 	tt.Frame()
 
 	// 一个文件交给两个语言服务器（ty + ruff）：状态栏那一项写两个名字，点开的菜单重启、停止两个一起

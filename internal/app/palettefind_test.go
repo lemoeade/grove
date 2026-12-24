@@ -139,12 +139,6 @@ func TestPaletteKey(t *testing.T) {
 			t.Errorf("%v+%v 该留给输入框", k.m, k.k)
 		}
 	}
-
-	p.ask, p.Text = paletteAsk{mode: PaletteRename}, "helper"
-	if !pal.PaletteKey(ui.Cmd, ui.KeyP, 12) || p.Text != "helper" || p.Mode() != PaletteRename {
-		t.Errorf("改名时 ⌘P 把打着的字弄没了：%q", p.Text)
-	}
-	p.ask = paletteAsk{}
 }
 
 // 输行号、挑符号时编辑器跟着滚；换了找法、关掉就回去，回车留在那里。说明里写着回车、Esc 各是什么。

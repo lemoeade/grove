@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
@@ -85,20 +84,7 @@ type PaletteState struct {
 	lspDefs []PaletteItem // 语言服务器给的几处：有就列它们，不按名字找
 	lspNote string        // 列 lspDefs 时的提示（查找引用："N 处引用"）
 
-	ask   paletteAsk   // 语言服务器的写操作借面板问用户；没在问是零值
-	caret paletteCaret // 下一帧输入框里的光标放哪
-}
-
-// paletteAsk 是借面板问用户的一件事：在问的时候输入不按开头分找法，列表由 list 给。
-type paletteAsk struct {
-	mode   PaletteMode
-	of     any    // 是哪一次问（*langclient.RenameAsk、*langclient.ActionAsk）
-	sym    string // 标题里对着的符号（改名时的旧名字）
-	server string // 标题里的语言服务器名，几个时用 ", " 连起来
-	list   func(text string) ([]langclient.Item, string)
-
-	busy string // 正在向服务器要第 pick 项的改动：输入框下面的那句，那一行转圈；空的是没在等
-	pick int
+	toEnd bool // 下一帧输入框里的光标放到末尾
 }
 
 // paletteSeen 是列表跟着变的东西：输入、各仓库的文件列表，和这种找法自己的（finder.follows）。
@@ -106,15 +92,6 @@ type paletteSeen struct {
 	text, files string
 	own         any
 }
-
-// paletteCaret 是面板自己换了输入框里的字以后，光标放哪。
-type paletteCaret int8
-
-const (
-	caretStay paletteCaret = iota // 没换过，不动
-	caretEnd                      // 末尾，接着打（开着时换了找法：开头已经填好了）
-	caretAll                      // 全选着，打字就换掉（改名：旧名字）
-)
 
 // PaletteSel 是面板列表选中的行，列表绑着它：面板里没有别的动作会挪行，按行号就行。
 func (pa PaletteMod) PaletteSel() *int { return &pa.st().Sel }
@@ -136,28 +113,6 @@ func (pa PaletteMod) showDefs(word string, from *docs.Doc, qual string, items []
 	p.defs, p.defFrom, p.defQual, p.lspDefs, p.lspNote = word, from, qual, items, note
 }
 
-// openAsk 开面板问 ask 这件事，输入框里先放着 text，选着。
-func (pa PaletteMod) openAsk(ask paletteAsk, text string) {
-	pa.OpenPalette("")
-	p := pa.st()
-	p.ask, p.Text = ask, text
-	if text != "" {
-		p.caret = caretAll
-	}
-}
-
-// asking 是面板还在问 of 这一次（等服务器补全操作时面板关了、换了就不做）。
-func (pa PaletteMod) asking(of any) bool { return pa.st().ask.of == of }
-
-// askBusy 是开始（pick ≥ 0）、结束（pick < 0）向服务器要第 pick 项的改动：那一行转圈，note 是输入框下面的那句。
-// 面板已经不在问 of 了（关了、换了）就不管。
-func (pa PaletteMod) askBusy(of any, pick int, note string) {
-	if pa.asking(of) {
-		p := pa.st()
-		p.ask.busy, p.ask.pick = note, pick
-	}
-}
-
 // symbolsChanged 是工作区符号变了：开着的 "#" 面板下一帧重算。
 func (pa PaletteMod) symbolsChanged() {
 	p := pa.st()
@@ -166,57 +121,20 @@ func (pa PaletteMod) symbolsChanged() {
 	}
 }
 
-// resetAsk 清掉跳到定义、改名、代码操作这几种面板的状态（开、关面板时）。
-func (p *PaletteState) resetAsk() {
+// resetDefs 清掉跳到定义那种面板的状态（开、关面板时）。
+func (p *PaletteState) resetDefs() {
 	p.defs, p.defFrom, p.defQual, p.lspDefs, p.lspNote = "", nil, "", nil, ""
-	p.ask, p.caret = paletteAsk{}, caretStay
 }
 
-// TakeCaret 是这一帧输入框里该选着的一段（按字符数；from == to 是光标），不用动时 ok 是 false。只回一次，界面调。
-func (p *PaletteState) TakeCaret() (from, to int, ok bool) {
-	c := p.caret
-	p.caret = caretStay
-	to = utf8.RuneCountInString(p.Text)
-	if c == caretEnd {
-		from = to
-	}
-	return from, to, c != caretStay
+// CaretToEnd 是面板自己换了输入框里的字（开头已经填好了），光标该到末尾去接着打；只回一次，界面调。
+func (p *PaletteState) CaretToEnd() bool {
+	on := p.toEnd
+	p.toEnd = false
+	return on
 }
 
-// Heading 是改名、代码操作模式在输入框上面的标题：做什么（“重命名”“代码操作”）、对着的符号（改名时的旧名字）、
-// 哪个语言服务器；普通模式 what 为空。界面画成“重命名 helper · gopls”。
-func (p *PaletteState) Heading() (what, sym, server string) {
-	switch p.ask.mode {
-	case PaletteRename:
-		what = i18n.T("重命名")
-	case PaletteCodeAction:
-		what = i18n.T("代码操作")
-	}
-	return what, p.ask.sym, p.ask.server
-}
-
-// Resolving 是代码操作 it 正在向服务器要它的改动（resolve）：那一行转圈，回车先不接。
-func (p *PaletteState) Resolving(it PaletteItem) bool {
-	return p.ask.busy != "" && it.Kind == ItemCodeAction && it.pick == p.ask.pick
-}
-
-// Reading 是说明那一行说的事还在后台做着：文件列表、大纲、本地历史没读完，符号索引没建完，或者在等语言服务器。
-func (p *PaletteState) Reading() bool { return p.reading || p.Busy() != "" }
-
-// Busy 是代码操作模式里在等服务器时输入框下面的那句（不等时为空）。
-func (p *PaletteState) Busy() string { return p.ask.busy }
-
-// PaletteMode 是面板现在是哪种：普通（快速打开和命令）、改名、代码操作。
-type PaletteMode int
-
-const (
-	PaletteNormal PaletteMode = iota
-	PaletteRename
-	PaletteCodeAction
-)
-
-// Mode 是面板现在的模式（界面按它换输入框的名字和占位）。
-func (p *PaletteState) Mode() PaletteMode { return p.ask.mode }
+// Reading 是说明那一行说的事还在后台做着：文件列表、大纲、本地历史没读完，符号索引没建完。
+func (p *PaletteState) Reading() bool { return p.reading }
 
 // OpenPalette 打开面板，输入框里预先放 prefix（"" 快速打开、">" 命令、">git " git 命令、"@" 当前文件的符号、"#" 所有仓库里的符号），
 // 并开始读还没读过的仓库的文件列表。
@@ -226,8 +144,8 @@ func (pa PaletteMod) OpenPalette(prefix string) {
 		pa.a.Term().lendKeys()
 	}
 	p.Open, p.Text, p.Sel, p.stale, p.moved = true, prefix, 0, true, false
-	p.resetAsk()
-	p.caret = caretEnd
+	p.resetDefs()
+	p.toEnd = true
 	pa.a.Hist().forgetDeleted()
 	pa.a.Tree().EnsureAllFiles()
 }
@@ -237,7 +155,7 @@ func (pa PaletteMod) ClosePalette() {
 	p := pa.st()
 	pa.endPeek(true)
 	p.Open, p.Text, p.Items, p.Note, p.seen = false, "", nil, "", paletteSeen{} // 关了不再留着标签
-	p.resetAsk()
+	p.resetDefs()
 	pa.a.Hist().forgetDeleted()
 	pa.a.LSP().LSPCancelSymbols()
 }
@@ -325,10 +243,6 @@ func (pa PaletteMod) MovePalette(d int) {
 
 // paletteItems 按输入算列表和提示。
 func (pa PaletteMod) paletteItems(text string) ([]PaletteItem, string) {
-	if list := pa.st().ask.list; list != nil {
-		items, note := list(text)
-		return pa.langRows(items), note
-	}
 	f, q := finderOf(paletteQuery(text))
 	return f.items(pa, q)
 }

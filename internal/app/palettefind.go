@@ -108,13 +108,12 @@ func (pa PaletteMod) finderItems(q string) ([]PaletteItem, string) {
 }
 
 // FindWith 开面板用 prefix 那种找法（开面板的命令都走这里）。面板已经开着时换到那一种，输入重来；本来就是那一种就往下走一行：
-// ⌘P ⌘P 回车是上上个文件。改名、代码操作正借着面板问的时候不换，不然打了一半的新名字就没了。
+// ⌘P ⌘P 回车是上上个文件。
 func (pa PaletteMod) FindWith(prefix string) {
 	p := pa.st()
 	switch {
 	case !p.Open:
 		pa.OpenPalette(prefix)
-	case p.Mode() != PaletteNormal:
 	default:
 		if f, _ := finderOf(p.query()); f.prefix == prefix {
 			pa.MovePalette(1)

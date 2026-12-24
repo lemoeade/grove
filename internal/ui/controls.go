@@ -280,10 +280,10 @@ func boxedField(field, tools func()) wui.Element {
 	})
 }
 
-// badField 是 bad 时 box（boxedField）的边：框里写的不能用（正则写错了），红的，键盘在不在里面都是。
+// badField 是 bad 时 box（boxedField、textField）的边：框里写的不能用（正则写错了），红的，键盘在不在里面都是。
 func badField(box wui.Element, bad func() bool) wui.Element {
 	red := style.BorderColor(style.Palette.Danger)
-	return box.Style(style.When(bad, red, style.Hover(red), style.FocusWithin(red)), style.When(func() bool { return bad() && box.FocusWithin() }, style.Hover(red)))
+	return box.Style(style.When(bad, red, style.Hover(red), style.Focused(red), style.FocusWithin(red)), style.When(func() bool { return bad() && box.FocusWithin() }, style.Hover(red)))
 }
 
 // boxedLineH 是 boxedField 里一行的高：上下的边画在外面那一层。

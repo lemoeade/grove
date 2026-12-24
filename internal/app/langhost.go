@@ -94,21 +94,6 @@ func (h langHost) Refactored(title string, done []langclient.Refactored) error {
 func (h langHost) ShowDefs(word string, from *docs.Doc, qual string, items []langclient.Item, note string) {
 	h.a.Palette().showDefs(word, from, qual, h.a.Palette().langRows(items), note)
 }
-func (h langHost) AskRename(ask *langclient.RenameAsk, old, server string) {
-	h.a.Palette().openAsk(paletteAsk{mode: PaletteRename, of: ask, sym: old, server: server,
-		list: func(text string) ([]langclient.Item, string) { return h.a.LSP().RenameItems(ask, text) }}, old)
-}
-func (h langHost) AskAction(ask *langclient.ActionAsk, server string) {
-	h.a.Palette().openAsk(paletteAsk{mode: PaletteCodeAction, of: ask, server: server,
-		list: func(text string) ([]langclient.Item, string) { return h.a.LSP().ActionItems(ask, text) }}, "")
-}
-func (h langHost) AskingAction(ask *langclient.ActionAsk) bool {
-	return h.a.Palette().asking(ask)
-}
-func (h langHost) ActionBusy(ask *langclient.ActionAsk, pick int, note string) {
-	h.a.Palette().askBusy(ask, pick, note)
-}
-func (h langHost) ClosePalette()   { h.a.Palette().ClosePalette() }
 func (h langHost) SymbolsChanged() { h.a.Palette().symbolsChanged() }
 
 // langclient.Places

@@ -24,8 +24,6 @@ const (
 	ItemTask                          // 在仓库的终端里跑这个任务（!）
 	ItemSnippet                       // 把这条片段插进当前标签（>snip ）
 	ItemDeleted                       // 从本地历史恢复这个删掉的文件（>restore ）
-	ItemRename                        // 改名模式：用输入的名字改名
-	ItemCodeAction                    // 代码操作模式：执行这个代码操作
 	ItemRepo                          // 切到这个仓库（和文件混着列）
 	ItemSearch                        // 在搜索页里搜输入的字（什么都没找到时）
 	ItemSetting                       // 打开设置窗口，停在这一项
@@ -64,11 +62,6 @@ type PaletteItem struct {
 	jump   docs.Jump // ItemLine、ItemSymbol，和带 :行号 的文件
 	at     bool      // 有 jump
 	opened func()    // 去了以后还做什么（记进最近跳过的符号）；nil 是没有
-
-	pick int // ItemCodeAction 在 langclient.ActionAsk 的列表里的下标
-
-	Group     int  // ItemCodeAction 的分组：0 快速修复、1 重构、2 源代码操作、3 其他（界面按它画图标）
-	Preferred bool // ItemCodeAction 是服务器推荐的（界面画“推荐”）
 }
 
 // Side 是这一项能在侧边打开（AcceptPaletteSide）：仓库里的文件，和别的文件里的符号。
@@ -82,5 +75,5 @@ func (it *PaletteItem) Plain() bool { return it.Kind == ItemRepo && it.repo.Plai
 // same 报 o 是不是同一样东西（列表重算前后）：命中的字、说明这些会变的不看。
 func (it *PaletteItem) same(o PaletteItem) bool {
 	return it.Kind == o.Kind && it.Text == o.Text && it.Loc == o.Loc && it.repo == o.repo && it.path == o.path && it.cmd == o.cmd &&
-		it.abs == o.abs && it.jump == o.jump && it.pick == o.pick
+		it.abs == o.abs && it.jump == o.jump
 }

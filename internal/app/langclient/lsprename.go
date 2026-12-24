@@ -11,16 +11,8 @@ import (
 )
 
 // 这个文件是语言服务器的改名符号（editor.rename，F2）：先 prepareRename（服务器不支持时按光标处的标识符），
-// 要改的那段必须正好是光标处的名字（gopls 在关键字上会给 "func()" 这种占位）才开输入框（命令面板的改名模式，
-// 预先填旧名字）；回车后 Rename，结果走 applyWorkspaceEdit（lspedit.go）。
-
-// RenameAsk 是命令面板改名模式在问的那次：哪个标签、哪一版、光标、旧名字。
-type RenameAsk struct {
-	at  docs.Stamp // 哪个标签、问的时候的文字
-	off int
-	old string
-	srv string // 语言服务器的名字（输入框上面的标题写它）
-}
+// 要改的那段必须正好是光标处的名字（gopls 在关键字上会给 "func()" 这种占位）才在名字下面开改名框（editbox.go，
+// 里面是旧名字，选着）；回车后 Rename：等的时候框留着，服务器不肯就把原因写在框下面，肯了走 applyWorkspaceEdit（lspedit.go）。
 
 // HasLSP 是 d 这种文件开着语言服务器（设置里打开了、能交给它；主服务器或附加的都算）：编辑器右键菜单按它列不列
 // 重命名符号、代码操作，语言服务器都关着时菜单和以前一样。
@@ -33,6 +25,9 @@ func (lm Mod) HasLSP(d *docs.Doc) bool {
 
 // RenameSymbol 是 F2：问光标处能不能改名，能就开输入框。回来时标签、内容、光标变了就作废（不提示）。
 func (lm Mod) RenameSymbol(d *docs.Doc) {
+	if b := lm.EditBoxOf(d); b != nil && b.Rename != nil {
+		return // 正在问名字：再按 F2 别把打了一半的换掉
+	}
 	if lm.refuse(d, needRename()) {
 		return
 	}
@@ -46,12 +41,17 @@ func (lm Mod) RenameSymbol(d *docs.Doc) {
 	srv, asked := reg.srv, d.Stamp()
 	prep := srv.Features().PrepareRename
 	name := reg.spec.Name
+	if word == "" {
+		from = off
+	}
+	box := lm.waitBox(d, from, i18n.Tf("正在问 %s 这里能不能改名…", name))
 	ask(lm, &lm.st().edit.seq, lm.h.Env().LSPTimeout, func(ctx context.Context) (lsp.PrepareRename, error) {
 		if !prep {
 			return lsp.PrepareRename{}, lsp.ErrUnsupported
 		}
 		return srv.PrepareRename(ctx, doc, off)
 	}, func(pr lsp.PrepareRename, err error) {
+		lm.CloseEditBox()
 		if !asked.Same() || d.Caret() != off {
 			return // 等的时候改了、换了、光标走了：这次作废
 		}
@@ -71,7 +71,8 @@ func (lm Mod) RenameSymbol(d *docs.Doc) {
 			lm.h.SayNot(i18n.T("光标处不是一个名字"))
 			return
 		}
-		lm.askRename(&RenameAsk{at: asked, off: off, old: word, srv: name})
+		box.Rename = &RenameAsk{at: asked, off: off, old: word, srv: name, text: word}
+		lm.st().edit.box = box
 	})
 }
 
@@ -92,61 +93,45 @@ func lspErrText(err error) string {
 	return strings.TrimPrefix(err.Error(), "lsp: ")
 }
 
-// askRename 开命令面板的改名模式，输入框里是旧名字（选中，直接打字就换掉）。
-func (lm Mod) askRename(ask *RenameAsk) {
-	lm.h.AskRename(ask, ask.old, ask.srv)
-}
-
-// RenameItems 是改名模式的列表：一项“重命名为 …”；新名字空的、和旧的一样时这一项灰着、写原因，回车不做什么。
-func (lm Mod) RenameItems(ask *RenameAsk, text string) ([]Item, string) {
-	name := strings.TrimSpace(text)
-	off := ""
-	switch {
-	case name == "":
-		off = i18n.T("新名字是空的")
-	case name == ask.old:
-		off = i18n.T("和原来的名字一样")
+// AcceptRename 是改名框里回车：名字行就再问服务器 Rename，结果走 applyWorkspaceEdit；没改过的收掉框。
+func (lm Mod) AcceptRename(ra *RenameAsk) {
+	if ra.busy || ra.why() != "" {
+		return // 为什么不行已经写在框下面了
 	}
-	if off != "" {
-		return []Item{{Kind: ItemRename, Text: i18n.Tf("重命名为 %s", name), Detail: off, Off: true}},
-			i18n.Tf("给 %s 起个新名字，回车改名（改到别的文件时会先给你看预览）", ask.old)
-	}
-	return []Item{{Kind: ItemRename, Text: i18n.Tf("重命名为 %s", name), Detail: ask.old + " → " + name,
-			Run: func() { lm.AcceptRename(ask, name) }}},
-		i18n.T("回车改名：只改一个开着的文件时直接改（不保存），改到别的文件先给你看预览")
-}
-
-// AcceptRename 是改名模式里回车：再问服务器 Rename，结果走 applyWorkspaceEdit。
-func (lm Mod) AcceptRename(ra *RenameAsk, name string) {
-	lm.h.ClosePalette()
-	name = strings.TrimSpace(name)
-	if name == "" || name == ra.old {
+	name, d := strings.TrimSpace(ra.text), ra.at.Doc()
+	if name == ra.old {
+		lm.CloseEditBox()
 		return
 	}
-	d := ra.at.Doc()
 	if !ra.at.Same() || !lm.h.HasTab(d) {
+		lm.CloseEditBox()
 		lm.h.SayNot(i18n.T("文件在问名字的时候改了，没有重命名"))
 		return
 	}
 	if lm.refuse(d, needRename()) {
+		lm.CloseEditBox()
 		return
 	}
 	reg := lm.lspReady(d)
 	if reg == nil {
+		lm.CloseEditBox()
 		return
 	}
+	ra.busy, ra.sent, ra.err = true, ra.text, ""
 	doc := lm.lspDoc(d, reg)
 	srv, title := reg.srv, i18n.Tf("重命名 %s → %s", ra.old, name)
 	ask(lm, &lm.st().edit.seq, lm.h.Env().LSPEditTimeout, func(ctx context.Context) (lsp.WorkspaceEdit, error) {
 		return srv.Rename(ctx, doc, ra.off, name)
 	}, func(we lsp.WorkspaceEdit, err error) {
+		ra.busy = false
+		if err != nil && ra.at.Same() {
+			ra.err = lspErrText(err) // 框和名字都留着，改一改再回车
+			return
+		}
+		lm.CloseEditBox()
 		if !ra.at.Same() {
 			// 回车之后等服务器时又改了文件：说一声（以前什么都不说，像是改名没反应）；代码操作的同样情况也提示
 			lm.h.SayNot(i18n.T("等服务器的时候文件改了，没有重命名"))
-			return
-		}
-		if err != nil {
-			lm.h.SayFailed(i18n.Tf("重命名失败：%v", lspErrText(err)))
 			return
 		}
 		lm.applyWorkspaceEdit(we, editOpts{title: title}) // 版本不对的（等的时候改了）在核对里拒绝

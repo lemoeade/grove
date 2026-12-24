@@ -32,13 +32,8 @@ func paletteQuery(text string) string {
 	return text
 }
 
-// query 是面板现在找的：半角写的输入。改名、代码操作时输入不分模式，照原样。
-func (p *PaletteState) query() string {
-	if p.Mode() != PaletteNormal {
-		return p.Text
-	}
-	return paletteQuery(p.Text)
-}
+// query 是面板现在找的：半角写的输入。
+func (p *PaletteState) query() string { return paletteQuery(p.Text) }
 
 // message 是编译器、grep 的一行：文件:行[:列]: 说明。行号后面要有冒号：“notes 10:30 meeting.md”不是。
 var message = regexp.MustCompile(`^((?:[A-Za-z]:)?[^:]+:\d+(?::\d+)?):\s*\D.*$`)

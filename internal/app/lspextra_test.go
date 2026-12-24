@@ -252,38 +252,24 @@ func TestLSPExtraCodeActions(t *testing.T) {
 	tySrv, ruffSrv := sp.Named(langserver.TyServer)[0], sp.Named(langserver.Ruff)[0]
 	ask := func(needle string, k int) {
 		t.Helper()
-		a.Palette().ClosePalette()
+		a.LSP().CloseEditBox()
 		a.LSP().SyncLSP(d)
 		cursorAt(t, d, needle, k)
 		a.LSP().CodeAction(d)
-		wait("列代码操作", func() bool { return a.Ws.Palette.ask.of != nil })
-		a.Palette().UpdatePalette()
+		wait("列代码操作", func() bool { return actionMenu(a) != nil })
 	}
-	rows := func() []string {
-		var out []string
-		for _, it := range a.Ws.Palette.Items {
-			out = append(out, it.Text+" | "+it.Detail)
-		}
-		return out
-	}
-	index := func(title, srv string) int {
-		return slices.IndexFunc(a.Ws.Palette.Items, func(it PaletteItem) bool {
-			return it.Text == title && strings.HasSuffix(it.Detail, " · "+srv)
-		})
-	}
+	rows := func() []string { return menuRows(actionMenu(a)) }
+	index := func(title, srv string) int { return pickAction(actionMenu(a), title, srv) }
 
 	ask("BAD", 1)
+	off := "×" + lsptest.TitleDisabled + " | " + lsptest.DisabledReason
 	want := []string{
-		lsptest.TitleFixBad + " | 快速修复 · ty", lsptest.TitleUpper + " | 重构 · ty", lsptest.TitleInline + " | 重构 · ty",
-		lsptest.TitleDisabled + " | " + lsptest.DisabledReason + " · ty",
-		lsptest.TitleFixBad + " | 快速修复 · ruff", lsptest.TitleUpper + " | 重构 · ruff", lsptest.TitleInline + " | 重构 · ruff",
-		lsptest.TitleExtract + " | 重构 · ruff", lsptest.TitleDisabled + " | " + lsptest.DisabledReason + " · ruff",
+		"# 快速修复", ">" + lsptest.TitleFixBad + " | 推荐 · ty", lsptest.TitleFixBad + " | 推荐 · ruff",
+		"# 重构", lsptest.TitleUpper + " | ty", lsptest.TitleInline + " | ty", off + " · ty",
+		lsptest.TitleUpper + " | ruff", lsptest.TitleInline + " | ruff", lsptest.TitleExtract + " | ruff", off + " · ruff",
 	}
 	if got := rows(); !slices.Equal(got, want) {
 		t.Fatalf("合在一起的列表：\n%q\n要\n%q", got, want)
-	}
-	if a.Ws.Palette.ask.server != "ty, ruff" {
-		t.Errorf("面板标题的服务器：%q", a.Ws.Palette.ask.server)
 	}
 	for _, s := range []*lsptest.Server{tySrv, ruffSrv} {
 		if ctx := s.CodeActionContexts(); len(ctx) != 1 || strings.Count(string(ctx[0]), "bad line") != 1 {
@@ -291,14 +277,14 @@ func TestLSPExtraCodeActions(t *testing.T) {
 		}
 	}
 	// ruff 的快速修复：直接改缓冲区
-	a.Palette().AcceptPalette(index(lsptest.TitleFixBad, langserver.Ruff))
+	a.LSP().AcceptAction(actionMenu(a), index(lsptest.TitleFixBad, langserver.Ruff))
 	if got := d.Buf.String(); got != strings.Replace(extraSrc, "BAD", "GOOD", 1) || !d.Buf.Undo() {
 		t.Fatalf("ruff 的快速修复：%q", got)
 	}
 
 	// 要 resolve 的：找它来自的 ruff
 	ask("BAD", 1)
-	a.Palette().AcceptPalette(index(lsptest.TitleInline, langserver.Ruff))
+	a.LSP().AcceptAction(actionMenu(a), index(lsptest.TitleInline, langserver.Ruff))
 	wait("resolve 完套上", func() bool { return strings.Contains(d.Buf.String(), "BAD_inlined") })
 	if ruffSrv.Count(lsp.MethodCodeActionResolve) != 1 || tySrv.Count(lsp.MethodCodeActionResolve) != 0 {
 		t.Fatalf("resolve：ruff %d 次、ty %d 次", ruffSrv.Count(lsp.MethodCodeActionResolve), tySrv.Count(lsp.MethodCodeActionResolve))
@@ -314,7 +300,7 @@ func TestLSPExtraCodeActions(t *testing.T) {
 	if i < 0 || index(lsptest.TitleExtract, langserver.TyServer) >= 0 {
 		t.Fatalf("白名单是按服务器的：%q", rows())
 	}
-	a.Palette().AcceptPalette(i)
+	a.LSP().AcceptAction(actionMenu(a), i)
 	if by := a.LSP().Activity().Commands; len(by) != 1 || by[langserver.Ruff] != 1 {
 		t.Fatalf("等的命令：%v", by)
 	}
@@ -341,7 +327,7 @@ func TestLSPExtraCodeActions(t *testing.T) {
 	tySrv.SetSlow(lsp.MethodCodeAction, 3*time.Second)
 	start := time.Now()
 	ask("BAD", 1)
-	if got := rows(); len(got) != 5 || got[0] != lsptest.TitleFixBad+" | 快速修复" || time.Since(start) > 2*time.Second {
+	if got := rows(); len(got) != 7 || got[1] != ">"+lsptest.TitleFixBad+" | 推荐" || time.Since(start) > 2*time.Second {
 		t.Fatalf("ty 慢的时候（%v）：%q", time.Since(start), got)
 	}
 	tySrv.SetSlow(lsp.MethodCodeAction, 0)
@@ -349,15 +335,15 @@ func TestLSPExtraCodeActions(t *testing.T) {
 	// ty 出错：照样列 ruff 的；都出错才提示，两个的原因都写上
 	tySrv.SetFail(lsp.MethodCodeAction, true)
 	ask("BAD", 1)
-	if got := rows(); len(got) != 5 || !strings.HasPrefix(got[0], lsptest.TitleFixBad) {
+	if got := rows(); len(got) != 7 || got[1] != ">"+lsptest.TitleFixBad+" | 推荐" {
 		t.Fatalf("ty 出错的时候：%q", got)
 	}
 	ruffSrv.SetFail(lsp.MethodCodeAction, true)
-	a.Palette().ClosePalette()
+	a.LSP().CloseEditBox()
 	a.Ws.saying = Saying{}
 	a.LSP().CodeAction(d)
 	wait("都出错的提示", func() bool { return a.Ws.saying.Text != "" })
-	if !strings.HasPrefix(a.Ws.saying.Text, "代码操作失败：ty：") || !strings.Contains(a.Ws.saying.Text, "，ruff：") || a.Ws.Palette.Open {
+	if !strings.HasPrefix(a.Ws.saying.Text, "代码操作失败：ty：") || !strings.Contains(a.Ws.saying.Text, "，ruff：") || a.LSP().EditBoxOf(d) != nil {
 		t.Fatalf("都出错：%q", a.Ws.saying.Text)
 	}
 }
@@ -486,15 +472,14 @@ func TestLSPExtraToggle(t *testing.T) {
 		t.Fatalf("改名只问主服务器，它关着：%q", why)
 	}
 	ask := func() {
-		a.Palette().ClosePalette()
+		a.LSP().CloseEditBox()
 		cursorAt(t, d, "BAD", 1)
 		a.LSP().CodeAction(d)
-		wait("列代码操作", func() bool { return a.Ws.Palette.ask.of != nil })
-		a.Palette().UpdatePalette()
+		wait("列代码操作", func() bool { return actionMenu(a) != nil })
 	}
 	ask()
-	if len(a.Ws.Palette.Items) == 0 || a.Ws.Palette.Items[0].Text != lsptest.TitleFixBad || a.Ws.Palette.Items[0].Detail != "快速修复" {
-		t.Fatalf("只有 ruff 时的列表：%+v", a.Ws.Palette.Items)
+	if got := menuRows(actionMenu(a)); len(got) < 2 || got[0] != "# 快速修复" || got[1] != ">"+lsptest.TitleFixBad+" | 推荐" {
+		t.Fatalf("只有 ruff 时的菜单：%q", got)
 	}
 }
 

@@ -87,6 +87,53 @@ func (f *renameFix) untouched(t *testing.T, what string) {
 	}
 }
 
+// renameBox 是光标旁开着的改名框，没开是 nil。
+func renameBox(a *App) *langclient.RenameAsk {
+	if b := a.LSP().EditBoxOf(a.Ed().CurrentDoc()); b != nil {
+		return b.Rename
+	}
+	return nil
+}
+
+// actionMenu 是光标旁开着的代码操作菜单，没开是 nil。
+func actionMenu(a *App) *langclient.ActionAsk {
+	if b := a.LSP().EditBoxOf(a.Ed().CurrentDoc()); b != nil {
+		return b.Actions
+	}
+	return nil
+}
+
+// menuRows 是代码操作菜单的每一行：组名写成“# 组名”，操作写成“标题 | 右边的灰字”，不能用的前面加 ×，选中的加 >。
+func menuRows(k *langclient.ActionAsk) []string {
+	var out []string
+	for _, r := range k.Rows() {
+		s := r.Text
+		switch {
+		case r.Head():
+			s = "# " + s
+		case r.Off:
+			s = "×" + s
+		case r.Pick == k.Sel():
+			s = ">" + s
+		}
+		if r.Note != "" {
+			s += " | " + r.Note
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// pickAction 是菜单里标题是 title 的那一项（同名的取右边写着 note 的），没有是 -1。
+func pickAction(k *langclient.ActionAsk, title, note string) int {
+	for _, r := range k.Rows() {
+		if !r.Head() && r.Text == title && strings.HasSuffix(r.Note, note) {
+			return r.Pick
+		}
+	}
+	return -1
+}
+
 // rename 在 main.go 的 Shared 上按 F2，输入 name 回车，等预览开出来。
 func (f *renameFix) rename(t *testing.T, name string) *docs.Doc {
 	t.Helper()
@@ -96,16 +143,13 @@ func (f *renameFix) rename(t *testing.T, name string) *docs.Doc {
 	a.LSP().SyncLSP(f.use)
 	cursorAt(t, f.main, "Shared()", 2)
 	a.LSP().RenameSymbol(f.main)
-	f.wait("问新名字", func() bool { return a.Ws.Palette.ask.of != nil })
-	if a.Ws.Palette.Text != "Shared" || a.Ws.Palette.Mode() != PaletteRename {
-		t.Fatalf("输入框 %q，模式 %v", a.Ws.Palette.Text, a.Ws.Palette.Mode())
+	f.wait("问新名字", func() bool { return renameBox(a) != nil })
+	ra := renameBox(a)
+	if *ra.Input() != "Shared" || ra.Old() != "Shared" {
+		t.Fatalf("改名的框 %q，原来叫 %q", *ra.Input(), ra.Old())
 	}
-	a.Ws.Palette.Text = name
-	a.Palette().UpdatePalette()
-	if len(a.Ws.Palette.Items) != 1 || a.Ws.Palette.Items[0].Kind != ItemRename {
-		t.Fatalf("改名的列表 %+v", a.Ws.Palette.Items)
-	}
-	a.Palette().AcceptPalette(0)
+	*ra.Input() = name
+	a.LSP().AcceptRename(ra)
 	f.wait("预览", func() bool { return preview(a) != nil })
 	return preview(a)
 }
@@ -439,38 +483,29 @@ func TestCodeActionSingleBuffer(t *testing.T) {
 		a.LSP().SyncLSP(d)
 		cursorAt(t, d, needle, 1)
 		a.LSP().CodeAction(d)
-		wait("列代码操作", func() bool { return a.Ws.Palette.ask.of != nil })
-		a.Palette().UpdatePalette()
+		wait("列代码操作", func() bool { return actionMenu(a) != nil })
 	}
-	titles := func() []string {
-		var out []string
-		for _, it := range a.Ws.Palette.Items {
-			out = append(out, it.Text)
-		}
-		return out
-	}
-	index := func(title string) int {
-		return slices.IndexFunc(a.Ws.Palette.Items, func(it PaletteItem) bool { return it.Text == title })
+	accept := func(title string) {
+		k := actionMenu(a)
+		a.LSP().AcceptAction(k, pickAction(k, title, ""))
 	}
 
 	ask("BAD")
-	if got := titles(); !slices.Equal(got, []string{lsptest.TitleFixBad, lsptest.TitleUpper, lsptest.TitleInline, lsptest.TitleDisabled}) {
-		t.Fatalf("列表 %q", got)
-	}
-	if a.Ws.Palette.Mode() != PaletteCodeAction || a.Ws.Palette.Items[0].Detail != "快速修复" || !a.Ws.Palette.Items[0].Preferred || a.Ws.Palette.Items[1].Detail != "重构" || a.Ws.Palette.Items[1].Preferred {
-		t.Errorf("分组 %q %q", a.Ws.Palette.Items[0].Detail, a.Ws.Palette.Items[1].Detail)
-	}
-	if dis := a.Ws.Palette.Items[3]; !dis.Off || dis.Detail != lsptest.DisabledReason {
-		t.Errorf("禁用的 %+v", dis)
+	if got := menuRows(actionMenu(a)); !slices.Equal(got, []string{"# 快速修复", ">" + lsptest.TitleFixBad + " | 推荐",
+		"# 重构", lsptest.TitleUpper, lsptest.TitleInline, "×" + lsptest.TitleDisabled + " | " + lsptest.DisabledReason}) {
+		t.Fatalf("菜单 %q", got)
 	}
 	if ctx := sv.CodeActionContexts(); len(ctx) == 0 || !strings.Contains(string(ctx[len(ctx)-1]), "bad line") {
 		t.Errorf("没带上诊断：%s", ctx)
 	}
-	a.Palette().AcceptPalette(3)
-	if !a.Ws.Palette.Open || !strings.Contains(a.Ws.saying.Text, "现在不能用：not here") || d.Buf.String() != src {
-		t.Fatalf("选了禁用的：开着 %v，提示 %q", a.Ws.Palette.Open, a.Ws.saying.Text)
+	accept(lsptest.TitleDisabled)
+	if actionMenu(a) == nil || a.Ws.saying.Text != "" || d.Buf.String() != src {
+		t.Fatalf("选了禁用的（原因就在那一行）：菜单 %v，提示 %q", actionMenu(a), a.Ws.saying.Text)
 	}
-	a.Palette().AcceptPalette(0)
+	accept(lsptest.TitleFixBad)
+	if actionMenu(a) != nil {
+		t.Fatal("选好了菜单还开着")
+	}
 	if got := d.Buf.String(); got != strings.Replace(src, "BAD", "GOOD", 1) || !d.Modified() || preview(a) != nil {
 		t.Fatalf("快速修复：%q", got)
 	}
@@ -483,19 +518,19 @@ func TestCodeActionSingleBuffer(t *testing.T) {
 
 	// 筛选，再选
 	ask("word")
-	a.Ws.Palette.Text = "upper"
-	a.Palette().UpdatePalette()
-	if got := titles(); !slices.Equal(got, []string{lsptest.TitleUpper}) {
+	k := actionMenu(a)
+	k.Type("upper")
+	if got := menuRows(k); !slices.Equal(got, []string{"# 重构", ">" + lsptest.TitleUpper}) {
 		t.Fatalf("筛选 %q", got)
 	}
-	a.Palette().AcceptPalette(0)
+	a.LSP().AcceptAction(k, k.Sel())
 	if d.Buf.String() != strings.Replace(src, "word", "WORD", 1) || !d.Buf.Undo() {
 		t.Fatalf("大写：%q", d.Buf.String())
 	}
 
 	// 要 resolve 的
 	ask("word")
-	a.Palette().AcceptPalette(index(lsptest.TitleInline))
+	accept(lsptest.TitleInline)
 	wait("resolve 完套上", func() bool { return strings.Contains(d.Buf.String(), "word_inlined") })
 	if sv.Count(lsp.MethodCodeActionResolve) != 1 || !d.Buf.Undo() || d.Buf.String() != src {
 		t.Fatalf("resolve：%d 次，%q", sv.Count(lsp.MethodCodeActionResolve), d.Buf.String())
@@ -507,7 +542,7 @@ func TestCodeActionSingleBuffer(t *testing.T) {
 	// 选的时候改了：作废
 	ask("word")
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// \n"})
-	a.Palette().AcceptPalette(index(lsptest.TitleUpper))
+	accept(lsptest.TitleUpper)
 	if a.Ws.saying.Text != "文件在选的时候改了，代码操作作废了" || strings.Contains(d.Buf.String(), "WORD") {
 		t.Fatalf("选的时候改了：%q", a.Ws.saying.Text)
 	}
@@ -519,7 +554,7 @@ func TestCodeActionSingleBuffer(t *testing.T) {
 	a.Ws.saying = Saying{}
 	a.LSP().CodeAction(d)
 	wait("出错的提示", func() bool { return a.Ws.saying.Text != "" })
-	if !strings.HasPrefix(a.Ws.saying.Text, "代码操作失败：") || a.Ws.Palette.Open {
+	if !strings.HasPrefix(a.Ws.saying.Text, "代码操作失败：") || a.LSP().EditBoxOf(d) != nil {
 		t.Errorf("出错：%q", a.Ws.saying.Text)
 	}
 }
@@ -550,13 +585,13 @@ func cmdFix(t *testing.T) (*App, func(string, func() bool), *lsptest.Server, *do
 	sv.Index(lsp.FileURI(wAbs), "package beta\n\nfunc word() {}\n")
 	cursorAt(t, d, "word", 1)
 	a.LSP().CodeAction(d)
-	wait("列代码操作", func() bool { return a.Ws.Palette.ask.of != nil })
-	a.Palette().UpdatePalette()
-	i := slices.IndexFunc(a.Ws.Palette.Items, func(it PaletteItem) bool { return it.Text == lsptest.TitleExtract })
+	wait("列代码操作", func() bool { return actionMenu(a) != nil })
+	k := actionMenu(a)
+	i := pickAction(k, lsptest.TitleExtract, "")
 	if i < 0 {
-		t.Fatalf("白名单里的命令该列出来：%+v", a.Ws.Palette.Items)
+		t.Fatalf("白名单里的命令该列出来：%q", menuRows(k))
 	}
-	a.Palette().AcceptPalette(i)
+	a.LSP().AcceptAction(k, i)
 	wait("命令引出的预览", func() bool { return preview(a) != nil })
 	if len(a.LSP().Activity().Commands) != 1 {
 		t.Fatalf("等命令的个数 %d", len(a.LSP().Activity().Commands))
@@ -655,87 +690,187 @@ func TestUnsolicitedApplyEdit(t *testing.T) {
 	a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
 	cursorAt(t, f.main, "Shared", 1)
 	a.LSP().CodeAction(f.main)
-	wait("列代码操作", func() bool { return a.Ws.Palette.ask.of != nil })
+	wait("列代码操作", func() bool { return actionMenu(a) != nil })
 	unsolicited(t, wait, sv, f.otherAbs)
-	a.Palette().ClosePalette()
+	a.LSP().CloseEditBox()
 	f.untouched(t, "主动的 applyEdit 之后")
 }
 
-// 改名的边角：光标不在名字上、prepare 不支持时按光标处的词、输入空的 / 一样的不做、问名字的时候改了作废、服务器出错照实说。
+// 改名的边角：光标不在名字上、当场看得出不行的名字不发、一样的收掉框、问名字的时候改了作废、服务器不肯时框和名字留着写原因。
 func TestRenameSymbolEdges(t *testing.T) {
 	f := newRenameFix(t, lsptest.Config{})
 	a, wait := f.a, f.wait
 	a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
+	open := func() *langclient.RenameAsk {
+		t.Helper()
+		a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
+		a.LSP().SyncLSP(f.main)
+		cursorAt(t, f.main, "Shared", 1)
+		a.LSP().RenameSymbol(f.main)
+		wait("问新名字", func() bool { return renameBox(a) != nil })
+		a.Ws.saying = Saying{}
+		return renameBox(a)
+	}
+	sent := func() int { return f.sp.Servers()[0].Count(lsp.MethodRename) }
 
 	// 光标在关键字之间的空白上：假服务器 prepare 回 null
 	cursorAt(t, f.main, "\n\nfunc", 1)
 	a.Ws.saying = Saying{}
 	a.LSP().RenameSymbol(f.main)
 	wait("不能改名的提示", func() bool { return a.Ws.saying.Text != "" })
-	if a.Ws.saying.Text != "这里不能重命名" || a.Ws.Palette.Open {
+	if a.Ws.saying.Text != "这里不能重命名" || a.LSP().EditBoxOf(f.main) != nil {
 		t.Errorf("空白上：%q", a.Ws.saying.Text)
 	}
 
-	// 空的、一样的：只有一项灰着的、写着原因，回车不做
-	cursorAt(t, f.main, "Shared", 1)
-	a.LSP().RenameSymbol(f.main)
-	wait("问新名字", func() bool { return a.Ws.Palette.ask.of != nil })
-	for _, s := range []string{"", "  ", "Shared"} {
-		a.Ws.Palette.Text = s
-		a.Palette().UpdatePalette()
-		if len(a.Ws.Palette.Items) != 1 || !a.Ws.Palette.Items[0].Off || a.Ws.Palette.Items[0].Detail == "" || a.Ws.Palette.Note == "" {
-			t.Errorf("输入 %q：%+v", s, a.Ws.Palette.Items)
+	// 当不了名字的：原因写在框下面，回车不发，框还在
+	ra := open()
+	for name, why := range map[string]string{"": "名字是空的", "  ": "名字是空的", "New Name": "名字里不能有空格", "2nd": "名字不能用数字开头"} {
+		*ra.Input() = name
+		if note, bad := ra.Note(); note != why || !bad {
+			t.Errorf("输入 %q：%q %v，要 %q", name, note, bad, why)
+		}
+		a.LSP().AcceptRename(ra)
+		if renameBox(a) != ra || ra.Busy() || sent() != 0 {
+			t.Fatalf("输入 %q 回车：框 %v，发了 %d 次", name, renameBox(a), sent())
 		}
 	}
-	a.Ws.Palette.Text = "Shared"
-	a.Palette().UpdatePalette()
-	a.Palette().AcceptPalette(0)
-	if !a.Ws.Palette.Open || preview(a) != nil {
-		t.Fatal("一样的名字回车不该关面板、不该改")
+	// 再按 F2：还是这个框，打的字不丢
+	*ra.Input() = "Half"
+	a.LSP().RenameSymbol(f.main)
+	if renameBox(a) != ra || *ra.Input() != "Half" {
+		t.Fatal("框开着时再按 F2 不该换掉它")
 	}
-	a.LSP().AcceptRename(a.Ws.Palette.ask.of.(*langclient.RenameAsk), "Shared")
-	if a.Ws.Palette.Open || preview(a) != nil {
+	// 没改过的：收掉框，不问服务器
+	*ra.Input() = "Shared"
+	if note, bad := ra.Note(); note != "回车改名。改到别的文件时先看预览" || bad {
+		t.Errorf("没改过的 %q %v", note, bad)
+	}
+	a.LSP().AcceptRename(ra)
+	if renameBox(a) != nil || sent() != 0 || preview(a) != nil {
 		t.Fatal("一样的名字不该改")
 	}
 
 	// 问名字的时候改了
-	a.LSP().RenameSymbol(f.main)
-	wait("问新名字", func() bool { return a.Ws.Palette.ask.of != nil })
-	ask := a.Ws.Palette.ask.of.(*langclient.RenameAsk)
+	ra = open()
 	f.main.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// \n"})
-	a.LSP().AcceptRename(ask, "Common")
-	if a.Ws.saying.Text != "文件在问名字的时候改了，没有重命名" || preview(a) != nil {
+	*ra.Input() = "Common"
+	a.LSP().AcceptRename(ra)
+	if a.Ws.saying.Text != "文件在问名字的时候改了，没有重命名" || renameBox(a) != nil || preview(a) != nil {
 		t.Fatalf("问的时候改了：%q", a.Ws.saying.Text)
 	}
 	f.main.Buf.Undo()
 
 	// 回车之后、服务器回话之前又改了文件：作废，并且说一声（以前什么都不说）
-	a.LSP().SyncLSP(f.main)
-	cursorAt(t, f.main, "Shared", 1)
-	a.LSP().RenameSymbol(f.main)
-	wait("问新名字", func() bool { return a.Ws.Palette.ask.of != nil })
-	a.Ws.saying = Saying{}
-	a.LSP().AcceptRename(a.Ws.Palette.ask.of.(*langclient.RenameAsk), "Common")
+	ra = open()
+	*ra.Input() = "Common"
+	a.LSP().AcceptRename(ra)
+	if note, bad := ra.Note(); note != "正在等 gopls 给出要改的地方…" || bad || !ra.Busy() || renameBox(a) != ra {
+		t.Fatalf("等的时候框该留着：%q %v", note, bad)
+	}
 	f.main.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// \n"})
 	wait("作废的提示", func() bool { return a.Ws.saying.Text != "" })
-	if a.Ws.saying.Text != "等服务器的时候文件改了，没有重命名" || preview(a) != nil {
+	if a.Ws.saying.Text != "等服务器的时候文件改了，没有重命名" || renameBox(a) != nil || preview(a) != nil {
 		t.Fatalf("等服务器的时候改了：%q", a.Ws.saying.Text)
 	}
 	f.main.Buf.Undo()
 
-	// 服务器出错
+	// 服务器不肯：框和名字都留着，下面写它说的；改了字原因就收起来，再回车再问
 	f.sp.Servers()[0].SetFail(lsp.MethodRename, true)
-	a.LSP().SyncLSP(f.main)
-	cursorAt(t, f.main, "Shared", 1)
-	a.LSP().RenameSymbol(f.main)
-	wait("问新名字", func() bool { return a.Ws.Palette.ask.of != nil })
-	a.Ws.saying = Saying{}
-	a.LSP().AcceptRename(a.Ws.Palette.ask.of.(*langclient.RenameAsk), "Common")
-	wait("出错的提示", func() bool { return a.Ws.saying.Text != "" })
-	if !strings.HasPrefix(a.Ws.saying.Text, "重命名失败：") {
-		t.Errorf("出错：%q", a.Ws.saying.Text)
+	ra = open()
+	*ra.Input() = "Common"
+	a.LSP().AcceptRename(ra)
+	wait("不肯改", func() bool { return !ra.Busy() })
+	if note, bad := ra.Note(); !bad || note == "" || renameBox(a) != ra || *ra.Input() != "Common" || a.Ws.saying.Text != "" {
+		t.Fatalf("不肯改：%q %v，提示 %q", note, bad, a.Ws.saying.Text)
+	}
+	*ra.Input() = "Commons"
+	if _, bad := ra.Note(); bad {
+		t.Error("换了名字，上一个的原因还在")
+	}
+	f.sp.Servers()[0].SetFail(lsp.MethodRename, false)
+	n := sent()
+	a.LSP().AcceptRename(ra)
+	wait("再问一次", func() bool { return preview(a) != nil })
+	if sent() != n+1 || renameBox(a) != nil {
+		t.Fatalf("再回车：发了 %d 次", sent()-n)
+	}
+	a.LSP().CancelRefactor(preview(a))
+
+	// 等的时候收掉框（Esc）：不等了，回来的不做
+	f.sp.Servers()[0].SetSlow(lsp.MethodRename, 150*time.Millisecond)
+	ra = open()
+	*ra.Input() = "Common"
+	a.LSP().AcceptRename(ra)
+	a.LSP().CloseEditBox()
+	pause(wait, 400*time.Millisecond)
+	if preview(a) != nil || a.Ws.saying.Text != "" {
+		t.Fatalf("不等了还改：%q", a.Ws.saying.Text)
 	}
 	f.untouched(t, "边角之后")
+}
+
+// 问服务器的时候：过一会儿光标旁边写在等谁；光标走了、换了标签、又改了字，就不等了。
+func TestEditBoxWaits(t *testing.T) {
+	f := newRenameFix(t, lsptest.Config{})
+	a, wait := f.a, f.wait
+	r := a.Ws.Repos[0]
+	tick := func() { a.LSP().EditBoxTick(a.Ed().CurrentDoc()) }
+	a.W.Proc.LSPTimeout = testutil.Budget(5 * time.Second) // 比下面慢的那一会儿长，-race 下也是
+	for _, m := range []string{lsp.MethodPrepareRename, lsp.MethodCodeAction} {
+		f.sp.Servers()[0].SetSlow(m, testutil.Budget(600*time.Millisecond))
+	}
+	for _, c := range []struct {
+		what, says string
+		ask        func()
+	}{
+		{"改名", "正在问 gopls 这里能不能改名…", func() { a.LSP().RenameSymbol(f.main) }},
+		{"代码操作", "正在问 gopls 有哪些代码操作…", func() { a.LSP().CodeAction(f.main) }},
+	} {
+		start := func() *langclient.EditBox {
+			t.Helper()
+			a.Ed().OpenFile(r, "main.go", true)
+			a.LSP().SyncLSP(f.main)
+			cursorAt(t, f.main, "Shared", 1)
+			c.ask()
+			tick()
+			b := a.LSP().EditBoxOf(f.main)
+			if b == nil || b.Waiting() != "" {
+				t.Fatalf("%s：刚按下就该在等、还不转圈：%+v", c.what, b)
+			}
+			return b
+		}
+		gone := func(how string) {
+			t.Helper()
+			tick()
+			if a.LSP().EditBoxOf(f.main) != nil {
+				t.Fatalf("%s：%s还在等", c.what, how)
+			}
+		}
+		b := start()
+		wait("写在等谁", func() bool { tick(); return b.Waiting() != "" || a.LSP().EditBoxOf(f.main) != b })
+		if b.Waiting() != c.says {
+			t.Errorf("%s：%q，要 %q", c.what, b.Waiting(), c.says)
+		}
+		wait("等到了", func() bool { return renameBox(a) != nil || actionMenu(a) != nil })
+		a.LSP().CloseEditBox()
+
+		start()
+		cursorAt(t, f.main, "Shared", 3)
+		gone("光标走了")
+		start()
+		a.Ed().OpenFile(r, "other.go", true)
+		tick()
+		a.Ed().OpenFile(r, "main.go", true)
+		gone("换过标签")
+		start()
+		f.main.Buf.Edit(text.Edit{Start: 0, End: 0, Text: " "})
+		gone("改了字")
+		f.main.Buf.Undo()
+	}
+	pause(wait, testutil.Budget(time.Second))
+	if renameBox(a) != nil || actionMenu(a) != nil {
+		t.Fatal("不等了，回来的不该开")
+	}
 }
 
 // 服务器不支持 prepareRename：按光标处的标识符问名字。
@@ -771,7 +906,7 @@ func TestLSPWriteCommandsDisabled(t *testing.T) {
 			t.Errorf("文本文件：%q", a.WhyNot(act))
 		}
 		a.LSP().RenameSymbol(txt)
-		if a.Ws.saying.Text != "这种文件没有内置的语言服务器，可以在设置里加一个" || a.Ws.Palette.Open {
+		if a.Ws.saying.Text != "这种文件没有内置的语言服务器，可以在设置里加一个" || a.LSP().EditBoxOf(d) != nil {
 			t.Errorf("灰着还按：%q", a.Ws.saying.Text)
 		}
 	})

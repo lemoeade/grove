@@ -95,14 +95,9 @@ type Saver interface {
 	Refactored(title string, done []Refactored) error   // 有没写成的弹错误并返回它
 }
 
-// Palette 是借命令面板问用户、列结果。
+// Palette 是借命令面板列结果。
 type Palette interface {
 	ShowDefs(word string, from *docs.Doc, qual string, items []Item, note string) // items 为空时列按名字找的（DefinitionItems）
-	AskRename(ask *RenameAsk, old, server string)
-	AskAction(ask *ActionAsk, server string)
-	AskingAction(ask *ActionAsk) bool
-	ActionBusy(ask *ActionAsk, pick int, note string)
-	ClosePalette()
 	SymbolsChanged()
 }
 
@@ -124,36 +119,17 @@ type Problems interface {
 	ReleaseBuf(buf *text.Buffer)
 }
 
-// ItemKind 是交给命令面板的一行是什么。
-type ItemKind int
-
-const (
-	ItemSymbol     ItemKind = iota // 一处符号、定义：选了打开它
-	ItemRename                     // 用输入的名字改名
-	ItemCodeAction                 // 执行这个代码操作
-)
-
-// Item 是交给命令面板列的一行。
+// Item 是交给命令面板列的一处符号、定义：选了打开它。在仓库里的有 Repo、Path，仓库外的是 Abs。
 type Item struct {
-	Kind   ItemKind
 	Text   string
 	Hits   []int  // 命中的字在 Text 里的字节下标
 	Detail string // 右边的灰字
-	Off    bool   // 灰着，选了不做什么
-
-	// ItemSymbol：在哪（仓库里的 Repo、Path，仓库外的 Abs）
-	Sym  outline.Kind
-	Loc  string // 仓库/路径:行号
-	Repo *repo.Repo
-	Path string
-	Abs  string
-	Jump docs.Jump
-
-	Run func() // 改名、代码操作：选了做什么，面板由它来关；nil 是不做
-
-	Pick      int  // 代码操作在列表里的下标
-	Group     int  // 代码操作的分组：0 快速修复、1 重构、2 源代码操作、3 其他
-	Preferred bool // 服务器推荐的
+	Sym    outline.Kind
+	Loc    string // 仓库/路径:行号
+	Repo   *repo.Repo
+	Path   string
+	Abs    string
+	Jump   docs.Jump
 }
 
 // Mod 是编辑器的语言功能。零值不能用：从 App.LSP() 拿。

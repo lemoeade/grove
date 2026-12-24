@@ -6,7 +6,6 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
@@ -16,12 +15,13 @@ import (
 
 // TestScreenshotLSPWrite 是语言服务器写操作的截图（WORKBENCH_SHOT=目录 时才跑），三个临时仓库 + 进程内的假 gopls：
 //
-//	lsp-rename-{zh,en}-{light,dark}        F2 的输入框：标题行“重命名 Shared · gopls”、旧名字选着、灰着的“和原来的名字一样”
+//	lsp-rename-{zh,en}-{light,dark}        F2 的框：在名字下面，旧名字选着，下面一行小字
+//	lsp-rename-bad-{zh,en}                 名字里有空格：框变色，下面写原因
 //	lsp-preview-{zh,en}-{light,dark}       改名改到三个仓库的预览标签：顶栏（计数、按“应用改动”会怎样、取消 / 应用改动）、按仓库分组的文件、diff
 //	lsp-preview-refused-{zh,en}            开着的文件在预览之后改了：顶栏换成警告色的“不能应用”和原因
 //	lsp-preview-narrow-{zh,en}             窄窗口（1000 宽）里的预览：按钮放到字下面
 //	lsp-preview-narrowest-{zh,en}          更窄（760 宽，编辑器区只剩一百多）：列表缩、标签只画图标
-//	lsp-actions-{zh,en}-{light,dark}       ⌘. 的代码操作列表：推荐的在前、按种类分组、禁用的灰着写原因
+//	lsp-actions-{zh,en}-{light,dark}       ⌘. 的代码操作菜单：在光标旁边，按种类分组、推荐的在前、禁用的灰着写原因
 //	lsp-undo-refactor-{zh,en}              应用之后搜索页摘要行的“撤销上次重构”
 //	lsp-settings-format-{zh,en}            设置“格式化和检查”页：说明里讲 lsp
 //	lsp-settings-descs-{zh,en}             设置“语言服务器”页：两种服务器的说明带上重命名符号、代码操作、格式化
@@ -38,7 +38,7 @@ func TestScreenshotLSPWrite(t *testing.T) {
 	}
 }
 
-// shotLSPWrite 按顺序拍那几张；dark 的只拍输入框、预览和代码操作列表。
+// shotLSPWrite 按顺序拍那几张；dark 的只拍改名框、预览和代码操作菜单。
 func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 	a, tt, wait, d, _, _ := refactorUI(t)
 	if lang == "en" {
@@ -59,15 +59,18 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 	a.Exec("editor.rename")
 	wait("问新名字", func() bool {
 		tt.Frame()
-		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteRename
+		return uitest.RenameBox(a) != nil && tt.Focused(i18n.T("新名字"))
 	})
-	wait("没改的名字灰着", func() bool { tt.Frame(); return shows(tt, i18n.T("和原来的名字一样")) })
 	paletteShot(t, tt, dir, "lsp-rename-"+lang+"-"+theme+".png")
 
 	// 预览
-	uitest.SetPaletteText(a, "Common")
-	a.Palette().UpdatePalette()
-	a.Palette().AcceptPalette(0)
+	if !dark {
+		tt.Type("New Name")
+		wait("不能有空格", func() bool { tt.Frame(); return shows(tt, i18n.T("名字里不能有空格")) })
+		paletteShot(t, tt, dir, "lsp-rename-bad-"+lang+".png")
+	}
+	*uitest.RenameBox(a).Input() = "Common"
+	a.LSP().AcceptRename(uitest.RenameBox(a))
 	wait("预览", func() bool {
 		tt.Frame()
 		cur := a.Ed().CurrentDoc()
@@ -102,11 +105,10 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 		a.Exec("editor.rename")
 		wait("问新名字", func() bool {
 			tt.Frame()
-			return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteRename
+			return uitest.RenameBox(a) != nil && tt.Focused(i18n.T("新名字"))
 		})
-		uitest.SetPaletteText(a, "Common")
-		a.Palette().UpdatePalette()
-		a.Palette().AcceptPalette(0)
+		*uitest.RenameBox(a).Input() = "Common"
+		a.LSP().AcceptRename(uitest.RenameBox(a))
 		wait("预览", func() bool {
 			tt.Frame()
 			cur := a.Ed().CurrentDoc()
@@ -129,10 +131,10 @@ func shotLSPWrite(t *testing.T, dir, lang string, dark bool) {
 	a.Exec("editor.codeAction")
 	wait("代码操作列表", func() bool {
 		tt.Frame()
-		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteCodeAction && shows(tt, lsptest.DisabledReason)
+		return uitest.ActionMenu(a) != nil && shows(tt, lsptest.DisabledReason)
 	})
 	paletteShot(t, tt, dir, "lsp-actions-"+lang+"-"+theme+".png")
-	a.Palette().ClosePalette()
+	a.LSP().CloseEditBox()
 	tt.Frame()
 	if dark {
 		return

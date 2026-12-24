@@ -356,6 +356,11 @@ What changed in each version, newest first.
   - References are always listed in the sidebar's Search page, by file, whether a language server or a search by name found
     them; the line above says which. `↑` / `↓` show each one in the editor, the definition is marked, and **Back to Search**
     brings back the search you had. Several implementations are listed the same way.
+  - Rename Symbol opens a box right under the name, in the editor's font, instead of the Command Palette. It says at once
+    when a name can't work (empty, with a space, starting with a digit), shows that it is waiting for the language server,
+    and when the server refuses, the box stays with what you typed and the reason.
+  - Code Actions open in a menu at the caret, in groups; the ones you can't use say why. Type to filter them. While the
+    language server is asked, a spinner shows next to the caret, and `Esc` stops waiting.
 - The editor tells you more without a click:
   - The problem on the line you're on is written after the line; Settings → Editor → "Problems at line end" also has
     all lines or none. `F8` / `⇧F8` go to the next / previous problem, across files and repositories.

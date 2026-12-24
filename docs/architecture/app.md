@@ -199,7 +199,7 @@ calls into two more interfaces, each wider than any of the host's groups.
 - The host groups are `Space` (`LSPState()`, the workspace's background `Scope`, repositories, their file lists, the other
   windows), `Process` (settings, the state folder, `Env`, the shared `Hub`), `Notices` (toast, Output, Finder), `Tabs`,
   `Opener`, `Saver` (writing files, local history, reporting a refactoring), `Palette` (the Command Palette it borrows to
-  ask and to list), `Places` (the references and implementations the sidebar's Search page lists) and `Problems()`, the five methods of `problems.Mod` that
+  list symbols and definitions), `Places` (the references and implementations the sidebar's Search page lists) and `Problems()`, the five methods of `problems.Mod` that
   take a server's diagnostics.
 - It doesn't know the palette's row type: it returns `langclient.Item`s and `PaletteMod.langRows` turns them into `PaletteItem`s.
   What a refactoring changed goes back as `[]Refactored`; the toast, the Output entries and the undo record are written by

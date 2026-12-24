@@ -95,6 +95,8 @@ type lspEdit struct {
 	plan  *refactorPlan
 	cmdBy map[string]int // 在等的 ExecuteCommand 个数，按服务器名：只有在等哪个服务器的命令时才接它发来的 applyEdit（一个文件可以有几个服务器）
 	seq   core.Latest    // 改名、代码操作的请求号：只认最后一次
+	box   *EditBox       // 光标旁边开着的那一样（editbox.go）
+	slow  core.Latest    // 等一会儿再说它在等
 }
 
 // editOpts 是 applyWorkspaceEdit 的说明。

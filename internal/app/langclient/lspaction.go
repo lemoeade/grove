@@ -9,29 +9,18 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
 )
 
 // 这个文件是语言服务器的代码操作（editor.codeAction，⌘.）：按光标或选区问（带上重叠的诊断，lsp 包做），
-// 在命令面板的代码操作模式里列出来——推荐的在前，再按快速修复 / 重构 / 源代码操作分组；不能用的灰着、后面写原因；
+// 在光标旁边的菜单里列出来（editbox.go）——按快速修复 / 重构 / 源代码操作分组，组里推荐的在前；不能用的灰着、后面写原因；
 // 只有命令、命令又不在白名单（Spec.EditCommands）里的不列。选中后要 resolve 的先 resolve，编辑走 applyWorkspaceEdit；
 // 白名单里的命令走 ExecuteCommand，服务器发回来的 applyEdit 也走同一个口（lspApplyEdit），回给服务器的是真的结果。
 //
 // 一个文件交给了几个服务器（主服务器加附加的，比如 ty + ruff）时同时问它们，每个有自己的时限；列表是主服务器的在前，
 // 每项记着来自哪个服务器，resolve、执行命令、接 applyEdit 都找它。第一个带回操作的回来后，别的最多再等
 // lspActionGrace：慢的、出错的不挡、不丢别人的。
-
-// ActionAsk 是命令面板代码操作模式在列的那次。
-type ActionAsk struct {
-	from docs.Stamp // 哪个标签、问的时候的文字
-	name string     // 问了的服务器名（面板标题写它；几个时用 ", " 连起来）
-	many bool       // 列表里有不止一个服务器的操作：每项后面写服务器名
-	list []lspAction
-	busy bool // 正在 resolve 第 at 项：面板开着、那一行转圈，回车先不接
-	at   int
-}
 
 // lspAction 是列表里的一项：group 是分组（0 快速修复、1 重构、2 源代码操作、3 其他），off 不为空是不能用的原因；
 // srv 是它来自的服务器（resolve、执行命令都找它）。
@@ -67,7 +56,7 @@ func (lm Mod) CodeAction(d *docs.Doc) {
 	lm.CodeActionAt(d, min(sel.Anchor, sel.Head), max(sel.Anchor, sel.Head))
 }
 
-// CodeActionAt 问 d 里 [from, to) 的代码操作，有就开命令面板列出来，没有提示一声。
+// CodeActionAt 问 d 里 [from, to) 的代码操作，有就在 from 旁边开菜单，没有提示一声。
 func (lm Mod) CodeActionAt(d *docs.Doc, from, to int) {
 	if l := lm.actionLack(d); l.any() {
 		lm.sayLack(needAction().name, l)
@@ -80,16 +69,25 @@ func (lm Mod) CodeActionAt(d *docs.Doc, from, to int) {
 	}
 	doc := lm.lspDoc(d, reg)
 	asked := d.Stamp()
+	var names []string
+	for _, s := range srvs {
+		names = append(names, s.Name())
+	}
+	box := lm.waitBox(d, from, i18n.Tf("正在问 %s 有哪些代码操作…", strings.Join(names, i18n.Comma())))
 	timeout, grace := lm.h.Env().LSPEditTimeout, lm.h.Env().LSPActionGrace // 包级开关在主线程上读好
 	core.GoLatest(&lm.st().edit.seq, lm.h.Scope(), func(ctx context.Context) ([]*actionAnswer, error) {
 		return askEach(ctx, srvs, timeout, grace, func(ctx context.Context, s *lsp.Server) (lsp.CodeActions, error) {
 			return s.CodeActions(ctx, doc, from, to, lsp.CodeActionOptions{})
 		}), nil
 	}, func(got []*actionAnswer, _ error) {
+		lm.CloseEditBox()
 		if !asked.Same() {
 			return // 等的时候改了、换了：这次作废
 		}
-		lm.offerActions(&ActionAsk{from: asked}, srvs, got)
+		if k := lm.actionsOf(srvs, got); k != nil {
+			k.from, box.Actions = asked, k
+			lm.st().edit.box = box
+		}
 	})
 }
 
@@ -131,13 +129,12 @@ wait:
 	return got
 }
 
-// offerActions 把 srvs 给的操作合成一张表，在命令面板里让人挑；一个都没有的说一声。
-func (lm Mod) offerActions(ask *ActionAsk, srvs []*lsp.Server, got []*actionAnswer) {
-	var names, errs []string
-	from := 0
+// actionsOf 把 srvs 给的操作合成一张表；一个都没有的说一声，返回 nil。
+func (lm Mod) actionsOf(srvs []*lsp.Server, got []*actionAnswer) *ActionAsk {
+	var errs []string
+	k, from := &ActionAsk{}, 0
 	for i, an := range got {
 		name := srvs[i].Name()
-		names = append(names, name)
 		switch {
 		case an == nil:
 		case an.err != nil:
@@ -150,21 +147,24 @@ func (lm Mod) offerActions(ask *ActionAsk, srvs []*lsp.Server, got []*actionAnsw
 			if len(part) > 0 {
 				from++
 			}
-			ask.list = append(ask.list, part...)
+			k.list = append(k.list, part...)
 		}
 	}
 	switch {
-	case len(ask.list) > 0:
-		ask.name, ask.many = strings.Join(names, ", "), from > 1
-		lm.h.AskAction(ask, ask.name)
+	case len(k.list) > 0:
+		sortActions(k.list) // 几个服务器的合在一组里
+		k.many = from > 1
+		k.fill()
+		return k
 	case len(errs) > 0:
 		lm.h.SayFailed(i18n.Tf("代码操作失败：%v", strings.Join(errs, i18n.Comma())))
 	default:
 		lm.h.SayNot(i18n.T("这里没有代码操作"))
 	}
+	return nil
 }
 
-// lspActionList 挑出要列的、排好：只有命令而命令不在白名单里的、什么都不做的不列；推荐的在前，再按分组，同组按服务器的顺序。
+// lspActionList 挑出要列的：只有命令而命令不在白名单里的、什么都不做的不列。
 func lspActionList(as []lsp.CodeAction) []lspAction {
 	var out []lspAction
 	for _, ca := range as {
@@ -179,17 +179,20 @@ func lspActionList(as []lsp.CodeAction) []lspAction {
 		}
 		out = append(out, it)
 	}
-	slices.SortStableFunc(out, func(x, y lspAction) int {
-		px, py := x.a.Preferred && x.off == "", y.a.Preferred && y.off == ""
-		if px != py {
-			if px {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Compare(x.group, y.group)
-	})
 	return out
+}
+
+// sortActions 按分组排，组里推荐的在前，再按服务器的顺序。
+func sortActions(as []lspAction) {
+	rest := func(it lspAction) int {
+		if it.a.Preferred && it.off == "" {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(as, func(x, y lspAction) int {
+		return cmp.Or(cmp.Compare(x.group, y.group), cmp.Compare(rest(x), rest(y)))
+	})
 }
 
 // actionGroup 是种类 kind 的分组。
@@ -205,7 +208,7 @@ func actionGroup(kind string) int {
 	return 3
 }
 
-// actionGroupName 是分组的名字（列表右边的灰字）。
+// actionGroupName 是分组的名字。
 func actionGroupName(g int) string {
 	switch g {
 	case 0:
@@ -218,94 +221,50 @@ func actionGroupName(g int) string {
 	return i18n.T("其他")
 }
 
-// ActionItems 是代码操作模式的列表：输入的字模糊匹配标题（空的时候全列，按 lspActionList 的顺序）。
-func (lm Mod) ActionItems(ask *ActionAsk, text string) ([]Item, string) {
-	pat := fuzzy.New(strings.TrimSpace(text))
-	var items []Item
-	for i, it := range ask.list {
-		pi := Item{Kind: ItemCodeAction, Text: it.a.Title, Detail: actionGroupName(it.group), Off: it.off != "", Pick: i,
-			Group: it.group, Preferred: it.a.Preferred && it.off == "", Run: func() { lm.AcceptAction(ask, i) }}
-		if it.off != "" {
-			pi.Detail = it.off
-		}
-		if ask.many && it.srv != nil {
-			pi.Detail += " · " + it.srv.Name()
-		}
-		if !pat.Empty() {
-			_, hits, ok := pat.Match(it.a.Title, 0)
-			if !ok {
-				continue
-			}
-			pi.Hits = hits
-		}
-		items = append(items, pi)
-	}
-	if len(items) == 0 {
-		return nil, i18n.T("没有匹配的代码操作")
-	}
-	return items, i18n.Tn("%d 个代码操作 · 回车执行：改到别的文件时先给你看预览", len(items))
+// actionStale 是在选的时候（或等 resolve 的时候）标签关了、内容变了：k 里的改动对着的是那时的文字，不能用了。
+func (lm Mod) actionStale(k *ActionAsk) bool {
+	return !k.from.Same() || !lm.h.HasTab(k.from.Doc())
 }
 
-// actionStale 是在选的时候（或等 resolve 的时候）标签关了、内容变了：ask 里的改动对着的是那时的文字，不能用了。
-func (lm Mod) actionStale(ask *ActionAsk) bool {
-	return !ask.from.Same() || !lm.h.HasTab(ask.from.Doc())
-}
-
-// AcceptAction 是代码操作模式里选了第 i 项。要 resolve 的先留着面板、那一行转圈，等服务器给了改动再关面板做；
-// 等的时候面板关了、换了（Esc、又按了 ⌘.）就不做了。
-func (lm Mod) AcceptAction(ask *ActionAsk, i int) {
-	if i < 0 || i >= len(ask.list) || ask.busy {
+// AcceptAction 是菜单里选了第 i 项。要 resolve 的先留着菜单、那一行转圈，等服务器给了改动再关掉做；
+// 等的时候菜单关了、换了（Esc、又按了 ⌘.）就不做了。
+func (lm Mod) AcceptAction(k *ActionAsk, i int) {
+	if i < 0 || i >= len(k.list) || k.busy {
 		return
 	}
-	it := ask.list[i]
+	it := k.list[i]
 	if it.off != "" {
-		lm.h.SayNot(i18n.Tf("“%s”现在不能用：%s", it.a.Title, it.off))
-		return
+		return // 原因就写在那一行
 	}
-	if lm.actionStale(ask) {
-		lm.h.ClosePalette()
+	stale := func() bool {
+		if !lm.actionStale(k) {
+			return false
+		}
 		lm.h.SayNot(i18n.T("文件在选的时候改了，代码操作作废了"))
+		return true
+	}
+	if stale() {
+		lm.CloseEditBox()
 		return
 	}
 	if !it.a.NeedsResolve {
-		lm.h.ClosePalette()
+		lm.CloseEditBox()
 		lm.runAction(it.srv, it.a)
 		return
 	}
-	ask.busy, ask.at = true, i
-	name := ask.name
-	if it.srv != nil {
-		name = it.srv.Name()
-	}
-	lm.h.ActionBusy(ask, i, i18n.Tf("正在向 %s 要“%s”的改动…", name, it.a.Title))
-	srv, ws := it.srv, lm.h.Scope()
-	seq := lm.st().edit.seq.Next()
-	ca := it.a
-	timeout := lm.h.Env().LSPEditTimeout
-	core.Go(ws, func(parent context.Context) (lsp.CodeAction, error) {
-		ctx, cancel := context.WithTimeout(parent, timeout)
-		res, err := srv.ResolveCodeAction(ctx, ca)
-		cancel()
-		return res, err
-	}, func(res lsp.CodeAction, err error) {
-		ask.busy = false
-		if !ws.Alive() {
-			return
-		}
-		lm.h.ActionBusy(ask, -1, "")
-		if !lm.st().edit.seq.Is(seq) || !lm.h.AskingAction(ask) {
-			return // 等的时候面板关了、换了、又发了别的请求：这次不做
-		}
-		lm.h.ClosePalette()
-		if err != nil {
+	k.busy, k.at = true, i
+	srv := it.srv
+	ask(lm, &lm.st().edit.seq, lm.h.Env().LSPEditTimeout, func(ctx context.Context) (lsp.CodeAction, error) {
+		return srv.ResolveCodeAction(ctx, it.a)
+	}, func(res lsp.CodeAction, err error) { // 等的时候菜单关了、又发了别的请求：不会到这里
+		k.busy = false
+		lm.CloseEditBox()
+		switch {
+		case err != nil:
 			lm.h.SayFailed(i18n.Tf("代码操作失败：%v", lspErrText(err)))
-			return
+		case !stale():
+			lm.runAction(srv, res)
 		}
-		if lm.actionStale(ask) {
-			lm.h.SayNot(i18n.T("文件在选的时候改了，代码操作作废了"))
-			return
-		}
-		lm.runAction(srv, res)
 	})
 }
 

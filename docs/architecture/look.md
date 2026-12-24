@@ -126,7 +126,7 @@ radius and a shadow. The kind only says how big it is:
 | Kind | Radius | Used for |
 |---|---|---|
 | `floatTip` | 6 | Tooltips (`tipStyle`, always opaque) |
-| `floatPanel` | 8 | Completions, signature help, hover and inline changes, the card of a commit, the find bar, notifications |
+| `floatPanel` | 8 | Completions, signature help, hover, the rename box, the Code Actions menu and inline changes, the card of a commit, the find bar, notifications |
 | `floatDialog` | 12 | Dialogs, the Command Palette, the ⌃Tab list |
 
 - What lies directly on content (sticky rows, the × of a split) has no edge, only `shadowLow`. Shadows are written nowhere

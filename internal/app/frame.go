@@ -56,6 +56,7 @@ func (a *App) BeginFrame() {
 	for _, s := range shown {
 		a.docFrame(s.d, s.focused)
 	}
+	a.LSP().EditBoxTick(a.Ed().CurrentDoc()) // 改名框、代码操作菜单：换了标签、动了光标就收掉
 	a.Palette().beginFrame()
 	clear(a.W.ticked) // 关掉的标签别留在底层数组里
 	a.W.ticked = a.W.ticked[:0]

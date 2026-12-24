@@ -75,8 +75,9 @@ about 79 MiB of memory when idle.
   Implementation** (`⌘F12`) and **Go to Type Definition** need a server, and hovering a problem offers **Quick Fix…**.
   Definitions outside the workspace open read-only; files changed on disk (branch switch, `git pull`) are forwarded to the
   server.
-- **Rename Symbol** (`F2`) and **Code Actions** (`⌘.`) apply single-file edits directly in the open editor (`⌘Z` to
-  undo) and open a multi-repo **refactor preview** for wider changes — nothing changes until you click **Apply**. Open
+- **Rename Symbol** (`F2`) opens a box right under the name, **Code Actions** (`⌘.`) a menu at the caret (type to filter
+  it). Both apply single-file edits directly in the open editor (`⌘Z` to undo) and open a multi-repo **refactor
+  preview** for wider changes — nothing changes until you click **Apply**. Open
   files update in the editor without saving; other files are written atomically to disk, recorded in local history and
   restorable via **Undo Last Replace or Refactor…**. Setting a language's formatter to `lsp` under Settings → Format & Lint
   formats through its server.

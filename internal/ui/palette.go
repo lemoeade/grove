@@ -3,6 +3,7 @@ package ui
 import (
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
@@ -58,7 +59,6 @@ func palette(set *workspace.Settings, p *app.PaletteState, actPalette app.Palett
 		panel.Style(s.Width(func() float32 { return paletteWidth(size.Get().Width) }), s.Padding(6), s.Gap(4))
 		observe(floatLook(panel, floatDialog)) // 和 dialogFrame 一样；磨砂的（frost.go）
 		hook().palette = panel
-		paletteHeading(p)
 		field := paletteField(p, actPalette)
 		when(func() bool { return len(p.Items) > 0 }, func() {
 			wui.Divider()
@@ -69,84 +69,32 @@ func palette(set *workspace.Settings, p *app.PaletteState, actPalette app.Palett
 }
 
 // paletteField 是面板的输入框和它左边的图标：一直是放大镜（命令模式的 ">" 已经在输入框里了，图标再换成 › 就成了 "› >"），
-// 改名时是铅笔。语言服务器的写操作借面板问（app/langclient 的 lsprename.go、lspaction.go），名字和占位跟着换。
 func paletteField(p *app.PaletteState, actPalette app.PaletteMod) wui.Element {
-	mode := read(p.Mode)
 	text := bound(func() *string { _, text := actPalette.PaletteInputs(); return text }, nil)
 	var in *wui.TextInputElement
 	wui.Row().Style(s.Padding(2, palettePadX), s.Gap(paletteGap), s.Align(s.Center)).Children(func() {
-		wui.Icon(func() *wui.SVG {
-			if mode.Get() == app.PaletteRename {
-				return iconPencil
-			}
-			return iconSearch
-		}).Style(s.FontSize(iconTool), s.TextColor(s.Palette.TextMuted))
+		wui.Icon(iconSearch).Style(s.FontSize(iconTool), s.TextColor(s.Palette.TextMuted))
 		in = skipHeldReturn(wui.TextInputBase(text)).Placeholder(func() string {
-			switch mode.Get() {
-			case app.PaletteRename:
-				return i18n.T("输入新名字，回车改名")
-			case app.PaletteCodeAction:
-				return i18n.T("筛选代码操作，回车执行")
-			}
 			if actPalette.FindsRepos() {
 				return i18n.T("找文件、命令和仓库，? 看全部找法")
 			}
 			return i18n.T("找文件和命令，? 看全部找法")
 		}).OnTextKey(func(k wui.TextKey) bool { return actPalette.PaletteKey(k.Mods, k.Key, paletteRows) }).OnSubmit(func() { actPalette.AcceptPalette(p.Sel) })
-		in.Label(func() string {
-			switch mode.Get() {
-			case app.PaletteRename:
-				return i18n.T("新名字")
-			case app.PaletteCodeAction:
-				return i18n.T("代码操作")
-			}
-			return i18n.T("快速打开或命令")
-		}).Style(s.FontSize(titleFont), s.Grow(1), s.MinWidth(0), s.Height(headerHeight), s.PlaceholderColor(faintInk(theme()))).AutoFocus()
+		in.Label(i18n.T("快速打开或命令")).Style(s.FontSize(titleFont), s.Grow(1), s.MinWidth(0), s.Height(headerHeight), s.PlaceholderColor(faintInk(theme()))).AutoFocus()
 	})
 	onBeat(func() {
-		if from, to, ok := p.TakeCaret(); ok {
+		if p.CaretToEnd() {
 			in.Focus()
-			in.SetTextSelection(from, to)
+			end := utf8.RuneCountInString(p.Text)
+			in.SetTextSelection(end, end)
 		}
 	})
 	return in.Element
 }
 
-// paletteHeading 是改名、代码操作模式在输入框上面的一行：做什么、对着的符号（等宽）、哪个语言服务器（灰），
-// 如“重命名 helper · gopls”。普通模式没有。
-func paletteHeading(p *app.PaletteState) {
-	type heading struct{ what, sym, server string }
-	remake(func() heading { what, sym, server := p.Heading(); return heading{what, sym, server} }, func(h heading) {
-		if h.what == "" {
-			return
-		}
-		label := h.what
-		if h.sym != "" {
-			label += " " + h.sym
-		}
-		if h.server != "" {
-			label += " · " + h.server
-		}
-		wui.Row().Style(s.Padding(4, palettePadX, 0, palettePadX), s.Gap(6), s.Align(s.Baseline), s.MinWidth(0)).Label(label).Children(func() {
-			wui.Text(h.what).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(s.Palette.Text), s.SingleLine(true), s.NoShrink(true))
-			if h.sym != "" {
-				wui.Text(h.sym).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(600), s.TextColor(accentInk(theme())), oneLine(), s.Shrink(1))
-			}
-			if h.server != "" {
-				wui.Text("· "+h.server).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
-			}
-		})
-	})
-}
-
-// paletteNote 是最下面的一行说明，没有列表时就在输入框下面；还在后台读、在等语言服务器时前面转圈。
+// paletteNote 是最下面的一行说明，没有列表时就在输入框下面；还在后台读时前面转圈。
 func paletteNote(p *app.PaletteState) {
-	note := read(func() string {
-		if b := p.Busy(); b != "" {
-			return b
-		}
-		return p.Note
-	})
+	note := read(func() string { return p.Note })
 	wui.Show(func() bool { return note.Get() != "" }, func() {
 		when(func() bool { return len(p.Items) > 0 }, func() { wui.Divider() })
 		wui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(2, palettePadX)).Children(func() {
@@ -157,13 +105,13 @@ func paletteNote(p *app.PaletteState) {
 }
 
 // paletteItem 是列表一行上画的。it 指着 PaletteState.Items 里的一项：每次重算换一整份新的，其中的字段不再动，
-// 会就地刷新的那两个（说明、能不能用）和转不转圈单独拿出来，所以指针能比。
+// 会就地刷新的那两个（说明、能不能用）单独拿出来，所以指针能比。
 type paletteItem struct {
-	i         int
-	it        *app.PaletteItem
-	detail    string
-	off, busy bool
-	plain     bool // 仓库那一行是普通文件夹
+	i      int
+	it     *app.PaletteItem
+	detail string
+	off    bool
+	plain  bool // 仓库那一行是普通文件夹
 }
 
 // paletteList 是面板的列表：文件（名字、灰的仓库和目录，命中的字高亮）、命令（名字、分组、快捷键）、git 命令。
@@ -176,7 +124,7 @@ func paletteList(set *workspace.Settings, p *app.PaletteState, actPalette app.Pa
 		vs := make([]paletteItem, len(p.Items))
 		for i := range p.Items {
 			it := p.Item(i)
-			vs[i] = paletteItem{i, it, it.Detail, it.Off, p.Resolving(*it), it.Plain()}
+			vs[i] = paletteItem{i, it, it.Detail, it.Off, it.Plain()}
 		}
 		return vs
 	})
@@ -238,18 +186,6 @@ func paletteLabel(v paletteItem) string {
 		return i18n.Tf("切到仓库 %s", it.Text)
 	case app.ItemFinder:
 		return it.Text[:it.Name-1] + i18n.Comma() + it.Text[it.Name:]
-	case app.ItemCodeAction:
-		if v.off {
-			return i18n.Tf("%s，不能用：%s", it.Text, v.detail)
-		}
-		if it.Preferred {
-			return i18n.Tf("代码操作 %s", it.Text) + i18n.Comma() + i18n.T("推荐") + i18n.Comma() + v.detail
-		}
-		return i18n.Tf("代码操作 %s", it.Text) + i18n.Comma() + v.detail
-	case app.ItemRename:
-		if v.off {
-			return i18n.Tf("%s，不能用：%s", it.Text, v.detail)
-		}
 	case app.ItemProfile:
 		return i18n.Tf("用 %s 新建终端", it.Text)
 	case app.ItemTask:
@@ -324,8 +260,6 @@ func paletteRow(set *workspace.Settings, v paletteItem, on, picked func() bool, 
 				tail(i18n.T("最近打开"))
 			}
 			side()
-		case app.ItemCodeAction, app.ItemRename:
-			actionRow(v, on, text, muted)
 		case app.ItemCommand, app.ItemRepo:
 			switch {
 			case it.Kind == app.ItemCommand && it.Mixed: // 和文件混着列才画：命令模式里全是命令
@@ -431,59 +365,6 @@ func paletteIcon(fn func()) {
 // keepW 是不让挤、最宽 w 的一段字；cutW 是挤不下时先缩它、截断的一段。
 func keepW(w float32) s.Attr { return s.Of(s.NoShrink(true), s.MaxWidth(w)) }
 func cutW() s.Attr           { return s.Of(s.MinWidth(0), s.Shrink(1)) }
-
-// actionRow 是代码操作、改名那一项的内容：分组的图标（快速修复 / 重构 / 源代码操作 / 其他；改名是铅笔）、标题、推荐的标“推荐”，
-// 右边是分组名或者改名的“旧 → 新”；不能用的灰着、右边写原因；正在向服务器要改动的那一项右边转圈。
-func actionRow(v paletteItem, on func() bool, text, muted s.Attr) {
-	t := theme()
-	it := v.it
-	ic, fg, onFg := iconPencil, t.TextMuted, onAccentFaint(t)
-	if it.Kind == app.ItemCodeAction {
-		ic = actionIcon(it.Group)
-		fg = actionColor(t, it.Group)
-	}
-	if v.off {
-		fg = offInk(t)
-	}
-	paletteIcon(func() { wui.Icon(ic).Style(s.FontSize(iconRow), onColor(on, fg, onFg)) })
-	hitText(it.Text, it.Hits, 0).Style(s.FontSize(bodyFont), text).Style(cutW())
-	if it.Preferred {
-		pill(i18n.T("推荐"), t.Text, on) // 强调色可能是灰的（深色里看不清）：用正文色
-	}
-	wui.Spacer()
-	if v.busy {
-		spinner(iconRow)
-		return
-	}
-	detail := wui.Text(v.detail).Style(s.FontSize(capFont), muted, oneLine(), s.Shrink(1), s.MaxWidth(320))
-	if v.off {
-		detail.Tooltip(v.detail)
-	}
-}
-
-// actionIcon 是代码操作分组的图标：快速修复是锤子、重构是交换、源代码操作是尖括号、其他是闪光。
-func actionIcon(group int) *wui.SVG {
-	switch group {
-	case 0:
-		return iconHammer
-	case 1:
-		return iconReplace
-	case 2:
-		return iconCode
-	}
-	return iconSparkle
-}
-
-// actionColor 是代码操作分组图标的颜色：快速修复是正文色（最常要的）、重构强调色、其他灰。
-func actionColor(t *wui.Theme, group int) s.Color {
-	switch group {
-	case 0:
-		return t.Text
-	case 1:
-		return accentInk(t)
-	}
-	return t.TextMuted
-}
 
 // hitText 画 str（在原文里从 off 开始），hits 里落在它上面的字加粗：照 VS Code 的列表命中不加底，也不换成它那个蓝
 // （list.highlightForeground），字色跟着行。字号、颜色、删除线都在返回的元素上设。

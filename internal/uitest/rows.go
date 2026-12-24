@@ -174,3 +174,30 @@ func RefactorShown(gs []langclient.RefactorGroup) string {
 
 // RefactorFolded 是重构预览里这个仓库的那组收起了。
 func RefactorFolded(g langclient.RefactorGroup) bool { return g.Folded }
+
+// RenameBox 是当前标签光标旁开着的改名框，没开是 nil。
+func RenameBox(a *app.App) *langclient.RenameAsk {
+	if b := a.LSP().EditBoxOf(a.Ed().CurrentDoc()); b != nil {
+		return b.Rename
+	}
+	return nil
+}
+
+// ActionMenu 是当前标签光标旁开着的代码操作菜单，没开是 nil。
+func ActionMenu(a *app.App) *langclient.ActionAsk {
+	if b := a.LSP().EditBoxOf(a.Ed().CurrentDoc()); b != nil {
+		return b.Actions
+	}
+	return nil
+}
+
+// ActionPicked 是代码操作菜单里选中的那一项写着什么，没有为空。
+func ActionPicked(a *app.App) string {
+	k := ActionMenu(a)
+	for _, r := range k.Rows() {
+		if r.Pick == k.Sel() {
+			return r.Text
+		}
+	}
+	return ""
+}

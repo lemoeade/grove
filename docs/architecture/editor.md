@@ -320,8 +320,27 @@ name-based paths below (`ui/gedfile.go` wires `Style.Definition`, `Style.Hover`,
   [below](#references-and-implementations-in-the-search-page)). Without a server answer it runs a whole-word,
   case-sensitive search scoped to the language family's extensions (`referenceGlobs`, unrestricted for extensionless
   files / dotfiles), and the page says "searched by name".
-- **Rename Symbol (`F2`) and Code Actions (`⌘.`)**: language-server-only; see [lsp.md](lsp.md#write-operations). Without
+- **Rename Symbol (`F2`) and Code Actions (`⌘.`)**: language-server-only; a box under the name and a menu at the caret
+  (see [below](#rename-and-code-actions-at-the-caret)), the edits are in [lsp.md](lsp.md#write-operations). Without
   one, the key says which server it needs, with a button that enables it (see [lsp.md](lsp.md#when-no-server-can-answer)).
+
+### Rename and code actions at the caret
+
+`EditBox` (`app/langclient/editbox.go`) is the one thing a workspace has open next to the caret for Rename Symbol or Code
+Actions; opening another drops it together with the request it was waiting for. It goes through up to two states, drawn by
+`ui/edbox.go` in the editor's popup layer:
+
+- **Waiting** for the server: nothing for 200 ms (`editBoxSlow`), then a spinner with what it waits for. The keyboard stays in
+  the editor; `Esc`, moving the caret or typing stops waiting.
+- **Rename**: a field in the editor's font under the name (`RenameAsk`), its text lined up with the name, which stays
+  visible. `RenameAsk.Note` is the line under it: what Return does, why this name can't work (checked as you type, never
+  sent), or the server's reason after it refused. While the edits are on their way the field is read-only and the line says so.
+- **Code Actions**: a menu (`ActionAsk`), one group after the other. It doesn't take the keyboard: the editor passes it the
+  keys (`boxKeys`), so typing filters it (fuzzy, the text shows in its first row) while the caret stays where it is.
+  Disabled actions show the server's reason on the right and are skipped by `↑` / `↓`.
+
+Both sit under the line, or above it when there is more room, and never cover it (`besideLine`). They close when the
+keyboard goes elsewhere or the tab changes (`EditBoxTick`); a file that changed under an open box is noticed on Return.
 
 ### Other
 

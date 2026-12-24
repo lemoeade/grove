@@ -303,16 +303,18 @@ subsequent files stop, an alert names the failed and skipped files, and undo cov
 ### Rename Symbol
 
 `RenameSymbol` (`app/langclient/lsprename.go`) runs `prepareRename` (1.5 s timeout, rejecting ranges that don't match
-`identAt`), prompts for the new name in the Command Palette's rename mode, then sends `textDocument/rename`
-(`LSPEditTimeout` 10 s) into `applyWorkspaceEdit`.
+`identAt`), opens the rename box under the name (`EditBox`, see
+[editor.md](editor.md#rename-and-code-actions-at-the-caret)), then sends `textDocument/rename` (`LSPEditTimeout` 10 s) into
+`applyWorkspaceEdit`. A name that is empty, has a space in it or starts with a digit isn't sent. When the server refuses, the
+box stays with the name in it and the server's reason under it.
 
 ### Code Actions
 
 `CodeAction` (`app/langclient/lspaction.go`) queries all ready attached servers concurrently (waiting up to
-`LSPActionGrace` 1.5 s after the first non-empty response) and lists actions in the Command Palette ordered Preferred →
-Quick Fix → Refactor → Source Action (tagged with `" · <server>"` when multiple servers respond). Disallowed command-only
-actions are omitted; disabled actions stay visible with their reason; actions requiring `codeAction/resolve` resolve on
-selection.
+`LSPActionGrace` 1.5 s after the first non-empty response) and lists the actions in a menu at the caret, grouped into
+Quick Fix, Refactor, Source Action and Other, each group's preferred ones first (with the server's name when several
+answered). Disallowed command-only actions are omitted; disabled actions stay visible with their reason; an action that
+needs `codeAction/resolve` is resolved once it is picked, with the menu open and its row busy.
 
 `Spec.EditCommands` is the strict per-server allow-list of edit-producing commands:
 

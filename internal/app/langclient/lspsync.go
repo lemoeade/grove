@@ -539,7 +539,7 @@ func resolveLSPLocations(server string, locs []lsp.Location, enc lsp.Encoding, o
 
 // lspLocationItem 把一处解析好的定义或工作区符号的位置组装成命令面板项（落在仓库内写 仓库/路径:行，否则 ~/…:行）。
 func (lm Mod) lspLocationItem(word string, hits []int, t lspTarget) Item {
-	it := Item{Kind: ItemSymbol, Text: word, Hits: hits, Detail: t.text, Sym: outline.Var,
+	it := Item{Text: word, Hits: hits, Detail: t.text, Sym: outline.Var,
 		Jump: docs.Jump{Line: t.line, Col: t.col}, Loc: lm.placeName(t.abs, t.line)}
 	if r, rel := lm.h.RepoOfPath(t.abs); r != nil {
 		it.Repo, it.Path = r, rel
