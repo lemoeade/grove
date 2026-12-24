@@ -143,7 +143,7 @@ func TestRecentList(t *testing.T) {
 	a, tt, wait := newUI(t, ws, "")
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
 	tt.Frame()
-	mustText(t, tt, "在所有仓库里搜文字") // 没有最近搜索：原来的说明
+	mustText(t, tt, "在所有文件里搜文字") // 没有最近搜索：原来的说明
 	for _, q := range []string{"foo", "one", "two"} {
 		tt.Key(wui.Cmd, wui.KeyA)
 		tt.Type(q)
@@ -193,7 +193,7 @@ func TestRecentList(t *testing.T) {
 	if len(uitest.Shared(a).SearchHistory) != 0 {
 		t.Fatalf("清除：%+v", uitest.Shared(a).SearchHistory)
 	}
-	mustText(t, tt, "在所有仓库里搜文字")
+	mustText(t, tt, "在所有文件里搜文字")
 }
 
 // TestSearchMenuStale：结果里一处的 Grove 菜单开着时结果变少（重搜、替换、撤销替换），菜单每帧用打开时的下标重建，

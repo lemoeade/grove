@@ -39,16 +39,19 @@ const (
 	findBoxMin = 120
 )
 
-// findBox 是查找条里的输入框（查找、替换）：和侧栏的搜索框一样有底有边，tools（nil 没有）画在框里右边。
-func findBox(text *wui.Signal[string], label, placeholder string, tools func()) *wui.TextInputElement {
+// findBox 是查找条里的输入框（查找、替换）：和侧栏的搜索框一样有底有边，tools（nil 没有）画在框里右边；bad（nil 不管）时边是红的。
+func findBox(text *wui.Signal[string], label, placeholder string, tools func(), bad func() bool) *wui.TextInputElement {
 	if tools == nil {
 		tools = func() {}
 	}
 	var in *wui.TextInputElement
-	boxedField(func() {
+	box := boxedField(func() {
 		in = textField(text).Placeholder(placeholder)
 		in.Label(label).Style(inBox(), style.Height(boxedLineH), style.FontSize(noteFont), style.Grow(1), style.MinWidth(0))
 	}, tools).Style(style.Width(findBoxW), style.MinWidth(findBoxMin), style.Shrink(1))
+	if bad != nil {
+		badField(box, bad)
+	}
 	return in
 }
 
@@ -56,7 +59,8 @@ func findBox(text *wui.Signal[string], label, placeholder string, tools func()) 
 func findBarRow(row wui.Element, o findBarSpec) *wui.TextInputElement {
 	var in *wui.TextInputElement
 	row.Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-		in = findBox(o.text, o.label, i18n.T("查找"), o.toggles)
+		status := read(o.status)
+		in = findBox(o.text, o.label, i18n.T("查找"), o.toggles, func() bool { return o.text.Get() != "" && status.Get().bad != "" })
 		in.OnSubmit(o.next).OnTextKey(func(k wui.TextKey) bool {
 			switch {
 			case k.Key == wui.KeyEscape && k.Mods == 0:
@@ -70,7 +74,7 @@ func findBarRow(row wui.Element, o findBarSpec) *wui.TextInputElement {
 			}
 			return true
 		})
-		findCount(read(o.status), o.text)
+		findCount(status, o.text)
 		onUp, onDown := o.prev, o.next
 		if o.reverse {
 			onUp, onDown = o.next, o.prev
@@ -185,7 +189,7 @@ func replaceRow(g *ged.Diff, do func(func()) func()) {
 	f, find := &g.Find, g.Search()
 	one, all := do(func() { find.ReplaceOne() }), do(func() { find.ReplaceAll() })
 	wui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-		in := findBox(bound(func() *string { return &f.With }, nil), i18n.T("替换为"), i18n.T("替换"), nil)
+		in := findBox(bound(func() *string { return &f.With }, nil), i18n.T("替换为"), i18n.T("替换"), nil, nil)
 		in.OnSubmit(one).OnTextKey(func(k wui.TextKey) bool {
 			switch {
 			case k.Key == wui.KeyEscape && k.Mods == 0:

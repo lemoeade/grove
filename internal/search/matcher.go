@@ -13,7 +13,6 @@ import (
 
 	"github.com/dlclark/regexp2/v2"
 
-	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -63,7 +62,7 @@ func Compile(q Query) (*Matcher, error) {
 		err = m.compileRE(flags + regexp.QuoteMeta(q.Text))
 	}
 	if err != nil {
-		return nil, errors.New(i18n.Tf("正则写错了：%s", strings.TrimPrefix(err.Error(), "error parsing regexp: ")))
+		return nil, badRegexp(err, q.Text)
 	}
 	if m.lit.text != nil {
 		m.must = []needle{m.lit}

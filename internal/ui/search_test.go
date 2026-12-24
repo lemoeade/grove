@@ -42,7 +42,7 @@ func TestSearchPage(t *testing.T) {
 	if uitest.SidebarMode(a) != workspace.ModeSearch || !tt.Focused("搜索文字") {
 		t.Fatalf("⇧⌘F 后 mode=%q，搜索框没有焦点", uitest.SidebarMode(a))
 	}
-	mustText(t, tt, "在所有仓库里搜文字")
+	mustText(t, tt, "在所有文件里搜文字")
 	tt.Type("改过")
 	expect("1 处，1 个文件")
 	mustText(t, tt, "结果文件 a.txt")
@@ -131,8 +131,18 @@ func TestSearchPage(t *testing.T) {
 	tt.Type("*.md")
 	expect("1 处，1 个文件")
 	mustText(t, tt, "结果文件 README.md")
-	mustClick(t, tt, "包含 / 排除的文件") // 收起就不再筛
+	// 收起来条件还在，写成小标签；× 去掉它
+	mustClick(t, tt, "包含 / 排除的文件")
+	tt.Frame()
+	if tt.HasText("包含的文件") || uitest.SearchQuery(a).Include != "*.md" {
+		t.Fatalf("收起包含 / 排除：%+v", uitest.SearchQuery(a))
+	}
+	mustText(t, tt, "*.md")
+	mustClick(t, tt, "去掉条件：*.md")
 	expect("41 处，2 个文件")
+	if tt.HasText("*.md") {
+		t.Error("去掉了条件，小标签还在")
+	}
 
 	// 搜索框里 ↓：选中第一处并打开它
 	mustClick(t, tt, "搜索文字")
@@ -146,7 +156,56 @@ func TestSearchPage(t *testing.T) {
 	}
 }
 
-// 包含 / 排除下面两个"也搜"勾上就重搜，被忽略的、3 MB 的文件进结果；收起包含 / 排除时一起清掉。
+// 键盘在搜索框和结果之间来回：⇧⌘F 时框里的字选着，直接打就换掉；↓ 进第一行，在第一行按 ↑ 回框里，字又选着。
+func TestSearchKeysBetween(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := newUI(t, ws, "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	expect := func(q, want string) {
+		t.Helper()
+		wait(want, func() bool {
+			text, _ := a.Search().SearchSummary()
+			return uitest.SearchDone(a) && !uitest.SearchRunning(a) && strings.Contains(text, want)
+		})
+		tt.Frame()
+		if uitest.SearchQuery(a).Text != q {
+			t.Fatalf("框里是 %q，要 %q", uitest.SearchQuery(a).Text, q)
+		}
+	}
+	focus := func() {
+		t.Helper()
+		tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
+		tt.Frame()
+	}
+	focus()
+	tt.Type("改过")
+	expect("改过", "1 处，1 个文件")
+	focus()
+	tt.Type("第")
+	expect("第", "41 处，2 个文件")
+
+	tt.Key(0, wui.KeyDown)
+	tt.Frame()
+	if uitest.SearchSel(a) != 1 || tt.Focused("搜索文字") {
+		t.Fatalf("↓ 后 sel=%d", uitest.SearchSel(a))
+	}
+	tt.Key(0, wui.KeyUp)
+	tt.Frame()
+	if uitest.SearchSel(a) != 0 || tt.Focused("搜索文字") {
+		t.Fatalf("↑ 到第一行：sel=%d", uitest.SearchSel(a))
+	}
+	tt.Key(0, wui.KeyUp)
+	tt.Frame()
+	if !tt.Focused("搜索文字") {
+		t.Fatal("在第一行按 ↑ 没回搜索框")
+	}
+	tt.Type("改过")
+	expect("改过", "1 处，1 个文件")
+}
+
+// 包含 / 排除下面两个"也搜"勾上就重搜，被忽略的、3 MB 的文件进结果；收起包含 / 排除时写成小标签，× 一个个去掉。
 func TestSearchAlsoIgnoredBig(t *testing.T) {
 	repo := testutil.NewRepo(t, "demo")
 	repo.Write("a.txt", "第一\n")
@@ -197,12 +256,19 @@ func TestSearchAlsoIgnoredBig(t *testing.T) {
 	tt.Key(0, wui.KeyEnter) // 记进最近搜索，连两个"也搜"
 	expect("3 处，3 个文件")
 	mustClick(t, tt, "包含 / 排除的文件")
+	tt.Frame()
+	if !uitest.SearchQuery(a).Ignored || !uitest.SearchQuery(a).Big {
+		t.Errorf("收起把条件清了：%+v", uitest.SearchQuery(a))
+	}
+	mustClick(t, tt, "去掉条件：大文件")
+	expect("2 处，2 个文件")
+	mustClick(t, tt, "去掉条件：忽略的文件")
 	expect("1 处，1 个文件")
 	if uitest.SearchQuery(a).Ignored || uitest.SearchQuery(a).Big {
-		t.Errorf("收起没清：%+v", uitest.SearchQuery(a))
+		t.Errorf("× 没去掉：%+v", uitest.SearchQuery(a))
 	}
 
-	// 最近搜索那一行带灰字，点了开关跟着回来、包含 / 排除展开
+	// 最近搜索那一行带灰字，点了条件跟着回来，写成小标签
 	mustClick(t, tt, "搜索文字")
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Key(0, wui.KeyBackspace)
@@ -210,7 +276,7 @@ func TestSearchAlsoIgnoredBig(t *testing.T) {
 	mustText(t, tt, "最近搜索 第  忽略 大")
 	mustClick(t, tt, "最近搜索 第  忽略 大")
 	expect("3 处，3 个文件")
-	if !uitest.SearchGlobs(a) || !uitest.SearchQuery(a).Ignored || !uitest.SearchQuery(a).Big || !tt.HasText("也搜被忽略的文件（.gitignore）") {
+	if uitest.SearchGlobs(a) || !uitest.SearchQuery(a).Ignored || !uitest.SearchQuery(a).Big || !tt.HasText("去掉条件：大文件") {
 		t.Errorf("点了最近搜索：globs=%v %+v", uitest.SearchGlobs(a), uitest.SearchQuery(a))
 	}
 }

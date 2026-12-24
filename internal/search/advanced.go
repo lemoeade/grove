@@ -1,7 +1,6 @@
 package search
 
 import (
-	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -12,7 +11,6 @@ import (
 	"github.com/dlclark/regexp2/v2"
 	"github.com/dlclark/regexp2/v2/syntax"
 
-	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -59,7 +57,7 @@ func (m *Matcher) compileAdvanced(q Query) error {
 	}
 	adv, err := regexp2.Compile(q.Text, opt, regexp2.OptionMaintainCaptureOrder())
 	if err != nil {
-		return errors.New(i18n.Tf("正则写错了：%s", strings.TrimPrefix(err.Error(), "error parsing regexp: ")))
+		return badRegexp(err, q.Text)
 	}
 	expr := q.Text
 	if m.whole { // 两边是词的边界写进表达式：不然 id|ids 先挑中 id，后面接着 s 就算没有了（同 RE2 的 words）

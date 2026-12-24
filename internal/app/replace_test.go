@@ -304,7 +304,7 @@ func TestDismiss(t *testing.T) {
 }
 
 // 最近搜索：回车、打开一处时记下（字、开关、包含 / 排除都一样才算重复，最近的在前、最多 MaxSearches 条）；
-// ↑ ↓ 翻（开关、包含 / 排除跟着换，有包含 / 排除就展开），翻过头回到原来框里的字和开关。
+// ↑ ↓ 翻（开关、包含 / 排除跟着换，那一块展没展开不动），翻过头回到原来框里的字和开关。
 func TestRecentSearches(t *testing.T) {
 	_, _, ws := replaceRepos(t)
 	a, wait := newTestApp(t, ws)
@@ -361,7 +361,7 @@ func TestRecentSearches(t *testing.T) {
 				t.Fatalf("↑ 到 foo：%+v globs=%v", s.Query, s.Globs)
 			}
 		case "two":
-			if EntryOf(s.Query) != glob || !s.Globs {
+			if EntryOf(s.Query) != glob || s.Globs {
 				t.Fatalf("↑ 到 two：%+v globs=%v", s.Query, s.Globs)
 			}
 		case "x":
@@ -412,7 +412,7 @@ func TestRecentSearches(t *testing.T) {
 	// 点一条（开关跟着换）、去掉一条、全清
 	s.Globs = false
 	a.Search().UseSearch(1)
-	if EntryOf(s.Query) != glob || !s.Globs || a.W.Shared.SearchHistory[0] != glob || !a.Win().WantsFocus(FocusSearch) {
+	if EntryOf(s.Query) != glob || s.Globs || a.W.Shared.SearchHistory[0] != glob || !a.Win().WantsFocus(FocusSearch) {
 		t.Fatalf("点了一条：%+v globs=%v %+v", s.Query, s.Globs, a.W.Shared.SearchHistory)
 	}
 	a.Search().ForgetSearch(0)
@@ -426,7 +426,7 @@ func TestRecentSearches(t *testing.T) {
 	wait("搜索", func() bool { return s.Done && !s.Running })
 }
 
-// 范围：只搜一个仓库 / 它的一个目录，摘要里写着；× 去掉范围重搜全部；仓库移出列表就改成搜全部。
+// 范围：只搜一个仓库 / 它的一个目录，写在小标签上，摘要里不再说一遍（没有结果时说）；× 去掉范围重搜全部；仓库移出列表就改成搜全部。
 func TestSearchScope(t *testing.T) {
 	one, _, ws := replaceRepos(t)
 	one.Write("sub/a.txt", "foo\n")
@@ -445,9 +445,16 @@ func TestSearchScope(t *testing.T) {
 	if want := "sub/a.txt×1 1:0 sub/deep/b.txt×1 1:0"; rowsOf(s) != want {
 		t.Fatalf("只搜 sub：%q", rowsOf(s))
 	}
-	if text, _ := a.Search().SearchSummary(); !strings.Contains(text, "2 处，2 个文件 · 范围 one/sub") {
+	if text, _ := a.Search().SearchSummary(); !strings.HasPrefix(text, "2 处，2 个文件") || strings.Contains(text, "范围") {
 		t.Errorf("摘要 %q", text)
 	}
+	s.Query.Text = "没有这个"
+	a.Search().SearchNow()
+	wait("搜索", func() bool { return s.Done && !s.Running })
+	if _, limits, _ := a.Search().SearchEmpty(); limits != "范围 one/sub" {
+		t.Errorf("没有结果时 %q", limits)
+	}
+	s.Query.Text = "foo"
 
 	a.Search().SearchIn(r, "")
 	wait("搜索", func() bool { return s.Done && !s.Running })

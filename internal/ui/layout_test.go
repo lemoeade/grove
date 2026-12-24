@@ -34,7 +34,7 @@ func TestLayoutShortcuts(t *testing.T) {
 		text string
 	}{
 		{wui.Cmd | wui.Shift, wui.KeyG, workspace.ModeGit, commitPlaceholder()},
-		{wui.Cmd | wui.Shift, wui.KeyF, workspace.ModeSearch, "在所有仓库里搜文字"},
+		{wui.Cmd | wui.Shift, wui.KeyF, workspace.ModeSearch, "在所有文件里搜文字"},
 		{wui.Cmd | wui.Shift, wui.KeyE, workspace.ModeFiles, "筛选文件"},
 	} {
 		tt.Key(k.mods, k.key)

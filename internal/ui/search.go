@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
@@ -28,7 +29,7 @@ type searchViewAppActs interface {
 
 // searchPage 是侧栏的搜索页：最上面是搜索框（里面右边是区分大小写、全字匹配、正则三个开关）、替换框、范围和可展开的包含 / 排除，
 // 下面一行摘要，再下面是按文件分组的结果。点一处在预览标签里打开并选中它，双击 / 回车固定标签；点文件行收起 / 展开，← → 也行；
-// 在搜索框里按 ↓ 进结果列表，↑ 翻最近搜索。替换框开着时（⇧⌘H）结果里画出换成什么，行上的按钮逐处 / 逐个文件替换、排除，
+// 在搜索框里按 ↓ 进结果列表（在第一行按 ↑ 回来），↑ 翻最近搜索。替换框开着时（⇧⌘H）结果里画出换成什么，行上的按钮逐处 / 逐个文件替换、排除，
 // "全部替换"先问。搜索框空着时下面是最近搜索。这一页的按钮在页签那一行的右边（pageTools）。
 type searchPage struct {
 	win   *app.Window
@@ -99,7 +100,13 @@ func (p *searchPage) view() {
 				case recent:
 					recentSearches(p.win.Settings(), p.win.Shared, p.act)
 				case hint:
-					message(iconSearch, i18n.T("在所有仓库里搜文字"), i18n.T("敲字就搜，回车立刻搜"))
+					remake(func() bool { return p.wsp.OneRepo() != nil }, func(one bool) {
+						title := i18n.T("在所有仓库里搜文字")
+						if one {
+							title = i18n.T("在所有文件里搜文字")
+						}
+						message(iconSearch, title, i18n.T("敲字就搜，回车立刻搜"))
+					})
 				case none:
 					nothingFound(p.act)
 				case list:
@@ -129,7 +136,7 @@ func nothingFound(actSearch app.SearchMod) {
 		var more func()
 		if e.narrow {
 			more = func() {
-				pushButton(i18n.T("去掉条件再搜"), btnPlain).Tooltip(i18n.T("去掉区分大小写、全字匹配、包含 / 排除的文件和范围，在所有仓库里再搜一遍")).OnClick(actSearch.WidenSearch)
+				pushButton(i18n.T("去掉条件再搜"), btnPlain).Tooltip(i18n.T("去掉区分大小写、全字匹配、包含 / 排除的文件和范围，再搜一遍")).OnClick(actSearch.WidenSearch)
 			}
 		}
 		emptyNote(iconSearch, e.title, e.why, faintIcon(theme()), more)
@@ -191,25 +198,50 @@ func (p *searchPage) inputs() {
 		p.queryField(narrow)
 		wui.Show(narrow, func() { wui.Row().Children(func() { searchToggles(p.act) }) })
 		when(func() bool { return st.Replacing }, func() { replaceField(p.act, p.focus, narrow) })
-		remake(func() app.SearchScope {
-			if sc := st.Scope; sc != nil {
-				return *sc
-			}
-			return app.SearchScope{}
-		}, func(sc app.SearchScope) {
-			if sc.Root == "" {
-				return
-			}
-			wui.Row().Children(func() {
-				full := filepath.Join(sc.Root, filepath.FromSlash(sc.Dir))
-				filterPill(iconFolder, sc.Label(p.wsp.Repos), i18n.Tf("只在 %s 里搜", full), i18n.T("清除范围"), p.act.ClearScope)
-			})
-		})
+		p.pills()
 		when(func() bool { return st.Globs }, func() { searchGlobs(p.act) })
 	})
 }
 
-// searchGlobs 是展开的包含 / 排除：两个框和两个"也搜"。
+// pills 是搜索框下面的小标签：范围，和包含 / 排除收着时还开着的条件；× 去掉那一个。
+func (p *searchPage) pills() {
+	type on struct {
+		scope  app.SearchScope
+		limits app.SearchLimits
+	}
+	st := p.act.State()
+	remake(func() (v on) {
+		if sc := st.Scope; sc != nil {
+			v.scope = *sc
+		}
+		if !st.Globs {
+			v.limits = st.Limits()
+		}
+		return v
+	}, func(v on) {
+		if v == (on{}) {
+			return
+		}
+		wui.Row().Style(s.Wrap(true), s.Gap(4), s.MinWidth(0)).Children(func() {
+			if sc := v.scope; sc.Root != "" {
+				full := filepath.Join(sc.Root, filepath.FromSlash(sc.Dir))
+				filterPill(iconFolder, sc.Label(p.wsp.Repos), i18n.Tf("只在 %s 里搜", full), i18n.T("清除范围"), p.act.ClearScope)
+			}
+			limit := func(on bool, which app.SearchLimit, text, tip string) {
+				if on {
+					filterPill(nil, text, tip, i18n.Tf("去掉条件：%s", text), func() { p.act.DropLimit(which) })
+				}
+			}
+			l := v.limits
+			limit(l.Include != "", app.LimitInclude, l.Include, i18n.Tf("只搜 %s", l.Include))
+			limit(l.Exclude != "", app.LimitExclude, i18n.Tf("不含 %s", l.Exclude), i18n.Tf("不搜 %s", l.Exclude))
+			limit(l.Ignored, app.LimitIgnored, i18n.T("忽略的文件"), i18n.T("也搜被忽略的文件（.gitignore）"))
+			limit(l.Big, app.LimitBig, i18n.T("大文件"), i18n.T("也搜 2 MB 以上的大文件"))
+		})
+	})
+}
+
+// searchGlobs 是展开的包含 / 排除：两个框，和一行两个"也搜"（字短，全的在提示里）。
 func searchGlobs(actSearch app.SearchMod) {
 	for _, g := range []struct {
 		v            func() *string
@@ -221,26 +253,29 @@ func searchGlobs(actSearch app.SearchMod) {
 		textField(bound(g.v, actSearch.SearchChanged)).Placeholder(g.place).OnSubmit(actSearch.SearchNow).Label(g.label).
 			Tooltip(i18n.T("逗号分开；不带 / 的比文件名或任一级目录名，带 / 的比路径；支持 * ** ? {a,b}")).Style(s.FontSize(noteFont))
 	}
-	for _, o := range []struct {
-		on        func() *bool
-		text, tip string
-	}{
-		{func() *bool { return actSearch.SearchInputs().Ignored }, i18n.T("也搜被忽略的文件（.gitignore）"), i18n.T("被 .gitignore 忽略的文件一个个列出来一起搜（node_modules 那些，会慢）；不是 Git 仓库的文件夹没有这一说")},
-		{func() *bool { return actSearch.SearchInputs().Big }, i18n.T("也搜 2 MB 以上的大文件"), i18n.T("32 MB 以下的大文件也搜；再大的照旧跳过")},
-	} {
-		checkBox(bound(o.on, actSearch.SearchNow), o.text).Style(s.FontSize(noteFont)).Tooltip(o.tip)
-	}
+	wui.Row().Style(s.Wrap(true), s.GapX(16), s.GapY(4), s.Padding(0, 2)).Children(func() {
+		for _, o := range []struct {
+			on               func() *bool
+			text, label, tip string
+		}{
+			{func() *bool { return actSearch.SearchInputs().Ignored }, i18n.T("忽略的文件"), i18n.T("也搜被忽略的文件（.gitignore）"), i18n.T("也搜被 .gitignore 忽略的文件：一个个列出来一起搜（node_modules 那些，会慢）；不是 Git 仓库的文件夹没有这一说")},
+			{func() *bool { return actSearch.SearchInputs().Big }, i18n.T("大文件"), i18n.T("也搜 2 MB 以上的大文件"), i18n.T("也搜 2 MB 以上、32 MB 以下的大文件；再大的照旧跳过")},
+		} {
+			checkBox(bound(o.on, actSearch.SearchNow), o.text).Label(o.label).Style(s.FontSize(noteFont)).Tooltip(o.tip)
+		}
+	})
 }
 
 // queryField 是搜索框，里面右边是三个开关（narrow 时不在里面）：↓ 进结果列表（翻最近搜索时是往回翻），↑ 翻最近搜索；
-// ⇧⏎ 换行（growField），⌥⏎ 开成搜索编辑器。多行时没有 ↑ ↓ 翻最近搜索。
+// ⇧⏎ 换行（growField），⌥⏎ 开成搜索编辑器。多行时没有 ↑ ↓ 翻最近搜索。正则写错了边是红的。
 func (p *searchPage) queryField(narrow *wui.Memo[bool]) {
 	st := p.act.State()
 	text := bound(func() *string { return p.act.SearchInputs().Text }, p.act.SearchEdited)
-	boxedField(func() {
+	bad := read(st.BadRegexp)
+	badField(boxedField(func() {
 		growField{
 			text: text, label: i18n.T("搜索文字"),
-			tip:  app.Tip(i18n.T("在所有仓库的文件里搜文字，回车立刻搜，⇧回车换行，⌥回车开成搜索编辑器"), "view.search"),
+			tip:  app.Tip(i18n.T("在所有文件里搜文字，回车立刻搜，⇧回车换行，⌥回车开成搜索编辑器"), "view.search"),
 			line: func() *wui.TextInputElement { return searchBox(text, i18n.T("搜索文字"), i18n.T("搜索")) },
 			keys: func(k wui.TextKey) bool {
 				switch {
@@ -264,7 +299,7 @@ func (p *searchPage) queryField(narrow *wui.Memo[bool]) {
 		}.build()
 	}, func() {
 		wui.Show(narrow, nil, func() { searchToggles(p.act) })
-	})
+	}), bad.Get)
 }
 
 // growField 是 boxedField 里平时一行的输入框：⇧⏎ 在光标处换行，有了换行就换成多行的框（等宽，最多 4 行；⏎ 还是提交、⇧⏎ 换行），
@@ -276,13 +311,14 @@ type growField struct {
 	keys       func(k wui.TextKey) bool     // 一行的框里先看的键；可以没有
 	enter      func()                       // ⏎
 	altEnter   func()                       // ⌥⏎；可以没有
-	take       func() bool                  // 应用要把键盘给这个框（TakeFocus）
+	take       func() bool                  // 应用要把键盘给这个框（TakeFocus）：里面的字也选上，直接打就换掉
 }
 
 func (g growField) build() {
 	multi := wui.NewSignal(strings.Contains(g.text.Peek(), "\n"))
 	var el wui.Element
-	focused, caret := false, -1 // 换框时：原来的有没有键盘，光标放到第几个字后面（-1 不管）
+	var choose func(from, to int) // 选中框里的字（按字数）
+	focused, caret := false, -1   // 换框时：原来的有没有键盘，光标放到第几个字后面（-1 不管）
 	wui.Watch(g.text.Get, func(v, _ string) {
 		if want := strings.Contains(v, "\n") || multi.Peek() && v != ""; want != multi.Peek() {
 			focused = el.Focused()
@@ -311,6 +347,7 @@ func (g growField) build() {
 			return alt(k) // ⇧⏎ 换行
 		})
 		made(f.Style(inBox(), s.MinHeight(0), s.FontSize(noteFont), s.Font(mono()), s.Grow(1), s.MinWidth(0)))
+		choose = func(from, to int) { f.SetTextSelection(from, to) }
 		if caret >= 0 {
 			f.SetTextSelection(caret, caret)
 			caret = -1
@@ -318,6 +355,7 @@ func (g growField) build() {
 	}, func() {
 		f := g.line()
 		f.Style(inBox(), s.Height(boxedLineH))
+		choose = func(from, to int) { f.SetTextSelection(from, to) }
 		made(f.OnSubmit(g.enter).OnTextKey(func(k wui.TextKey) bool {
 			if k.Key != wui.KeyEnter || k.Mods != wui.Shift {
 				return alt(k) || g.keys != nil && g.keys(k)
@@ -335,6 +373,7 @@ func (g growField) build() {
 	onBeat(func() {
 		if g.take() {
 			el.Focus()
+			choose(0, utf8.RuneCountInString(g.text.Peek()))
 		}
 	})
 }
@@ -538,6 +577,13 @@ func (p *searchPage) list() {
 		}
 	}
 	onKey(list.Element, "search.dismiss", chosen(row.dismiss))
+	list.OnKey(func(ev wui.KeyEvent) bool { // 第一行再往上是搜索框
+		if ev.Key != wui.KeyUp || ev.Mods != 0 || st.SelRow() > 0 {
+			return false
+		}
+		p.focus.RequestFocus(app.FocusSearch)
+		return true
+	})
 	replaceOne := chosen(row.replace)
 	list.OnKey(func(ev wui.KeyEvent) bool { // 替换框收着时这个键不归这里，所以不用 onKey
 		mods, key, ok := app.KeyOf("search.replaceOne")

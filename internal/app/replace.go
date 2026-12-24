@@ -96,7 +96,7 @@ func (s *SearchState) kept(lo, hi int) []int {
 	return idx
 }
 
-// ReplaceAll 把没排除的全部换掉（"全部替换"按钮、替换框里回车）：先问，说清几处、几个文件、几个仓库，没开着的直接写盘。
+// ReplaceAll 把没排除的全部换掉（"全部替换"按钮、替换框里回车）：先问，说清几处、几个文件、几个仓库（不止一个时），没开着的直接写盘。
 func (sm SearchMod) ReplaceAll() {
 	s := sm.st()
 	if !s.CanReplace() {
@@ -116,7 +116,11 @@ func (sm SearchMod) ReplaceAll() {
 		title = i18n.Tn("删掉这 %d 处？", len(idx))
 	}
 	ver, repl := s.ver, s.Replace
-	sm.a.Ask(title, i18n.Tn("%d 个文件，%d 个仓库。没开着的文件直接写进磁盘：换完可以点摘要行的“撤销上次替换”写回，或用 Git 栏的 diff 看、不要了就丢弃。", len(files), len(repos)),
+	where := i18n.Tn("%d 个文件，%d 个仓库。", len(files), len(repos))
+	if sm.a.Ws.OneRepo() != nil {
+		where = i18n.Tn("%d 个文件。", len(files))
+	}
+	sm.a.Ask(title, where+i18n.T("没开着的文件直接写进磁盘：换完可以点摘要行的“撤销上次替换”写回，或用 Git 栏的 diff 看、不要了就丢弃。"),
 		i18n.T("全部替换"), func() {
 			if sm.st().ver != ver || sm.st().Replace != repl {
 				sm.a.SayNot(i18n.T("搜索结果变了，没有替换；再看一眼再换"))

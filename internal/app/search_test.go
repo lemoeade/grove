@@ -220,6 +220,34 @@ func TestShowSearchSeedsSelection(t *testing.T) {
 	}
 }
 
+// 选着的就是搜到的一处（点结果跳过来的）：⇧⌘F 只把键盘给搜索框，词、结果、去掉的都不动；选着别的字才换。
+func TestShowSearchKeepsHit(t *testing.T) {
+	r := testutil.NewRepo(t, "one")
+	r.Write("a.txt", "Foo1 x\nfoo2 foo3\n")
+	r.Commit("1")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	s := &a.Ws.Search
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "a.txt", true)
+	wait("读文件", func() bool { return d.Buf != nil })
+	searchFor(t, a, wait, search.Query{Text: `foo\d`, Regexp: true})
+	a.Search().DismissMatch(0)
+	n := s.Searches()
+	for _, at := range [][2]int{{7, 11}, {0, 4}} { // 正则配到的；大小写不一样、已经去掉的一处
+		d.Select(at[0], at[1])
+		a.Exec("view.search")
+		if s.Query.Text != `foo\d` || s.Searches() != n || s.Running || s.Dismissed() != 1 || !a.Win().WantsFocus(FocusSearch) {
+			t.Fatalf("选着 %q 按 ⇧⌘F：%+v，去掉 %d", d.SelectedText(), s.Query, s.Dismissed())
+		}
+	}
+	d.Select(7, 10)
+	a.Exec("view.search")
+	if s.Query.Text != "foo" || !s.Running {
+		t.Fatalf("选着别的字：%+v", s.Query)
+	}
+	wait("搜索", func() bool { return s.Done && !s.Running })
+}
+
 // 开着正则时 ⇧⌘F 拿来的字先转义：搜的是选着的那几个字，不是把它们当正则。没开的原样。
 func TestShowSearchEscapesSelection(t *testing.T) {
 	r := testutil.NewRepo(t, "one")

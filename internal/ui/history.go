@@ -279,11 +279,13 @@ func compareTip(cp *app.Compare) string {
 }
 
 // filterPill 是右栏头部下面的一个条件胶囊（histPills）：图标、文字（悬停 tip），× 是 clear（读屏念 closeLabel）。
-// 灰胶囊、正文色的字，× 次级色。
+// 灰胶囊、正文色的字，× 次级色。ic 是 nil 时没有图标（搜索页的条件）。
 func filterPill(ic *wui.SVG, text, tip, closeLabel string, clear func()) {
 	t := theme()
 	wui.Row().Style(chipLook(), style.PaddingRight(2), style.Background(gray(t, grayOn)), style.MinWidth(0), style.Shrink(1)).Children(func() {
-		wui.Icon(ic).Style(style.FontSize(iconInline), style.TextColor(t.Text))
+		if ic != nil {
+			wui.Icon(ic).Style(style.FontSize(iconInline), style.TextColor(t.Text))
+		}
 		wui.Text(text).Style(style.FontSize(capFont), style.TextColor(t.Text), oneLine(), style.Shrink(1)).Tooltip(tip)
 		wui.Box().Style(style.Padding(2), style.Radius(pillRadius), style.Cursor(style.CursorPointer), style.NoShrink(true), style.TextColor(t.TextMuted), style.Hover(style.Background(gray(t, grayOn)))).
 			Label(closeLabel).Tooltip(closeLabel).OnClick(clear).Children(func() { wui.Icon(iconClose).Style(style.FontSize(iconInline)) })

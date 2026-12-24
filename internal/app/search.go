@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -36,7 +37,7 @@ const SearchDebounce = 150 * time.Millisecond
 // SearchState 是搜索页的状态。
 type SearchState struct {
 	Query search.Query
-	Globs bool // 显示"包含 / 排除"两个框
+	Globs bool // 展开着"包含 / 排除"那一块；收着时填了的条件写成小标签（Limits）
 
 	Replace   string // 替换成的文字（空的就是删掉）
 	Replacing bool   // 显示替换框（⇧⌘H、页签那一行的"替换"）
@@ -70,9 +71,8 @@ type SearchState struct {
 
 // searchHist 是搜索框里 ↑ ↓ 翻最近搜索的游标和暂存草稿。
 type searchHist struct {
-	pos     int          // 翻到第几条（从 1 起），0 是没在翻
-	draft   search.Query // 开始翻之前框里的字和开关，翻回最近那条之后再 ↓ 回到它
-	draftGl bool         // 开始翻之前包含 / 排除展没展开
+	pos   int          // 翻到第几条（从 1 起），0 是没在翻
+	draft search.Query // 开始翻之前框里的字和开关，翻回最近那条之后再 ↓ 回到它
 }
 
 // searchCounts 是 rebuild 顺手算好的结果统计，避免 SearchSummary 每帧全扫两次 Res.Matches。
@@ -193,15 +193,16 @@ func keyOf(m search.Match) matchKey { return matchKey{m.Root, m.Path, m.Line, m.
 
 // ShowSearch 打开侧栏的搜索页并把焦点给搜索框（⇧⌘F）；编辑器里选着一行内的文字就拿它来搜：
 // 要找的是这几个字，开着正则时先转义（a.b(c) 不转义会配到别的，或者写错了）。
+// 选着的就是搜到的一处（从结果跳过来的，字和框里的可以不一样：大小写、正则）或正好是框里的字时，词和结果都不动。
 func (sm SearchMod) ShowSearch() {
 	sm.a.Ed().ShowSidebar(workspace.ModeSearch)
 	sm.a.Win().RequestFocus(FocusSearch)
 	if d := sm.a.Ed().CurrentDoc(); d != nil && d.Buf != nil {
 		s, q := d.SelectedText(), &sm.st().Query
-		if s == "" || strings.ContainsAny(s, "\r\n") {
+		if s == "" || s == q.Text || strings.ContainsAny(s, "\r\n") || q.Text != "" && sm.st().hitAt(d) >= 0 {
 			return
 		}
-		if q.Regexp && s != q.Text { // 选着的正好是框里的（从结果跳过来的）照旧
+		if q.Regexp {
 			s = regexp.QuoteMeta(s)
 		}
 		if s != q.Text {
@@ -209,6 +210,18 @@ func (sm SearchMod) ShowSearch() {
 			sm.SearchNow()
 		}
 	}
+}
+
+// hitAt 是 d 里选着的正好是结果的第几处，不是哪一处时为 -1。
+func (s *SearchState) hitAt(d *docs.Doc) int {
+	if !d.IsFile() || d.Buf == nil || len(d.Selections()) != 1 {
+		return -1
+	}
+	sel := d.Selection()
+	at := d.Buf.Pos(sel.Start())
+	return slices.IndexFunc(s.Res.Matches, func(m search.Match) bool {
+		return m.Line == at.Line && m.Col == at.Col && m.BufLen() == sel.End()-sel.Start() && m.Root == d.Root && m.Path == d.Rel
+	})
 }
 
 // SearchChanged 在查询（文字、开关、包含 / 排除）变了之后调：停 SearchDebounce 再搜；清空了就清掉结果。
@@ -710,14 +723,8 @@ func (sm SearchMod) noteSearch(q search.Query) {
 	sm.a.MarkDirty()
 }
 
-// useQuery 把框里换成 q（字和开关、包含 / 排除）；q 有包含 / 排除或两个"也搜"就展开那一块，好看见。
-func (sm SearchMod) useQuery(q search.Query) {
-	s := sm.st()
-	s.Query = q
-	if q.Include != "" || q.Exclude != "" || q.Ignored || q.Big {
-		s.Globs = true
-	}
-}
+// useQuery 把框里换成 q（字和开关、包含 / 排除）；包含 / 排除那一块收着时，它们在搜索框下面的小标签上。
+func (sm SearchMod) useQuery(q search.Query) { sm.st().Query = q }
 
 // SearchSubmitted 是搜索框里的回车：立刻搜，记进最近搜索。
 func (sm SearchMod) SearchSubmitted() {
@@ -741,7 +748,7 @@ func (sm SearchMod) StepSearch(dir int) bool {
 		if dir < 0 || len(hist) == 0 {
 			return false
 		}
-		s.hist.draft, s.hist.draftGl = s.Query, s.Globs
+		s.hist.draft = s.Query
 	}
 	next := s.hist.pos + dir
 	if next == 1 && dir > 0 && hist[0] == EntryOf(s.hist.draft) && len(hist) > 1 {
@@ -755,7 +762,7 @@ func (sm SearchMod) StepSearch(dir int) bool {
 	}
 	s.hist.pos = next
 	if next == 0 {
-		s.Query, s.Globs = s.hist.draft, s.hist.draftGl
+		s.Query = s.hist.draft
 	} else {
 		sm.useQuery(queryOf(hist[next-1]))
 	}
@@ -816,13 +823,13 @@ func (sm SearchMod) SearchSummary() (text string, failed bool) {
 	return text + sm.searchNotes(), false
 }
 
-// searchNotes 是这次搜索另外要说的，每条前面带 " · "：范围、被忽略的没搜全、正则超时、用的是高级正则。
+// searchNotes 是这次搜索另外要说的，每条前面带 " · "：被忽略的没搜全、正则超时、用的是高级正则。范围写在搜索框下面的小标签上。
 func (sm SearchMod) searchNotes() string {
 	s, text := sm.st(), ""
-	if s.Scope != nil {
-		text += i18n.Tf(" · 范围 %s", s.Scope.Label(sm.a.Ws.Repos))
-	}
-	if s.Res.IgnoredCut {
+	switch {
+	case s.Res.IgnoredCut && sm.a.Ws.OneRepo() != nil:
+		text += i18n.Tf(" · 被忽略的文件太多，只搜了前 %d 个", git.MaxIgnoredFiles)
+	case s.Res.IgnoredCut:
 		text += i18n.Tf(" · 被忽略的文件太多，每个仓库只搜了前 %d 个", git.MaxIgnoredFiles)
 	}
 	if s.Res.TimedOut > 0 {
@@ -843,7 +850,17 @@ func (sm SearchMod) SearchEmpty() (title, why string, bad bool) {
 	case d > 0:
 		return i18n.T("结果都排除了"), i18n.T("在搜索框里按回车重新搜"), false
 	}
-	return i18n.T("没有结果"), strings.TrimPrefix(strings.Join(queryLimits(s.Query), " · ")+sm.searchNotes(), " · "), false
+	limits := queryLimits(s.Query)
+	if s.Scope != nil {
+		limits = append(limits, i18n.Tf("范围 %s", s.Scope.Label(sm.a.Ws.Repos)))
+	}
+	return i18n.T("没有结果"), strings.TrimPrefix(strings.Join(limits, " · ")+sm.searchNotes(), " · "), false
+}
+
+// BadRegexp 是搜索框里的正则写错了（搜索框的边是红的）。
+func (s *SearchState) BadRegexp() bool {
+	var bad *search.RegexpError
+	return s.Done && errors.As(s.Res.Err, &bad)
 }
 
 // queryLimits 是查询 q 的条件，一条一段字；"也搜"的两个和范围另外说。
@@ -910,14 +927,42 @@ func (sm SearchMod) SetReplacing(on bool) { sm.st().Replacing = on }
 // SelectSearchRow 选中结果列表的第 i 行（在搜索框里按 ↓ 进结果列表）。
 func (sm SearchMod) SelectSearchRow(i int) { sm.st().pickRow(i) }
 
-// ToggleSearchGlobs 展开 / 收起"包含 / 排除"（页签那一行的按钮）：收起就是不再按它们筛（两个"也搜"一样），有筛的就清掉重搜。
-func (sm SearchMod) ToggleSearchGlobs() {
-	sm.st().Globs = !sm.st().Globs
+// ToggleSearchGlobs 展开 / 收起"包含 / 排除"（页签那一行的按钮）：收起来条件还在，写成搜索框下面的小标签。
+func (sm SearchMod) ToggleSearchGlobs() { sm.st().Globs = !sm.st().Globs }
+
+// SearchLimits 是"包含 / 排除"那一块里的四个条件；收起来时填了的写成小标签。
+type SearchLimits struct {
+	Include, Exclude string
+	Ignored, Big     bool
+}
+
+// Limits 是现在的四个条件。
+func (s *SearchState) Limits() SearchLimits {
+	return SearchLimits{Include: s.Query.Include, Exclude: s.Query.Exclude, Ignored: s.Query.Ignored, Big: s.Query.Big}
+}
+
+// SearchLimit 是四个条件里的一个。
+type SearchLimit uint8
+
+const (
+	LimitInclude SearchLimit = iota
+	LimitExclude
+	LimitIgnored
+	LimitBig
+)
+
+// DropLimit 去掉条件 l，重新搜（小标签上的 ×）。
+func (sm SearchMod) DropLimit(l SearchLimit) {
 	q := &sm.st().Query
-	if sm.st().Globs || q.Include == "" && q.Exclude == "" && !q.Ignored && !q.Big {
-		return
+	switch l {
+	case LimitInclude:
+		q.Include = ""
+	case LimitExclude:
+		q.Exclude = ""
+	case LimitIgnored:
+		q.Ignored = false
+	case LimitBig:
+		q.Big = false
 	}
-	q.Include, q.Exclude = "", ""
-	q.Ignored, q.Big = false, false
 	sm.SearchNow()
 }
