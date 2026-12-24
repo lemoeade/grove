@@ -17,7 +17,7 @@ import (
 //
 //	lsp-rename-{zh,en}-{light,dark}        F2 的框：在名字下面，旧名字选着，下面一行小字
 //	lsp-rename-bad-{zh,en}                 名字里有空格：框变色，下面写原因
-//	lsp-preview-{zh,en}-{light,dark}       改名改到三个仓库的预览标签：顶栏（计数、按“应用改动”会怎样、取消 / 应用改动）、按仓库分组的文件、diff
+//	lsp-preview-{zh,en}-{light,dark}       改名改到三个仓库的预览标签：顶栏（计数、应用后会怎样、取消 / 应用改动）、按仓库分组的文件、diff
 //	lsp-preview-refused-{zh,en}            开着的文件在预览之后改了：顶栏换成警告色的“不能应用”和原因，列表里标着，多一个“重新算一遍”
 //	lsp-preview-refused-narrowest-{zh,en}  同上，最窄的窗口
 //	lsp-preview-narrow-{zh,en}             窄窗口（1000 宽）里的预览：按钮放到字下面

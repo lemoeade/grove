@@ -11,6 +11,7 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -161,6 +162,9 @@ func indexShotExt(t *testing.T, srv *lsptest.Server) {
 //	lsp-status-progress-{zh,en}           状态栏：服务器在报进度（转圈）
 //	lsp-refs-{zh,en}                      查找引用：列在侧栏的搜索页里，标着定义、谁给的
 //	lsp-symbols-{zh,en}                   ⌘T：服务器给的符号（种类、所在的包）
+//	lsp-hover-{zh,en}                     悬停说明：声明上了色，文档排好了
+//	lsp-off-{zh,en}                       服务器没启用时按 F2：提示带着“启用”
+//	lsp-missing-{zh,en}                   没有装：提示带着“复制安装命令”
 func TestScreenshotLSPPanels(t *testing.T) {
 	dir := shotDir(t)
 	t.Cleanup(func() { i18n.Set("") })
@@ -168,6 +172,7 @@ func TestScreenshotLSPPanels(t *testing.T) {
 		t.Run(lang, func(t *testing.T) {
 			i18n.Set(lang)
 			shotLSPPanels(t, dir, lang)
+			shotLSPMissing(t, dir, lang)
 		})
 	}
 }
@@ -209,6 +214,56 @@ func shotLSPPanels(t *testing.T, dir, lang string) {
 	paletteShot(t, tt, dir, "lsp-symbols-"+lang+".png")
 	a.Palette().ClosePalette()
 	tt.Frame()
+
+	// 悬停说明：上色的声明、排好的 Markdown
+	uitest.ShowHover(d, &langclient.Hover{Start: off, End: off + 1, Code: "func foobar(ctx context.Context, limit int) (int, error)",
+		Doc: langclient.DocText{Text: "Uses `ctx` and **stops** early.\n\n- one\n- two\n\n```go\nfunc example() {}\n```\n\nSee [the docs](https://example.com/docs).", Markdown: true}})
+	windowShot(t, tt, dir, "lsp-hover-"+lang+".png")
+	a.Win().RequestFocus(app.FocusEditor)
+	tt.Frame()
+	tt.Key(0, wui.KeyEscape)
+
+	// 没启用时按 F2：提示里带着“启用”
+	lspOn(t, a)
+	pressF2(a, tt)
+	mustText(t, tt, i18n.Tf("%s要用 %s，它还没启用", i18n.T("重命名"), langserver.Gopls))
+	windowShot(t, tt, dir, "lsp-off-"+lang+".png")
+}
+
+// shotLSPMissing 是电脑上没有装服务器时按 F2：提示里带着“复制安装命令”。
+func shotLSPMissing(t *testing.T, dir, lang string) {
+	uiFakeLSP(t, lsptest.Config{}, "别的程序")
+	a, tt, _, _, wait := openGedFile(t)
+	if lang == "en" {
+		uitest.Settings(a).Lang = "en"
+	}
+	a.Prefs().ApplySettings()
+	tt.SetLocale(i18n.Locale())
+	tt.SetScale(2)
+	lspOn(t, a, langserver.Gopls)
+	missing := i18n.Tf("%s要用 %s，这台电脑上没有装", i18n.T("重命名"), langserver.Gopls)
+	pressF2(a, tt)
+	wait("说没有装", func() bool { tt.Frame(); return shows(tt, missing) })
+	windowShot(t, tt, dir, "lsp-missing-"+lang+".png")
+}
+
+// pressF2 是键盘在编辑器里时按 F2。
+func pressF2(a *app.App, tt *uitest.Tester) {
+	a.Win().RequestFocus(app.FocusEditor)
+	tt.Frame()
+	tt.Frame()
+	tt.Key(0, wui.KeyF2)
+	tt.Frame()
+	tt.Frame()
+}
+
+// windowShot 存整个窗口，等动画走完。
+func windowShot(t *testing.T, tt *uitest.Tester, dir, name string) {
+	t.Helper()
+	tt.Frame()
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	savePNG(t, filepath.Join(dir, name), tt.Image())
 }
 
 // sidebarShot 存窗口左边那一半（侧栏和编辑器的左边）。
