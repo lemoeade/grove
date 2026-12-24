@@ -81,11 +81,11 @@ func complKeyOf(c text.Completion) complKey {
 	return complKey{c.Label, c.Detail, c.Insert}
 }
 
-// lspCancelCompl 作废在等的补全请求和合并的结果。
+// lspCancelCompl 作废在等的补全请求，放掉合并的结果（它们拿着标签和它的文字，标签关了不能留着）。
 func (lm Mod) lspCancelCompl() {
 	c := &lm.st().compl
 	c.seq.Cancel()
-	c.items, c.shown, c.incomplete, c.d, c.buf, c.local = nil, nil, false, nil, nil, nil
+	*c = lspCompl{seq: c.seq, reqVer: c.reqVer}
 }
 
 // CancelCompletion 是用户关了补全列表（ged 上按 Esc）：在等的服务器结果不再打开它。

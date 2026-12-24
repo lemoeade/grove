@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
@@ -491,6 +493,24 @@ func TestLSPCompletionResolve(t *testing.T) {
 	if n := srv.Count(lsp.MethodCompletionResolve); n != 1 {
 		t.Errorf("resolve 应只问一次，问了 %d 次", n)
 	}
+}
+
+// 补全过、列表关了，标签也关了：补全的状态不能还拿着那份文字（连着撤销历史），等到下一次补全才放。
+func TestLSPComplReleasesBuffer(t *testing.T) {
+	a, wait, _, _ := featApp(t, lsptest.Config{Completions: complTable}, complSrc)
+	buf := func() weak.Pointer[text.Buffer] {
+		d := a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
+		cursorAt(t, d, "\tfo\n", 3)
+		a.LSP().LSPTick(d)
+		a.LSP().Complete(d, complReq(d, "fo"))
+		wait("补全", func() bool { got, _ := a.LSP().LSPCompletions(d); return got != nil })
+		a.LSP().CancelCompletion(d)
+		langclient.PopupsOf(d).CloseCompl()
+		b := weak.Make(d.Buf)
+		a.Ed().RemoveDoc(d)
+		return b
+	}()
+	wait("放掉关了的标签的文字", func() bool { runtime.GC(); return buf.Value() == nil })
 }
 
 // 每一键的开销：打字时 LSPTick 和 Complete（问服务器在后台）加起来要很小。
