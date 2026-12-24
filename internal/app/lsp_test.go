@@ -425,6 +425,23 @@ func TestLSPDefinitionStale(t *testing.T) {
 	}
 }
 
+// 等着的时候又跳了一次：前一次在服务器那头取消，不让它白算到超时；只跳后一次。
+func TestLSPDefinitionReplaced(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("main.go", "package main\n\nfunc main() {\n\thelper()\n}\n\nfunc helper() {}\n")
+	sp, _ := useFakeLSP(t, lsptest.Config{Mode: lsptest.Slow, Delay: 300 * time.Millisecond}, false)
+	a, wait := lspApp(t, ws)
+	a.W.Proc.LSPTimeout = 5 * time.Second
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
+	readyIn(t, a, wait, sp, d)
+	off := cursorAt(t, d, "helper()", 1)
+	a.LSP().GoToDefinition(d, off)
+	wait("第一次到了服务器", func() bool { return sp.Servers()[0].Count(lsp.MethodDefinition) == 1 })
+	a.LSP().GoToDefinition(d, off)
+	wait("第一次取消了", func() bool { return len(sp.Servers()[0].Cancelled()) == 1 })
+	wait("第二次跳过去了", func() bool { return d.CaretPos().Line == 6 })
+}
+
 // 悬停：第一次先给按名字找的（这里返回 nil），回复到了交给界面；再悬停用缓存；等的时候改了内容就丢掉。
 func TestLSPHover(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)

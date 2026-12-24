@@ -171,7 +171,7 @@ type Activity struct {
 func (lm Mod) Activity() Activity {
 	st := lm.st()
 	return Activity{Docs: len(st.docs), Subscribed: st.subbed, Indexing: st.syms.files == nil || lm.defPending(),
-		Defining: st.defWait != nil, Completing: st.compl.cancel != nil, Signature: st.sig.active, Commands: st.edit.cmdBy}
+		Defining: st.defWait != nil, Completing: st.compl.seq.Waiting(), Signature: st.sig.active, Commands: st.edit.cmdBy}
 }
 
 // ServersOf 是 d 交给了哪些服务器，主服务器在前；没有就是空的（internal/app 的测试看登记用）。

@@ -226,12 +226,11 @@ var LSPSymbolDelay = 150 * time.Millisecond
 
 // lspWsym 是 "#" 的服务器请求：q 是最后一次的输入，items 是它的结果（回来了才有）。
 type lspWsym struct {
-	q      string
-	seq    core.Latest
-	timer  *time.Timer
-	cancel context.CancelFunc
-	items  []Item
-	ver    int // 结果来一次加一：进 UpdatePalette 的签名，面板重算
+	q     string
+	seq   core.Latest
+	timer *time.Timer
+	items []Item
+	ver   int // 结果来一次加一：进 UpdatePalette 的签名，面板重算
 }
 
 // LSPCancelSymbols 作废在等的工作区符号请求。
@@ -240,10 +239,7 @@ func (lm Mod) LSPCancelSymbols() {
 	if w.timer != nil {
 		w.timer.Stop()
 	}
-	if w.cancel != nil {
-		w.cancel()
-	}
-	w.q, w.timer, w.cancel, w.items = "", nil, nil, nil
+	w.q, w.timer, w.items = "", nil, nil
 	w.seq.Cancel()
 }
 
@@ -338,11 +334,8 @@ func (lm Mod) lspAskWsym(q string) {
 	if len(srvs) == 0 {
 		return
 	}
-	seq, ws := w.seq.Count(), lm.h.Scope()
-	ctx, cancel := context.WithCancel(ws.Ctx)
-	w.cancel = cancel
 	timeout := lm.h.Env().LSPTimeout
-	core.Go(ws, func(context.Context) ([]lsp.WorkspaceSymbol, error) {
+	core.GoLatest(&w.seq, lm.h.Scope(), func(ctx context.Context) ([]lsp.WorkspaceSymbol, error) {
 		var all []lsp.WorkspaceSymbol
 		for _, s := range srvs {
 			tctx, tcancel := context.WithTimeout(ctx, timeout)
@@ -354,11 +347,6 @@ func (lm Mod) lspAskWsym(q string) {
 		}
 		return all, nil
 	}, func(all []lsp.WorkspaceSymbol, _ error) {
-		if !ws.Alive() || !w.seq.Is(seq) {
-			return
-		}
-		w.cancel = nil
-		cancel()
 		w.items = lm.lspWsymItems(all)
 		w.ver++
 	})
@@ -398,20 +386,12 @@ func (lm Mod) lspReferences(d *docs.Doc, off int, word string) bool {
 		return false
 	}
 	doc, open := lm.lspDoc(d, reg), lm.openTexts()
-	srv, ws := reg.srv, lm.h.Scope()
-	buf, dgen := d.Buf, d.Gen.Count()
-	seq := lm.st().refSeq.Next()
-	timeout := LSPRefTimeout
-	core.Go(ws, func(parent context.Context) ([]lspTarget, error) {
-		ctx, cancel := context.WithTimeout(parent, timeout)
+	srv, asked := reg.srv, d.Stamp()
+	ask(lm, &lm.st().refSeq, LSPRefTimeout, func(ctx context.Context) ([]lspTarget, error) {
 		res, err := srv.References(ctx, doc, off, true)
-		cancel()
 		return resolveLSPLocations(srv.Name(), res.Locations, res.Encoding, open, lspMaxRefs), err
 	}, func(refs []lspTarget, err error) {
-		if !ws.Alive() || !lm.st().refSeq.Is(seq) {
-			return
-		}
-		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version {
+		if !asked.Same() {
 			lm.h.SayNot(i18n.Tf("等 %s 给引用时 %s 改了，没列出来；再查一次", srv.Name(), d.Title))
 			return
 		}

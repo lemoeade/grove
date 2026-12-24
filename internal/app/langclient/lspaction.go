@@ -12,7 +12,6 @@ import (
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
-	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是语言服务器的代码操作（editor.codeAction，⌘.）：按光标或选区问（带上重叠的诊断，lsp 包做），
@@ -26,12 +25,9 @@ import (
 
 // ActionAsk 是命令面板代码操作模式在列的那次。
 type ActionAsk struct {
-	d    *docs.Doc
-	buf  *text.Buffer
-	gen  int
-	ver  uint64
-	name string // 问了的服务器名（面板标题写它；几个时用 ", " 连起来）
-	many bool   // 列表里有不止一个服务器的操作：每项后面写服务器名
+	from docs.Stamp // 哪个标签、问的时候的文字
+	name string     // 问了的服务器名（面板标题写它；几个时用 ", " 连起来）
+	many bool       // 列表里有不止一个服务器的操作：每项后面写服务器名
 	list []lspAction
 	busy bool // 正在 resolve 第 at 项：面板开着、那一行转圈，回车先不接
 	at   int
@@ -108,22 +104,17 @@ func (lm Mod) CodeActionAt(d *docs.Doc, from, to int) {
 		return
 	}
 	doc := lm.lspDoc(d, reg)
-	ws := lm.h.Scope()
-	buf, dgen := d.Buf, d.Gen.Count()
-	seq := lm.st().edit.seq.Next()
+	asked := d.Stamp()
 	timeout, grace := lm.h.Env().LSPEditTimeout, lm.h.Env().LSPActionGrace // 包级开关在主线程上读好
-	core.Go(ws, func(ctx context.Context) ([]*actionAnswer, error) {
+	core.GoLatest(&lm.st().edit.seq, lm.h.Scope(), func(ctx context.Context) ([]*actionAnswer, error) {
 		return askEach(ctx, srvs, timeout, grace, func(ctx context.Context, s *lsp.Server) (lsp.CodeActions, error) {
 			return s.CodeActions(ctx, doc, from, to, lsp.CodeActionOptions{})
 		}), nil
 	}, func(got []*actionAnswer, _ error) {
-		if !ws.Alive() || !lm.st().edit.seq.Is(seq) {
-			return
-		}
-		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version {
+		if !asked.Same() {
 			return // 等的时候改了、换了：这次作废
 		}
-		lm.offerActions(&ActionAsk{d: d, buf: buf, gen: dgen, ver: doc.Version}, srvs, got)
+		lm.offerActions(&ActionAsk{from: asked}, srvs, got)
 	})
 }
 
@@ -282,8 +273,7 @@ func (lm Mod) ActionItems(ask *ActionAsk, text string) ([]Item, string) {
 
 // actionStale 是在选的时候（或等 resolve 的时候）标签关了、内容变了：ask 里的改动对着的是那时的文字，不能用了。
 func (lm Mod) actionStale(ask *ActionAsk) bool {
-	d := ask.d
-	return !d.Gen.Is(ask.gen) || d.Buf != ask.buf || ask.buf.Version() != ask.ver || !lm.h.HasTab(d)
+	return !ask.from.Same() || !lm.h.HasTab(ask.from.Doc())
 }
 
 // AcceptAction 是代码操作模式里选了第 i 项。要 resolve 的先留着面板、那一行转圈，等服务器给了改动再关面板做；

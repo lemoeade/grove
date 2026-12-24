@@ -434,6 +434,15 @@ type lspTarget struct {
 	text      string
 }
 
+// ask 向服务器问一次，l 里只认最后一次：又问了、工作区换了，旧的连同服务器那头一起取消，也不调 apply。timeout 是时限。
+func ask[T any](lm Mod, l *core.Latest, timeout time.Duration, work func(ctx context.Context) (T, error), apply func(T, error)) {
+	core.GoLatest(l, lm.h.Scope(), func(ctx context.Context) (T, error) {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		return work(ctx)
+	}, apply)
+}
+
 // lspLocate 问语言服务器 d 里 off 处的定义、实现或类型定义，开过去：服务器没就绪返回 false。
 // 回来时工作区、标签、内容、光标有一样变了就丢掉；出错、超时（timeout）、空的叫 none，err 是哪种错（空的为 nil）。
 func (lm Mod) lspLocate(at lsp.Place, d *docs.Doc, off int, timeout time.Duration, none func(server string, err error)) bool {
@@ -442,22 +451,15 @@ func (lm Mod) lspLocate(at lsp.Place, d *docs.Doc, off int, timeout time.Duratio
 		return false
 	}
 	doc, open := lm.lspDoc(d, reg), lm.openTexts()
-	srv, ws := reg.srv, lm.h.Scope()
-	buf, dgen, cur, root := d.Buf, d.Gen.Count(), d.Caret(), d.Root
+	srv, asked, cur, root := reg.srv, d.Stamp(), d.Caret(), d.Root
 	r := lm.h.RepoFor(root)
-	seq := lm.st().defSeq.Next()
-	core.Go(ws, func(parent context.Context) ([]lspTarget, error) {
-		ctx, cancel := context.WithTimeout(parent, timeout)
+	ask(lm, &lm.st().defSeq, timeout, func(ctx context.Context) ([]lspTarget, error) {
 		res, err := srv.Locate(ctx, at, doc, off)
-		cancel()
 		return resolveLSPLocations(srv.Name(), res.Locations, res.Encoding, open, lspMaxTargets), err
 	}, func(ts []lspTarget, err error) {
-		if !ws.Alive() || !lm.st().defSeq.Is(seq) {
-			return
-		}
 		// ⌘点的时候编辑器先叫这里、输入处理完才把光标（点的那个位置）交给标签：光标到了 off 也是没移走
 		moved := d.Caret() != cur && d.Caret() != off
-		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || moved || root != "" && lm.h.RepoFor(root) != r {
+		if !asked.Same() || moved || root != "" && lm.h.RepoFor(root) != r {
 			return // 等的时候改了、换了、移走了：这次作废
 		}
 		if err != nil || len(ts) == 0 {
@@ -659,7 +661,7 @@ func (lm Mod) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 		lm.st().hoverWait = map[lspHoverKey]bool{}
 	}
 	lm.st().hoverWait[key] = true
-	srv, ws, dgen, name := reg.srv, lm.h.Scope(), d.Gen.Count(), reg.spec.Name
+	srv, ws, asked, name := reg.srv, lm.h.Scope(), d.Stamp(), reg.spec.Name
 	timeout := lm.h.Env().LSPTimeout
 	core.Go(ws, func(parent context.Context) (*Hover, error) {
 		ctx, cancel := context.WithTimeout(parent, timeout)
@@ -687,7 +689,7 @@ func (lm Mod) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 		if n := len(lm.st().hovers); n > lspHoverCache {
 			lm.st().hovers = slices.Delete(lm.st().hovers, 0, n-lspHoverCache)
 		}
-		if then == nil || h == nil || lm.st().hoverWant != key || !d.Gen.Is(dgen) || d.Buf != key.buf || d.Buf.Version() != key.ver {
+		if then == nil || h == nil || lm.st().hoverWant != key || !asked.Same() {
 			return
 		}
 		then(h)

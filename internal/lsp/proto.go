@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"cmp"
+	_ "embed" // capabilities.json
 	"encoding/json"
 	"strings"
 )
@@ -365,246 +366,28 @@ type ClientInfo struct {
 
 // InitializeParams 是 initialize 的参数。RootURI 是第一个文件夹（老服务器只认它）。
 type InitializeParams struct {
-	ProcessID             int                `json:"processId"`
-	ClientInfo            *ClientInfo        `json:"clientInfo,omitempty"`
-	Locale                string             `json:"locale,omitempty"`
-	RootURI               *DocumentURI       `json:"rootUri"`
-	Capabilities          ClientCapabilities `json:"capabilities"`
-	InitializationOptions any                `json:"initializationOptions,omitempty"`
-	WorkspaceFolders      []WorkspaceFolder  `json:"workspaceFolders"`
+	ProcessID             int               `json:"processId"`
+	ClientInfo            *ClientInfo       `json:"clientInfo,omitempty"`
+	Locale                string            `json:"locale,omitempty"`
+	RootURI               *DocumentURI      `json:"rootUri"`
+	Capabilities          json.RawMessage   `json:"capabilities"`
+	InitializationOptions any               `json:"initializationOptions,omitempty"`
+	WorkspaceFolders      []WorkspaceFolder `json:"workspaceFolders"`
 }
 
-// ClientCapabilities 是 Grove 声明的能力。声明 workspaceEdit 和 applyEdit，但不建、改名、删文件
-// （resourceOperations 为空），服务器发来的 applyEdit 只在用户执行白名单命令后的令牌有效期内接受（见 ExecuteCommand）。
-type ClientCapabilities struct {
-	General      GeneralClientCapabilities      `json:"general"`
-	TextDocument TextDocumentClientCapabilities `json:"textDocument"`
-	Workspace    WorkspaceClientCapabilities    `json:"workspace"`
-	Window       WindowClientCapabilities       `json:"window"`
-}
-
-// GeneralClientCapabilities 声明能用的位置编码。
-type GeneralClientCapabilities struct {
-	PositionEncodings []Encoding `json:"positionEncodings"`
-}
-
-// TextDocumentClientCapabilities 是文档相关的能力。
-type TextDocumentClientCapabilities struct {
-	Synchronization    SyncClientCapabilities           `json:"synchronization"`
-	PublishDiagnostics PublishDiagnosticsCapability     `json:"publishDiagnostics"`
-	Hover              HoverClientCapabilities          `json:"hover"`
-	Definition         DefinitionClientCapabilities     `json:"definition"`
-	Implementation     DefinitionClientCapabilities     `json:"implementation"`
-	TypeDefinition     DefinitionClientCapabilities     `json:"typeDefinition"`
-	Completion         CompletionClientCapabilities     `json:"completion"`
-	SignatureHelp      SignatureHelpClientCapabilities  `json:"signatureHelp"`
-	DocumentSymbol     DocumentSymbolClientCapabilities `json:"documentSymbol"`
-	References         struct{}                         `json:"references"`
-	// 写操作
-	Rename     RenameClientCapabilities     `json:"rename"`
-	CodeAction CodeActionClientCapabilities `json:"codeAction"`
-	Formatting struct{}                     `json:"formatting"`
-}
-
-// RenameClientCapabilities 声明支持 prepareRename，以及它回 {defaultBehavior: true}（PrepareSupportDefaultBehavior 1：按标识符）。
-type RenameClientCapabilities struct {
-	PrepareSupport                bool `json:"prepareSupport"`
-	PrepareSupportDefaultBehavior int  `json:"prepareSupportDefaultBehavior,omitempty"`
-}
-
-// CodeActionClientCapabilities 声明能收 CodeAction 字面量（不只是 Command）、isPreferred、disabled、data，
-// 以及 edit 可以留到 codeAction/resolve。
-type CodeActionClientCapabilities struct {
-	CodeActionLiteralSupport struct {
-		CodeActionKind struct {
-			ValueSet []string `json:"valueSet"`
-		} `json:"codeActionKind"`
-	} `json:"codeActionLiteralSupport"`
-	IsPreferredSupport bool `json:"isPreferredSupport"`
-	DisabledSupport    bool `json:"disabledSupport"`
-	DataSupport        bool `json:"dataSupport"`
-	ResolveSupport     struct {
-		Properties []string `json:"properties"`
-	} `json:"resolveSupport"`
-}
-
-// CompletionClientCapabilities 是补全能力。
-type CompletionClientCapabilities struct {
-	CompletionItem     CompletionItemClientCaps `json:"completionItem"`
-	CompletionItemKind ValueSet                 `json:"completionItemKind"`
-	ContextSupport     bool                     `json:"contextSupport"`
-	CompletionList     struct {
-		ItemDefaults []string `json:"itemDefaults"`
-	} `json:"completionList"`
-}
-
-// CompletionItemClientCaps 是补全项能处理的字段。SnippetSupport：LSP 的片段语法就是 VS Code 的片段语法，
-// internal/snippets 认其中的 $n、${n}、${n:默认}、$0 和转义（服务器实际发的就是这些），见 CompletionItem.Snippet。
-type CompletionItemClientCaps struct {
-	SnippetSupport          bool     `json:"snippetSupport"`
-	CommitCharactersSupport bool     `json:"commitCharactersSupport"`
-	DocumentationFormat     []string `json:"documentationFormat"`
-	DeprecatedSupport       bool     `json:"deprecatedSupport"`
-	PreselectSupport        bool     `json:"preselectSupport"`
-	InsertReplaceSupport    bool     `json:"insertReplaceSupport"`
-	LabelDetailsSupport     bool     `json:"labelDetailsSupport"`
-	TagSupport              ValueSet `json:"tagSupport"`
-	ResolveSupport          struct {
-		Properties []string `json:"properties"`
-	} `json:"resolveSupport"`
-}
-
-// ValueSet 是 "{valueSet: [...]}" 形状的能力。
-type ValueSet struct {
-	ValueSet []int `json:"valueSet"`
-}
-
-// SignatureHelpClientCapabilities 是签名帮助能力。
-type SignatureHelpClientCapabilities struct {
-	SignatureInformation struct {
-		DocumentationFormat  []string `json:"documentationFormat"`
-		ParameterInformation struct {
-			LabelOffsetSupport bool `json:"labelOffsetSupport"`
-		} `json:"parameterInformation"`
-		ActiveParameterSupport bool `json:"activeParameterSupport"`
-	} `json:"signatureInformation"`
-	ContextSupport bool `json:"contextSupport"`
-}
-
-// DocumentSymbolClientCapabilities 是文档符号能力：能收层级的 DocumentSymbol。
-type DocumentSymbolClientCapabilities struct {
-	HierarchicalDocumentSymbolSupport bool     `json:"hierarchicalDocumentSymbolSupport"`
-	SymbolKind                        ValueSet `json:"symbolKind"`
-	TagSupport                        ValueSet `json:"tagSupport"`
-}
-
-// span 是 1..n 的整数表（valueSet 用）。
-func span(n int) []int {
-	out := make([]int, n)
-	for i := range out {
-		out[i] = i + 1
-	}
-	return out
-}
-
-// SyncClientCapabilities 是文档同步能力。
-type SyncClientCapabilities struct {
-	DynamicRegistration bool `json:"dynamicRegistration"`
-	WillSave            bool `json:"willSave"`
-	WillSaveWaitUntil   bool `json:"willSaveWaitUntil"`
-	DidSave             bool `json:"didSave"`
-}
-
-// PublishDiagnosticsCapability 声明诊断带版本。
-type PublishDiagnosticsCapability struct {
-	RelatedInformation bool `json:"relatedInformation"`
-	VersionSupport     bool `json:"versionSupport"`
-}
-
-// HoverClientCapabilities 声明悬停内容的格式。
-type HoverClientCapabilities struct {
-	ContentFormat []string `json:"contentFormat"`
-}
-
-// DefinitionClientCapabilities 声明能收 LocationLink。
-type DefinitionClientCapabilities struct {
-	LinkSupport bool `json:"linkSupport"`
-}
-
-// WorkspaceClientCapabilities 是工作区能力。ApplyEdit 为 true（有令牌才真的接受），ResourceOperations 为空。
-type WorkspaceClientCapabilities struct {
-	ApplyEdit        bool                   `json:"applyEdit"`
-	WorkspaceEdit    WorkspaceEditClientCap `json:"workspaceEdit"`
-	WorkspaceFolders bool                   `json:"workspaceFolders"`
-	Configuration    bool                   `json:"configuration"`
-	// DidChangeWatchedFiles：服务器用 client/registerCapability 告诉要看哪些文件。
-	DidChangeWatchedFiles struct {
-		DynamicRegistration    bool `json:"dynamicRegistration"`
-		RelativePatternSupport bool `json:"relativePatternSupport"`
-	} `json:"didChangeWatchedFiles"`
-	// Symbol 是 workspace/symbol（不做 workspaceSymbol/resolve）。
-	Symbol struct {
-		SymbolKind ValueSet `json:"symbolKind"`
-		TagSupport ValueSet `json:"tagSupport"`
-	} `json:"symbol"`
-	// ExecuteCommand：只发 Spec.EditCommands 里的命令。
-	ExecuteCommand struct{} `json:"executeCommand"`
-}
-
-// WorkspaceEditClientCap 声明能收带版本的 documentChanges、不支持建、改名、删文件，有一处不行就整个不做（abort）。
-type WorkspaceEditClientCap struct {
-	DocumentChanges    bool     `json:"documentChanges"`
-	ResourceOperations []string `json:"resourceOperations"`
-	FailureHandling    string   `json:"failureHandling,omitempty"`
-}
-
-// WindowClientCapabilities 是窗口能力：接受进度，不打开文档。
-type WindowClientCapabilities struct {
-	WorkDoneProgress bool                   `json:"workDoneProgress"`
-	ShowDocument     ShowDocumentClientCaps `json:"showDocument"`
-}
-
-// ShowDocumentClientCaps 声明不支持 window/showDocument。
-type ShowDocumentClientCaps struct {
-	Support bool `json:"support"`
-}
-
-// clientCapabilities 是 initialize 里发的能力。
-func clientCapabilities() ClientCapabilities {
-	formats := []string{"markdown", "plaintext"}
-	c := ClientCapabilities{
-		General: GeneralClientCapabilities{PositionEncodings: []Encoding{UTF8, UTF16}},
-		TextDocument: TextDocumentClientCapabilities{
-			Synchronization:    SyncClientCapabilities{DidSave: true},
-			PublishDiagnostics: PublishDiagnosticsCapability{VersionSupport: true},
-			Hover:              HoverClientCapabilities{ContentFormat: formats},
-			Definition:         DefinitionClientCapabilities{LinkSupport: true},
-			Implementation:     DefinitionClientCapabilities{LinkSupport: true},
-			TypeDefinition:     DefinitionClientCapabilities{LinkSupport: true},
-			DocumentSymbol: DocumentSymbolClientCapabilities{
-				HierarchicalDocumentSymbolSupport: true,
-				SymbolKind:                        ValueSet{span(26)},
-				TagSupport:                        ValueSet{[]int{1}},
-			},
-		},
-		Workspace: WorkspaceClientCapabilities{
-			ApplyEdit:        true,
-			WorkspaceEdit:    WorkspaceEditClientCap{DocumentChanges: true, ResourceOperations: []string{}, FailureHandling: "abort"},
-			WorkspaceFolders: true,
-			Configuration:    true,
-		},
-		Window: WindowClientCapabilities{WorkDoneProgress: true},
-	}
-	ci := &c.TextDocument.Completion
-	ci.CompletionItem = CompletionItemClientCaps{
-		SnippetSupport: true, CommitCharactersSupport: true, DocumentationFormat: formats, DeprecatedSupport: true,
-		PreselectSupport: true, InsertReplaceSupport: true, LabelDetailsSupport: true, TagSupport: ValueSet{[]int{1}},
-	}
-	// 只让服务器把文档和 detail 留到 resolve：additionalTextEdits（自动加 import）照常在补全结果里给
-	ci.CompletionItem.ResolveSupport.Properties = []string{"documentation", "detail"}
-	ci.CompletionItemKind = ValueSet{span(25)}
-	ci.ContextSupport = true
-	ci.CompletionList.ItemDefaults = []string{"editRange", "insertTextFormat", "commitCharacters", "data"}
-	sh := &c.TextDocument.SignatureHelp
-	sh.SignatureInformation.DocumentationFormat = formats
-	sh.SignatureInformation.ParameterInformation.LabelOffsetSupport = true
-	sh.SignatureInformation.ActiveParameterSupport = true
-	sh.ContextSupport = true
-	c.Workspace.DidChangeWatchedFiles.DynamicRegistration = true
-	c.Workspace.DidChangeWatchedFiles.RelativePatternSupport = true
-	c.Workspace.Symbol.SymbolKind = ValueSet{span(26)}
-	c.Workspace.Symbol.TagSupport = ValueSet{[]int{1}}
-	// 写操作
-	c.TextDocument.Rename = RenameClientCapabilities{PrepareSupport: true, PrepareSupportDefaultBehavior: 1}
-	ca := &c.TextDocument.CodeAction
-	ca.CodeActionLiteralSupport.CodeActionKind.ValueSet = []string{
-		KindQuickFix, KindRefactor, KindRefactorExtract, KindRefactorInline, KindRefactorRewrite,
-		KindSource, KindSourceOrganizeImports, KindSourceFixAll,
-	}
-	ca.IsPreferredSupport, ca.DisabledSupport, ca.DataSupport = true, true, true
-	ca.ResolveSupport.Properties = []string{"edit"}
-	return c
-}
+// clientCapabilities 是 initialize 里发的能力，照协议原样写成 JSON：没有代码要读它，加一项能力就在里面加一行。
+//
+// 几处不是随便写的：
+//   - workspaceEdit 能收带版本的 documentChanges，但不建、改名、删文件（resourceOperations 为空），有一处不行就整个不做
+//     （abort）；applyEdit 只在用户执行白名单命令后的令牌有效期内接受（见 ExecuteCommand）；
+//   - 补全的 resolveSupport 只有文档和 detail：additionalTextEdits（自动加 import）照常在补全结果里给；
+//   - snippetSupport：LSP 的片段语法就是 VS Code 的，internal/snippets 认其中服务器实际发的那些（见 CompletionItem.Snippet）；
+//   - rename 的 prepareSupportDefaultBehavior 1：prepareRename 能回 {defaultBehavior: true}（按标识符）；
+//   - didChangeWatchedFiles 动态登记：服务器用 client/registerCapability 告诉要看哪些文件；
+//   - 不做 workspaceSymbol/resolve，不支持 window/showDocument。
+//
+//go:embed capabilities.json
+var clientCapabilities []byte
 
 // InitializeResult 是 initialize 的回复。
 type InitializeResult struct {

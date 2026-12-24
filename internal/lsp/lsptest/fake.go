@@ -132,6 +132,7 @@ type Server struct {
 
 	mu       sync.Mutex
 	init     lsp.InitializeParams
+	encoding lsp.Encoding // initialize 时定下的位置编码，之后不变
 	methods  []string
 	texts    map[lsp.DocumentURI]string
 	versions map[lsp.DocumentURI]int32
@@ -317,12 +318,7 @@ func (s *Server) record(method string) {
 	}
 }
 
-func (s *Server) enc() lsp.Encoding {
-	if s.cfg.UTF8 && slices.Contains(s.init.Capabilities.General.PositionEncodings, lsp.UTF8) {
-		return lsp.UTF8
-	}
-	return lsp.UTF16
-}
+func (s *Server) enc() lsp.Encoding { return s.encoding }
 
 // sleep 在 slow 模式下等 Delay（进程被杀时提前返回 false）。
 func (s *Server) sleep() bool {
@@ -400,13 +396,13 @@ func (s *Server) handle(m *lsp.Incoming) (any, error) {
 	case lsp.MethodDidOpen:
 		var p lsp.DidOpenParams
 		json.Unmarshal(m.Params, &p)
-		s.setText(p.TextDocument.URI, p.TextDocument.Text, p.TextDocument.Version)
-		s.mu.Lock()
+		s.mu.Lock() // languageId 先记：测试等到 Open 里有了这个文件就来看它
 		if s.langIDs == nil {
 			s.langIDs = map[lsp.DocumentURI]string{}
 		}
 		s.langIDs[p.TextDocument.URI] = p.TextDocument.LanguageID
 		s.mu.Unlock()
+		s.setText(p.TextDocument.URI, p.TextDocument.Text, p.TextDocument.Version)
 	case lsp.MethodDidChange:
 		var p lsp.DidChangeParams
 		json.Unmarshal(m.Params, &p)
@@ -457,8 +453,17 @@ func (s *Server) initialize(params json.RawMessage) (any, error) {
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, &lsp.Error{Code: lsp.CodeInvalidParams, Message: err.Error()}
 	}
+	var caps struct {
+		General struct{ PositionEncodings []lsp.Encoding }
+	}
+	if err := json.Unmarshal(p.Capabilities, &caps); err != nil {
+		return nil, &lsp.Error{Code: lsp.CodeInvalidParams, Message: err.Error()}
+	}
 	s.mu.Lock()
-	s.init = p
+	s.init, s.encoding = p, lsp.UTF16
+	if s.cfg.UTF8 && slices.Contains(caps.General.PositionEncodings, lsp.UTF8) {
+		s.encoding = lsp.UTF8
+	}
 	s.folders = nil
 	for _, f := range p.WorkspaceFolders {
 		if path, ok := f.URI.Path(); ok {

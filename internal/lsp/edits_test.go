@@ -231,9 +231,10 @@ func TestDecodeCodeAction(t *testing.T) {
 }
 
 func TestClientCapabilities(t *testing.T) {
-	b, _ := json.Marshal(clientCapabilities())
 	var m map[string]any
-	json.Unmarshal(b, &m)
+	if err := json.Unmarshal(clientCapabilities, &m); err != nil {
+		t.Fatal(err)
+	}
 	get := func(path string) any {
 		var cur any = m
 		for _, p := range strings.Split(path, ".") {

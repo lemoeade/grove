@@ -200,8 +200,11 @@ func TestLazyStart(t *testing.T) {
 	if in.RootURI == nil || *in.RootURI != lsp.FileURI(r1) || len(in.WorkspaceFolders) != 1 {
 		t.Fatalf("initialize folders: %+v %+v", in.RootURI, in.WorkspaceFolders)
 	}
-	if !slices.Contains(in.Capabilities.General.PositionEncodings, lsp.UTF8) {
-		t.Fatal("没提供 utf-8")
+	var caps struct {
+		General struct{ PositionEncodings []lsp.Encoding }
+	}
+	if err := json.Unmarshal(in.Capabilities, &caps); err != nil || !slices.Contains(caps.General.PositionEncodings, lsp.UTF8) {
+		t.Fatalf("没提供 utf-8：%v", err)
 	}
 	waitFor(t, "initialized 和 didChangeConfiguration", time.Second, func() bool {
 		ms := f.Methods()

@@ -29,7 +29,6 @@ type lspSig struct {
 	d        *docs.Doc
 	buf      *text.Buffer
 	seq      core.Latest
-	cancel   context.CancelFunc
 	active   bool          // 开着（或在等第一次结果）
 	explicit bool          // 是命令开的（没有结果时提示一声）
 	open     int           // 调用的 "(" 在哪
@@ -41,9 +40,6 @@ type lspSig struct {
 // lspCloseSig 关掉签名帮助（在等的请求作废）。
 func (lm Mod) lspCloseSig() {
 	s := &lm.st().sig
-	if s.cancel != nil {
-		s.cancel()
-	}
 	if s.d != nil && s.tip != nil && PopupsOf(s.d).Tip == s.tip {
 		PopupsOf(s.d).Tip = nil
 	}
@@ -116,28 +112,12 @@ func (lm Mod) SignatureHelp(d *docs.Doc) {
 // lspAskSig 发一次签名帮助请求（光标处）。回来时标签、内容、光标有一样变了就丢掉（变了的话 lspSigTick 已经重新问了）。
 func (lm Mod) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
 	s := &lm.st().sig
-	if s.cancel != nil {
-		s.cancel()
-	}
-	seq := s.seq.Next()
-	ctx, cancel := context.WithCancel(context.Background())
-	s.cancel = cancel
 	doc := lm.lspDoc(d, reg)
-	srv, ws := reg.srv, lm.h.Scope()
-	buf, dgen, cur := d.Buf, d.Gen.Count(), d.Caret()
-	timeout := lm.h.Env().LSPSignatureTimeout
-	core.Go(ws, func(context.Context) (lsp.SignatureHelp, error) {
-		tctx, tcancel := context.WithTimeout(ctx, timeout)
-		res, err := srv.SignatureHelp(tctx, doc, cur, tr)
-		tcancel()
-		return res, err
+	srv, asked, cur := reg.srv, d.Stamp(), d.Caret()
+	ask(lm, &s.seq, lm.h.Env().LSPSignatureTimeout, func(ctx context.Context) (lsp.SignatureHelp, error) {
+		return srv.SignatureHelp(ctx, doc, cur, tr)
 	}, func(res lsp.SignatureHelp, err error) {
-		if !ws.Alive() || !s.seq.Is(seq) {
-			return
-		}
-		s.cancel = nil
-		cancel()
-		if d.Buf != buf || !d.Gen.Is(dgen) || buf.Version() != doc.Version || d.Caret() != cur {
+		if !asked.Same() || d.Caret() != cur {
 			return
 		}
 		if err != nil || len(res.Signatures) == 0 {

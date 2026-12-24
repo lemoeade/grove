@@ -5,11 +5,9 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
-	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是语言服务器的改名符号（editor.rename，F2）：先 prepareRename（服务器不支持时按光标处的标识符），
@@ -18,10 +16,7 @@ import (
 
 // RenameAsk 是命令面板改名模式在问的那次：哪个标签、哪一版、光标、旧名字。
 type RenameAsk struct {
-	d   *docs.Doc
-	buf *text.Buffer
-	gen int
-	ver uint64
+	at  docs.Stamp // 哪个标签、问的时候的文字
 	off int
 	old string
 	srv string // 语言服务器的名字（输入框上面的标题写它）
@@ -85,26 +80,16 @@ func (lm Mod) RenameSymbol(d *docs.Doc) {
 	doc := lm.lspDoc(d, reg)
 	off := d.Caret()
 	word, from, _ := identAt(d.Buf, off)
-	srv, ws := reg.srv, lm.h.Scope()
-	buf, dgen := d.Buf, d.Gen.Count()
+	srv, asked := reg.srv, d.Stamp()
 	prep := srv.Features().PrepareRename
 	name := reg.spec.Name
-	seq := lm.st().edit.seq.Next()
-	timeout := lm.h.Env().LSPTimeout
-	core.Go(ws, func(parent context.Context) (lsp.PrepareRename, error) {
-		var pr lsp.PrepareRename
-		err := lsp.ErrUnsupported
-		if prep {
-			ctx, cancel := context.WithTimeout(parent, timeout)
-			pr, err = srv.PrepareRename(ctx, doc, off)
-			cancel()
+	ask(lm, &lm.st().edit.seq, lm.h.Env().LSPTimeout, func(ctx context.Context) (lsp.PrepareRename, error) {
+		if !prep {
+			return lsp.PrepareRename{}, lsp.ErrUnsupported
 		}
-		return pr, err
+		return srv.PrepareRename(ctx, doc, off)
 	}, func(pr lsp.PrepareRename, err error) {
-		if !ws.Alive() || !lm.st().edit.seq.Is(seq) {
-			return
-		}
-		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version || d.Caret() != off {
+		if !asked.Same() || d.Caret() != off {
 			return // 等的时候改了、换了、光标走了：这次作废
 		}
 		switch {
@@ -123,7 +108,7 @@ func (lm Mod) RenameSymbol(d *docs.Doc) {
 			lm.h.SayNot(i18n.T("光标处不是一个名字"))
 			return
 		}
-		lm.askRename(&RenameAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, off: off, old: word, srv: name})
+		lm.askRename(&RenameAsk{at: asked, off: off, old: word, srv: name})
 	})
 }
 
@@ -167,20 +152,15 @@ func (lm Mod) RenameItems(ask *RenameAsk, text string) ([]Item, string) {
 		i18n.T("回车改名：只改一个开着的文件时直接改（不保存），改到别的文件先给你看预览")
 }
 
-// stale 是问名字的时候标签、内容变了。
-func (ask *RenameAsk) stale() bool {
-	return !ask.d.Gen.Is(ask.gen) || ask.d.Buf != ask.buf || ask.buf.Version() != ask.ver
-}
-
 // AcceptRename 是改名模式里回车：再问服务器 Rename，结果走 applyWorkspaceEdit。
-func (lm Mod) AcceptRename(ask *RenameAsk, name string) {
+func (lm Mod) AcceptRename(ra *RenameAsk, name string) {
 	lm.h.ClosePalette()
 	name = strings.TrimSpace(name)
-	if name == "" || name == ask.old {
+	if name == "" || name == ra.old {
 		return
 	}
-	d := ask.d
-	if ask.stale() || !lm.h.HasTab(d) {
+	d := ra.at.Doc()
+	if !ra.at.Same() || !lm.h.HasTab(d) {
 		lm.h.SayNot(i18n.T("文件在问名字的时候改了，没有重命名"))
 		return
 	}
@@ -193,21 +173,11 @@ func (lm Mod) AcceptRename(ask *RenameAsk, name string) {
 		return
 	}
 	doc := lm.lspDoc(d, reg)
-	srv, ws := reg.srv, lm.h.Scope()
-	seq := lm.st().edit.seq.Next()
-	title := i18n.Tf("重命名 %s → %s", ask.old, name)
-	timeout := lm.h.Env().LSPEditTimeout
-	off := ask.off
-	core.Go(ws, func(parent context.Context) (lsp.WorkspaceEdit, error) {
-		ctx, cancel := context.WithTimeout(parent, timeout)
-		we, err := srv.Rename(ctx, doc, off, name)
-		cancel()
-		return we, err
+	srv, title := reg.srv, i18n.Tf("重命名 %s → %s", ra.old, name)
+	ask(lm, &lm.st().edit.seq, lm.h.Env().LSPEditTimeout, func(ctx context.Context) (lsp.WorkspaceEdit, error) {
+		return srv.Rename(ctx, doc, ra.off, name)
 	}, func(we lsp.WorkspaceEdit, err error) {
-		if !ws.Alive() || !lm.st().edit.seq.Is(seq) {
-			return
-		}
-		if !d.Gen.Is(ask.gen) || d.Buf != ask.buf || ask.buf.Version() != doc.Version {
+		if !ra.at.Same() {
 			// 回车之后等服务器时又改了文件：说一声（以前什么都不说，像是改名没反应）；代码操作的同样情况也提示
 			lm.h.SayNot(i18n.T("等服务器的时候文件改了，没有重命名"))
 			return

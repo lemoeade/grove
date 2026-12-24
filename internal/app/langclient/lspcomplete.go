@@ -43,7 +43,6 @@ type lspTick struct {
 // lspCompl 是补全的状态：在等的请求，和最后一次合并进列表的服务器那批（接、Resolve 按它找回服务器的那项）。
 type lspCompl struct {
 	seq    core.Latest
-	cancel context.CancelFunc
 	reqVer uint64 // 最后一次请求时的版本：同一版不重复问（ged 打字时 Complete 和 LSPTick 都可能问）
 
 	// 发请求时的样子：d、起点、它之前的片段和词（不全的结果重新问时接着用）
@@ -85,16 +84,13 @@ func complKeyOf(c text.Completion) complKey {
 // lspCancelCompl 作废在等的补全请求和合并的结果。
 func (lm Mod) lspCancelCompl() {
 	c := &lm.st().compl
-	if c.cancel != nil {
-		c.cancel()
-	}
 	c.seq.Cancel()
-	c.cancel, c.items, c.shown, c.incomplete, c.d, c.buf, c.local = nil, nil, nil, false, nil, nil, nil
+	c.items, c.shown, c.incomplete, c.d, c.buf, c.local = nil, nil, false, nil, nil, nil
 }
 
 // CancelCompletion 是用户关了补全列表（ged 上按 Esc）：在等的服务器结果不再打开它。
 func (lm Mod) CancelCompletion(d *docs.Doc) {
-	if c := &lm.st().compl; c.d == d && (c.cancel != nil || c.items != nil) {
+	if c := &lm.st().compl; c.d == d && (c.seq.Waiting() || c.items != nil) {
 		lm.lspCancelCompl()
 	}
 }
@@ -151,27 +147,17 @@ func (lm Mod) lspComplete(d *docs.Doc, req text.CompletionRequest, local []text.
 // lspAskCompletion 发一次补全请求（off 是光标）；shown 是发的时候列表里已经有片段或词。
 func (lm Mod) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.CompletionTrigger, shown bool) {
 	c := &lm.st().compl
-	if c.cancel != nil {
-		c.cancel()
-	}
-	seq := c.seq.Next()
-	ws := lm.h.Scope()
-	ctx, cancel := context.WithCancel(ws.Ctx)
-	c.cancel = cancel
 	doc := lm.lspDoc(d, reg)
 	c.reqVer = doc.Version
 	srv := reg.srv
-	buf, dgen, start, at := d.Buf, d.Gen.Count(), c.start, d.Buf.Snapshot()
+	asked, start, at := d.Stamp(), c.start, d.Buf.Snapshot()
 	indent, unit := lm.snipIndent(d, start)
-	timeout := LSPCompleteTimeout
 	type complGot struct {
 		res  lsp.Completion
 		ents []*lspComplEntry
 	}
-	core.Go(ws, func(context.Context) (complGot, error) {
-		tctx, tcancel := context.WithTimeout(ctx, timeout)
-		res, err := srv.Completion(tctx, doc, off, tr)
-		tcancel()
+	ask(lm, &c.seq, LSPCompleteTimeout, func(ctx context.Context) (complGot, error) {
+		res, err := srv.Completion(ctx, doc, off, tr)
 		var ents []*lspComplEntry
 		if err == nil {
 			ents = lspComplEntries(res.Items, srv, indent, unit)
@@ -179,12 +165,7 @@ func (lm Mod) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Complet
 		return complGot{res, ents}, err
 	}, func(got complGot, err error) {
 		res, ents := got.res, got.ents
-		if !ws.Alive() || !c.seq.Is(seq) {
-			return
-		}
-		c.cancel = nil
-		cancel()
-		if d.Buf != buf || !d.Gen.Is(dgen) {
+		if !asked.SameBuf() {
 			return
 		}
 		if err != nil {

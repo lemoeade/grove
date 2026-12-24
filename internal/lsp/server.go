@@ -625,7 +625,7 @@ func (s *Server) initialize(ctx context.Context, ss *session) (res InitializeRes
 		ProcessID:             os.Getpid(),
 		ClientInfo:            &ClientInfo{Name: "Grove"},
 		RootURI:               root,
-		Capabilities:          clientCapabilities(),
+		Capabilities:          clientCapabilities,
 		InitializationOptions: s.spec.InitOptions,
 		WorkspaceFolders:      workspaceFolders(ss.folders),
 	})

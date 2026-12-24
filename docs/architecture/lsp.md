@@ -16,7 +16,7 @@ Server edits change files only after an explicit user action and never touch fil
 | Package / file | Contents |
 |---|---|
 | `internal/langserver/` | Leaf catalog (stdlib only): built-in server names (`Builtins`) and custom-server validation rules, shared by `workspace` and `lsp` |
-| `internal/lsp/` | UI-free client: `jsonrpc.go` (Content-Length framing, `Conn`, `$/cancelRequest`, 16 MB cap), `proto.go`, `pos.go` (UTF-8/UTF-16 positions over `text.Snapshot`), `diff.go` (incremental `didChange`), `requests.go` / `results.go`, `watch.go` (watched-file globs and `ReloadRoot`), `progress.go` (`$/progress`), `env.go` (login-shell `PATH`), `proc.go` (direct `exec`, own process group, `EarlyExitError`), `orphan.go` (`CleanOrphans`), `server.go`, `manager.go`, `spec.go` (`Specs`, `CustomSpec`, `Resolve`, `Extras`), `edits.go` (`WorkspaceEdit` parsing and `ResolveEdits`), `write.go` (rename, code actions, formatting, `ExecuteCommand` and the `workspace/applyEdit` gate). Never modifies files or buffers itself |
+| `internal/lsp/` | UI-free client: `jsonrpc.go` (Content-Length framing, `Conn`, `$/cancelRequest`, 16 MB cap), `proto.go`, `capabilities.json` (what Grove tells a server it can do, sent as it is), `pos.go` (UTF-8/UTF-16 positions over `text.Snapshot`), `diff.go` (incremental `didChange`), `requests.go` / `results.go`, `watch.go` (watched-file globs and `ReloadRoot`), `progress.go` (`$/progress`), `env.go` (login-shell `PATH`), `proc.go` (direct `exec`, own process group, `EarlyExitError`), `orphan.go` (`CleanOrphans`), `server.go`, `manager.go`, `spec.go` (`Specs`, `CustomSpec`, `Resolve`, `Extras`), `edits.go` (`WorkspaceEdit` parsing and `ResolveEdits`), `write.go` (rename, code actions, formatting, `ExecuteCommand` and the `workspace/applyEdit` gate). Never modifies files or buffers itself |
 | `internal/lsp/lsptest/` | Fake language server (`fake.go`, `features.go`, `write.go`), fake `Env` and manual `Clock` for tests |
 | `internal/app/langclient/` | Editor language features with or without a server (subpackage via `Host` in `app/langhost.go`, see [app.md](app.md#modules-as-subpackages)): `mod.go`, `env.go` (`Env` embedded in `app.Process`), `lsp.go` / `lspsync.go` (shared `Hub`, settings, document sync, definition, hover, diagnostics), `lspmem.go` (`LSPSetCommand`, `LSPMemory`), `lspcustom.go`, `lsporphan.go`, `lspcomplete.go` (`LSPTick`), `lspsig.go`, `lspsym.go`, `lspwatch.go`, `lspedit.go` (validated `WorkspaceEdit` path & refactor preview), `lsprename.go` / `lspaction.go` / `lspformat.go`, plus name-based `definition.go`, `hover.go`, `references.go`, `wordcomplete.go`, `symindex.go`, `snippets.go`, `format.go` |
 | `internal/ui/` | `lspstatus.go` (status bar item & menu), `lspsettings.go` (Settings → Language Servers), `lspcompl.go` (completion rows & docs panel), `lspsig.go` (Signature Help card), `refactor.go` (refactor preview tab) |
@@ -27,6 +27,11 @@ One `lsp.Manager` per Grove process is held by `app.Windows` (`Windows.lspHub`) 
 window subscribes (`Manager.Subscribe`, keyed by `*langclient.State`), registers its open documents and receives
 diagnostics and status updates via the `a.W.Update` captured at subscription time (stale results after a workspace
 switch are dropped via `wsScope(a)`).
+
+A request goes through `ask` (`langclient/lspsync.go`): one `core.Latest` per kind of question, so asking again (or
+switching the workspace) cancels the earlier one on the server too, and one timeout. What the answer's positions point into
+is a `docs.Stamp`, taken when asking: `Same()` says whether the tab still holds that text. Hover and formatting take no
+`Latest`: hover answers are cached per word, and a format must always report back.
 
 Servers are keyed by `(spec name, command, extra env)`. Following the first principle (every repository visible at once),
 `gopls`, `typescript-language-server`, `rust-analyzer`, `ty` and `ruff` set `Folders` so one process serves every

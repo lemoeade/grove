@@ -349,7 +349,7 @@ func itemOf(w *completionItemWire, def editSpan, m *PosMapper) CompletionItem {
 }
 
 // mergeResolved 把 completionItem/resolve 的回复里的 detail、文档、别处的改动并进 orig，没有的留着。别的字段不看：
-// 插入的文本和范围不许留到 resolve 才给（见 clientCapabilities 的 ResolveSupport）。
+// 插入的文本和范围不许留到 resolve 才给（见 clientCapabilities 的 resolveSupport）。
 func mergeResolved(orig CompletionItem, b json.RawMessage) (CompletionItem, error) {
 	if isNull(b) {
 		return orig, nil

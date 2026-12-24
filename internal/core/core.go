@@ -101,17 +101,20 @@ func (l *Latest) Cancel() {
 	l.n++
 }
 
+// Waiting 是 GoLatest 起的最后一次还没回来。
+func (l *Latest) Waiting() bool { return l.cancel != nil }
+
 // Count 是一共起过几次（Cancel 也算）。
 func (l *Latest) Count() int { return l.n }
 
 // GoLatest 是挂在 l 上的 Go：apply 只在这一次还是 l 的最后一次、Scope 也没取消时调，不然连主线程也不叫醒。
 func GoLatest[T any](l *Latest, s Scope, work func(ctx context.Context) (T, error), apply func(T, error)) {
 	_, ctx := l.NextCtx(s.ctx())
-	cancel := l.cancel
 	var v T
 	var err error
 	Do(Scope{Ctx: ctx, Up: s.Up}, func(ctx context.Context) { v, err = work(ctx) }, func() {
-		cancel()
+		l.cancel() // 走到这里的就是最后一次：l.cancel 是它的
+		l.cancel = nil
 		if apply != nil {
 			apply(v, err)
 		}
