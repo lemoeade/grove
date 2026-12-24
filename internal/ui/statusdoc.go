@@ -69,7 +69,11 @@ func docItemsOf(indentLabel func(d *docs.Doc) string, repoOf func(d *docs.Doc) *
 		it.hex = i18n.Tf("偏移 0x%X（%s）", off, docs.Grouped(off))
 	} else if d.IsDiffView() {
 		it.diff(repoOf, d, fit)
-	} else if d.Buf != nil && !svgShown(d) { // 画着图：没有光标、缩进这些
+	} else if d.Previewing() { // 光标、缩进、换行、编码都是看不见的源码的；SVG 画着图，写的是宽 × 高
+		if fit != statusTight && docs.IsMarkdown(d.Name()) {
+			it.lang = d.Buf.LanguageName()
+		}
+	} else if d.Buf != nil {
 		it.text(indentLabel, d, fit)
 	}
 	if b := app.BlameOf(d); fit != statusTight && b.Show && b.Blame != nil {

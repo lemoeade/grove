@@ -30,7 +30,7 @@ func outlineOf(d *docs.Doc) *outlineState {
 	return st
 }
 
-// follow 让展开和选中跟上新的树 tree 和光标所在的行；真为光标换了符号（选中了它，或者它最近的看得见的祖先）。
+// follow 让展开和选中跟上新的树 tree 和读到的行（docs.ReadingLine）；真为换了符号（选中了它，或者它最近的看得见的祖先）。
 func (st *outlineState) follow(d *docs.Doc, tree *outline.Tree) bool {
 	if st.syms != tree { // 重新解析过
 		for k := range tree.Kids {
@@ -42,8 +42,8 @@ func (st *outlineState) follow(d *docs.Doc, tree *outline.Tree) bool {
 		st.syms = tree
 	}
 	i, cur := -1, ""
-	if p, ok := d.Cursor(); ok {
-		if i = tree.At(p.Line); i >= 0 {
+	if line, ok := d.ReadingLine(); ok {
+		if i = tree.At(line); i >= 0 {
 			cur = tree.Flat[i].Key
 		}
 	}
@@ -81,7 +81,7 @@ func (st *outlineState) row(tree *outline.Tree, k string) int {
 }
 
 // outlinePage 是侧栏的大纲页：当前标签的文件的符号树（internal/outline）。单击跳到那一行、键盘回到编辑器，
-// 方向键挪选中时编辑器跟着滚过去、回车跳过去；光标所在的符号选中并滚到眼前（收着的选最近的展开着的祖先）。
+// 方向键挪选中时编辑器跟着滚过去、回车跳过去；光标所在的符号（看着预览时是预览最上面的那一节）选中并滚到眼前（收着的选最近的展开着的祖先）。
 // 展开状态按标签记，新出现的有子项的符号默认展开。只有这一页开着时才解析大纲。
 type outlinePage struct {
 	set *workspace.Settings

@@ -87,7 +87,7 @@ func TestMarkdownEditKeepsRest(t *testing.T) {
 	blocks := slices.Collect(old[0].blocks.All())
 
 	editPreview(t, tt, d, "第 3 段", "改过的第 3 段\n又一行")
-	if !tt.HasText("改过的第 3 段 又一行，写长一点：一二三四五六七八九十一二三四五六七八九十。") {
+	if !tt.HasText("改过的第 3 段又一行，写长一点：一二三四五六七八九十一二三四五六七八九十。") {
 		t.Fatalf("没换上：%q", tt.Texts())
 	}
 	if !slices.Equal(v.chunks.Peek(), old) {

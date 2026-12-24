@@ -3,7 +3,10 @@ package gmd
 import (
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"github.com/lemoeade/grove/internal/fonts"
 
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -128,6 +131,7 @@ func (sb *spanBuilder) add(text string, src, end int, exact bool, s spanStyle, l
 		if !s.inLink {
 			sp.color = th.Code
 		}
+		sb.loosen()
 	}
 	if s.inLink && int(th.LinkWeight) > s.weight {
 		sp.weight = int(th.LinkWeight)
@@ -146,6 +150,35 @@ func (sb *spanBuilder) add(text string, src, end int, exact bool, s spanStyle, l
 	sb.p.marks = append(sb.p.marks, runMark{rune: sb.p.runes, src: src, end: end, exact: exact})
 	sb.p.runes += utf8.RuneCountInString(text)
 }
+
+// loosen 让前一截字结尾的全角标点不和接着的行内代码收紧：标点是系统字体借来的，Core Text 把它后面的西文往回收，行内代码
+// 的底却按没收的宽度画，左边贴着字、右边多出一截。直接用中文字体写这一个标点就不收，字形不变；别的字照常（style.FontFeatures
+// 在一截字上不起作用，整段关掉字距又会让西文变松）。
+func (sb *spanBuilder) loosen() {
+	han := fonts.Han()
+	if len(sb.p.pieces) == 0 || han == "" {
+		return
+	}
+	pc := &sb.p.pieces[len(sb.p.pieces)-1]
+	if len(pc.spans) == 0 {
+		return
+	}
+	last := &pc.spans[len(pc.spans)-1]
+	r, n := utf8.DecodeLastRuneInString(last.text)
+	if r < firstWide || !unicode.IsPunct(r) || last.padX > 0 {
+		return
+	}
+	mark := *last
+	mark.text, mark.font = last.text[len(last.text)-n:], han
+	if last.text = last.text[:len(last.text)-n]; last.text == "" {
+		*last = mark
+		return
+	}
+	pc.spans = append(pc.spans, mark)
+}
+
+// firstWide 往后的标点有全角的（“”、—、。、，）。
+const firstWide = 0x2010
 
 // addAligned adds text that comes from the source's [src, end) written
 // with escapes or entities: as many runs as are its bytes, and the rest,
@@ -221,7 +254,7 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 		case parser.Text, parser.Mention, parser.Reference: // Grove 不解析提及和引用：照字显示
 			sb.addText(n, sb.htmlStyle(s), link)
 		case parser.SoftBreak:
-			sb.add(" ", n.Start, n.End, false, s, link)
+			sb.add(softBreak(in, k), n.Start, n.End, false, s, link)
 		case parser.LineBreak:
 			sb.add("\n", n.Start, n.End, false, s, link)
 		case parser.Code:

@@ -24,3 +24,21 @@ func TestPick(t *testing.T) {
 	}
 	t.Logf("这台机器会用 %q", Mono())
 }
+
+func TestHanFor(t *testing.T) {
+	for _, c := range []struct {
+		langs []string
+		want  string
+	}{
+		{nil, "PingFang SC"},
+		{[]string{"en-US", "zh-Hans-CN"}, "PingFang SC"},
+		{[]string{"en-US", "zh-Hant-TW", "zh-Hans-CN"}, "PingFang TC"},
+		{[]string{"zh-Hant-HK"}, "PingFang HK"},
+		{[]string{"ja-JP", "zh-Hans-CN"}, "Hiragino Sans"},
+		{[]string{"ko-KR"}, "Apple SD Gothic Neo"},
+	} {
+		if got := HanFor(c.langs); got != c.want {
+			t.Errorf("%v：得到 %q，应为 %q", c.langs, got, c.want)
+		}
+	}
+}

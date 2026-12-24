@@ -192,7 +192,7 @@ func plainInlines(src string, in []parser.Inline) string {
 		case parser.Math:
 			b.WriteString(src[n.Start:n.End])
 		case parser.SoftBreak:
-			b.WriteByte(' ')
+			b.WriteString(softBreak(in, k))
 		case parser.LineBreak:
 			b.WriteByte('\n')
 		}

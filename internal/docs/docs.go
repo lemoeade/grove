@@ -894,7 +894,14 @@ func (d *Doc) Rev() string {
 // （比较、终端、变基、设置）没有。
 func (d *Doc) Note() string {
 	switch d.Kind {
+	case File:
+		if d.Previewing() {
+			return i18n.T("预览")
+		}
 	case Version:
+		if d.Previewing() {
+			return d.Rev() + " · " + i18n.T("预览")
+		}
 		return d.Rev()
 	case Diff:
 		switch {

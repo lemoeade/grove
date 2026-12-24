@@ -684,7 +684,7 @@ func (tb *titleItems) crumbs(at crumbAt, fit crumbLayout) {
 	}
 }
 
-// crumbSymbol 是面包屑最后光标所在的符号（函数、类、标题），前面是分隔符；光标不在哪个符号里时空着。
+// crumbSymbol 是面包屑最后光标所在的符号（函数、类、标题；看着预览时是预览最上面的那一节），前面是分隔符；不在哪个符号里时空着。
 func (tb *titleItems) crumbSymbol(d *docs.Doc, sep func()) {
 	type at struct {
 		name, path string
@@ -692,7 +692,7 @@ func (tb *titleItems) crumbSymbol(d *docs.Doc, sep func()) {
 	}
 	h := hook()
 	remake(func() at {
-		p, ok := d.Cursor()
+		line, ok := d.ReadingLine()
 		if !ok {
 			return at{}
 		}
@@ -700,10 +700,10 @@ func (tb *titleItems) crumbSymbol(d *docs.Doc, sep func()) {
 		if wait > 0 {
 			h.wakeIn(wait)
 		}
-		if p.Line > 0 && closesBlock(d.Buf, p.Line) { // 符号到配对的 } 那行为止（不含）
-			p.Line--
+		if line > 0 && closesBlock(d.Buf, line) { // 符号到配对的 } 那行为止（不含）
+			line--
 		}
-		i := tree.Around(p.Line)
+		i := tree.Around(line)
 		if i < 0 {
 			return at{}
 		}

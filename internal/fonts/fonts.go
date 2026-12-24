@@ -5,6 +5,7 @@ package fonts
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -114,4 +115,31 @@ func Pick(forced string, families []ui.FontFamily) string {
 		return Bundled
 	}
 	return "monospace"
+}
+
+// Han 是系统给中文、日文、韩文挑的字体，照用户读的语言；不是 macOS 时是 ""。
+func Han() string {
+	if runtime.GOOS != "darwin" {
+		return ""
+	}
+	return HanFor(mygo.App.PreferredLanguages())
+}
+
+// HanFor 是 Han 的挑法：langs 里第一种写汉字的语言说了算，一种都没有就是简体中文。
+func HanFor(langs []string) string {
+	for _, l := range langs {
+		switch {
+		case strings.HasPrefix(l, "zh-Hant-HK"), strings.HasPrefix(l, "zh-Hant-MO"):
+			return "PingFang HK"
+		case strings.HasPrefix(l, "zh-Hant"):
+			return "PingFang TC"
+		case strings.HasPrefix(l, "zh"):
+			return "PingFang SC"
+		case strings.HasPrefix(l, "ja"):
+			return "Hiragino Sans"
+		case strings.HasPrefix(l, "ko"):
+			return "Apple SD Gothic Neo"
+		}
+	}
+	return "PingFang SC"
 }

@@ -38,6 +38,7 @@ type mdSync struct {
 	pvQuiet time.Time // 预览是编辑器拖过去的：到这时之前预览的变化不往回传
 	rest    float64   // ⇧⌘V 从源码带过来停下的地方；restIn 是滚到了、下一帧排好了再量它，-1 是没有
 	restIn  int
+	section int     // 读到第几节（大纲里的第几个），滚到另一节才让大纲和标题栏的路径重读（reading）
 	peek    *mdPeek // 预看着（命令面板里敲行号、挑标题）
 }
 
@@ -142,6 +143,34 @@ func (m *mdPane) TopLine() (float64, bool) {
 		return 0, true
 	}
 	return m.lineAt(m.view.Bounds().Y)
+}
+
+// mdReadIn 是 ReadingLine 看顶上往下多少：标题露在顶上这么近的地方，读的就是它这一节了。
+const mdReadIn = 16
+
+// ReadingLine 见 docs.PreviewView。
+func (m *mdPane) ReadingLine() (int, bool) {
+	top, ok := m.TopLine()
+	if !ok || m.v.peek != nil || m.d.AnchorLine > 0 {
+		return int(top), ok
+	}
+	if line, seen := m.lineAt(m.view.Bounds().Y + mdReadIn); seen {
+		return max(int(line), int(top)), true
+	}
+	return int(top), true
+}
+
+// reading 在就地预览滚了以后：读到另一节了，大纲和标题栏的路径跟过去。
+func (m *mdPane) reading() {
+	line, ok := m.ReadingLine()
+	if !ok {
+		return
+	}
+	tree, _ := m.d.StickyOutline(m.h.c.Now())
+	if i := tree.Around(line); i != m.v.section {
+		m.v.section = i
+		m.h.changed()
+	}
 }
 
 // mdMovedBy 是预览顶上差了多少行算滚过了：滚回去对齐到像素，差一点不算。

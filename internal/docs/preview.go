@@ -8,6 +8,8 @@ type PreviewView interface {
 	Peeker
 	// TopLine 是顶上那一处对着源码的哪一行（从 0 起，带小数）；等着滚去别处的是要去的那一行，预看着时是预看以前的
 	TopLine() (line float64, ok bool)
+	// ReadingLine 是读到了源码的哪一行（从 0 起）：同 TopLine，不过露在顶上一点点下面的标题也算
+	ReadingLine() (line int, ok bool)
 	// Moved 是从源码切过来（SeekSource）以后滚过、跳过
 	Moved() bool
 }
@@ -27,6 +29,20 @@ func (d *Doc) PreviewTop() (line float64, ok bool) {
 		return d.pvView.TopLine()
 	}
 	return d.AnchorLine - 1, d.AnchorLine > 0 // 还没画，等着滚去的地方
+}
+
+// ReadingLine 是读到了源码的哪一行（从 0 起）：大纲、标题栏的路径和“跳到符号”按它说在哪一节。看着源码时是光标的那行，
+// 看着预览时光标在看不见的源码里，是预览最上面的那行。
+func (d *Doc) ReadingLine() (line int, ok bool) {
+	p, ok := d.Cursor()
+	switch {
+	case !ok || !d.Previewing():
+		return p.Line, ok
+	case d.pvView != nil:
+		return d.pvView.ReadingLine()
+	}
+	top, ok := d.PreviewTop()
+	return int(top), ok
 }
 
 // PreviewMoved 是切到预览以后滚过、跳过：没动过的切回源码，源码停在原来的地方。

@@ -503,8 +503,8 @@ func (pa PaletteMod) symbolItems(q string) ([]PaletteItem, string) {
 	if len(items) == 0 {
 		return nil, i18n.T("没有匹配的符号")
 	}
-	if c, ok := d.Cursor(); ok && q == "" {
-		pa.st().first = max(tree.At(c.Line), 0)
+	if line, ok := d.ReadingLine(); ok && q == "" {
+		pa.st().first = max(tree.At(line), 0)
 	}
 	return items, ""
 }

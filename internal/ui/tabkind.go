@@ -76,9 +76,12 @@ func comparedOf(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc) compared {
 	return compared{label, tip}
 }
 
-// docKindIcon 是标签种类的图标：Diff、比较、历史版本、终端、搜索、设置、替换 / 重构预览、变基、Markdown 预览各有一个；
+// docKindIcon 是标签种类的图标：Diff、比较、历史版本、终端、搜索、设置、替换 / 重构预览、变基、预览（Markdown、SVG，就地的和旁边的）各有一个；
 // 文件为 nil（按名字上色，fileGlyph）。标签、打开的编辑器那一行和标题栏的面包屑用同一个。
 func docKindIcon(d *docs.Doc) *wui.SVG {
+	if d.Previewing() {
+		return iconEye
+	}
 	switch d.Kind {
 	case docs.Diff, docs.Compare:
 		return iconDiff

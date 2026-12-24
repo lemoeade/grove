@@ -266,7 +266,9 @@ func (m *mdPane) show() {
 			m.seeks.Start()
 		}
 	})
-	if m.side() {
+	if !m.side() {
+		wui.Watch(v.scroll.Y, func(_, _ float32) { m.reading() })
+	} else {
 		wui.Watch(v.scroll.Y, func(_, _ float32) { m.leadEditor() })
 		// 头一帧排完，一起打开的编辑器也排出来了：记下它停在哪，以后滚了才知道
 		wui.Watch(func() bool { return v.scroll.MaxY() > 0 }, func(_, _ bool) { m.followEditor() })
