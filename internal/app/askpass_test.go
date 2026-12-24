@@ -28,7 +28,7 @@ func TestMain(m *testing.M) {
 		}
 		return clean(dir)
 	}
-	os.Exit(m.Run())
+	os.Exit(testutil.Run(m))
 }
 
 // askAlias 是一个 git 别名，跑脚本 body：像要凭据的 git 那样调 $GIT_ASKPASS。

@@ -153,6 +153,13 @@ so fix it instead of retrying. The causes found so far:
   drawing to layout, which ran before the clock started: the test went over its budget on a busy machine, yet passed
   with the slow counting put back. Check the work itself, and put the old code back and see the test fail before trusting
   it.
+- **Waiting for something to be gone while the list it is in is being read again.** `!hasFile(r, "a.txt")` is true for
+  every file until the new list is there, so the wait ended too early and the next check found other files missing. Wait
+  with `goneFile`, which also asks that the list has been read.
+- **The developer's own shell configuration.** `TestTerminalLinks` waited 15 s for a prompt that never came: its zsh read
+  the real `~/.zshrc`, whose completions and plugins take half a second on an idle machine and far longer on a busy one.
+  `TestMain` in `internal/ui` and `internal/app` goes through `testutil.Run`, which points `ZDOTDIR` at an empty
+  configuration (one set from outside is kept). A test that needs its own `.zshrc` sets `ZDOTDIR` itself (`zshState`).
 
 To check a suspect, run it many times under load, e.g.
 `GOTOOLCHAIN=auto go test -count=20 -run '^TestX$' ./internal/app/` while another package's tests run alongside. When

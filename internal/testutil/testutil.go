@@ -55,6 +55,25 @@ func cleanEnv() []string {
 	return out
 }
 
+// Run 跑 m 的测试（TestMain 用），里面起的 zsh 读一份空的配置，不读开发机上的 ~/.zshrc：那里常有补全、版本管理器和插件，
+// 每个终端多花半秒，机器忙时 15 秒都等不到提示符，还会往主目录里写补全的缓存。外面给了 ZDOTDIR 就用外面的（截图要自己的提示符）。
+// 关掉历史文件是因为 zsh 退出时才写它，赶上目录在删就留下半个目录。
+func Run(m *testing.M) int {
+	if os.Getenv("ZDOTDIR") != "" {
+		return m.Run()
+	}
+	dir, err := os.MkdirTemp("", "zdotdir")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+	if err := os.WriteFile(filepath.Join(dir, ".zshrc"), []byte("unset HISTFILE\n"), 0o644); err != nil {
+		panic(err)
+	}
+	os.Setenv("ZDOTDIR", dir)
+	return m.Run()
+}
+
 // Budget 是验收里的时长预算：-race 下整条链路慢一两倍，预算放宽到 3 倍；平常就是 d。
 func Budget(d time.Duration) time.Duration {
 	if Race {
