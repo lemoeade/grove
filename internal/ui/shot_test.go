@@ -456,7 +456,7 @@ func TestScreenshotHunksHistory(t *testing.T) {
 
 // TestScreenshotTerminals 是终端的截图（WORKBENCH_SHOT=目录 时才跑），在临时仓库里做，shell 用 /bin/sh：
 //
-//	terminals.png  底栏：两个终端标签（改了名的 server 和 Terminal）、左右分屏（左边 git log 和查找条找"令牌"，
+//	terminals.png  底栏：两个终端标签（改了名的 server 和 Terminal）、向右拆分（左边 git log 和查找条找"令牌"，
 //	               右边从左边的目录起的 git status；指针在它中间，右上角没有 ×）、有键盘的那格顶上一道线、分屏之间一条 1 pt 的线
 func TestScreenshotTerminals(t *testing.T) {
 	dir := shotDir(t)
@@ -497,7 +497,7 @@ func TestScreenshotTerminals(t *testing.T) {
 	typeLine(t, tt, p1, "git --no-pager log --oneline", "Scaffold the API server")
 
 	tt.Key(wui.Cmd, wui.KeyD)
-	wait("左右分屏", func() bool { return len(a.Term().CurTermTab(r).Panes()) == 2 })
+	wait("向右拆分", func() bool { return len(a.Term().CurTermTab(r).Panes()) == 2 })
 	p2 := readyPane(t, a, tt)
 	tidy(p2)
 	typeLine(t, tt, p2, "git status -s", "?? config.yaml")

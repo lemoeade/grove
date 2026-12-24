@@ -31,6 +31,19 @@ func (om OpsMod) CanGoToHunk(d *docs.Doc, dir int) bool {
 	return hunkTarget(d, dir) >= 0 || d != nil && !d.Loading && om.canStepFile(d, dir)
 }
 
+// GoToHunkWhy 是上 / 下一处改动不能点的原因（右键菜单）；能点为空。
+func (om OpsMod) GoToHunkWhy(d *docs.Doc, dir int) string {
+	switch _, n, _ := HunkPos(d); {
+	case om.CanGoToHunk(d, dir):
+		return ""
+	case n == 0:
+		return i18n.T("没有改动")
+	case dir > 0:
+		return i18n.T("已经是最后一处改动")
+	}
+	return i18n.T("已经是第一处改动")
+}
+
 // GoToHunk 把 Diff 标签的光标挪到上一处（dir < 0）或下一处改动的开头，滚到离顶上三行的地方。最后一处再往下是下一个文件的第一处，
 // 第一处再往上是上一个文件的最后一处（比较、替换预览没有下一个文件，就停在原处）。
 // J / K（ged 有焦点时 ui 接的键）、⌘F8、标签条按钮和命令面板都是它。

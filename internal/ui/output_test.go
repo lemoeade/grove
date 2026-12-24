@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
@@ -138,6 +139,21 @@ func TestOutputEntry(t *testing.T) {
 	mustClick(t, tt, tip)
 	if copied != "$ git push\nrejected\nfetch first" {
 		t.Errorf("复制的是 %q", copied)
+	}
+	// 右键也有它，下面是选中的字的拷贝、全选
+	copied = ""
+	b = find("$ git push")
+	tt.RightClickAt(b.X+4, b.Y+4)
+	tt.Frame()
+	if m := shownMenu(t, tt); !slices.Equal(m, []string{tip, "复制", "全选"}) {
+		t.Fatalf("输出里一条的右键菜单：%q", m)
+	}
+	if err := tt.ChooseMenuItem(tip); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if copied != "$ git push\nrejected\nfetch first" {
+		t.Errorf("右键复制的是 %q", copied)
 	}
 
 	_, _, _, three := testutil.ThreeRepos(t)

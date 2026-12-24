@@ -14,7 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// TestCompareMenu：文件行右键"选择以进行比较"，别的文件右键多出"与 a.go 比较"（同一个文件上没有），选了开成比较标签、
+// TestCompareMenu：文件行右键"标记为比较起点"，别的文件右键多出"与 a.go 比较"（同一个文件上没有），选了开成比较标签、
 // 标签条有上 / 下一处和"在编辑器中打开左边的文件"，两边的名字在各自那栏上面，右边是文件的能改、不写只读；剪贴板空着"与剪贴板比较"说一声，
 // 有字时开成“文件 ↔ 剪贴板”；多选正好两个文件有"比较这两个文件"，三个没有。
 func TestCompareMenu(t *testing.T) {
@@ -51,14 +51,14 @@ func TestCompareMenu(t *testing.T) {
 		tt.Frame()
 		return m
 	}
-	if m := menu("a.go"); !slices.Contains(m, "选择以进行比较") || !slices.Contains(m, "与剪贴板比较") || slices.ContainsFunc(m, func(s string) bool { return strings.HasPrefix(s, "与 ") && s != "与剪贴板比较" }) {
+	if m := menu("a.go"); !slices.Contains(m, "标记为比较起点") || !slices.Contains(m, "与剪贴板比较") || slices.ContainsFunc(m, func(s string) bool { return strings.HasPrefix(s, "与 ") && s != "与剪贴板比较" }) {
 		t.Fatalf("没选过时的菜单 %q", m)
 	}
 	mustRightClickRow(t, tt, "a.go", "更多", "与剪贴板比较")
 	if !tt.HasText("剪贴板是空的") || len(uitest.Docs(a)) != 0 {
 		t.Errorf("剪贴板空着：toast %q，标签 %d", uitest.Toast(a), len(uitest.Docs(a)))
 	}
-	mustRightClickRow(t, tt, "a.go", "更多", "选择以进行比较")
+	mustRightClickRow(t, tt, "a.go", "更多", "标记为比较起点")
 	if a.Tree().CompareSelName() != "a.go" {
 		t.Fatalf("已选 %q", a.Tree().CompareSelName())
 	}

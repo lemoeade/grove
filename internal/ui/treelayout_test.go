@@ -230,7 +230,7 @@ func TestPageToolsStay(t *testing.T) {
 			r := a.Ws.Current()
 			a.Tree().EnsureFiles(r)
 			wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("a.txt") })
-			labels := []string{"新建文件…", "新建文件夹…", "定位当前文件", "收起所有目录", "更多", "a.txt"}
+			labels := []string{"新建文件…", "新建文件夹…", "在文件树里显示当前文件", "收起所有目录", "更多", "a.txt"}
 			at := func(x, y float32) (out []wui.Rect) {
 				t.Helper()
 				tt.Move(x, y)

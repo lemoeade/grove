@@ -57,7 +57,7 @@ func (m *mdPane) copying(list wui.Element) wui.Element {
 		c.menu = true
 		m.menuTop(wm)
 		wm.EditItems()
-		wm.Item(m.strings.CopyAsMarkdown).OnClick(markdown)
+		wm.Item(m.strings.CopyAsMarkdown).Shortcut(wui.Cmd|wui.Shift, wui.KeyC).OnClick(markdown)
 	})
 	list.Selectable().CopyData(func(parts []wui.SelectedText) transfer.Data { return m.pieces().Data(parts, c.all) })
 	wui.Watch(func() bool { return len(list.SelectedTexts()) > 1 }, func(some, _ bool) {

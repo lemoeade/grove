@@ -345,9 +345,9 @@ func TestTreeContextMenus(t *testing.T) {
 
 	// 添加到 .gitignore：文件、目录各一行，写好了刷新（没开"显示被忽略的文件"时它们从树里没了）
 	gi := filepath.Join(uitest.RepoRoot(rp), ".gitignore")
-	k.menu("new.txt", "更多", "添加到 .gitignore")
+	k.menu("new.txt", "添加到 .gitignore")
 	wait("忽略 new.txt", func() bool { return uitest.Idle(rp)() && !tt.HasText("new.txt") && tt.HasText(".gitignore") })
-	k.menu("build", "更多", "添加到 .gitignore")
+	k.menu("build", "添加到 .gitignore")
 	wait("忽略 build", func() bool { return uitest.Idle(rp)() && !tt.HasText("build") })
 	if b, _ := os.ReadFile(gi); string(b) != "/new.txt\n/build/\n" {
 		t.Fatalf(".gitignore 是 %q", b)
@@ -360,8 +360,8 @@ func TestTreeContextMenus(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := chooseMenu(t, tt, "更多", "添加到 .gitignore"); err == nil || !strings.Contains(err.Error(), "disabled") {
-		t.Fatalf("已经被忽略的，添加到 .gitignore 应该灰着：%v", err)
+	if m := shownMenu(t, tt); slices.Contains(m, "添加到 .gitignore") {
+		t.Fatalf("已经被忽略的，不该有添加到 .gitignore：%q", m)
 	}
 	closeMenu(t, tt)
 	a.Tree().ToggleShowIgnored()

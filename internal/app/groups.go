@@ -334,7 +334,7 @@ func (em EdMod) SplitEditor(row bool) {
 	switch {
 	case d == nil:
 	case len(em.st().Docs) < 2:
-		em.a.SayNot(i18n.T("这一组只有一个标签，分不出新的一组"))
+		em.a.SayNot(i18n.T("这一组只有一个标签"))
 	case !em.st().Grp.roomFor(row):
 		em.a.SayNot(i18n.T("这一组太小，分不开了"))
 	case row:
@@ -348,6 +348,17 @@ func (em EdMod) SplitEditor(row bool) {
 // 那组得还有别的标签，那个方向放得下两组。
 func (em EdMod) CanSplit(d *docs.Doc, s Side) bool {
 	return s >= SideLeft && em.CanDrop(d, em.GroupOf(d), s)
+}
+
+// SplitWhy 是 d 不能往 s 那边分的原因；能分为空。
+func (em EdMod) SplitWhy(d *docs.Doc, s Side) string {
+	if em.CanSplit(d, s) {
+		return ""
+	}
+	if ds, _ := em.GroupDocs(em.GroupOf(d)); len(ds) < 2 {
+		return i18n.T("这一组只有一个标签")
+	}
+	return i18n.T("这一组太小，分不开了")
 }
 
 // SplitDoc 把 d 搬进它那组 s 边新分出的一组，键盘跟过去（"拆分"子菜单）；分不了就不动。
@@ -418,7 +429,7 @@ func (em EdMod) openSide(r *Repo, rel string, from, side *Group) (*docs.Doc, *Gr
 		return em.OpenFile(r, rel, true), side
 	case g == from:
 		if ds, _ := em.GroupDocs(from); len(ds) < 2 {
-			em.a.SayNot(i18n.T("这一组只有一个标签，分不出新的一组"))
+			em.a.SayNot(i18n.T("这一组只有一个标签"))
 			return ds[i], side
 		}
 	}

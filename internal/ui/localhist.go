@@ -58,20 +58,20 @@ func localTip(e lhist.Entry) string {
 
 // localMenu 是本地行的右键菜单。
 func (p histPage) localMenu(m menu, abs string, e lhist.Entry) {
-	m.Item(i18n.T("恢复到这一份")).Do(func() {
-		p.hist.RestoreLocal(abs, e)
-	})
 	m.Item(i18n.T("与当前比较")).Do(func() {
 		p.hist.OpenLocalCompare(abs, e, true)
 	})
 	m.Item(i18n.T("打开")).Do(func() {
 		p.hist.OpenLocalFile(abs, e)
 	})
+	m.Item(i18n.T("恢复到这一份")).Do(func() {
+		p.hist.RestoreLocal(abs, e)
+	})
 	m.Separator()
 	m.Item(i18n.T("删除这一条…")).Danger().Do(func() {
 		p.hist.DeleteLocal(abs, e)
 	})
-	m.Item(i18n.T("清除这个文件的本地历史…")).Danger().Do(func() {
+	cmdItem(m, "file.clearLocalHistory", "").Do(func() {
 		p.hist.ClearLocal(abs)
 	})
 }

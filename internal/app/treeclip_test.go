@@ -33,6 +33,42 @@ func TestIgnoreLine(t *testing.T) {
 	}
 }
 
+// 只有全都没跟踪的几行才能"添加到 .gitignore"：跟踪着的写进去 git 也照样跟踪；未跟踪的目录里的
+// git status 不单列，也算没跟踪。
+func TestCanIgnoreUntracked(t *testing.T) {
+	repo := testutil.NewRepo(t, "fresh")
+	repo.Write("a.txt", "a\n")
+	repo.Commit("first")
+	repo.Write("new.txt", "n\n")
+	repo.Write("build/out/a.o", "o\n")
+	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("读完状态", func() bool { return idle(r)() && r.Status.Untracked == 2 })
+	row := func(p string, dir bool) TreeRow {
+		return TreeRow{Repo: r, Row: files.Row{Path: p, Name: filepath.Base(p), Dir: dir}}
+	}
+	fresh, build, in := row("new.txt", false), row("build", true), row("build/out/a.o", false)
+	tracked := row("a.txt", false)
+	for _, c := range []struct {
+		name string
+		rows []TreeRow
+		want bool
+	}{
+		{"没选", nil, false},
+		{"未跟踪的文件", []TreeRow{fresh}, true},
+		{"未跟踪的目录", []TreeRow{build}, true},
+		{"未跟踪的目录里的", []TreeRow{in, fresh}, true},
+		{"跟踪着的", []TreeRow{tracked}, false},
+		{"混着", []TreeRow{fresh, tracked}, false},
+		{"名字像它的前一半", []TreeRow{row("buil", true)}, false},
+	} {
+		if got := CanIgnore(c.rows); got != c.want {
+			t.Errorf("%s：CanIgnore = %v", c.name, got)
+		}
+	}
+}
+
 // 名字里带换行的文件不能"添加到 .gitignore"：写进去就是另外几条规则（"x\n*" 会把整个仓库忽略掉）；
 // 和别的行一起选中时只加别的，.gitignore 里没有多出来的行。
 func TestIgnoreRowsSkipsNewline(t *testing.T) {
@@ -48,8 +84,8 @@ func TestIgnoreRowsSkipsNewline(t *testing.T) {
 	if CanIgnore([]TreeRow{bad, cr, inBad}) {
 		t.Error("名字带换行的行不该能添加到 .gitignore")
 	}
-	if !CanIgnore([]TreeRow{bad, ok}) {
-		t.Error("一起选中的普通行还能加")
+	if CanIgnore([]TreeRow{bad, ok}) {
+		t.Error("选中的里有不能加的，菜单里就不列")
 	}
 	a.Tree().IgnoreRows([]TreeRow{bad, cr, inBad})
 	if _, err := os.Stat(filepath.Join(root, ".gitignore")); err == nil {

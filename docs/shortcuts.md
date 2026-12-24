@@ -30,7 +30,7 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 | ⇧⌘W | File › Close All Tabs |
 | ⌥⌘W | File › Close Saved Tabs |
 | ⇧⌘T | File › Reopen Closed Tab |
-| ⌘R | File › Refresh Git Status |
+| ⌘R | File › Refresh All Repositories |
 | ⌘B | View › Sidebar |
 | ⌘J | View › Bottom Panel |
 | ⇧⌘J | View › Maximize Bottom Panel |
@@ -141,8 +141,8 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 
 | Shortcut | Command |
 | --- | --- |
-| ⌘D | Terminal › Split Right |
-| ⇧⌘D | Terminal › Split Down |
+| ⌘D | Terminal › Split Terminal Right |
+| ⇧⌘D | Terminal › Split Terminal Down |
 | ⌘W | Terminal › Close This Pane |
 | ⇧⌘C | Terminal › Open Terminal Output in a Tab |
 | ⌘F | Find in Terminal… |
@@ -172,6 +172,7 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 
 | Shortcut | Command |
 | --- | --- |
+| ↩ | View Diff of Selected Changes |
 | Space | Stage / Unstage Selected Changes |
 | ⌘⌫ | Discard Selected Changes… |
 

@@ -250,7 +250,7 @@ func TestSearchMenuStale(t *testing.T) {
 	}
 }
 
-// 文件树右键目录"在此搜索"、仓库"在此搜索"、结果文件"只在这个目录里搜"：范围胶囊，× 搜全部。
+// 文件树右键目录"在此搜索"、仓库"在此搜索"、结果文件"在此搜索"：范围胶囊，× 搜全部。
 func TestSearchInMenu(t *testing.T) {
 	_, ws := replaceRepo(t)
 	a, tt, wait := newUI(t, ws, "")
@@ -281,11 +281,11 @@ func TestSearchInMenu(t *testing.T) {
 		t.Fatal("× 没去掉范围")
 	}
 
-	// 结果文件行右键：只在这个目录里搜
-	mustRightClickRow(t, tt, "结果文件 docs/b.md", "只在这个目录里搜")
+	// 结果文件行右键：在此搜索
+	mustRightClickRow(t, tt, "结果文件 docs/b.md", "在此搜索")
 	wait("搜索", func() bool { return uitest.SearchDone(a) })
 	if uitest.SearchScope(a) == nil || uitest.SearchScope(a).Label(uitest.Repos(a)) != "docs" || len(uitest.SearchResult(a).Matches) != 1 {
-		t.Fatalf("只在这个目录里搜：%+v %d", uitest.SearchScope(a), len(uitest.SearchResult(a).Matches))
+		t.Fatalf("在此搜索：%+v %d", uitest.SearchScope(a), len(uitest.SearchResult(a).Matches))
 	}
 
 	// 文件树空着的地方右键（只有一个仓库，没有仓库行）：在此搜索

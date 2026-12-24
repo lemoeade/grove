@@ -32,7 +32,7 @@ func (ps mdPics) at(p wui.Point) (string, bool) {
 
 // menuTop 是右键菜单最上面的几项：按在本地的图片上时"打开图片"（在标签里打开），然后是"转到这一行源码"，和双击一样。
 func (m *mdPane) menuTop(wm *wui.Menu) {
-	mn := &wuiMenu{m: wm, h: m.h}
+	mn := newMenu(wm, m.h)
 	some := false
 	if u, ok := m.pics.at(m.press); ok {
 		if _, local := mdLinkRawPath(u); local {

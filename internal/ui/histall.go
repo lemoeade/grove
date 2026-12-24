@@ -78,7 +78,7 @@ func (p *histPage) repoRow(k app.HistKey, on func() bool) {
 	r := k.Repo
 	el := wui.Row().Style(style.Height(histRowH), style.PaddingRight(sidePadR), style.PaddingLeft(sideTextX), style.Gap(6), style.Align(style.Center)).Tooltip(i18n.T("在侧栏的 Git 栏里看这个仓库"))
 	ctxMenu(el, func(mn menu) {
-		p.menus.repoMenu(mn, r, false)
+		p.menus.repoMenu(mn, r, false, nil)
 	})
 	el.Children(func() {
 		wui.Text(read(func() string { return r.Name })).Style(style.FontSize(bodyFont), oneLine(), style.Shrink(1)).Tooltip(read(func() string { return changeSummary(r.Status) }))

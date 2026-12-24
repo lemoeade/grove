@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -338,7 +339,7 @@ func TestProblemsErrorsOnly(t *testing.T) {
 	uitest.Layout(a).TermW = workspace.TermMinW
 	tt.Frame()
 	tt.Frame()
-	again := app.Tip("重新检查当前文件", "lint.run")
+	again := app.Tip("检查当前文件", "lint.run")
 	for _, s := range []string{"只看错误", again, "清空"} {
 		if tt.HasText(s) {
 			t.Errorf("窄了 %q 该在“更多”里", s)
@@ -378,4 +379,67 @@ func probSel(a *app.App) int {
 		}
 	}
 	return -1
+}
+
+// 问题列表里一条的右键菜单：跳到那一处（开成固定的标签）、复制“在哪: 说明（谁说的）”、在文件树里显示；仓库外的文件最后一项灰着说原因。
+func TestProblemMenu(t *testing.T) {
+	r1 := testutil.NewRepo(t, "shop")
+	r1.Write("sub/a.go", "package a\n\nvar one = 1\n")
+	r1.Commit("base")
+	a, tt, wait := newUI(t, testutil.Workspace(t, r1.Root), "")
+	r := uitest.Repos(a)[0]
+	outside := filepath.Join(t.TempDir(), "out.go")
+	if err := os.WriteFile(outside, []byte("package out\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := uitest.RepoRoot(r)
+	a.Probs().SetLint(root, "Go", []problems.Problem{
+		{Root: root, Rel: "sub/a.go", Line: 3, Col: 5, Sev: text.SeverityError, Msg: "one unused", Source: "vet"},
+		{Rel: filepath.ToSlash(outside), Line: 1, Sev: text.SeverityWarning, Msg: "far away"},
+	})
+	uitest.SetBottomTab(a, app.BottomProblems)
+	uitest.SetBottomBar(a, true)
+	tt.Frame()
+	var copied string
+	a.W.Proc.CopyText = func(s string) { copied = s }
+	open := func(msg string) []string {
+		t.Helper()
+		b, ok := tt.Visible(msg)
+		if !ok {
+			t.Fatalf("看不到 %q：%q", msg, tt.Texts())
+		}
+		tt.RightClickAt(b.X+4, b.Y+4)
+		tt.Frame()
+		return menuWithWhy(t, tt)
+	}
+	choose := func(label string) {
+		t.Helper()
+		if err := tt.ChooseMenuItem(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+
+	if m, want := open("one unused"), []string{"跳到这一处", "复制这条问题", "在文件树里显示"}; !slices.Equal(m, want) {
+		t.Fatalf("菜单 %q，要 %q", m, want)
+	}
+	choose("复制这条问题")
+	if want := "sub/a.go:3:5: one unused (vet)"; copied != want {
+		t.Errorf("复制的是 %q，要 %q", copied, want)
+	}
+	open("one unused")
+	choose("跳到这一处")
+	wait("开到第 3 行", func() bool {
+		tt.Frame()
+		d := a.Ed().CurrentDoc()
+		return uitest.Rel(d) == "sub/a.go" && uitest.Ready(d) && d.CaretPos().Line == 2
+	})
+	open("one unused")
+	choose("在文件树里显示")
+	if !tt.HasText("a.go") {
+		t.Error("文件树该展开到 a.go")
+	}
+	if m := open("far away"); len(m) != 3 || m[2] != "在文件树里显示（不在工作区的仓库里）" {
+		t.Errorf("仓库外的文件：%q", m)
+	}
 }

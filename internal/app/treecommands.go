@@ -15,14 +15,14 @@ func treeKeyCommands() []*Command {
 	return []*Command{
 		{ID: "tree.expand", Title: "展开目录 / 仓库", Key: ui.KeyRight, Context: FileTree},
 		{ID: "tree.collapse", Title: "收起目录 / 仓库，或走到上一级", Key: ui.KeyLeft, Context: FileTree},
-		{ID: "tree.open", Title: "固定打开文件", Key: ui.KeyEnter, Context: FileTree},
+		{ID: "tree.open", Title: "固定打开文件", Short: "打开", Key: ui.KeyEnter, Context: FileTree},
 		{ID: "tree.openSide", Title: "在侧边打开", Mods: alt, Key: ui.KeyEnter, Context: FileTree},
 		{ID: "tree.quickLook", Title: "快速查看", Key: ui.KeySpace, Context: FileTree},
 		{ID: "tree.rename", Title: "重命名…", Key: ui.KeyF2, Context: FileTree},
 		{ID: "tree.trash", Title: "移到废纸篓…", Mods: cmd, Key: ui.KeyBackspace, Context: FileTree},
-		{ID: "tree.copy", Title: "复制文件", Mods: cmd, Key: ui.KeyC, Context: FileTree},
-		{ID: "tree.paste", Title: "粘贴文件", Mods: cmd, Key: ui.KeyV, Context: FileTree},
-		// ⌘D 在菜单栏里是终端的"左右分屏"：菜单接到按键、RunKey 分派，键盘在文件树里时落到这里
+		{ID: "tree.copy", Title: "复制文件", Short: "复制", Mods: cmd, Key: ui.KeyC, Context: FileTree},
+		{ID: "tree.paste", Title: "粘贴文件", Short: "粘贴", Mods: cmd, Key: ui.KeyV, Context: FileTree},
+		// ⌘D 在菜单栏里是终端的"向右拆分终端"：菜单接到按键、RunKey 分派，键盘在文件树里时落到这里
 		{ID: "tree.duplicate", Title: "创建副本", Writes: true, Mods: cmd, Key: ui.KeyD, Context: FileTree, Run: func(a *App) { a.Tree().DuplicateChosen() }},
 		// ⌘Z 在窗口里先被菜单栏"编辑"的撤销接走，键盘在文件树里时 treeCommands 接（没有菜单栏时文件树自己接），
 		// 这里只进文档；命令面板和菜单栏用的是"文件"里的 tree.undo
@@ -37,11 +37,11 @@ func treeUndoCommands() []*Command {
 	}
 }
 
-// treeRevealCommands 是菜单栏“视图”里的在文件树里定位当前文件。
+// treeRevealCommands 是菜单栏“视图”里的在文件树里显示当前文件。
 func treeRevealCommands() []*Command {
 	cmd, shift, alt := ui.Cmd, ui.Shift, ui.Alt
 	return []*Command{
-		{ID: "file.revealCurrent", Title: "在文件树里定位当前文件", Group: "视图", Mods: alt | shift | cmd, Key: ui.KeyE,
+		{ID: "file.revealCurrent", Title: "在文件树里显示当前文件", Short: "在文件树里显示", Group: "视图", Mods: alt | shift | cmd, Key: ui.KeyE,
 			Enabled: func(a *App) bool { return a.Tree().CanRevealCurrent() }, Run: func(a *App) { a.Tree().RevealCurrent() }},
 	}
 }

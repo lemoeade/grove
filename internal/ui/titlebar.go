@@ -396,7 +396,7 @@ func (c *ctxMenus) dirMenu(m menu, r *app.Repo, dir string, depth, budget int) i
 	c.tree.EnsureFiles(r)
 	items := 0
 	if depth == 0 {
-		m.Item(i18n.T("在文件树里显示")).Do(func() { c.tree.Reveal(r, dir) })
+		cmdItemHere(m, "file.revealCurrent", app.MenuLabel("file.revealCurrent"), "", false).Do(func() { c.tree.Reveal(r, dir) })
 		m.Item(i18n.T("在此打开终端")).Do(func() { c.term.NewTerminal(r, filepath.Join(r.Root, filepath.FromSlash(dir))) })
 		m.Separator()
 		items += 3

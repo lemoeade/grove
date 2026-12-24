@@ -46,7 +46,7 @@ type searchPage struct {
 	toList func() // 从搜索框按 ↓：键盘到下面的列表，选中第一条；没有列表是 nil
 }
 
-// pageTools 是搜索页的按钮：替换、包含 / 排除、收起 / 展开所有文件、在编辑器里打开、重新搜索（正在搜时转圈）。
+// pageTools 是搜索页的按钮：替换、包含 / 排除、收起 / 展开所有文件、在编辑器中打开、重新搜索（正在搜时转圈）。
 // 显示着找到的引用时，替换和包含 / 排除不在，重新搜索换成再找一次。
 func (p *searchPage) pageTools() []pageTool {
 	st := func() *app.SearchState { return p.act.Shown().State() }
@@ -64,15 +64,15 @@ func (p *searchPage) pageTools() []pageTool {
 			}},
 		{icon: iconFilter, name: i18n.T("包含 / 排除的文件"), tip: func() string { return i18n.T("只搜 / 不搜哪些文件") }, show: own,
 			on: func() bool { return st().Globs }, run: p.act.ToggleSearchGlobs},
-		{icon: iconCollapseAll, name: i18n.T("收起所有文件"), show: func() bool { return has() && !folded() }, off: func() bool { return len(st().Rows) == 0 },
+		{icon: iconCollapseAll, name: i18n.T("收起所有文件"), show: func() bool { return has() && !folded() }, off: func() bool { return len(st().Rows) == 0 }, why: "没有结果",
 			run: func() { p.act.Shown().FoldAllSearchFiles(true) }},
 		{icon: iconExpandAll, name: i18n.T("展开所有文件"), show: func() bool { return has() && folded() }, run: func() { p.act.Shown().FoldAllSearchFiles(false) }},
-		{icon: iconSearchDoc, name: i18n.T("在编辑器里打开"), id: "search.openInEditor", tip: func() string {
-			return i18n.T("在编辑器里打开：整页的纯文本，每处带上下文（⌥回车）")
-		}, show: has, off: func() bool { return !st().CanOpenSearchEditor() }, run: func() { p.act.Shown().OpenSearchEditor() }},
+		{icon: iconSearchDoc, name: app.MenuLabel("search.openInEditor"), id: "search.openInEditor", tip: func() string {
+			return i18n.T("在编辑器中打开搜索结果：整页的纯文本，每处带上下文（⌥回车）")
+		}, show: has, off: func() bool { return !st().CanOpenSearchEditor() }, why: "没有结果", run: func() { p.act.Shown().OpenSearchEditor() }},
 		{icon: iconRefresh, name: i18n.T("重新搜索"), tip: func() string {
 			return i18n.T("按同样的条件再搜一遍：结果里的文件改了会自己跟着变，新配上的文件要重新搜")
-		}, show: own, off: func() bool { return !st().Done }, spin: func() bool { return st().Running }, run: p.act.Research},
+		}, show: own, off: func() bool { return !st().Done }, why: "还没搜过", spin: func() bool { return st().Running }, run: p.act.Research},
 		{icon: iconRefresh, name: i18n.T("再找一次"), tip: func() string { return i18n.T("再找一次：文件改过以后，列出来的位置会旧") },
 			show: given, spin: func() bool { return st().Running }, run: p.act.FindPlacesAgain},
 	}
@@ -204,7 +204,7 @@ func searchSummary(actSearch app.SearchMod) {
 		row := wui.Row().Style(s.Padding(0, sidePadR, 4, sideTextX), s.Gap(6), s.Align(s.Center), s.NoShrink(true))
 		ctxMenu(row, func(m menu) {
 			if st.CanOpenSearchEditor() {
-				m.Item(i18n.T("在编辑器里打开")).Do(actSearch.OpenSearchEditor)
+				cmdItem(m, "search.openInEditor", "").Do(actSearch.OpenSearchEditor)
 				if st.Done {
 					m.Item(i18n.T("复制全部结果")).Do(actSearch.CopySearchResults)
 				}
@@ -611,7 +611,7 @@ func (p *searchPage) list() {
 		slices.Reverse(starts)
 		return out
 	}, func(a, b []searchItem) bool { return false })
-	row := searchRow{wsp: p.wsp, set: p.win.Settings(), proc: p.win.Proc, st: st, act: actSearch, repos: p.app, width: p.width, given: p.given, rows: map[app.SearchKey]wui.ListRow{},
+	row := searchRow{wsp: p.wsp, set: p.win.Settings(), win: p.win, st: st, act: actSearch, repos: p.app, width: p.width, given: p.given, rows: map[app.SearchKey]wui.ListRow{},
 		replacing: read(func() bool { return st.Replacing }), can: read(func() bool { return st.Replacing && st.CanReplace() })}
 	pin := &searchPin{row: row, items: items, starts: &starts, rows: row.rows}
 	box := wui.Column().Style(s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip)) // 钉着的那一行叠在列表上面
@@ -723,7 +723,7 @@ func (p *searchPage) changed() {
 type searchRow struct {
 	wsp            *app.Workspace
 	set            *workspace.Settings
-	proc           *app.Process
+	win            *app.Window
 	st             *app.SearchState
 	act            app.SearchMod
 	repos          repoForActs
@@ -928,34 +928,36 @@ func (sr searchRow) dismissTip(dismiss string) string {
 
 // matchMenu 是结果里一行代码的右键菜单。结果变了、这一行没了或换了，菜单跟着行一起关掉。
 func (sr searchRow) matchMenu(m menu, it searchItem) {
-	can := sr.st.CanReplace()
+	why := sr.st.ReplaceWhy()
 	replace, dismiss := sr.lineWords(it)
 	if sr.st.Replacing {
-		shortcut(m.Item(replace), "search.replaceOne").Disabled(!can).Do(func() { sr.act.ReplaceLine(it.Match) })
-		m.Item(i18n.Tn("替换这个文件里的 %d 处", sr.st.FileCount(it.Match))).Disabled(!can).Do(func() { sr.act.ReplaceFile(it.Match) })
-		m.Item(i18n.T("预览替换…")).Disabled(!can).Do(func() { sr.act.PreviewReplace(it.Match, true) })
+		cmdItemAs(m, "search.replaceOne", replace, why).Do(func() { sr.act.ReplaceLine(it.Match) })
+		m.Item(i18n.Tn("替换这个文件里的 %d 处", sr.st.FileCount(it.Match))).Why(why).Do(func() { sr.act.ReplaceFile(it.Match) })
+		m.Item(i18n.T("预览替换…")).Why(why).Do(func() { sr.act.PreviewReplace(it.Match, true) })
 	}
-	shortcut(m.Item(dismiss), "search.dismiss").Do(func() { sr.act.DismissLine(it.Match) })
+	cmdItemAs(m, "search.dismiss", dismiss, "").Do(func() { sr.act.DismissLine(it.Match) })
 	m.Item(i18n.T("排除这个文件")).Do(func() { sr.act.DismissFile(it.Match) })
 	m.Separator()
-	m.Item(i18n.T("在侧边打开")).Disabled(it.m.Repo == "").Do(func() { sr.act.OpenSearchMatchSide(it.Match) })
+	sr.sideItem(m, it)
+	m.Separator()
 	m.Item(i18n.T("复制这一行")).Do(func() { sr.act.CopySearchLine(it.Match) })
-	m.Item(i18n.T("复制路径")).Do(func() { sr.copyPath(it.m) })
+	m.Item(i18n.T("复制路径")).Do(func() { sr.win.Proc.CopyText(sr.full(it.m)) })
 	m.Item(i18n.T("复制全部结果")).Do(sr.act.CopySearchResults)
 }
 
 // fileMenu 是结果里文件行的右键菜单。
 func (sr searchRow) fileMenu(m menu, it searchItem) {
-	can := sr.st.CanReplace()
-	if sr.st.Replacing {
-		shortcut(m.Item(i18n.Tn("替换这个文件里的 %d 处", it.Count)), "search.replaceOne").Disabled(!can).Do(func() { sr.act.ReplaceFile(it.Match) })
-		m.Item(i18n.T("预览替换…")).Disabled(!can).Do(func() { sr.act.PreviewReplace(it.Match, false) })
-	}
-	shortcut(m.Item(i18n.T("排除这个文件")), "search.dismiss").Do(func() { sr.act.DismissFile(it.Match) })
+	why := sr.st.ReplaceWhy()
+	m.Item(i18n.T("打开")).Do(func() { sr.act.OpenSearchMatch(it.Match, true) })
+	sr.sideItem(m, it)
 	m.Separator()
-	if !sr.given {
-		r := sr.repos.RepoFor(it.m.Root)
-		m.Item(i18n.T("只在这个目录里搜")).Disabled(r == nil).Do(func() {
+	if sr.st.Replacing {
+		cmdItemAs(m, "search.replaceOne", i18n.Tn("替换这个文件里的 %d 处", it.Count), why).Do(func() { sr.act.ReplaceFile(it.Match) })
+		m.Item(i18n.T("预览替换…")).Why(why).Do(func() { sr.act.PreviewReplace(it.Match, false) })
+	}
+	cmdItemAs(m, "search.dismiss", i18n.T("排除这个文件"), "").Do(func() { sr.act.DismissFile(it.Match) })
+	if r := sr.repos.RepoFor(it.m.Root); !sr.given {
+		m.Item(i18n.T("在此搜索")).Why(emptyWhy(r == nil, notInRepo)).Do(func() {
 			dir := path.Dir(it.m.Path)
 			if dir == "." {
 				dir = ""
@@ -963,12 +965,28 @@ func (sr searchRow) fileMenu(m menu, it searchItem) {
 			sr.act.SearchIn(r, dir)
 		})
 	}
-	m.Item(i18n.T("复制路径")).Do(func() { sr.copyPath(it.m) })
+	m.Separator()
+	rel := it.m.Path
+	if it.m.Repo == "" {
+		rel = ""
+	}
+	placeItems(m, sr.win, sr.full(it.m), rel)
+	m.Separator()
 	m.Item(i18n.T("复制全部结果")).Do(sr.act.CopySearchResults)
 }
 
-func (sr searchRow) copyPath(m search.Match) {
-	sr.proc.CopyText(filepath.Join(m.Root, filepath.FromSlash(m.Path)))
+// notInRepo 是一处结果在哪个仓库里都不在（找到的引用、实现可以在标准库里）。
+const notInRepo = "不在工作区的仓库里"
+
+// sideItem 是在侧边的组里打开这一处；这里没有它的键。
+func (sr searchRow) sideItem(m menu, it searchItem) {
+	cmdItemHere(m, "tree.openSide", app.MenuLabel("tree.openSide"), emptyWhy(it.m.Repo == "", notInRepo), false).
+		Do(func() { sr.act.OpenSearchMatchSide(it.Match) })
+}
+
+// full 是 m 那个文件在磁盘上的路径。
+func (sr searchRow) full(m search.Match) string {
+	return filepath.Join(m.Root, filepath.FromSlash(m.Path))
 }
 
 // fitHit 是一行代码在 room 里放不下时怎么截：先截第一处前面的字（最多占剩下的 hitBeforeMax，从开头截，多的换成"…"），

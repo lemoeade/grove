@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/app/problems"
@@ -114,6 +115,7 @@ type MainHooks struct {
 	OnSettings   func(s *workspace.Settings) // 外观和语言交给窗口（main 里给；测试里没有）
 	OpenSettings func()                      // 打开设置窗口（⌘,；main 里给）
 	OpenAbout    func()                      // 打开关于窗口（main 里给）
+	MenuLook     func(*ui.Menu)              // 给画在窗口里的菜单上浮层的样子（main 给 ui.MenuLook）：终端的右键菜单是这边建的
 	SettingsWin  *mygo.Window                // 开着的设置窗口（main 里给，导出 / 导入的面板挂在它上面）；没开、测试里为 nil
 	LogDir       string                      // 崩溃和错误日志的目录（main 里给；测试里空）
 	LastCrash    string                      // 上次崩溃留下的日志（main 里给），没有为空

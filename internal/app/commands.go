@@ -62,7 +62,9 @@ func (c Context) String() string {
 // Command 是一个命令。
 type Command struct {
 	ID    string
-	Title string // 菜单项和命令面板里的名字
+	Title string // 菜单栏和命令面板里的名字
+	// Short 是右键菜单和按钮菜单里的名字：对着点中的那个，不用再说是什么（"关闭"，菜单栏里是"关闭标签"）；空 = Title。见 MenuLabel。
+	Short string
 	Group string // 菜单栏里的菜单（文件 / 视图 / 终端 / Git / 仓库）；空 = 不进菜单栏（局部快捷键，只进文档）
 	Sep   bool   // 菜单里在它前面画一条分隔线
 
@@ -83,6 +85,8 @@ type Command struct {
 	// Writes 是一跑就改文件、仓库、远程，或者停掉在跑的东西、清掉存着的记录和设置：和文件混着列时排第一也不预选（palettemix.go）。
 	// 只打开一页、一个框的不算，框里还要用户自己确认；再按一次就还原的显示开关也不算。TestCommandWrites 逼着新命令表态。
 	Writes bool
+	// Danger 是做之前弹红的确认框的（找不回来：丢内容、改远程、改历史）：右键菜单和按钮菜单里这一项也是红的。TestCommandDanger 按源码对。
+	Danger bool
 	Local  bool // 有 Run 也不在窗口上登记键：键由界面元素自己接（编辑器的 ⇧⌥F、编辑器自带的命令），Run 给命令面板
 	// Palette 是没有菜单、只有键的命令也列进命令面板（清屏、在终端里查找）。菜单里的、编辑器和 Diff 标签的本来就列。
 	Palette bool
@@ -366,10 +370,10 @@ func buildCommands() []*Command {
 			Run: func(a *App) { a.Ed().Save(a.Ed().CurrentDoc()) }},
 		{ID: "file.saveAll", Title: "全部保存", Writes: true, Group: "文件", Mods: alt | cmd, Key: ui.KeyS,
 			Enabled: func(a *App) bool { return a.Ed().DirtyDocs() > 0 }, Run: func(a *App) { a.LSP().SaveEach() }},
-		{ID: "file.close", Title: "关闭标签", Group: "文件", Mods: cmd, Key: ui.KeyW, Run: func(a *App) { a.Ed().CloseCurrent() }},
-		{ID: "file.closeAll", Title: "关闭全部标签", Group: "文件", Mods: shift | cmd, Key: ui.KeyW,
+		{ID: "file.close", Title: "关闭标签", Short: "关闭", Group: "文件", Mods: cmd, Key: ui.KeyW, Run: func(a *App) { a.Ed().CloseCurrent() }},
+		{ID: "file.closeAll", Title: "关闭全部标签", Short: "关闭全部", Group: "文件", Mods: shift | cmd, Key: ui.KeyW,
 			Enabled: hasDoc, Run: func(a *App) { a.Ed().CloseOthers(nil) }},
-		{ID: "file.closeSaved", Title: "关闭已保存的标签", Group: "文件", Mods: alt | cmd, Key: ui.KeyW,
+		{ID: "file.closeSaved", Title: "关闭已保存的标签", Short: "关闭已保存的", Group: "文件", Mods: alt | cmd, Key: ui.KeyW,
 			Enabled: hasDoc, Run: func(a *App) { a.Ed().CloseSaved() }},
 		{ID: "file.reopen", Title: "重新打开关闭的标签", Group: "文件", Mods: shift | cmd, Key: ui.KeyT,
 			Enabled: func(a *App) bool { return a.Ed().CanReopen() }, Run: func(a *App) { a.Ed().ReopenClosed() }},
@@ -377,8 +381,8 @@ func buildCommands() []*Command {
 	cs = append(cs, treeUndoCommands()...)
 	cs = append(cs, localHistCommands()...)
 	cs = append(cs, []*Command{
-		{ID: "file.clearLocalHistory", Title: "清理本地历史…", Writes: true, Group: "文件", Enabled: hasLocalHist, Run: func(a *App) { a.Hist().ClearAllLocalHistory() }},
-		{ID: "git.refresh", Title: "刷新 Git 状态", Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyR, Run: func(a *App) { a.Repos().RefreshAll(WhyManual) }},
+		{ID: "file.clearLocalHistory", Title: "清理本地历史…", Writes: true, Danger: true, Group: "文件", Enabled: hasLocalHist, Run: func(a *App) { a.Hist().ClearAllLocalHistory() }},
+		{ID: "git.refresh", Title: "刷新所有仓库", Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyR, Run: func(a *App) { a.Repos().RefreshAll(WhyManual) }},
 		{ID: "git.command", Title: "运行 git 命令…", Group: "文件",
 			Enabled: hasRepo, Run: func(a *App) { a.Palette().FindWith(">git ") }},
 
@@ -431,9 +435,9 @@ func buildCommands() []*Command {
 			Enabled: hasTabs, Run: func(a *App) { a.Ed().StepTab(-1) }},
 		{ID: "view.nextTabAlt", Title: "下一个标签（备用键）", Mods: alt | cmd, Key: ui.KeyRight, Context: Editor,
 			Enabled: hasTabs, Run: func(a *App) { a.Ed().StepTab(1) }},
-		{ID: "view.splitRight", Title: "向右拆分编辑器", Group: "视图", Sep: true, Mods: cmd, Key: ui.KeyBackslash,
+		{ID: "view.splitRight", Title: "向右拆分编辑器", Short: "向右拆分", Group: "视图", Sep: true, Mods: cmd, Key: ui.KeyBackslash,
 			Enabled: hasDoc, Run: func(a *App) { a.Ed().SplitEditor(true) }},
-		{ID: "view.splitDown", Title: "向下拆分编辑器", Group: "视图", Mods: alt | cmd, Key: ui.KeyBackslash,
+		{ID: "view.splitDown", Title: "向下拆分编辑器", Short: "向下拆分", Group: "视图", Mods: alt | cmd, Key: ui.KeyBackslash,
 			Enabled: hasDoc, Run: func(a *App) { a.Ed().SplitEditor(false) }},
 		{ID: "view.openInOtherGroup", Title: "在另一组里再开一份", Group: "视图", Mods: shift | cmd, Key: ui.KeyBackslash,
 			Enabled: func(a *App) bool { return a.Ed().CanMirror(a.Ed().CurrentDoc()) }, Run: func(a *App) { a.Ed().OpenMirrorCurrent() }},
@@ -451,7 +455,7 @@ func buildCommands() []*Command {
 			Run: func(a *App) { a.Ops().StepFile(1) }},
 		{ID: "diff.prevFile", Title: "上一个文件", Group: "视图", Mods: alt, Key: ui.KeyK, Context: DiffTab,
 			Run: func(a *App) { a.Ops().StepFile(-1) }},
-		{ID: "diff.compareWithSel", Title: "比较当前文件与已选项目", Group: "视图", Enabled: func(a *App) bool { return a.Tree().CanCompareCurrent() }, Run: func(a *App) { a.Tree().CompareCurrentWithSel() }},
+		{ID: "diff.compareWithSel", Title: "和标记的文件比较", Group: "视图", Enabled: func(a *App) bool { return a.Tree().CanCompareCurrent() }, Run: func(a *App) { a.Tree().CompareCurrentWithSel() }},
 		{ID: "view.softWrap", Title: "软换行", Group: "视图", Sep: true, Mods: alt, Key: ui.KeyZ,
 			Enabled: func(a *App) bool { return canWrap(a.Ed().CurrentDoc()) },
 			Checked: func(a *App) bool { d := a.Ed().CurrentDoc(); return canWrap(d) && a.MD().WrapOf(d) }, Run: func(a *App) { a.MD().ToggleSoftWrap() }},
@@ -476,7 +480,7 @@ func buildCommands() []*Command {
 		{ID: "view.markdownSidePreview", Title: "在旁边预览 Markdown", Group: "视图", Mods: alt | shift | cmd, Key: ui.KeyV,
 			Enabled: func(a *App) bool { return a.Ed().CanSidePreview() },
 			Checked: func(a *App) bool { return a.Ed().sidePreviewOn() }, Run: func(a *App) { a.Ed().ToggleSidePreview() }},
-		{ID: "view.markdownLockPreview", Title: "锁定 Markdown 预览", Group: "视图", // 锁定的并排预览不跟着换到别的 Markdown 标签
+		{ID: "view.markdownLockPreview", Title: "锁定 Markdown 预览", Short: "锁定预览", Group: "视图", // 锁定的并排预览不跟着换到别的 Markdown 标签
 			Enabled: func(a *App) bool { return a.Ed().lockTarget() != nil },
 			Checked: func(a *App) bool { return PreviewLocked(a.Ed().lockTarget()) }, Run: func(a *App) { a.Ed().ToggleLockPreview() }},
 		{ID: "view.hex", Title: "以十六进制查看", Group: "视图",
@@ -491,7 +495,7 @@ func buildCommands() []*Command {
 		{ID: "git.pull", Title: "拉取", Writes: true, Group: "Git", Mods: shift | cmd, Key: ui.KeyU,
 			Enabled: hasRepo, Why: repoWhy(PullWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Pull(p0) })},
 		{ID: "git.push", Title: "推送", Writes: true, Group: "Git", Mods: alt | cmd, Key: ui.KeyP, Enabled: hasRepo, Why: repoWhy(PushWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Push(p0) })},
-		{ID: "git.pushForce", Title: "强制推送（--force-with-lease）…", Writes: true, Group: "Git",
+		{ID: "git.pushForce", Title: "强制推送（--force-with-lease）…", Writes: true, Danger: true, Group: "Git",
 			Enabled: hasRepo, Why: repoWhy(PushForceWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().PushForce(p0) })},
 		{ID: "git.sync", Title: "同步（拉取再推送）", Writes: true, Group: "Git", Enabled: hasRepo, Why: repoWhy(SyncWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Sync(p0) })},
 		{ID: "git.fetchAll", Title: "全部抓取", Writes: true, Group: "Git", Sep: true, Mods: shift | cmd, Key: ui.KeyR,
@@ -504,7 +508,7 @@ func buildCommands() []*Command {
 			Enabled: func(a *App) bool { return a.Ops().batchRunning() }, Run: func(a *App) { a.Ops().StopBatch() }},
 		{ID: "git.stageAll", Title: "暂存全部", Writes: true, Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(StageAllWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().StageAll(p0) })},
 		{ID: "git.unstageAll", Title: "取消全部暂存", Writes: true, Group: "Git", Enabled: hasRepo, Why: repoWhy(UnstageAllWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().UnstageAll(p0) })},
-		{ID: "git.discardAll", Title: "丢弃所有未暂存改动…", Writes: true, Group: "Git", Enabled: hasRepo, Why: repoWhy(DiscardAllWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().DiscardAll(p0) })},
+		{ID: "git.discardAll", Title: "丢弃所有未暂存改动…", Writes: true, Danger: true, Group: "Git", Enabled: hasRepo, Why: repoWhy(DiscardAllWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().DiscardAll(p0) })},
 		{ID: "git.commitPush", Title: "提交并推送", Writes: true, Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(CommitPushWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Git().CommitPush(p0) })},
 		{ID: "git.amend", Title: "修改上一次提交…", Group: "Git",
 			Enabled: func(a *App) bool { r := a.Ws.GitRepo(); return r != nil && r.Extra.Head != "" },
@@ -518,10 +522,10 @@ func buildCommands() []*Command {
 				return r != nil && r.Extra.Ongoing != git.NoOp && r.Status.Conflicts == 0
 			},
 			Run: withRepo(func(a *App, p0 *Repo) { a.Ops().ContinueOngoing(p0) })},
-		{ID: "git.skip", Title: "跳过这个提交…", Writes: true, Group: "Git",
+		{ID: "git.skip", Title: "跳过这个提交…", Writes: true, Danger: true, Group: "Git",
 			Enabled: func(a *App) bool { r := a.Ws.GitRepo(); return r != nil && r.Extra.Ongoing.SkipArgs() != nil },
 			Run:     withRepo(func(a *App, p0 *Repo) { a.Ops().SkipOngoing(p0) })},
-		{ID: "git.abort", Title: "中止合并 / 变基…", Writes: true, Group: "Git",
+		{ID: "git.abort", Title: "中止合并 / 变基…", Writes: true, Danger: true, Group: "Git",
 			Enabled: func(a *App) bool { r := a.Ws.GitRepo(); return r != nil && r.Extra.Ongoing != git.NoOp },
 			Run:     withRepo(func(a *App, p0 *Repo) { a.Ops().AbortOngoing(p0) })},
 		{ID: "git.rebaseInteractive", Title: "交互式变基…", Group: "Git", Enabled: canRebaseHere, Run: func(a *App) { a.Ops().RebaseHere() }},
@@ -595,9 +599,9 @@ func buildCommands() []*Command {
 		&Command{ID: "merge.prev", Title: "上一处冲突", Mods: alt | shift, Key: ui.KeyF7, Context: Editor},
 		&Command{ID: "merge.nextAlt", Title: "下一处冲突", Mods: ctrl | alt, Key: ui.KeyDown, Context: Editor},
 		&Command{ID: "merge.prevAlt", Title: "上一处冲突", Mods: ctrl | alt, Key: ui.KeyUp, Context: Editor},
-		&Command{ID: "merge.ours", Title: "冲突：用我的", Mods: ctrl | alt, Key: ui.Key1, Context: Editor},
-		&Command{ID: "merge.theirs", Title: "冲突：用他们的", Mods: ctrl | alt, Key: ui.Key2, Context: Editor},
-		&Command{ID: "merge.both", Title: "冲突：两个都要", Mods: ctrl | alt, Key: ui.Key3, Context: Editor},
+		&Command{ID: "merge.ours", Title: "冲突：用我的", Short: "用我的", Mods: ctrl | alt, Key: ui.Key1, Context: Editor},
+		&Command{ID: "merge.theirs", Title: "冲突：用他们的", Short: "用他们的", Mods: ctrl | alt, Key: ui.Key2, Context: Editor},
+		&Command{ID: "merge.both", Title: "冲突：两个都要", Short: "两个都要", Mods: ctrl | alt, Key: ui.Key3, Context: Editor},
 		// Diff 里的暂存、取消暂存、丢弃：选着行就是那几行，没选是当前那处改动（changeops.go）。ID 里的 Lines 是只管选中的行的时候起的，
 		// keybindings.json 里记着，不改
 		changeCommand("diff.stageLines", "暂存当前改动或选中的行", text.StageChange),
@@ -776,7 +780,7 @@ func editorCommands(menu []*Command) []*Command {
 // changeCommand 是 Diff 里暂存、取消暂存、丢弃的命令：默认键是和弦（text.DefaultBindings），由 Diff 自己接，Hint 同编辑器自带的命令（keybind.go 跟着改过的键重算）。
 func changeCommand(id, title string, act text.Command) *Command {
 	hint, _, _ := edHint(text.DefaultBindings(), act, func(ui.Modifiers, ui.Key) bool { return false })
-	return &Command{ID: id, Title: title, Hint: hint, Writes: true, Context: DiffTab, Local: true, ed: act,
+	return &Command{ID: id, Title: title, Hint: hint, Writes: true, Danger: act == text.DiscardChange, Context: DiffTab, Local: true, ed: act,
 		Why: func(a *App) string { return a.Ops().ChangeWhy(a.Ed().CurrentDoc(), act) },
 		Run: func(a *App) { a.Ops().DoChange(a.Ed().CurrentDoc(), act) }}
 }
@@ -957,4 +961,22 @@ func (c *Command) Label() string {
 		return i18n.Tf("跳到第 %d 个仓库", int(n[0]-'0'))
 	}
 	return i18n.T(c.Title)
+}
+
+// MenuLabel 是命令 id 在右键菜单和按钮菜单里的名字：对着点中的那个，有短名字用短的。
+func MenuLabel(id string) string {
+	c := Find(id)
+	if c == nil {
+		return id
+	}
+	if c.Short != "" {
+		return i18n.T(c.Short)
+	}
+	return c.Label()
+}
+
+// IsDanger 报命令 id 做之前会不会弹红的确认框（Command.Danger）：菜单里那一项跟着红。
+func IsDanger(id string) bool {
+	c := Find(id)
+	return c != nil && c.Danger
 }

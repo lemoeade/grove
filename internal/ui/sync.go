@@ -173,12 +173,13 @@ func syncBase(h float32, label, tip func() string, off func() bool, fn func()) w
 	})
 }
 
-// pushMenu 是推送按钮的右键菜单：强制推送、同步。
+// pushMenu 是推送按钮的右键菜单：同步，隔开的最后一项是强制推送。
 func pushMenu(ops app.OpsMod, m menu, r *app.Repo) {
-	whyItem(m, i18n.T("强制推送（--force-with-lease）…"), app.PushForceWhy(r)).Danger().Do(func() {
-		ops.PushForce(r)
-	})
-	whyItem(m, i18n.T("同步（拉取再推送）"), app.SyncWhy(r)).Do(func() {
+	cmdItem(m, "git.sync", app.SyncWhy(r)).Do(func() {
 		ops.Sync(r)
+	})
+	m.Separator()
+	cmdItem(m, "git.pushForce", app.PushForceWhy(r)).Do(func() {
+		ops.PushForce(r)
 	})
 }

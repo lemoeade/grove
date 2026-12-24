@@ -133,7 +133,7 @@ func (p mergeParts) whole(w app.Whole) {
 			items = append(items, barItem{
 				width: func() float32 { return markedActionW(label) }, fold: 1 + i,
 				draw: func() { markedAction(word.ink, label, tip, why, take) },
-				item: func(m menu) { m.Item(word.label).Disabled(why() != "").Do(take) },
+				item: func(m menu) { m.Item(word.label).Why(why()).Do(take) },
 			})
 		}
 	}

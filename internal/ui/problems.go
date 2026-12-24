@@ -36,7 +36,7 @@ func (b *bottomPanel) problemsHeader(text func() bool) {
 	when(func() bool { return b.probs.HasProblems() || errsOnly.Get() }, func() {
 		toggleButton(iconCircleX, i18n.T("只看错误"), errsOnly.Get, func() { errsOnly.Set(!errsOnly.Peek()) })
 	})
-	toolButton(iconRefresh, app.Tip(i18n.T("重新检查当前文件"), "lint.run"), b.noLint, func() { b.app.Exec("lint.run") })
+	toolButton(iconRefresh, app.Tip(app.MenuLabel("lint.run"), "lint.run"), b.noLint, func() { b.app.Exec("lint.run") })
 	when(b.probs.HasProblems, func() { iconButton(iconTrash, i18n.T("清空"), b.probs.ClearProblems) })
 }
 
@@ -44,17 +44,29 @@ func (b *bottomPanel) problemsHeader(text func() bool) {
 func (b *bottomPanel) problemItems(m menu) {
 	errsOnly := b.errsOnly()
 	m.Item(i18n.T("只看错误")).Checked(errsOnly.Peek()).Do(func() { errsOnly.Set(!errsOnly.Peek()) })
-	shortcut(m.Item(i18n.T("重新检查当前文件")).Disabled(b.noLint()), "lint.run").Do(func() { b.app.Exec("lint.run") })
-	m.Item(i18n.T("清空问题")).Disabled(!b.probs.HasProblems()).Do(b.probs.ClearProblems)
+	cmdItem(m, "lint.run", b.lintWhy()).Do(func() { b.app.Exec("lint.run") })
+	cmdItem(m, "lint.clear", emptyWhy(!b.probs.HasProblems(), "没有问题")).Do(b.probs.ClearProblems)
 }
 
 // errsOnly 是问题页“只看错误”开没开。
 func (b *bottomPanel) errsOnly() *wui.Signal[bool] { return wsOf(b.win, b.wsp).probs.errsOnly }
 
-// noLint 是当前文件现在检查不了：没有文件、没有检查它的命令，或者正在检查。
+// noLint 是当前文件现在检查不了：没有文件、不是磁盘上的文本，或者正在检查。
 func (b *bottomPanel) noLint() bool {
-	cur := b.ed.CurrentDoc()
-	return !problems.CanLint(cur) || b.probs.Linting(cur)
+	return b.lintWhy() != ""
+}
+
+// lintWhy 是当前文件现在检查不了的原因；能检查为空。没配命令的照样能点：点了说去哪里加。
+func (b *bottomPanel) lintWhy() string {
+	switch cur := b.ed.CurrentDoc(); {
+	case cur == nil:
+		return i18n.T("没有打开的文件")
+	case !problems.CanLint(cur):
+		return i18n.T("只能检查磁盘上的文本文件")
+	case b.probs.Linting(cur):
+		return i18n.Tf("正在检查 %s…", cur.Title)
+	}
+	return ""
 }
 
 // probRow 是问题列表的一行：一条问题，或者（head）一个文件的标题行，q 是这个文件的第一条，n 是它有几条。
@@ -139,7 +151,7 @@ func (b *bottomPanel) problemsPanel() {
 				pushButton(i18n.T("全部列出"), btnPlain).OnClick(func() { errsOnly.Set(false) })
 			})
 		default:
-			problemRows(b.win.Settings(), wsOf(b.win, b.wsp), b.probs)
+			b.problemRows()
 		}
 	})
 }
@@ -150,7 +162,8 @@ type probView struct {
 	cur      *wui.Signal[probKey] // 选中的是哪一条；没列出来（只看错误）时一行也不亮，再列出来还是它
 }
 
-func problemRows(set *workspace.Settings, ws *wsView, actProbs problems.Mod) {
+func (b *bottomPanel) problemRows() {
+	set, ws, actProbs := b.win.Settings(), wsOf(b.win, b.wsp), b.probs
 	pv := &ws.probs
 	// 列表排好就不改（变了换一份新的），所以看是不是同一份就知道要不要重来
 	which := read(func() *problems.Problem {
@@ -177,6 +190,7 @@ func problemRows(set *workspace.Settings, ws *wsView, actProbs problems.Mod) {
 		muted := mutedText(on)
 		ic, col := sevIcon(t, q.Sev)
 		r.Element().Tooltip(q.Msg).OnClick(func() { actProbs.OpenProblem(q, false) }) // 点已经选着的那行也再开一次
+		ctxMenu(r.Element(), func(m menu) { b.problemMenu(m, q) })
 		lk.row(r, func() {
 			wui.Row().Style(style.Height(treeRowH), style.Padding(0, sidePadR, 0, sideRowX), style.Gap(6), style.Align(style.Center)).Children(func() {
 				wui.Icon(ic).Style(style.FontSize(iconRow), onAccentText(on, col), style.NoShrink(true))
@@ -205,6 +219,19 @@ func problemRows(set *workspace.Settings, ws *wsView, actProbs problems.Mod) {
 			actProbs.OpenProblem(k.q, false)
 		}
 	})
+}
+
+// problemMenu 是问题列表里一条的右键菜单。
+func (b *bottomPanel) problemMenu(m menu, q problems.Problem) {
+	m.Item(i18n.T("跳到这一处")).Do(func() { b.probs.OpenProblem(q, true) })
+	m.Separator()
+	m.Item(i18n.T("复制这条问题")).Do(func() {
+		b.win.Proc.CopyText(b.probs.ProblemLine(q))
+		b.app.Say(i18n.T("已复制这条问题"))
+	})
+	m.Separator()
+	r := b.app.RepoFor(q.Root)
+	cmdItemFor(m, "file.revealCurrent", emptyWhy(q.Root == "" || r == nil, "不在工作区的仓库里"), false).Do(func() { b.tree.Reveal(r, q.Rel) })
 }
 
 // problemHead 是一个文件的标题行：图标、文件名、在哪、几条。贴在顶上时要不透明的底。

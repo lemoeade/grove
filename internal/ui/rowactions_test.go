@@ -17,7 +17,7 @@ import (
 
 // Git 栏变更行上的行内按钮：悬停未暂存 / 未跟踪 / 已暂存的行出的按钮对；点暂存进已暂存组、点取消暂存回来，
 // 点按钮不改选中、不开 Diff；丢弃先问、确认后改动没了；多选两行点其中一行的暂存两行都暂存；
-// 列表有键盘时选中的行不悬停也出按钮，空格切换暂存，⌘⌫ 丢弃先问；未暂存组头的"丢弃所有未暂存的改动…"。
+// 列表有键盘时选中的行不悬停也出按钮，空格切换暂存，⌘⌫ 丢弃先问；未暂存组头的"丢弃所有未暂存改动…"。
 func TestChangeRowActions(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := newUI(t, ws, "")
@@ -166,9 +166,9 @@ func TestChangeRowActions(t *testing.T) {
 		t.Errorf("取消了还是丢了")
 	}
 
-	// 未暂存组头：丢弃所有未暂存的改动…先问
+	// 未暂存组头：丢弃所有未暂存改动…先问
 	hover("收起 改动")
-	mustClick(t, tt, "丢弃所有未暂存的改动…")
+	mustClick(t, tt, "丢弃所有未暂存改动…")
 	mustText(t, tt, "丢弃 1 项未暂存的改动？")
 	mustClick(t, tt, "取消")
 }

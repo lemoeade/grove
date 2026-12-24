@@ -118,12 +118,12 @@ func (k keysPane) page() {
 
 // menu 是快捷键页搜索框旁边的 ⋯。
 func (k keysPane) menu(m menu) {
-	m.Item(i18n.T("打开 keybindings.json")).Disabled(k.act.KeybindingsPath() == "").Do(func() {
+	m.Item(i18n.T("打开 keybindings.json")).Why(emptyWhy(k.act.KeybindingsPath() == "", "没有状态目录，不存快捷键")).Do(func() {
 		k.update(k.act.OpenKeybindings)
 		k.toMain()
 	})
 	m.Separator()
-	m.Item(i18n.T("重置全部快捷键…")).Disabled(!k.act.Keys().Customized()).Do(func() { k.update(k.act.ResetAllKeybindings) })
+	m.Item(i18n.T("重置全部快捷键…")).Why(emptyWhy(!k.act.Keys().Customized(), "没有改过快捷键")).Do(func() { k.update(k.act.ResetAllKeybindings) })
 }
 
 // table 是所有命令的表。
@@ -216,8 +216,8 @@ func (k keysPane) row(it keyItem, sel, on func() bool) wui.Element {
 	})
 	ctxMenu(row, func(m menu) {
 		m.Item(i18n.T("改…")).Do(record)
-		m.Item(i18n.T("去掉快捷键")).Disabled(it.keys == "").Do(remove)
-		m.Item(i18n.T("重置")).Disabled(!it.custom).Do(reset)
+		m.Item(i18n.T("去掉快捷键")).Why(emptyWhy(it.keys == "", "它没有快捷键")).Do(remove)
+		m.Item(i18n.T("重置")).Why(emptyWhy(!it.custom, "现在就是默认的")).Do(reset)
 		m.Separator()
 		m.Item(i18n.T("复制命令名")).Do(func() { k.copy(it.id) })
 	})

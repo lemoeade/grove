@@ -324,8 +324,8 @@ func gedSticky(s *ged.Style, g *ged.Diff, outlineOf func(side int, now time.Time
 	s.StickyShadow = lowShade(theme())
 }
 
-// gedMenu 是 ged 的 Diff 的右键菜单，照 VS Code 的 Diff 编辑器：剪切 / 复制 / 粘贴；指针下那处改动的暂存 / 取消暂存 / 丢弃，
-// 选中的行的；复制这一行；查找、上 / 下一处；在编辑器中打开这一行；统一、全文、软换行；全选；路径。
+// gedMenu 是 ged 的 Diff 的右键菜单，照 VS Code 的 Diff 编辑器：剪切 / 复制 / 粘贴 / 全选；指针下那处改动的暂存 / 取消暂存 / 丢弃，
+// 选中的行的；复制这一行；查找、上 / 下一处；在编辑器中打开这一行；统一、全文、软换行；路径。
 // 对着的是右键按下的那一处（ged.Diff.ContextMenu().Spot），不一定是当前标签，所以动作都按 d 做。
 func (c *ctxMenus) gedMenu(m menu, d *docs.Doc) {
 	g, st := edViewOf(d).diff, d.DiffModel
@@ -334,19 +334,14 @@ func (c *ctxMenus) gedMenu(m menu, d *docs.Doc) {
 	}
 	sp := g.ContextMenu().Spot()
 	cur := c.ed.CurrentDoc() == d
-	key := func(it menuItem, id string) menuItem {
-		if cur {
-			shortcut(it, id)
-		}
-		return it
-	}
+	item := func(id, why string) menuItem { return cmdItemHere(m, id, app.MenuLabel(id), why, cur) }
 	diffEditItems(m, g, sp)
 	foldItems(m, g, sp.Fold)
 	if hs := g.Hunks(); st.HunkActions && sp.Hunk >= 0 && sp.Hunk < len(hs) {
-		c.hunkItems(m, d, diffHunk(hs[sp.Hunk]))
+		c.hunkItems(m, d, diffHunk(hs[sp.Hunk]), cur)
 	}
-	linesItems(c.ops, m, d, key)
-	c.wholeItems(m, d, key)
+	linesItems(c.ops, m, d, cur)
+	c.wholeItems(m, d, cur)
 	m.Separator()
 	if t, ok := g.ContextMenu().SpotLine(); ok {
 		label := i18n.T("复制这一行")
@@ -355,22 +350,21 @@ func (c *ctxMenus) gedMenu(m menu, d *docs.Doc) {
 		}
 		m.Item(label).Do(func() { c.win.Proc.CopyText(t) })
 	}
-	key(m.Item(i18n.T("查找…")), "edit.find").Do(func() {
+	item("edit.find", "").Do(func() {
 		g.Search().Open()
 		g.Refresh()
 	})
-	key(m.Item(i18n.T("下一处改动")), "diff.nextHunk").Disabled(!c.ops.CanGoToHunk(d, 1)).Do(func() { c.ops.GoToHunk(d, 1) })
-	key(m.Item(i18n.T("上一处改动")), "diff.prevHunk").Disabled(!c.ops.CanGoToHunk(d, -1)).Do(func() { c.ops.GoToHunk(d, -1) })
+	item("diff.nextHunk", c.ops.GoToHunkWhy(d, 1)).Do(func() { c.ops.GoToHunk(d, 1) })
+	item("diff.prevHunk", c.ops.GoToHunkWhy(d, -1)).Do(func() { c.ops.GoToHunk(d, -1) })
 	if r := c.ed.RepoOf(d); r != nil && d.OpensInWorkTree() {
 		m.Item(i18n.T("在编辑器中打开这一行")).Do(func() { c.ed.OpenAt(r, d.Rel, docs.Jump{Line: sp.New}, true) })
 	}
 	m.Separator()
-	key(m.Item(i18n.T("统一 diff")), "diff.unified").Checked(c.ed.DiffUnified(d)).Disabled(st.OneSided()).Do(c.ed.ToggleLayout)
-	key(m.Item(i18n.T("只看改动附近")), "diff.full").Checked(!c.win.Lay.FullDiff).Disabled(st.OneSided()).Do(c.ed.ToggleScope)
-	key(m.Item(i18n.T("忽略行首行尾空白")), "diff.ignoreTrim").Checked(c.win.Lay.DiffTrim).Do(c.ed.ToggleDiffTrim)
-	key(m.Item(i18n.T("软换行")), "view.softWrap").Checked(c.md.WrapOf(d)).Do(func() { c.md.ToggleWrapOf(d) })
-	m.Separator()
-	m.Item(i18n.T("全选")).Shortcut(wui.Super, wui.KeyA).Do(gedRun(g, "selectAll"))
+	one := emptyWhy(st.OneSided(), "只有一边有内容，只显示一栏")
+	item("diff.unified", one).Checked(c.ed.DiffUnified(d)).Do(c.ed.ToggleLayout)
+	item("diff.full", one).Checked(!c.win.Lay.FullDiff).Do(c.ed.ToggleScope)
+	item("diff.ignoreTrim", "").Checked(c.win.Lay.DiffTrim).Do(c.ed.ToggleDiffTrim)
+	item("view.softWrap", "").Checked(c.md.WrapOf(d)).Do(func() { c.md.ToggleWrapOf(d) })
 	c.pathItems(m, d)
 }
 
@@ -382,7 +376,7 @@ func gedRun(g *ged.Diff, cmd string) func() {
 	}
 }
 
-// diffEditItems 是 Diff 右键菜单最上面的撤销、重做、剪切、复制、粘贴；只看的 Diff 只有复制。
+// diffEditItems 是 Diff 右键菜单最上面的撤销、重做、剪切、复制、粘贴、全选；只看的 Diff 只有复制、全选。
 func diffEditItems(m menu, g *ged.Diff, sp ged.Spot) {
 	_, _, caret := g.Caret()
 	edit, picked := g.CanEdit(), g.HasSelection()
@@ -396,6 +390,7 @@ func diffEditItems(m menu, g *ged.Diff, sp ged.Spot) {
 	if edit {
 		m.Item(i18n.T("粘贴")).Shortcut(wui.Super, wui.KeyV).Disabled(!caret && !(picked && sp.Side == 1)).Do(gedRun(g, "paste"))
 	}
+	m.Item(i18n.T("全选")).Shortcut(wui.Super, wui.KeyA).Do(gedRun(g, "selectAll"))
 }
 
 // foldItems 是按在折叠条（第 fold 行）上时的：VS Code 那样整段展开，或往下 / 往上再露 20 行。
@@ -422,8 +417,9 @@ func foldItems(m menu, g *ged.Diff, fold int) {
 }
 
 // hunkItems 是指针下那处改动 h 的暂存 / 取消暂存 / 丢弃。菜单开着时 diff 可能重读过，同样的行号指着别的行：
-// 点的时候那里不是开菜单时的那处改动了就不做，说一声。
-func (c *ctxMenus) hunkItems(m menu, d *docs.Doc, h text.DiffHunk) {
+// 点的时候那里不是开菜单时的那处改动了就不做，说一声。键（here）选了行时管的是那几行，写在 linesItems 的几项上。
+func (c *ctxMenus) hunkItems(m menu, d *docs.Doc, h text.DiffHunk, here bool) {
+	here = here && !app.LinesPicked(d)
 	was := hunkText(d, h)
 	do := func(op func(*docs.Doc, text.DiffHunk)) func() {
 		return func() {
@@ -437,13 +433,13 @@ func (c *ctxMenus) hunkItems(m menu, d *docs.Doc, h text.DiffHunk) {
 	stage, unstage, discard := app.HunkOps(d)
 	m.Separator()
 	if stage {
-		m.Item(i18n.T("暂存这一块")).Do(do(c.ops.StageHunk))
+		cmdItemHere(m, "diff.stageLines", i18n.T("暂存这一块"), "", here).Do(do(c.ops.StageHunk))
 	}
 	if unstage {
-		m.Item(i18n.T("取消暂存这一块")).Do(do(c.ops.UnstageHunk))
+		cmdItemHere(m, "diff.unstageLines", i18n.T("取消暂存这一块"), "", here).Do(do(c.ops.UnstageHunk))
 	}
 	if discard {
-		m.Item(discardLabel(d, i18n.T("丢弃这一块"))).Danger().Do(do(func(d *docs.Doc, h text.DiffHunk) { discardHunk(c.ops, d, h) }))
+		cmdItemHere(m, "diff.discardLines", discardLabel(d, i18n.T("丢弃这一块")), "", here).Do(do(func(d *docs.Doc, h text.DiffHunk) { discardHunk(c.ops, d, h) }))
 	}
 }
 
@@ -456,7 +452,7 @@ func hunkText(d *docs.Doc, h text.DiffHunk) [2]string {
 }
 
 // wholeItems 是没有一处处可分的 Diff（未跟踪、新加、删掉的文件）整个文件的暂存 / 取消暂存 / 丢弃，做完还停在这个标签上。
-func (c *ctxMenus) wholeItems(m menu, d *docs.Doc, key func(it menuItem, id string) menuItem) {
+func (c *ctxMenus) wholeItems(m menu, d *docs.Doc, here bool) {
 	if !d.IsChangeDiff() {
 		return
 	}
@@ -465,25 +461,25 @@ func (c *ctxMenus) wholeItems(m menu, d *docs.Doc, key func(it menuItem, id stri
 		if i == 0 {
 			m.Separator()
 		}
-		key(f.item(m), f.id).Do(func() { c.ops.DoChange(d, f.act) })
+		cmdItemHere(m, f.id, f.label, "", here).Do(func() { c.ops.DoChange(d, f.act) })
 	}
 }
 
 // linesItems 是选中的行的暂存 / 取消暂存 / 丢弃；没选行时没有。
-func linesItems(actOps app.OpsMod, m menu, d *docs.Doc, key func(it menuItem, id string) menuItem) {
+func linesItems(actOps app.OpsMod, m menu, d *docs.Doc, here bool) {
 	stage, unstage, discard := app.LinesOps(d)
 	if !stage && !unstage && !discard {
 		return
 	}
 	m.Separator()
 	if stage {
-		key(m.Item(i18n.T("暂存选中的行")), "diff.stageLines").Do(func() { actOps.StageLines(d) })
+		cmdItemHere(m, "diff.stageLines", i18n.T("暂存选中的行"), "", here).Do(func() { actOps.StageLines(d) })
 	}
 	if unstage {
-		key(m.Item(i18n.T("取消暂存选中的行")), "diff.unstageLines").Do(func() { actOps.UnstageLines(d) })
+		cmdItemHere(m, "diff.unstageLines", i18n.T("取消暂存选中的行"), "", here).Do(func() { actOps.UnstageLines(d) })
 	}
 	if discard {
-		key(m.Item(discardLabel(d, i18n.T("丢弃选中的行"))), "diff.discardLines").Danger().Do(func() { discardLines(actOps, d) })
+		cmdItemHere(m, "diff.discardLines", discardLabel(d, i18n.T("丢弃选中的行")), "", here).Do(func() { discardLines(actOps, d) })
 	}
 }
 

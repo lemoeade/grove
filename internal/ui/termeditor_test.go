@@ -10,7 +10,6 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -178,13 +177,13 @@ func TestBottomSplitWhileEditorTermFocused(t *testing.T) {
 	wait("编辑器区的终端拿到键盘", func() bool { tt.Frame(); _, at, _ := a.Term().ActivePane(); return at == ed })
 
 	out, _ := tt.Find("输出")
-	split := i18n.T("左右分屏")
+	split := app.MenuLabel("term.splitRight")
 	for _, n := range tt.AccessAll() {
 		if strings.HasPrefix(n.Name, split) && n.Bounds.Y < out.Y+out.H && n.Bounds.Y+n.Bounds.H > out.Y {
 			tt.ClickAt(n.Bounds.X+n.Bounds.W/2, n.Bounds.Y+n.Bounds.H/2)
 			tt.Frame()
 			if ed.PaneCount() != 1 || bottom.PaneCount() != 2 {
-				t.Fatalf("点底栏的左右分屏：底栏 %d 格，编辑器区 %d 格", bottom.PaneCount(), ed.PaneCount())
+				t.Fatalf("点底栏的向右拆分：底栏 %d 格，编辑器区 %d 格", bottom.PaneCount(), ed.PaneCount())
 			}
 			return
 		}

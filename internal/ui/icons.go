@@ -108,7 +108,7 @@ var (
 
 // 终端标签条和小标记用的图标。
 var (
-	iconRows    = icon("rows")     // 上下分屏（左右分屏用 iconColumns）
+	iconRows    = icon("rows")     // 向下拆分（向右拆分用 iconColumns）
 	iconArrowUp = icon("arrow-up") // 历史里"未推送"：小字号下没有顶上那一横才不像"不"
 )
 
@@ -117,7 +117,7 @@ var (
 	iconMinus       = icon("minus")
 	iconCircleX     = icon("x-circle")        // 出错的（问题面板、对话框）
 	iconCollapseAll = icon("stack-minus")     // 收起所有
-	iconLocate      = icon("crosshair")       // 定位当前文件
+	iconLocate      = icon("crosshair")       // 在文件树里显示当前文件
 	iconExpandAll   = icon("stack-plus")      // 展开所有
 	iconStashApply  = icon("arrow-line-down") // 应用贮藏：放到工作区，贮藏留着
 	iconStashPop    = icon("box-arrow-up")    // 弹出贮藏

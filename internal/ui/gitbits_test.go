@@ -489,7 +489,7 @@ func TestRemotesMenu(t *testing.T) {
 	}
 
 	open()
-	if err := chooseMenu(t, tt, "更多", "远程", "origin  "+up.Root); err != nil {
+	if err := chooseMenu(t, tt, "更多", "远程", "复制地址："+up.Root); err != nil {
 		t.Fatal(err)
 	}
 	if copied != up.Root || uitest.Toast(a) != "已复制 origin 的地址" && !tt.HasText("已复制 origin 的地址") {
@@ -555,7 +555,7 @@ func TestUnstagedGroupWithUntracked(t *testing.T) {
 	tt.Frame()
 	hoverOn(t, tt, "收起 改动")
 	mustText(t, tt, "暂存所有未暂存的改动")
-	if tt.HasText("未跟踪") || tt.HasText("丢弃所有未暂存的改动…") {
+	if tt.HasText("未跟踪") || tt.HasText("丢弃所有未暂存改动…") {
 		t.Fatalf("只有未跟踪的：组名应是改动、没有丢弃: %q", tt.Texts())
 	}
 	// 贮藏组头和"改动"组头一样：列表格子的名字一个、画出来的一个（不再只有图标、靠悬停提示）
@@ -567,7 +567,7 @@ func TestUnstagedGroupWithUntracked(t *testing.T) {
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("改了 a.txt", func() bool { return uitest.Idle(r)() && uitest.Status(r).Unstaged == 1 })
 	tt.Frame()
-	mustText(t, tt, "丢弃所有未暂存的改动…")
+	mustText(t, tt, "丢弃所有未暂存改动…")
 	rows := a.Git().GitRows()
 	var got []string
 	for _, cr := range rows {

@@ -68,10 +68,10 @@ func (p *gitPanel) worktreesMenu(m menu, r *app.Repo) {
 	case r.Loading:
 		reading = i18n.T("正在读")
 	}
-	whyItem(m, i18n.T("新建工作树…"), busy).Do(func() { p.wt.NewWorktree(r) })
+	cmdItem(m, "git.newWorktree", busy).Do(func() { p.wt.NewWorktree(r) })
 	m.Separator()
-	whyItem(m, i18n.T("刷新工作树"), reading).Do(func() { p.wt.RefreshWorktrees(r) })
-	m.Item(i18n.T("清理失效的工作树…")).Do(func() { p.wt.PruneWorktrees(r) })
+	cmdItem(m, "git.refreshWorktrees", reading).Do(func() { p.wt.RefreshWorktrees(r) })
+	cmdItem(m, "git.pruneWorktrees", "").Do(func() { p.wt.PruneWorktrees(r) })
 	m.Separator()
 	label := i18n.T("展开工作树")
 	if app.PanelOf(r).WtOpen {
@@ -275,7 +275,7 @@ func (c *ctxMenus) worktreeMenu(m menu, r *app.Repo, w app.Worktree) {
 	}
 	whyItem(m, i18n.T("移除工作树…"), app.RemoveWorktreeWhy(r, w)).Danger().Do(func() { c.wt.RemoveWorktree(r, w) })
 	if w.Prunable {
-		m.Item(i18n.T("清理失效的工作树…")).Do(func() { c.wt.PruneWorktrees(r) })
+		cmdItem(m, "git.pruneWorktrees", "").Do(func() { c.wt.PruneWorktrees(r) })
 	}
 }
 
@@ -285,7 +285,7 @@ func (c *ctxMenus) worktreeFileMenu(m menu, r *app.Repo, w app.Worktree, ch git.
 	if ch.Code == 'D' {
 		gone = i18n.T("这个文件已经删掉了")
 	}
-	whyItem(m, i18n.T("在编辑器中打开"), gone).Do(func() { c.ed.OpenPath(full) })
+	whyItem(m, i18n.T("打开文件"), gone).Do(func() { c.ed.OpenPath(full) })
 	if ch.Work == "" && ch.Sub == "" {
 		whyItem(m, i18n.T("查看此版本"), gone).Do(func() { c.ed.OpenVersion(r, ch) })
 	}

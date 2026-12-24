@@ -582,7 +582,7 @@ func histHeadCommit(r *app.Repo) (git.Commit, bool) {
 	return git.Commit{}, false
 }
 
-// commitMoreMenu 是卡片上"更多"的菜单：完整哈希、作者和邮箱、精确时间、父提交（点了复制），然后是提交的右键菜单。
+// commitMoreMenu 是卡片上"更多"的菜单：复制作者、时间、父提交，和 HEAD 比较，隔开以后是提交的右键菜单（哈希在那里复制）。
 func (c *ctxMenus) commitMoreMenu(m menu, r *app.Repo, cm git.Commit) {
 	copyItem := func(label, text string) {
 		m.Item(label).Do(func() {
@@ -590,25 +590,29 @@ func (c *ctxMenus) commitMoreMenu(m menu, r *app.Repo, cm git.Commit) {
 			c.app.Say(i18n.T("已复制"))
 		})
 	}
-	copyItem(cm.Hash, cm.Hash)
 	who := cm.Author
 	if cm.Email != "" {
 		who += " <" + cm.Email + ">"
 	}
-	copyItem(who, who)
+	copyItem(i18n.Tf("复制作者：%s", who), who)
 	date := cm.Date.Local().Format("2006-01-02 15:04:05 -0700")
-	copyItem(date, date)
+	copyItem(i18n.Tf("复制时间：%s", date), date)
 	if len(cm.Parents) > 0 {
 		ps := make([]string, len(cm.Parents))
 		for i, p := range cm.Parents {
 			ps[i] = git.Short(p)
 		}
-		copyItem(i18n.Tf("父提交 %s", strings.Join(ps, " ")), strings.Join(cm.Parents, " "))
+		copyItem(i18n.Tf("复制父提交：%s", strings.Join(ps, " ")), strings.Join(cm.Parents, " "))
 	}
 	m.Separator()
 	headCm, ok := histHeadCommit(r)
-	m.Item(i18n.T("和 HEAD 比较")).Disabled(!ok || headCm.Hash == cm.Hash).Do(func() {
+	why := emptyWhy(!ok, "HEAD 不在读到的历史里")
+	if ok && headCm.Hash == cm.Hash {
+		why = i18n.T("就是 HEAD")
+	}
+	whyItem(m, i18n.T("和 HEAD 比较"), why).Do(func() {
 		c.hist.CompareCommits(r, cm, headCm)
 	})
+	m.Separator()
 	c.commitMenu(m, r, cm)
 }

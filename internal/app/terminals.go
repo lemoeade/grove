@@ -717,7 +717,7 @@ func (tm TermMod) paneOptions(r *Repo, p *TermPane, gen int, dir string) termina
 	return opts
 }
 
-// paneMenu 是一格终端 p 的右键菜单里，终端插件自己那几项（拷贝、粘贴、全选、清屏）后面接的：查找、分屏、开成标签、
+// paneMenu 是一格终端 p 的右键菜单里，终端插件自己那几项（拷贝、粘贴、全选、清屏）后面接的：查找、拆分、开成标签、
 // 复制全部输出、关掉这一格。都对右键点的这一格（右键不一定把键盘给它），名字和键照命令表的（菜单栏、命令面板里的那些）。
 // 终端建菜单时在主线程上调；点了的在下一拍里做，那时这一格已经重启过（gen 变了）的不做。
 func (tm TermMod) paneMenu(r *Repo, p *TermPane, gen int, m *ui.Menu) {
@@ -725,7 +725,7 @@ func (tm TermMod) paneMenu(r *Repo, p *TermPane, gen int, m *ui.Menu) {
 		if tab := tabOf(r, p); id == "term.closePane" && tab != nil && tab.PaneCount() == 1 {
 			return i18n.T("关闭终端")
 		}
-		return Find(id).Label()
+		return MenuLabel(id)
 	}
 	item := func(id string, do func(tab *TermTab)) {
 		it := m.Item(label(id)).OnClick(func() {
@@ -738,6 +738,9 @@ func (tm TermMod) paneMenu(r *Repo, p *TermPane, gen int, m *ui.Menu) {
 		if mods, key, ok := KeyOf(id); ok {
 			it.Shortcut(mods, key)
 		}
+	}
+	if look := tm.a.W.Main.MenuLook; look != nil {
+		look(m) // 前面几项是插件加的，样子是整个菜单的
 	}
 	m.Separator()
 	item("term.find", func(*TermTab) { tm.FindInPane(p) })

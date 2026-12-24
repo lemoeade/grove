@@ -150,12 +150,12 @@ func TestSplitTab(t *testing.T) {
 	// 标签右键：d.txt 向右分出去（编辑器右键照 VS Code 没有拆分）
 	mustRightClickRow(t, tt, "标签 d.txt", "拆分", "向右拆分")
 	expect("标签右键向右拆分", []string{"README.md"}, []string{"a.txt", "b.txt", "c.txt"}, []string{"d.txt"})
-	// 标签右键："拆分"和"在另一组里再开一份"在"固定标签"上面；这组太窄，向左灰；向下分
+	// 标签右键："拆分"和"在另一组里再开一份"挨着；c.txt 已经固定了，没有"固定标签"；这组太窄，向左灰；向下分
 	if err := rightClickRow(tt, "标签 c.txt"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if m := shownMenu(t, tt); !slices.Contains(m, "拆分") || slices.Index(m, "在另一组里再开一份") != slices.Index(m, "拆分")+1 || slices.Index(m, "固定标签") != slices.Index(m, "拆分")+2 {
+	if m := shownMenu(t, tt); !slices.Contains(m, "拆分") || slices.Index(m, "在另一组里再开一份") != slices.Index(m, "拆分")+1 || slices.Contains(m, "固定标签") {
 		t.Fatalf("标签菜单：%q", m)
 	}
 	if err := chooseMenu(t, tt, "拆分", "向左拆分"); err == nil || !strings.Contains(err.Error(), "disabled") {
@@ -177,8 +177,9 @@ func TestSplitTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := chooseMenu(t, tt, "拆分", "向右拆分"); err == nil || !strings.Contains(err.Error(), `"拆分" is disabled`) {
-		t.Fatalf("一个标签时拆分：%v", err)
+	split := "拆分（" + a.Ed().SplitWhy(doc("a.txt"), app.SideRight) + "）"
+	if err := chooseMenu(t, tt, split, "向右拆分"); err == nil || !strings.Contains(err.Error(), "is disabled") {
+		t.Fatalf("一个标签时%s：%v", split, err)
 	}
 	closeMenu(t, tt)
 	// 向左：左边那组再开一个，把它分到左边

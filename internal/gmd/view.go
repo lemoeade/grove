@@ -39,7 +39,7 @@ func (st *viewState) view(src func() string) wui.Element {
 				o.Menu(m)
 			}
 			m.EditItems()
-			m.Item(o.Strings.or(o.Strings.CopyAsMarkdown, "Copy as Markdown")).OnClick(copyMarkdown)
+			m.Item(o.Strings.or(o.Strings.CopyAsMarkdown, "Copy as Markdown")).Shortcut(wui.Cmd|wui.Shift, wui.KeyC).OnClick(copyMarkdown)
 		})
 		root.Selectable().CopyData(st.copyData)
 	} else if outer := building; outer != nil && outer.cur != nil {

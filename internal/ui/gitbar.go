@@ -93,7 +93,7 @@ func (p *gitPanel) pageTools() []pageTool {
 		{icon: iconFetch, name: i18n.T("全部抓取"), id: "git.fetchAll", show: many, tip: func() string {
 			return i18n.T("全部抓取：每个仓库 git fetch --prune，一个跑完再下一个")
 		}, run: func() { p.app.Exec("git.fetchAll") }},
-		{icon: iconRefresh, name: i18n.T("重新读取所有仓库的 git 状态"), id: "git.refresh", show: has, spin: func() bool { return anyReading(p.wsp) },
+		{icon: iconRefresh, name: app.MenuLabel("git.refresh"), id: "git.refresh", show: has, spin: func() bool { return anyReading(p.wsp) },
 			run: func() { p.app.Exec("git.refresh") }},
 	}
 }
@@ -168,7 +168,7 @@ func (p *gitPanel) gitList() {
 	}))
 	ctxMenu(list.Element, func(m menu) { // 只有一个仓库时没有段头，它的菜单在列表空着的地方
 		if r := p.wsp.OneRepo(); r != nil {
-			p.menus.repoMenu(m, r, false)
+			p.menus.repoMenu(m, r, false, nil)
 		}
 	})
 	listReqs(p.focus.TakeListReq, app.ListChanges, list)
@@ -203,6 +203,10 @@ func (p *gitPanel) gitKeys(list wui.Element, chosen func() int) {
 	listKey(list, 0, wui.KeyEscape, func() bool { return chosen() > 1 }, p.git.ClearGitChosen) // 选了好几行时收回多选
 	listKey(list, 0, wui.KeyLeft, nil, func() { p.git.FoldGitRow(false) })                     // ← → 收起 / 展开这一行
 	listKey(list, 0, wui.KeyRight, nil, func() { p.git.FoldGitRow(true) })
+	// ⏎ 是列表自己的（OnActivate）；换成别的键时那个键也一样
+	if mods, key, ok := app.KeyOf("changes.open"); ok && (mods != 0 || key != wui.KeyEnter) {
+		listKey(list, mods, key, nil, func() { p.git.PickGitRow(p.git.GitSel(), app.PickEnter) })
+	}
 	// 空格暂存 / 取消暂存、⌘⌫ 丢弃：作用于选中的变更（多选是全部），和行内按钮一样
 	for _, id := range []string{"changes.toggleStage", "changes.discard"} {
 		if mods, key, ok := app.KeyOf(id); ok {
@@ -309,7 +313,7 @@ func (p *gitPanel) groupRow(row wui.ListRow, cr app.ChangeRow) {
 		hot := rowHot(row)
 		p.groupHeader(el, cr, func() int { return r.Status.Staged }, func() {
 			hotActions(p.lk, hot, func() {
-				rowButton(iconMinus, i18n.T("全部取消暂存"), i18n.T("全部取消暂存（git reset）"), func() { p.ops.UnstageAll(r) })
+				rowButton(iconMinus, app.MenuLabel("git.unstageAll"), i18n.T("取消全部暂存（git reset）"), func() { p.ops.UnstageAll(r) })
 			}, nil)
 		})
 	default: // 这一组含未跟踪的文件
@@ -317,7 +321,7 @@ func (p *gitPanel) groupRow(row wui.ListRow, cr app.ChangeRow) {
 		p.groupHeader(el, cr, func() int { return r.Status.Unstaged + r.Status.Untracked }, func() {
 			hotActions(p.lk, hot, func() {
 				when(func() bool { return r.Status.Unstaged > 0 }, func() { // 全是未跟踪的时没有可丢弃的（git restore . 不动未跟踪的）
-					rowButton(iconUndo, i18n.T("丢弃所有未暂存的改动…"), i18n.T("丢弃所有未暂存的改动…（git restore .，未跟踪的文件不动，会先问）"), func() { p.ops.DiscardAll(r) })
+					rowButton(iconUndo, app.MenuLabel("git.discardAll"), i18n.T("丢弃所有未暂存改动…（git restore .，未跟踪的文件不动，会先问）"), func() { p.ops.DiscardAll(r) })
 				})
 				rowButton(iconPlus, i18n.T("暂存所有未暂存的改动"), i18n.T("暂存所有未暂存的改动，含未跟踪的文件（git add -A；有冲突时只暂存这些文件，冲突的不动）"), func() { p.ops.StageUnstaged(r) })
 			}, nil)
@@ -329,11 +333,11 @@ func (p *gitPanel) groupRow(row wui.ListRow, cr app.ChangeRow) {
 // groupMenu 是已暂存、改动两组标题的右键菜单：和悬停出来的按钮一样的动作。
 func (p *gitPanel) groupMenu(m menu, r *app.Repo, kind git.Kind) {
 	if kind == git.Staged {
-		whyItem(m, i18n.T("全部取消暂存"), app.UnstageAllWhy(r)).Do(func() { p.ops.UnstageAll(r) })
+		cmdItem(m, "git.unstageAll", app.UnstageAllWhy(r)).Do(func() { p.ops.UnstageAll(r) })
 		return
 	}
 	m.Item(i18n.T("暂存所有未暂存的改动")).Do(func() { p.ops.StageUnstaged(r) })
-	whyItem(m, i18n.T("丢弃所有未暂存的改动…"), app.DiscardAllWhy(r)).Danger().Do(func() { p.ops.DiscardAll(r) })
+	cmdItem(m, "git.discardAll", app.DiscardAllWhy(r)).Do(func() { p.ops.DiscardAll(r) })
 }
 
 // groupHeader 是分组标题的一行（foldHeader），展开与否按 cr.Group 记。

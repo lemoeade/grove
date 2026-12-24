@@ -235,11 +235,11 @@ func (gm GitMod) WebOf(r *Repo) git.Web {
 }
 
 // WebLines 是编辑器右键"在 … 打开这几行"的网页：选区（没选就是光标那行）在网页上的那几行，钉在 WebRef。
-// 文件没保存、工作区里有改动、没跟踪时行号对不上网页，ok 为 false（菜单项灰）；没有网页时 u 也是空的。
-func (gm GitMod) WebLines(d *docs.Doc) (u string, ok bool) {
+// 文件没保存、工作区里有改动、没提交过时行号对不上网页，why 是原因（菜单项灰）；没有网页时 u 也是空的。
+func (gm GitMod) WebLines(d *docs.Doc) (u, why string) {
 	r := gm.a.RepoFor(d.Root)
 	if r == nil || !d.IsFile() || d.Rel == "" || !r.Extra.Web.OK() {
-		return "", false
+		return "", ""
 	}
 	sel := d.Selection()
 	from, to := min(sel.Anchor, sel.Head), max(sel.Anchor, sel.Head)
@@ -248,6 +248,13 @@ func (gm GitMod) WebLines(d *docs.Doc) (u string, ok bool) {
 		l1-- // 选到下一行行首的不算那一行
 	}
 	u = gm.WebOf(r).Lines(r.WebRef(), d.Rel, l0+1, l1+1)
-	_, dirty := r.Status.ChangeAt(d.Rel)
-	return u, !d.Modified() && !dirty
+	switch code := ChangedIn(r, d.Rel); {
+	case d.Modified():
+		why = i18n.T("先保存")
+	case code == 'A' || Untracked(r)(d.Rel):
+		why = i18n.T("还没有提交过")
+	case code != 0:
+		why = i18n.T("工作区里有改动，行号对不上")
+	}
+	return u, why
 }

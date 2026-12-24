@@ -218,7 +218,7 @@ func TestTermMenuKeys(t *testing.T) {
 	t.Cleanup(func() { dup.Run = old })
 	a.menuRun(split)
 	if ran || tab.PaneCount() != 2 {
-		t.Errorf("点了“左右分屏”：跑了创建副本 %v，%d 格", ran, tab.PaneCount())
+		t.Errorf("点了“向右拆分”：跑了创建副本 %v，%d 格", ran, tab.PaneCount())
 	}
 	// 按键：在文件树里是创建副本，在终端里是分屏
 	if a.RunKey(split.Mods, split.Key); !ran || tab.PaneCount() != 2 {

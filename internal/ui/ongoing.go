@@ -103,11 +103,11 @@ func (b stopButtons) build(avail func() float32) {
 
 // skipItem、abortItem 是菜单里的“跳过这个提交…”“中止变基…”：丢掉没提交的结果，都会先问，都是红的。
 func skipItem(m menu, ops app.OpsMod, r *app.Repo) {
-	m.Item(r.Extra.Ongoing.SkipLabel() + "…").Danger().Do(func() { ops.SkipOngoing(r) })
+	cmdItemAs(m, "git.skip", r.Extra.Ongoing.SkipLabel()+"…", "").Do(func() { ops.SkipOngoing(r) })
 }
 
 func abortItem(m menu, ops app.OpsMod, r *app.Repo) {
-	m.Item(r.Extra.Ongoing.AbortLabel() + "…").Danger().Do(func() { ops.AbortOngoing(r) })
+	cmdItemAs(m, "git.abort", r.Extra.Ongoing.AbortLabel()+"…", "").Do(func() { ops.AbortOngoing(r) })
 }
 
 // look 是现在该做的一步写什么（app.OngoingStep）。

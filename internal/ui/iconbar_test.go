@@ -54,7 +54,7 @@ func TestGroupActionsOnHover(t *testing.T) {
 	tt.Move(1200, 800)
 	tt.Frame()
 	tt.Frame()
-	stage, discard := i18n.T("暂存所有未暂存的改动"), i18n.T("丢弃所有未暂存的改动…")
+	stage, discard := i18n.T("暂存所有未暂存的改动"), i18n.T("丢弃所有未暂存改动…")
 	if tt.HasText(stage) || tt.HasText(discard) {
 		t.Fatalf("指针不在分组标题上时不该有按钮: %q", tt.Texts())
 	}
@@ -91,7 +91,7 @@ func TestGroupActionsOnHover(t *testing.T) {
 	}
 	mustRightClickRow(t, tt, "收起 改动", stage)
 	wait("暂存", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 1 })
-	mustRightClickRow(t, tt, "收起 已暂存", i18n.T("全部取消暂存"))
+	mustRightClickRow(t, tt, "收起 已暂存", i18n.T("取消全部暂存"))
 	wait("取消暂存", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 0 })
 }
 

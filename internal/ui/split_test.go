@@ -103,7 +103,7 @@ func TestEditorSplit(t *testing.T) {
 	// 一个标签分不出来；开 u.txt 再 ⌥⌘\：左边上下两组
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyBackslash)
 	tt.Frame()
-	mustText(t, tt, "这一组只有一个标签，分不出新的一组")
+	mustText(t, tt, "这一组只有一个标签")
 	u := a.Ed().OpenFile(r, "u.txt", true)
 	wait("u.txt 读好", func() bool { return uitest.Buf(u) != nil })
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyBackslash)

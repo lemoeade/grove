@@ -85,6 +85,21 @@ func CanFormat(d *docs.Doc) bool {
 	return d != nil && d.IsFile() && d.Buf != nil && !d.Loading && d.Editable() && !d.Big
 }
 
+// FormatWhy 是 d 的"格式化文档"不能点的原因；能点为空。没配命令的照样能点：点了说去哪里加。
+func FormatWhy(d *docs.Doc) string {
+	switch {
+	case !CanFormat(d) && d != nil && d.Loading:
+		return i18n.T("文件还在读")
+	case !CanFormat(d) && d != nil && d.Big:
+		return i18n.T("文件太大")
+	case !CanFormat(d):
+		return i18n.T("这个文件不能改")
+	case FormatOf(d).Running:
+		return i18n.T("正在格式化…")
+	}
+	return ""
+}
+
 // formatCommand 是给 d 跑的命令（{file} 已换好）；没有时 cmd 为空、why 是为什么。
 func (lm Mod) formatCommand(d *docs.Doc) (cmd, why string) {
 	name := formatLang(d)

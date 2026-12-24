@@ -68,12 +68,12 @@ func TestGitDailyMenus(t *testing.T) {
 		t.Fatal("不用变基也问了")
 	}
 
-	// 推送按钮右键：强制推送（有上游，能用）+ 同步
+	// 推送按钮右键：同步、强制推送（有上游，能用）；红的在最后
 	if err := rightClickRow(tt, "推送（git push），领先 3"); err != nil {
 		t.Fatalf("右键推送按钮: %v；texts=%q", err, tt.Texts())
 	}
 	tt.Frame()
-	if menu := shownMenu(t, tt); !slices.Equal(menu, []string{"强制推送（--force-with-lease）…", "同步（拉取再推送）"}) {
+	if menu := shownMenu(t, tt); !slices.Equal(menu, []string{"同步（拉取再推送）", "强制推送（--force-with-lease）…"}) {
 		t.Errorf("推送按钮右键: %q", menu)
 	}
 	closeMenu(t, tt)

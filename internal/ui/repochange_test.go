@@ -189,7 +189,7 @@ func TestRepoReadState(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 	}
-	const refresh = "重新读取所有仓库的 git 状态"
+	const refresh = "刷新所有仓库"
 	move(out)
 	fetch, ok := tt.Find("全部抓取")
 	if !ok || !shows(tt, refresh) {

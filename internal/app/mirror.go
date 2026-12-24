@@ -43,6 +43,17 @@ func (em EdMod) CanMirror(d *docs.Doc) bool {
 	return d != nil && d.IsFile() && d.Buf != nil && !d.Hex && !d.Loading && em.GroupOf(d) != nil
 }
 
+// MirrorWhy 是 d 不能在另一组里再开一份的原因；能开为空。
+func (em EdMod) MirrorWhy(d *docs.Doc) string {
+	switch {
+	case em.CanMirror(d):
+		return ""
+	case d != nil && d.Loading:
+		return i18n.T("文件还在读")
+	}
+	return i18n.T("只有文本文件能再开一份")
+}
+
 // otherGroup 是再开一份去的那组：from 后面那组，from 是最后一组就是它前面那组；只有一组为 nil（要向右分出一组）。
 func (em EdMod) otherGroup(from *Group) *Group {
 	gs := em.Groups()

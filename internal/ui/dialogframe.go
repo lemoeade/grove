@@ -159,7 +159,7 @@ func orBlank(s string, ok bool) string {
 // name 是复制的是什么（读屏和提示里）。
 func dlgOutput(text, name string, copyText func(text string)) {
 	wui.Row().Style(quoteLook(theme()), style.Gap(8), style.Align(style.Start), style.MinWidth(0)).Children(func() {
-		wui.Column().Style(style.Grow(1), style.MinWidth(0)).Selectable().Children(func() { wui.Text(text).Style(dlgMono()) })
+		selectText(wui.Column(), nil).Style(style.Grow(1), style.MinWidth(0)).Children(func() { wui.Text(text).Style(dlgMono()) })
 		// 字和左边第一行对齐，悬停的底伸进块的留白里
 		textButton(i18n.T("复制"), name, func() { copyText(text) }).Style(style.Margin(-2, -textBtnPad, -2, 0))
 	})
@@ -167,7 +167,7 @@ func dlgOutput(text, name string, copyText func(text string)) {
 
 // dlgQuote 是对话框里只用看的原文（ssh 说的话）：同一种块，没有"复制"。
 func dlgQuote(text string) {
-	wui.Column().Style(quoteLook(theme()), style.MinWidth(0)).Selectable().Children(func() { wui.Text(text).Style(dlgMono()) })
+	selectText(wui.Column(), nil).Style(quoteLook(theme()), style.MinWidth(0)).Children(func() { wui.Text(text).Style(dlgMono()) })
 }
 
 // dlgFacts 是对话框里几行"名字 值"（主机的地址、类型、指纹）：和 dlgOutput 同一种块，名字一列对齐，值能选中；空的那行不画。
@@ -181,7 +181,7 @@ func dlgFacts(rows [][2]string) {
 			}
 		}
 		wui.Column().Style(style.NoShrink(true)).Children(func() { col(0, style.TextColor(style.Palette.TextMuted)) })
-		wui.Column().Style(style.Grow(1), style.MinWidth(0)).Selectable().Children(func() {
+		selectText(wui.Column(), nil).Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 			col(1, style.Of(style.Font(mono()), style.TextColor(style.Palette.Text)))
 		})
 	})

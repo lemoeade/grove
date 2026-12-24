@@ -187,6 +187,19 @@ func (hm HistMod) CanShowDocHistory(d *docs.Doc) bool {
 	return ok
 }
 
+// DocHistoryWhy 是标签 d 的"查看文件历史"不能点的原因；能看为空。
+func (hm HistMod) DocHistoryWhy(d *docs.Doc) string {
+	if hm.CanShowDocHistory(d) {
+		return ""
+	}
+	if d != nil && d.Root != "" {
+		if r := hm.a.RepoFor(d.Root); r != nil && (r.Plain || d.Rel != "") {
+			return FileHistoryWhy(r, r.Plain || ChangedIn(r, d.Rel) == '?')
+		}
+	}
+	return i18n.T("这不是仓库里的文件")
+}
+
 // ShowDocHistory 在右栏看标签 d 那个文件的历史。
 func (hm HistMod) ShowDocHistory(d *docs.Doc) {
 	if r, rel, ok := hm.docHistory(d); ok {

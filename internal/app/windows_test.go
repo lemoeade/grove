@@ -207,7 +207,7 @@ func TestWindowsOpenFocus(t *testing.T) {
 		t.Fatalf("再开甲：%v focused=%v toast=%q", winPaths(h.w), h.w.Focused().Ws.WsPath, a.Ws.saying.Text)
 	}
 	a.Ws.saying = Saying{}
-	b.Space().openNewWindow(ws[0]) // 在新窗口中打开…
+	b.Space().openNewWindow(ws[0]) // 在新窗口中打开文件夹…
 	if len(h.w.Apps) != 2 || h.w.Focused() != a || a.Ws.saying.Text != "已经开着工作区 甲" {
 		t.Errorf("新窗口里再开甲：%v toast=%q", winPaths(h.w), a.Ws.saying.Text)
 	}

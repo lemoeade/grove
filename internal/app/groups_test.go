@@ -82,7 +82,7 @@ func TestEditorGroups(t *testing.T) {
 	}
 	// 只有一个标签：分不出来
 	a.Ed().SplitEditor(false)
-	if len(a.Ed().Groups()) != 2 || a.Ws.saying.Text != "这一组只有一个标签，分不出新的一组" {
+	if len(a.Ed().Groups()) != 2 || a.Ws.saying.Text != "这一组只有一个标签" {
 		t.Fatalf("一个标签也分了：%q %q", groupTitles(a), a.Ws.saying.Text)
 	}
 
@@ -316,7 +316,7 @@ func TestOpenSide(t *testing.T) {
 	a.Ws.saying = Saying{}
 	a.Ed().OpenFileSide(r, "b.txt")
 	if got := groupTitles(a); len(got) != 2 || !slices.Equal(got[0], []string{"b.txt"}) || a.Ws.Editor.Grp != left || a.Ed().CurrentDoc() != b ||
-		a.Ws.saying.Text != "这一组只有一个标签，分不出新的一组" {
+		a.Ws.saying.Text != "这一组只有一个标签" {
 		t.Fatalf("只有一个标签：%q %q", got, a.Ws.saying.Text)
 	}
 	// 开在右组的：跳过去选中它

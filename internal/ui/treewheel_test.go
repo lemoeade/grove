@@ -112,7 +112,7 @@ func TestTreeWheel(t *testing.T) {
 		t.Fatal("滑的时候一行也没量到")
 	}
 
-	// ListState 的 ScrollTo 在 TrackScroll 下照常（定位当前文件、吸顶栈点击跳转都走 ListState）；
+	// ListState 的 ScrollTo 在 TrackScroll 下照常（在文件树里显示当前文件、吸顶栈点击跳转都走 ListState）；
 	// 到底了再往下滚不动，反过来一格，下一帧就往上走
 	treeOf(a).list.ScrollTo(len(a.Tree().TreeRows())-1, style.End)
 	for range 4 {

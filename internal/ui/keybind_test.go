@@ -17,7 +17,7 @@ import (
 // keysH 是这些测试里设置窗口的高：快捷键页里“命令面板…”那一行要整个露着，不然点不到。
 const keysH = 640
 
-// 设置 → 快捷键：搜到命令面板，选中点“改…”开录键卡片；单按 ⌘ 不算；按 ⌘R 提示和“刷新 Git 状态”冲突，回车写进 keybindings.json，
+// 设置 → 快捷键：搜到命令面板，选中点“改…”开录键卡片；单按 ⌘ 不算；按 ⌘R 提示和“刷新所有仓库”冲突，回车写进 keybindings.json，
 // 行上换成 ⌘R、有“自定义”，git.refresh 那行写着被谁占了；录着的时候菜单栏不带键。再录 ⌫ 是去掉、Esc 不改、
 // 菜单栏“编辑”的键（⌘C 作为命令送来）也录得到；“重置”回到默认。设置的搜索框里也搜得到命令。
 func TestKeyRecorder(t *testing.T) {
@@ -64,7 +64,7 @@ func TestKeyRecorder(t *testing.T) {
 	}
 	st.Key(wui.Cmd, wui.KeyR)
 	st.Frame()
-	if !st.HasText("⌘R") || !st.HasText("⌘R — 已被 刷新 Git 状态 用着，保存后它没有快捷键") {
+	if !st.HasText("⌘R") || !st.HasText("⌘R — 已被 刷新所有仓库 用着，保存后它没有快捷键") {
 		t.Fatalf("按了 ⌘R：%q", st.Texts())
 	}
 	st.Key(0, wui.KeyEnter)

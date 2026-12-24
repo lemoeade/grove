@@ -16,7 +16,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 终端放在右边、拉到最窄（TermMinW）：左右分屏、最大化收进“更多”，新建只留小箭头；“更多”、关闭和当前的终端标签一直看得见、点得着。
+// 终端放在右边、拉到最窄（TermMinW）：向右拆分、最大化收进“更多”，新建只留小箭头；“更多”、关闭和当前的终端标签一直看得见、点得着。
 // 宽了四个按钮都摆着。
 func TestBottomHeaderNarrow(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
@@ -25,7 +25,7 @@ func TestBottomHeaderNarrow(t *testing.T) {
 	uitest.SetRightBar(a, false)
 	readyPane(t, a, tt)
 	closeTip, maxTip, moreTip := app.Tip(i18n.T("关闭底栏"), "view.bottom"), app.Tip(i18n.T("最大化底栏"), "view.maximizeBottom"), i18n.T("更多底栏操作")
-	splitTip, newTip := app.Tip(i18n.T("左右分屏"), "term.splitRight"), app.Tip(i18n.T("新建终端"), "term.new")
+	splitTip, newTip := app.Tip(app.MenuLabel("term.splitRight"), "term.splitRight"), app.Tip(i18n.T("新建终端"), "term.new")
 	inside := func(when string, want ...string) {
 		t.Helper()
 		handle, ok := tt.Find(i18n.T("调整终端宽度"))
@@ -50,13 +50,13 @@ func TestBottomHeaderNarrow(t *testing.T) {
 		}
 	}
 	mustClick(t, tt, moreTip)
-	if err := chooseMenu(t, tt, i18n.T("左右分屏")); err != nil {
-		t.Fatalf("“更多”里该有左右分屏：%v；%q", err, tt.Texts())
+	if err := chooseMenu(t, tt, app.MenuLabel("term.splitRight")); err != nil {
+		t.Fatalf("“更多”里该有向右拆分：%v；%q", err, tt.Texts())
 	}
 	tt.Frame()
 	r := uitest.Repos(a)[0]
 	if tab := a.Term().CurTermTab(r); tab == nil || len(tab.Panes()) != 2 {
-		t.Error("从“更多”里左右分屏没分开")
+		t.Error("从“更多”里向右拆分没分开")
 	}
 	// 收进来的最大化、换位置也在“更多”里
 	mustClick(t, tt, moreTip)
@@ -66,13 +66,13 @@ func TestBottomHeaderNarrow(t *testing.T) {
 	a.Exec("view.maximizeBottom")
 	tt.Frame()
 	mustClick(t, tt, moreTip)
-	if err := chooseMenu(t, tt, i18n.T("放回下面")); err != nil || a.Prefs().BottomOnRight() {
-		t.Fatalf("从“更多”里放回下面：%v，还在右边 %v", err, a.Prefs().BottomOnRight())
+	if err := chooseMenu(t, tt, i18n.T("底栏放在右边")); err != nil || a.Prefs().BottomOnRight() {
+		t.Fatalf("从“更多”里底栏放在右边：%v，还在右边 %v", err, a.Prefs().BottomOnRight())
 	}
 	tt.Frame()
 	mustClick(t, tt, moreTip)
-	if err := chooseMenu(t, tt, i18n.T("放到右边")); err != nil || !a.Prefs().BottomOnRight() {
-		t.Fatalf("从“更多”里放到右边：%v，在右边 %v", err, a.Prefs().BottomOnRight())
+	if err := chooseMenu(t, tt, i18n.T("底栏放在右边")); err != nil || !a.Prefs().BottomOnRight() {
+		t.Fatalf("从“更多”里底栏放在右边：%v，在右边 %v", err, a.Prefs().BottomOnRight())
 	}
 }
 

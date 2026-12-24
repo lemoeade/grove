@@ -144,7 +144,7 @@ func blameShade(cm *git.BlameCommit, oldest, newest time.Time) grayStep {
 }
 
 // blameSeg 是装订线上的一段：第一行写短哈希、作者 · 多久前和摘要（窄的只写作者和时间），好几行的左边一道竖线连起来。
-// 悬停看完整的提交，单击在右栏历史里选中它，右键可以打开这次提交的 diff、上一版、复制哈希。
+// 悬停看完整的提交，单击在右栏历史里选中它，右键可以打开这次提交的 diff、上一版、复制提交哈希。
 func blameSeg(actHist app.HistMod, actEd app.EdMod, d *docs.Doc, r blameRow, w func() float32, wide func() bool) {
 	cm := r.cm
 	t := theme()
@@ -235,7 +235,7 @@ func blameStatus(actHist app.HistMod, actEd app.EdMod, fit *wui.Memo[statusFit])
 const blameStatusMax = 220
 
 // blameCard 是停在行内 blame 上弹的卡片（悬停提示的 Body 是 *git.BlameCommit）：和历史里的一行一样的提交卡片，
-// 作者的提示是邮箱；最后一行换成三个链接：哈希（在历史里显示）、这次提交里这个文件的 diff、复制哈希。
+// 作者的提示是邮箱；最后一行换成三个链接：哈希（在历史里显示）、这次提交里这个文件的 diff、复制提交哈希。
 func blameCard(actHist app.HistMod, actEd app.EdMod, d *docs.Doc, cm *git.BlameCommit) {
 	link := func(label, tip string, fn func()) {
 		linkButton(label, tip).OnClick(func() {
@@ -247,7 +247,7 @@ func blameCard(actHist app.HistMod, actEd app.EdMod, d *docs.Doc, cm *git.BlameC
 		wui.Row().Style(style.Gap(4), style.Align(style.Center), style.Margin(0, 0, 0, -textBtnPad)).Children(func() { // 链接的字和上面的字对齐
 			link(cm.Short, i18n.T("在历史里显示"), func() { blameShow(actHist, actEd, d, cm) })
 			link(i18n.T("打开 diff"), i18n.T("打开这次提交里这个文件的 diff"), func() { actHist.BlameDiff(d, cm) })
-			link(i18n.T("复制哈希"), cm.Hash, func() { actHist.CopyBlameHash(cm) })
+			link(i18n.T("复制提交哈希"), cm.Hash, func() { actHist.CopyBlameHash(cm) })
 		})
 	})
 }
@@ -258,11 +258,11 @@ func blameMenu(actHist app.HistMod, actEd app.EdMod, m menu, d *docs.Doc, cm *gi
 	m.Item(i18n.T("打开这次提交里这个文件的 diff")).Do(func() {
 		actHist.BlameDiff(d, cm)
 	})
-	m.Item(i18n.T("查看上一版")).Disabled(cm.Previous == "").Do(func() {
+	m.Item(i18n.T("查看上一版")).Why(emptyWhy(cm.Previous == "", "没有上一版")).Do(func() {
 		actHist.BlamePrevious(d, cm)
 	})
 	m.Separator()
-	m.Item(i18n.T("复制哈希")).Do(func() {
+	m.Item(i18n.T("复制提交哈希")).Do(func() {
 		actHist.CopyBlameHash(cm)
 	})
 }

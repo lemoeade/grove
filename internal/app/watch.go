@@ -267,7 +267,7 @@ func (rm ReposMod) watchStopped(r *Repo, err error) {
 		core.Spawn(func() { w.Close() }) // 等它的 goroutine 退出，别在主线程上等
 	}
 	if slices.Contains(rm.a.Ws.Repos, r) {
-		rm.a.Log(r, i18n.T("文件监听停了"), KeyHint("git.refresh", "%s\n之后切回窗口或按 %s 刷新。", "%s\n之后切回窗口或运行“刷新 Git 状态”。", err.Error()), true)
+		rm.a.Log(r, i18n.T("文件监听停了"), KeyHint("git.refresh", "%s\n之后切回窗口或按 %s 刷新。", "%s\n之后切回窗口或运行“刷新所有仓库”。", err.Error()), true)
 	}
 }
 

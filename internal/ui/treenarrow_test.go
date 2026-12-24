@@ -23,16 +23,16 @@ func TestPageToolsNarrow(t *testing.T) {
 	other := testutil.NewRepo(t, "workbench-second")
 	other.Write("b.txt", "b\n")
 	other.Commit("base")
-	files := []string{"新建文件…", "新建文件夹…", "定位当前文件", "收起所有目录"}
-	rare := []string{"添加仓库…", "重新读取所有仓库的 git 状态", "显示被忽略的文件"}
+	files := []string{"新建文件…", "新建文件夹…", "在文件树里显示当前文件", "收起所有目录"}
+	rare := []string{"添加仓库…", "刷新所有仓库", "显示被忽略的文件"}
 	for _, c := range []struct {
 		what, ws, mode string
 		row, rare      []string // 从左到右；rare 一直在"更多"里
 	}{
 		{"文件，一个仓库", testutil.Workspace(t, repo.Root), workspace.ModeFiles, files, rare},
 		{"文件，几个仓库", testutil.Workspace(t, repo.Root, other.Root), workspace.ModeFiles, files, rare},
-		{"Git，一个仓库", testutil.Workspace(t, repo.Root), workspace.ModeGit, []string{"重新读取所有仓库的 git 状态"}, nil},
-		{"Git，几个仓库", testutil.Workspace(t, repo.Root, other.Root), workspace.ModeGit, []string{"收起所有仓库", "全部抓取", "重新读取所有仓库的 git 状态"}, nil},
+		{"Git，一个仓库", testutil.Workspace(t, repo.Root), workspace.ModeGit, []string{"刷新所有仓库"}, nil},
+		{"Git，几个仓库", testutil.Workspace(t, repo.Root, other.Root), workspace.ModeGit, []string{"收起所有仓库", "全部抓取", "刷新所有仓库"}, nil},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			a, tt, wait := newUI(t, c.ws, "")

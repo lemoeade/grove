@@ -5,6 +5,8 @@ import (
 	"slices"
 
 	wui "github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/app"
 )
 
 // 菜单都画在窗口里（PopoverMenus），mygo 的 Tester.Menu / ChooseMenuItem 只认系统菜单，这里从无障碍信息里读、点上去选。
@@ -92,4 +94,17 @@ func (t *Tester) CloseMenu() {
 		t.Key(0, wui.KeyEscape)
 		t.Tester.Frame()
 	}
+}
+
+// CommandNames 是每条命令的名字（Title 和 Short）→ 它的 id。
+func CommandNames() map[string]string {
+	names := map[string]string{}
+	for _, c := range app.Commands {
+		for _, s := range []string{c.Title, c.Short} {
+			if s != "" {
+				names[s] = c.ID
+			}
+		}
+	}
+	return names
 }

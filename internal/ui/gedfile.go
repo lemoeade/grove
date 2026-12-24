@@ -704,12 +704,7 @@ func (w *edWire) menu(m menu) {
 		return
 	}
 	cur := w.ed.CurrentDoc() == d
-	key := func(it menuItem, id string) menuItem {
-		if cur {
-			shortcut(it, id)
-		}
-		return it
-	}
+	item := func(id, why string) menuItem { return cmdItemHere(m, id, app.MenuLabel(id), why, cur) }
 	edKey := func(it menuItem, cmd text.Command) menuItem { // 编辑器自己的键（改过的照改后的，不归菜单栏）
 		if cur {
 			if b, ok := edBindingOf(w.ed.EditorBindings(), cmd); ok {
@@ -722,16 +717,16 @@ func (w *edWire) menu(m menu) {
 	if langclient.CanGoToDefinition(d) {
 		edKey(m.Item(i18n.T("跳到定义")), text.GoToDefinition).Do(func() { w.lsp.GoToDefinitionHere(d) })
 		if w.lsp.HasLSP(d) {
-			key(whyItem(m, i18n.T("跳到实现"), w.lsp.ImplementationWhy(d)), "editor.implementation").Do(func() { w.lsp.GoToImplementation(d) })
-			key(whyItem(m, i18n.T("跳到类型定义"), w.lsp.TypeDefinitionWhy(d)), "editor.typeDefinition").Do(func() { w.lsp.GoToTypeDefinition(d) })
+			item("editor.implementation", w.lsp.ImplementationWhy(d)).Do(func() { w.lsp.GoToImplementation(d) })
+			item("editor.typeDefinition", w.lsp.TypeDefinitionWhy(d)).Do(func() { w.lsp.GoToTypeDefinition(d) })
 		}
-		key(m.Item(i18n.T("查找引用")), "editor.findReferences").Do(func() { w.lsp.FindReferences(d, d.Caret()) })
+		item("editor.findReferences", "").Do(func() { w.lsp.FindReferences(d, d.Caret()) })
 		lspWriteItems(w.lsp, w.ed, m, d)
 		m.Separator()
 	}
 	write, picked := edWritable(d), g.HasSelection()
 	if write {
-		all := m.Item(i18n.T("更改所有匹配项")).Disabled(d.Buf.Len() > app.MaxWholeTextBytes)
+		all := m.Item(i18n.T("更改所有匹配项")).Why(emptyWhy(d.Buf.Len() > app.MaxWholeTextBytes, "文件太大"))
 		edKey(all, text.SelectAllMatches).Do(func() { d.Run(text.SelectAllMatches) })
 		formatItem(w.ed.CurrentDoc, w.lsp.Format, m, d)
 		m.Separator()
@@ -740,7 +735,7 @@ func (w *edWire) menu(m menu) {
 	m.Item(i18n.T("复制")).Shortcut(wui.Super, wui.KeyC).Disabled(!picked).Do(w.run("copy"))
 	m.Item(i18n.T("粘贴")).Shortcut(wui.Super, wui.KeyV).Disabled(!write).Do(w.run("paste"))
 	m.Separator()
-	key(m.Item(i18n.T("命令面板…")), "palette.commands").Do(func() { w.app.Exec("palette.commands") })
+	item("palette.commands", "").Do(func() { w.app.Exec("palette.commands") })
 }
 
 // searchLineMarks 是搜索编辑器每一行上搜到的那几处（d.Hits 按行号排，Marks 是缓冲区里的字节位置），给 ged 的 LineMarks：

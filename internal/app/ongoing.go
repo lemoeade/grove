@@ -112,7 +112,7 @@ const (
 	StepSkip                     // 这个提交没剩下改动，继续不了：跳过它（OngoingEmpty）
 )
 
-// OngoingStep 是仓库 r 现在该做的一步，照标签 d 看（nil 是眼前的标签）：左右分屏时一条上的按钮说的是它自己那个标签。
+// OngoingStep 是仓库 r 现在该做的一步，照标签 d 看（nil 是眼前的标签）：编辑器分开时一条上的按钮说的是它自己那个标签。
 func (om OpsMod) OngoingStep(r *Repo, d *docs.Doc) OngoingStep {
 	if d == nil {
 		d = om.a.Ed().CurrentDoc()

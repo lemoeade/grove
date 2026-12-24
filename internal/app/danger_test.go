@@ -41,6 +41,82 @@ func TestConfirmDanger(t *testing.T) {
 	}
 }
 
+// alwaysAskRed 是不管什么情况都用红框问的那几个（TestConfirmDanger 名单里的另一些有时才红：推送过的提交才红的
+// UndoCommit、覆盖了文件才红的 RestoreDeleted……，它们的菜单项照常的颜色）。
+var alwaysAskRed = []string{
+	"AbortOngoing", "ClearAllLocalHistory", "ClearLocal", "DeleteLocal", "DeleteRemote", "DeleteRemoteBranch",
+	"DiscardAll", "DiscardChanges", "DiscardChosen", "DiscardHunk", "DiscardLines", "DropFile", "PushForce", "SkipOngoing",
+}
+
+// TestCommandDanger：一条命令在菜单里红（Command.Danger），当且仅当它做的事总用红框问；
+// DoChange 按动作分（只有丢弃红），在 changeCommand 里定。
+func TestCommandDanger(t *testing.T) {
+	calls := map[string][]string{} // 命令 id → Run 里调到的名字
+	fs := token.NewFileSet()
+	files, _ := filepath.Glob("*commands.go")
+	for _, f := range files {
+		af, err := parser.ParseFile(fs, f, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(af, func(x ast.Node) bool {
+			lit, ok := x.(*ast.CompositeLit)
+			if !ok {
+				return true
+			}
+			var id string
+			var run ast.Expr
+			for _, el := range lit.Elts {
+				kv, ok := el.(*ast.KeyValueExpr)
+				if !ok {
+					continue
+				}
+				switch k, _ := kv.Key.(*ast.Ident); {
+				case k == nil:
+				case k.Name == "ID":
+					if s, ok := kv.Value.(*ast.BasicLit); ok {
+						id = strings.Trim(s.Value, `"`)
+					}
+				case k.Name == "Run":
+					run = kv.Value
+				}
+			}
+			if id == "" || run == nil {
+				return true
+			}
+			ast.Inspect(run, func(x ast.Node) bool {
+				if sel, ok := x.(*ast.SelectorExpr); ok {
+					calls[id] = append(calls[id], sel.Sel.Name)
+				}
+				return true
+			})
+			return true
+		})
+	}
+	red := 0
+	for _, c := range Commands {
+		got, read := calls[c.ID]
+		if !read {
+			continue
+		}
+		want := slices.ContainsFunc(got, func(s string) bool { return slices.Contains(alwaysAskRed, s) })
+		if want {
+			red++
+		}
+		if c.Danger != want {
+			t.Errorf("命令 %s（%s）Danger 是 %v，它做的事总用红框问是 %v", c.ID, c.Title, c.Danger, want)
+		}
+	}
+	if red < 5 {
+		t.Errorf("只读到 %d 条红的命令，源码读错了？", red)
+	}
+	for _, id := range []string{"diff.discardLines", "diff.stageLines", "diff.unstageLines"} {
+		if IsDanger(id) != (id == "diff.discardLines") {
+			t.Errorf("%s 的 Danger 不对", id)
+		}
+	}
+}
+
 // 改一个仓库的确认（菜单栏、命令面板里的 Git 命令作用于最后碰过的仓库）标题前要有仓库名：名单按源码数，
 // 新加这类确认时用 a.inRepo 包标题并补进来。只动一个文件的（丢弃这个文件、丢弃这一块……）写着路径，不用。
 func TestConfirmInRepo(t *testing.T) {

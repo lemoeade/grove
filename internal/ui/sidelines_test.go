@@ -125,7 +125,7 @@ func TestSideLines(t *testing.T) {
 			} else {
 				head("改动", false, 0)
 			}
-			tools("Git", "重新读取所有仓库的 git 状态")
+			tools("Git", "刷新所有仓库")
 
 			d := a.Ed().OpenFile(r, "z.md", true)
 			wait("读好 z.md", func() bool { tt.Frame(); return uitest.Ready(d) })

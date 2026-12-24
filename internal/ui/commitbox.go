@@ -242,7 +242,7 @@ func commitHint(r *app.Repo) string {
 
 // commitBoxMenu 是提交框 ▾ 的菜单，框的右键也是它。
 func (p *gitPanel) commitBoxMenu(m menu, r *app.Repo) {
-	whyItem(m, i18n.T("提交并推送"), app.CommitPushWhy(r)).Do(func() {
+	cmdItem(m, "git.commitPush", app.CommitPushWhy(r)).Do(func() {
 		p.app.UseRepo(r)
 		p.git.CommitPush(r)
 	})

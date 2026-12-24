@@ -114,13 +114,13 @@ func TestFollowCurrent(t *testing.T) {
 		t.Fatal("打开跟随、不拖了，应该跟上当前标签")
 	}
 
-	// 定位当前文件：不管设置，清掉筛选
+	// 在文件树里显示当前文件：不管设置，清掉筛选
 	a.W.Shared.Settings.TreeNoFollow = true
 	a.Ed().SelectDoc(docIdx(r, "a.txt"))
 	a.Tree().SetFilter("nothing")
 	a.Tree().RevealCurrent()
 	if rr, p := selPath(a); a.Ws.Tree.Filter != "" || rr != r || p != "a.txt" {
-		t.Fatalf("定位当前文件后筛选 %q，选中 %v %q", a.Ws.Tree.Filter, rr, p)
+		t.Fatalf("在文件树里显示当前文件后筛选 %q，选中 %v %q", a.Ws.Tree.Filter, rr, p)
 	}
 	a.W.Shared.Settings.TreeNoFollow = false
 	if frame() {
@@ -128,7 +128,7 @@ func TestFollowCurrent(t *testing.T) {
 	}
 }
 
-// 没提交的改动的 Diff 对着工作区里的那个文件：文件树照样跟、能定位；提交里的和删掉的文件的不跟，也没有"定位当前文件"。
+// 没提交的改动的 Diff 对着工作区里的那个文件：文件树照样跟、能定位；提交里的和删掉的文件的不跟，也没有"在文件树里显示当前文件"。
 func TestFollowDiff(t *testing.T) {
 	r0 := testutil.NewRepo(t, "diffs")
 	r0.Write("docs/a.txt", "一\n")

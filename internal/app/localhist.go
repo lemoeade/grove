@@ -32,6 +32,14 @@ import (
 // PruneDelay 是启动后多久在后台清理一次本地历史（删过期的、超总量的）。
 var PruneDelay = 30 * time.Second
 
+// LocalHistWhy 是没有本地历史的原因；有为空。
+func (hm HistMod) LocalHistWhy() string {
+	if hm.LocalHist() == nil {
+		return i18n.T("没有状态目录，不记本地历史")
+	}
+	return ""
+}
+
 // LocalHist 是这个窗口的本地历史；没有状态目录（测试里的 New(ws, "")）是 nil。
 func (hm HistMod) LocalHist() *history.Store {
 	if hm.a.W.StateDir == "" {

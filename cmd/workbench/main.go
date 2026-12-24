@@ -139,6 +139,7 @@ func main() {
 			a.W.Main.OnSettings = onSettings
 			a.W.Main.OpenSettings = func() { aux.showSettings(a) }
 			a.W.Main.OpenAbout = func() { aux.showAbout(a) }
+			a.W.Main.MenuLook = ui.MenuLook
 		}
 		// 每个工作台窗口：位置按槽位记（StateKey）；新开的（不是启动时开回来的）错开 from 24 pt、一样大。
 		wins.NewWindow = func(a, from *app.App) { newWindow(wins, aux, a, from, plain) }

@@ -130,7 +130,7 @@ func TestHistoryFilter(t *testing.T) {
 	mustClickRow(t, tt, "更多")
 	tt.Frame()
 	menu := shownMenu(t, tt)
-	for _, want := range []string{repo.Git("rev-parse", "HEAD~2"), "张三 <z@example.com>", "父提交 " + repo.Git("rev-parse", "--short=7", "HEAD~3")} {
+	for _, want := range []string{"复制提交哈希", "复制作者：张三 <z@example.com>", "复制父提交：" + repo.Git("rev-parse", "--short=7", "HEAD~3")} {
 		if !slices.Contains(menu, want) {
 			t.Errorf("更多菜单里没有 %q：%q", want, menu)
 		}

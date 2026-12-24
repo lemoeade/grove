@@ -287,7 +287,7 @@ func (om OpsMod) DeleteTag(r *Repo, name string, remote bool) {
 	}, "tag", "-d", "--end-of-options", name)
 }
 
-// OpenRenameRemote 打开远程"改名…"。
+// OpenRenameRemote 打开远程"重命名…"。
 func (om OpsMod) OpenRenameRemote(r *Repo, name string) {
 	om.a.Win().ShowDialog(&RefDialog{Kind: DlgRenameRemote, Repo: r, Old: name, Name: name})
 }

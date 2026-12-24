@@ -360,6 +360,41 @@ func (om OpsMod) RebaseWhy(r *Repo, cm git.Commit) string {
 	return why
 }
 
+// FileHistoryWhy 是"查看文件历史 / 目录历史"不能看的原因：untracked 是这个文件还没跟踪（一次提交都没有）。
+func FileHistoryWhy(r *Repo, untracked bool) string {
+	switch {
+	case r.Plain:
+		return i18n.T("不是 Git 仓库")
+	case untracked:
+		return i18n.T("还没有提交过")
+	}
+	return ""
+}
+
+// ContinueWhy 是进行中的操作现在不能继续的原因：冲突还没解决完。
+func ContinueWhy(r *Repo) string {
+	if n := r.Status.Conflicts; n > 0 {
+		return i18n.Tn("%d 个文件有冲突", n)
+	}
+	return ""
+}
+
+// NewWorktreeWhy 是"新建工作树…"不能做的原因。
+func NewWorktreeWhy(r *Repo) string {
+	if !r.Loaded || r.Err != nil {
+		return i18n.T("仓库还没读好")
+	}
+	return ""
+}
+
+// NewTagWhy 是"新建标签…"不能做的原因：标签打在提交上。
+func NewTagWhy(r *Repo) string {
+	if r.Extra.Head == "" {
+		return i18n.T("还没有提交")
+	}
+	return ""
+}
+
 // repoWhy 把 XxxWhy 包成命令的 Why：看 withRepo 会动的那个仓库（GitRepo；没有时空：Enabled 已经管了）。
 func repoWhy(fn func(r *Repo) string) func(a *App) string {
 	return func(a *App) string {

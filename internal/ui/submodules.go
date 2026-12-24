@@ -43,7 +43,7 @@ func (c *ctxMenus) submoduleMenu(m menu, r *app.Repo, p string) {
 // 子模块的丢弃就是更新到记录的提交。里面的改动在这里暂存不了，也更新不掉，那两项灰着说原因。
 func (c *ctxMenus) subChangeMenu(m menu, r *app.Repo, ch git.Change) {
 	c.subOpenItems(m, r, ch.Path)
-	m.Item(i18n.T("查看文件历史")).Do(func() {
+	cmdItem(m, "file.history", app.FileHistoryWhy(r, false)).Do(func() {
 		c.hist.ShowFileHistory(r, ch.Path, false)
 	})
 	m.Separator()

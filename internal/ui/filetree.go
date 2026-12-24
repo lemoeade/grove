@@ -42,12 +42,12 @@ func (t *fileTree) pageTools() []pageTool {
 	return []pageTool{
 		{icon: iconFilePlus, name: i18n.T("新建文件…"), id: "file.new", show: has, run: func() { t.app.Exec("file.new") }},
 		{icon: iconFolderPlus, name: i18n.T("新建文件夹…"), id: "file.newFolder", show: has, run: func() { t.app.Exec("file.newFolder") }},
-		{icon: iconLocate, name: i18n.T("定位当前文件"), id: "file.revealCurrent", show: has, off: func() bool { return !t.tree.CanRevealCurrent() }, run: t.tree.RevealCurrent},
+		{icon: iconLocate, name: app.Find("file.revealCurrent").Label(), id: "file.revealCurrent", show: has, off: func() bool { return !t.tree.CanRevealCurrent() }, why: "当前标签不是仓库里的文件", run: t.tree.RevealCurrent},
 		{icon: iconCollapseAll, name: i18n.T("收起所有目录"), show: has, run: t.tree.CollapseAll},
 		{icon: iconPlus, name: i18n.T("添加仓库…"), id: "repo.add", rare: true, show: ws, run: t.repos.ChooseRepoDir},
-		{icon: iconRefresh, name: i18n.T("重新读取所有仓库的 git 状态"), id: "git.refresh", rare: true, show: has, spin: func() bool { return anyReading(t.wsp) },
+		{icon: iconRefresh, name: app.MenuLabel("git.refresh"), id: "git.refresh", rare: true, show: has, spin: func() bool { return anyReading(t.wsp) },
 			run: func() { t.app.Exec("git.refresh") }},
-		{icon: iconEye, name: i18n.T("显示被忽略的文件"), rare: true, show: has, on: func() bool { return t.win.Settings().ShowIgnored }, run: t.tree.ToggleShowIgnored},
+		{icon: iconEye, name: app.MenuLabel("files.ignored"), id: "files.ignored", rare: true, show: has, on: func() bool { return t.win.Settings().ShowIgnored }, run: t.tree.ToggleShowIgnored},
 	}
 }
 
@@ -271,20 +271,22 @@ func (t *fileTree) onKey(mods wui.Modifiers, key wui.Key, fn func()) {
 // blankMenu 是文件树空白处的右键菜单。只有一个仓库时没有仓库行，这里就是它的菜单。
 func (t *fileTree) blankMenu(m menu) {
 	act := t.tree
-	if r := t.wsp.OneRepo(); r != nil {
-		t.menus.repoMenu(m, r, true)
+	own := func() { // 整棵树的：收起，撤销
+		m.Item(i18n.T("收起所有目录")).Do(act.CollapseAll)
 		m.Separator()
-	} else {
-		m.Item(i18n.T("显示被忽略的文件")).Checked(t.win.Settings().ShowIgnored).Do(act.ToggleShowIgnored)
-		m.Item(i18n.T("展开所有仓库有改动的目录")).Disabled(!slices.ContainsFunc(t.wsp.Repos, app.HasChanges)).Do(act.ExpandAllChanged)
+		undo := app.MenuLabel("tree.undoKey")
+		if l := act.FileUndoLabel(); l != "" {
+			undo = i18n.Tf("撤销：%s", l)
+		}
+		cmdItemAs(m, "tree.undoKey", undo, emptyWhy(!act.CanUndoFile(), "没有可撤销的文件操作")).Do(func() { act.UndoFile() })
 	}
-	m.Item(i18n.T("收起所有目录")).Do(act.CollapseAll)
-	m.Separator()
-	undo := i18n.T("撤销上次文件操作")
-	if l := act.FileUndoLabel(); l != "" {
-		undo = i18n.Tf("撤销：%s", l)
+	if r := t.wsp.OneRepo(); r != nil {
+		t.menus.repoMenu(m, r, true, own)
+		return
 	}
-	shortcut(m.Item(undo), "tree.undoKey").Disabled(!act.CanUndoFile()).Do(func() { act.UndoFile() })
+	cmdItem(m, "files.ignored", "").Checked(t.win.Settings().ShowIgnored).Do(act.ToggleShowIgnored)
+	cmdItem(m, "tree.expandChangedAll", emptyWhy(!slices.ContainsFunc(t.wsp.Repos, app.HasChanges), "没有改动")).Do(act.ExpandAllChanged)
+	own()
 }
 
 // rowMenu 是 tr 那一行的右键菜单，seg 是右键的那一段（合并行里的一段，或者整行就是 tr.Row）。选了好几行、右键的是
@@ -297,7 +299,7 @@ func (t *fileTree) rowMenu(m menu, tr app.TreeRow, seg files.Row, pinned bool) {
 		}
 	}
 	if tr.Root {
-		t.menus.repoMenu(m, tr.Repo, true)
+		t.menus.repoMenu(m, tr.Repo, true, nil)
 		return
 	}
 	t.menus.fileMenu(m, tr.Repo, seg)

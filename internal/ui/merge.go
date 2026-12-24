@@ -152,14 +152,14 @@ func (p mergeParts) buttons(side conflictSides) {
 			draw: func() {
 				markedAction(theme().Success, mine, side.tip(app.Tip(mineTip, "merge.ours"), true), nil, one(docs.TakeOurs))
 			},
-			item: func(m menu) { shortcut(m.Item(mine), "merge.ours").Do(one(docs.TakeOurs)) },
+			item: func(m menu) { cmdItemAs(m, "merge.ours", mine, "").Do(one(docs.TakeOurs)) },
 		},
 		{
 			width: func() float32 { return markedActionW(theirs) }, fold: 2,
 			draw: func() {
 				markedAction(modifiedColor(theme()), theirs, side.tip(app.Tip(theirTip, "merge.theirs"), false), nil, one(docs.TakeTheirs))
 			},
-			item: func(m menu) { shortcut(m.Item(theirs), "merge.theirs").Do(one(docs.TakeTheirs)) },
+			item: func(m menu) { cmdItemAs(m, "merge.theirs", theirs, "").Do(one(docs.TakeTheirs)) },
 		},
 		{
 			width: func() float32 { return linkActionW(both) }, fold: 3,
@@ -172,7 +172,7 @@ func (p mergeParts) buttons(side conflictSides) {
 					p.ops.ResolveCurrent(d, how)
 				})
 			},
-			item: func(m menu) { shortcut(m.Item(both), "merge.both").Do(one(docs.TakeBoth)) },
+			item: func(m menu) { cmdItemAs(m, "merge.both", both, "").Do(one(docs.TakeBoth)) },
 		},
 		{ // 把后面的推到右边
 			width: func() float32 { return 0 },
@@ -284,15 +284,15 @@ func mergeMenu(ops app.OpsMod, m menu, d *docs.Doc) {
 	}
 	m.Separator()
 	if ops.ConflictAtCursor(d) >= 0 {
-		shortcut(m.Item(i18n.T("用我的")), "merge.ours").Do(resolve(docs.TakeOurs))
-		shortcut(m.Item(i18n.T("用他们的")), "merge.theirs").Do(resolve(docs.TakeTheirs))
-		shortcut(m.Item(i18n.T("两个都要")), "merge.both").Do(resolve(docs.TakeBoth))
+		cmdItem(m, "merge.ours", "").Do(resolve(docs.TakeOurs))
+		cmdItem(m, "merge.theirs", "").Do(resolve(docs.TakeTheirs))
+		cmdItem(m, "merge.both", "").Do(resolve(docs.TakeBoth))
 		m.Item(i18n.T("两个都要（他们的在前）")).Do(resolve(docs.TakeBothReversed))
 	}
-	shortcut(m.Item(i18n.T("下一处冲突")), "merge.next").Do(func() {
+	cmdItem(m, "merge.next", "").Do(func() {
 		ops.GoToConflict(d, 1)
 	})
-	shortcut(m.Item(i18n.T("上一处冲突")), "merge.prev").Do(func() {
+	cmdItem(m, "merge.prev", "").Do(func() {
 		ops.GoToConflict(d, -1)
 	})
 }

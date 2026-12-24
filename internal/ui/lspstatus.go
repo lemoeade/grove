@@ -168,7 +168,7 @@ func lspMenu(proc *app.Process, actApp execActs, actLSP langclient.Mod, m menu, 
 		actLSP.LSPStop(names...)
 	})
 	m.Separator()
-	shortcut(m.Item(i18n.T("显示语言服务器日志")), "lsp.log").Do(func() {
+	cmdItem(m, "lsp.log", "").Do(func() {
 		actLSP.ShowLSPLog()
 	})
 	m.Item(i18n.T("语言服务器设置…")).Do(func() { openSettings(proc, actApp, lspPageName) })

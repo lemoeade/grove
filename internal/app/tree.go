@@ -60,7 +60,7 @@ type TreeState struct {
 	anchor      treeAnchor       // ⇧点从哪行选起（应用自己选的、列表不知道的时候）
 	ignoredOn   bool             // 文件树最近一次读的时候开没开"显示被忽略的文件"（设置改了对不上就全部重读）
 	excludeOn   string           // 文件树最近按的设置里的"隐藏的文件"（exclude.go）
-	CompareSel  string           // 文件树右键"选择以进行比较"记下的文件的磁盘路径，没选为空（filecompare.go）
+	CompareSel  string           // 文件树右键"标记为比较起点"记下的文件的磁盘路径，没选为空（filecompare.go）
 	Undo        []FileOp         // 文件树能撤销的操作，最新的在后（fileundo.go）
 	excludeWait debounce         // 设置里的"隐藏的文件"停手之后重读
 	wsExclude   []string         // 工作区文件 settings 的 files.exclude（exclude.go）
@@ -797,7 +797,7 @@ func (tr TreeMod) FollowCurrent() bool {
 	return true
 }
 
-// RevealCurrent 是文件树头上的"定位当前文件"和命令 file.revealCurrent：不管跟随开没开，清掉筛选、显示到当前文件。
+// RevealCurrent 是文件树头上的"在文件树里显示当前文件"和命令 file.revealCurrent：不管跟随开没开，清掉筛选、显示到当前文件。
 func (tr TreeMod) RevealCurrent() {
 	if tr.CanRevealCurrent() {
 		d := tr.a.Ed().CurrentDoc()
@@ -805,7 +805,7 @@ func (tr TreeMod) RevealCurrent() {
 	}
 }
 
-// CanRevealCurrent 是当前标签是仓库里的文件或它没提交的改动（"定位当前文件"能用）。
+// CanRevealCurrent 是当前标签是仓库里的文件或它没提交的改动（"在文件树里显示当前文件"能用）。
 func (tr TreeMod) CanRevealCurrent() bool {
 	d := tr.a.Ed().CurrentDoc()
 	return d != nil && d.InTree() && d.Root != "" && tr.a.RepoFor(d.Root) != nil

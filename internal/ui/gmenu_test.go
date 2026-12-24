@@ -11,6 +11,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/keys"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -518,7 +519,7 @@ func TestFileMenuShape(t *testing.T) {
 	if n := count(f); n > 15 { // 13 项，加上有改动时的暂存、丢弃
 		t.Errorf("文件行顶层 %d 项", n)
 	}
-	for _, gone := range []string{"新建文件…", "新建文件夹…", "添加到 .gitignore", "用默认应用打开", "查看本地历史", "选择以进行比较"} {
+	for _, gone := range []string{"新建文件…", "新建文件夹…", "添加到 .gitignore", "用默认应用打开", "查看本地历史", "标记为比较起点"} {
 		if find(f, gone) != nil {
 			t.Errorf("文件行顶层不该有 %q", gone)
 		}
@@ -527,12 +528,15 @@ func TestFileMenuShape(t *testing.T) {
 	if more == nil {
 		t.Fatal("文件行没有更多")
 	}
-	for _, want := range []string{"查看本地历史", "选择以进行比较", "与剪贴板比较", "添加到 .gitignore", "用默认应用打开"} {
+	for _, want := range []string{"查看本地历史", "标记为比较起点", "与剪贴板比较", "用默认应用打开"} {
 		if find(more.Sub, want) == nil {
 			t.Errorf("更多里没有 %q", want)
 		}
 	}
-	for label, danger := range map[string]bool{"移到废纸篓…": true, "丢弃改动…": true, "重命名…": false, "暂存": false} {
+	if find(more.Sub, "添加到 .gitignore") != nil { // git 跟踪着的，写了也不管用
+		t.Error("跟踪着的文件的更多里有添加到 .gitignore")
+	}
+	for label, danger := range map[string]bool{"移到废纸篓…": false, "丢弃改动…": true, "重命名…": false, "暂存": false} {
 		if e := find(f, label); e == nil || e.Danger != danger {
 			t.Errorf("%q：%+v，Danger 该是 %v", label, e, danger)
 		}
@@ -678,6 +682,7 @@ type stubEntry struct {
 	Disabled bool
 	Danger   bool
 	Why      string
+	Key      string // 写着的键
 	Sub      []stubEntry
 }
 
@@ -716,9 +721,13 @@ func (s *stubMenu) Submenu(label string, build func(menu)) menuItem {
 
 type stubItem struct{ e *stubEntry }
 
-func (i *stubItem) Disabled(d bool) menuItem                 { i.e.Disabled = d; return i }
-func (i *stubItem) Checked(bool) menuItem                    { return i }
-func (i *stubItem) Shortcut(wui.Modifiers, wui.Key) menuItem { return i }
+func (i *stubItem) Disabled(d bool) menuItem  { i.e.Disabled = i.e.Disabled || d; return i }
+func (i *stubItem) Checked(bool) menuItem     { return i }
+func (i *stubItem) Keys(text string) menuItem { i.e.Key = text; return i }
+func (i *stubItem) Shortcut(mods wui.Modifiers, key wui.Key) menuItem {
+	i.e.Key = keys.Label(mods, key)
+	return i
+}
 func (i *stubItem) Why(why string) menuItem {
 	if why != "" {
 		i.e.Disabled, i.e.Why = true, why

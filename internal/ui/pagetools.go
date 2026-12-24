@@ -22,6 +22,7 @@ type pageTool struct {
 
 	show func() bool // 现在有没有它，nil 是一直有
 	off  func() bool // 按不了
+	why  string      // 按不了的原因（中文原文），菜单里写
 	on   func() bool // 是开关的：开着没有
 	spin func() bool // 正在做：转圈
 	rare bool        // 不常用，一直在"更多"里
@@ -124,14 +125,17 @@ func moreTools(tools []pageTool) {
 	tooltip(b, name)
 	menuButton(b, func(m menu) {
 		for _, v := range tools {
-			it := m.Item(v.name)
+			why := emptyWhy(v.off != nil && v.off(), v.why)
+			var it menuItem
 			if v.id != "" {
-				it = shortcut(it, v.id)
+				it = cmdItemAs(m, v.id, v.name, why)
+			} else {
+				it = m.Item(v.name).Why(why)
 			}
 			if v.on != nil {
-				it = it.Checked(v.on())
+				it.Checked(v.on())
 			}
-			it.Disabled(v.off != nil && v.off()).Do(v.run)
+			it.Do(v.run)
 		}
 	})
 }

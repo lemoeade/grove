@@ -428,3 +428,25 @@ func ChangedIn(r *Repo, rel string) byte {
 	}
 	return 0
 }
+
+// Untracked 查 r 里的一条路径（文件或目录）是不是还没跟踪：它自己、或它所在的某一层目录是未跟踪的一项
+// （git status 把整个未跟踪的目录写成一项，里面的不单列）。要查好几条时留着这个函数用。
+func Untracked(r *Repo) func(rel string) bool {
+	at := map[string]bool{}
+	for _, ch := range r.Status.Changes {
+		if ch.Kind == git.Untracked {
+			at[ch.Path] = true
+		}
+	}
+	return func(rel string) bool {
+		if at[rel] || at[rel+"/"] {
+			return true
+		}
+		for i := range len(rel) {
+			if rel[i] == '/' && at[rel[:i+1]] {
+				return true
+			}
+		}
+		return false
+	}
+}

@@ -111,7 +111,7 @@ func TestWorktreeRows(t *testing.T) {
 	})
 	accessCheck(t, tt, "展开的工作树")
 	m := menuOf("b.txt")
-	has("文件", m, "在编辑器中打开", "查看此版本", "在 Finder 中显示", "复制路径", "复制仓库内路径")
+	has("文件", m, "打开文件", "查看此版本", "在 Finder 中显示", "复制路径", "复制仓库内路径")
 	if slices.Contains(m, "移除工作树…") {
 		t.Errorf("文件的菜单里不该有移除工作树：%q", m)
 	}

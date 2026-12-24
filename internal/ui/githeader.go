@@ -53,7 +53,7 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 		p.app.UseRepo(r)
 	})
 	ctxMenu(el, func(m menu) {
-		p.menus.repoMenu(m, r, false)
+		p.menus.repoMenu(m, r, false, nil)
 	})
 	row := wui.Row().Style(s.Height(stripHeight), s.Padding(0, sidePadR, 0, sideArrowX), s.Gap(treeGap), s.Align(s.Center), s.Cursor(s.CursorPointer), // 箭头和文件树的仓库行对齐
 		s.BorderWidth(1, 0, 0, 0), s.BorderColor(lineColor(t)), s.Background(sideBg(t)), // 贴在顶上时底要不透明，挡住滚上来的行

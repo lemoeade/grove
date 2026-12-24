@@ -112,8 +112,8 @@ func formatRows(t settingsTable, extraFormatters, extraLinters func() []string, 
 // treeRows 是“文件树”一组。
 func treeRows(t settingsTable) []settingRow {
 	return []settingRow{
-		t.toggle(pageTree, "treeNoFollow", "换了标签就展开到那个文件；关着时用“定位当前文件”").now(func() string {
-			return app.Tip(i18n.T("换了标签就展开到那个文件；关着时用“定位当前文件”"), "file.revealCurrent")
+		t.toggle(pageTree, "treeNoFollow", "换了标签就展开到那个文件；关着时用“在文件树里显示当前文件”").now(func() string {
+			return app.Tip(i18n.T("换了标签就展开到那个文件；关着时用“在文件树里显示当前文件”"), "file.revealCurrent")
 		}),
 		t.toggle(pageTree, "treeNoCompact", "显示成一行，如 internal / ui"),
 		t.toggle(pageTree, "treeNoGuides", "光标所在的那一层深一点"),

@@ -137,9 +137,22 @@ func freeName(dir, src string) string {
 	return name // 一千个副本都有了：照原名复制，报"已经有了"
 }
 
-// CanIgnore 是 rows 里有没有能"添加到 .gitignore"的：Git 仓库里没被忽略的文件 / 目录（仓库行、子模块不算）。
+// CanIgnore 是 rows 能一起"添加到 .gitignore"：全是 Git 仓库里没跟踪、没被忽略的文件 / 目录（仓库行、子模块不算）。
+// 跟踪着的写进去 git 也照样跟踪，菜单里就不列。
 func CanIgnore(rows []TreeRow) bool {
-	return slices.ContainsFunc(rows, ignorable)
+	fresh := map[*Repo]func(rel string) bool{}
+	for _, row := range rows {
+		if !ignorable(row) {
+			return false
+		}
+		if fresh[row.Repo] == nil {
+			fresh[row.Repo] = Untracked(row.Repo)
+		}
+		if !fresh[row.Repo](row.Path) {
+			return false
+		}
+	}
+	return len(rows) > 0
 }
 
 // 路径里带换行的不算：.gitignore 一行一条、没有转义换行的写法，写进去就成了另外几条规则（"x\n*" 会忽略整个仓库）。

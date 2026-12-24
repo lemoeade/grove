@@ -10,7 +10,7 @@ import (
 // SideScroll 是一个侧栏列表的滚动（界面的 sideList 用，issue #58）：鼠标滚轮一格走一个行高（mygo 一行是 40，
 // 等于 1.67 个树行），往累计的目标滑过去。触控板（Precise）的照旧交给 mygo。
 //
-// 滑动用 ScrollState.ScrollTo 的动画：列表量到新行修正偏移、列表滚到某一行（定位当前文件、点吸顶栈、键盘挪光标）
+// 滑动用 ScrollState.ScrollTo 的动画：列表量到新行修正偏移、列表滚到某一行（在文件树里显示当前文件、点吸顶栈、键盘挪光标）
 // 打断它，都由 mygo 管。
 type SideScroll struct {
 	S  *ui.ScrollState

@@ -18,7 +18,7 @@ import (
 
 // bottomBar 是底栏：当前仓库的终端标签（每个仓库自己一组，切仓库就切过去；没有仓库时是家目录的）、输出（git 操作、>git 命令的日志）
 // 和问题（检查命令报的，所有仓库一起，problems.go）。
-// 终端标签里可以左右 / 上下分屏；shell 在那一格第一次画出来时才启动（app/terminals.go），格子、回滚都是应用的，这里的元素
+// 终端标签里可以向右 / 向下拆分；shell 在那一格第一次画出来时才启动（app/terminals.go），格子、回滚都是应用的，这里的元素
 // 没了（收起底栏、换标签、换仓库）shell 照跑，再显示时接着画。
 // 底栏的标题行直接画在窗口底上（panelCard），内容都铺在编辑器的底色上；两边各一道线，侧栏、右栏的线这样一直画到底。
 func bottomBar(a *app.App) {
@@ -44,7 +44,7 @@ func bottomBar(a *app.App) {
 		}
 		return s.Height(a.W.Lay.BottomH + grabW) // 多出来的是拖条：一半盖在标题行上，一半盖在编辑器上
 	})
-	b := &bottomPanel{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), palette: a.Palette(), probs: a.Probs(), term: a.Term(), focus: a.Win()}
+	b := &bottomPanel{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), palette: a.Palette(), probs: a.Probs(), term: a.Term(), tree: a.Tree(), focus: a.Win()}
 	panelCard(func() {
 		b.bottomHead(repo)
 		onEditor(func() {
@@ -80,11 +80,13 @@ type bottomPanel struct {
 	palette app.PaletteMod
 	probs   problems.Mod
 	term    app.TermMod
+	tree    app.TreeMod
 	focus   app.WinMod
 }
 
 type bottomHeadActs interface {
 	execActs
+	RepoFor(root string) *app.Repo
 	SetBottomTab(which int)
 	Say(msg string)
 }
@@ -148,7 +150,7 @@ func (b *bottomPanel) bottomHead(repo *wui.Memo[*app.Repo]) {
 }
 
 // 底栏比 bottomShort 窄时问题、输出只留图标，仓库名不写，地方让给终端标签；比 bottomNarrow 还窄（终端放在右边，最窄 TermMinW 240）
-// 时标签不画图标，右边只剩“更多”和关闭，左右分屏、最大化和问题、输出页的几个进“更多”，新建只留小箭头。
+// 时标签不画图标，右边只剩“更多”和关闭，向右拆分、最大化和问题、输出页的几个进“更多”，新建只留小箭头。
 const (
 	bottomShort   = 520
 	bottomNarrow  = 360
@@ -173,27 +175,19 @@ func (b *bottomPanel) moreMenu(m menu, narrow bool) {
 	case narrow && b.win.BottomTab == app.BottomProblems:
 		b.problemItems(m)
 	case narrow && b.win.BottomTab == app.BottomOutput:
-		m.Item(i18n.T("清空输出")).Disabled(len(b.win.Output) == 0).Do(b.git.ClearOutput)
+		m.Item(i18n.T("清空输出")).Why(emptyWhy(len(b.win.Output) == 0, "还没有输出")).Do(b.git.ClearOutput)
 	}
 	m.Separator()
 	if narrow {
-		max := i18n.T("最大化底栏")
-		if b.focus.BottomMaxed() {
-			max = i18n.T("还原底栏")
-		}
-		shortcut(m.Item(max), "view.maximizeBottom").Do(func() { b.app.Exec("view.maximizeBottom") })
+		cmdItem(m, "view.maximizeBottom", "").Checked(b.focus.BottomMaxed()).Do(func() { b.app.Exec("view.maximizeBottom") })
 	}
-	dock := i18n.T("放到右边")
-	if b.win.Settings().TermDock == "right" {
-		dock = i18n.T("放回下面")
-	}
-	shortcut(m.Item(dock), "view.bottomRight").Do(func() { b.app.Exec("view.bottomRight") })
+	cmdItem(m, "view.bottomRight", "").Checked(b.win.Settings().TermDock == "right").Do(func() { b.app.Exec("view.bottomRight") })
 }
 
 // shownTerm 说按钮对着哪个终端标签（和它的仓库）；没有时标签是 nil。
 type shownTerm func() (*app.Repo, *app.TermTab)
 
-// paneTools 是编辑器区终端标签卡片头上的按钮：左右分屏，别的在“更多”里。底栏的标题行也是这两样（“更多”里多了底栏自己的）。
+// paneTools 是编辑器区终端标签卡片头上的按钮：向右拆分，别的在“更多”里。底栏的标题行也是这两样（“更多”里多了底栏自己的）。
 func paneTools(term app.TermMod, shown shownTerm) {
 	splitButton(term, shown)
 	wui.Show(shown.has, func() {
@@ -210,7 +204,7 @@ func (shown shownTerm) has() bool { _, tab := shown(); return tab != nil }
 // splitButton 把 shown 里有键盘的那一格分成左右两格。
 func splitButton(term app.TermMod, shown shownTerm) {
 	wui.Show(shown.has, func() {
-		iconButton(iconColumns, app.Tip(i18n.T("左右分屏"), "term.splitRight"), func() {
+		iconButton(iconColumns, app.Tip(app.MenuLabel("term.splitRight"), "term.splitRight"), func() {
 			if r, tab := shown(); tab != nil {
 				term.SplitPane(r, tab, tab.Current(), true)
 			}
@@ -218,23 +212,26 @@ func splitButton(term app.TermMod, shown shownTerm) {
 	})
 }
 
-// paneItems 是“更多”菜单里对着终端标签 tab 有键盘的那一格的：查找、清屏，分屏、关掉这一格、重新启动。split 时“左右分屏”没有摆在外面，
+// paneItems 是“更多”菜单里对着终端标签 tab 有键盘的那一格的：查找、清屏，拆分、关掉这一格、重新启动。split 时“向右拆分”没有摆在外面，
 // 也列上。名字和键照命令表。
 func paneItems(m menu, term app.TermMod, r *app.Repo, tab *app.TermTab, split bool) {
 	p := tab.Current()
-	live := p.Term != nil
-	shortcut(m.Item(i18n.T("在终端里查找…")).Disabled(!live), "term.find").Do(func() { term.FindInPane(p) })
-	shortcut(m.Item(i18n.T("清屏")).Disabled(!live), "term.clear").Do(func() { term.ClearPane(p) })
+	why := deadWhy(p)
+	cmdItem(m, "term.find", why).Do(func() { term.FindInPane(p) })
+	cmdItem(m, "term.clear", why).Do(func() { term.ClearPane(p) })
 	m.Separator()
 	if split {
-		shortcut(m.Item(i18n.T("左右分屏")), "term.splitRight").Do(func() { term.SplitPane(r, tab, p, true) })
+		cmdItem(m, "term.splitRight", "").Do(func() { term.SplitPane(r, tab, p, true) })
 	}
-	shortcut(m.Item(i18n.T("上下分屏")), "term.splitDown").Do(func() { term.SplitPane(r, tab, p, false) })
+	cmdItem(m, "term.splitDown", "").Do(func() { term.SplitPane(r, tab, p, false) })
 	if tab.Root.Leaf == nil {
-		shortcut(m.Item(i18n.T("关闭这一格")), "term.closePane").Do(func() { term.ClosePane(r, tab, p) })
+		cmdItem(m, "term.closePane", "").Do(func() { term.ClosePane(r, tab, p) })
 	}
-	shortcut(m.Item(i18n.T("重新启动终端")), "term.restart").Do(func() { term.RestartPane(r, p) })
+	cmdItem(m, "term.restart", "").Do(func() { term.RestartPane(r, p) })
 }
+
+// deadWhy 是对着一格终端里的字的几项（查找、清屏、复制输出）不能点的原因：shell 还没起来。
+func deadWhy(p *app.TermPane) string { return emptyWhy(p.Term == nil, "这个终端还没启动") }
 
 // termTab 是标题行里的一个终端标签：点了切过去，双击改名，× 关掉（有命令在跑先问），右键菜单见 termTabMenu；提示里是名字、
 // shell 报的标题、目录和格数。底栏在问题、输出页时，点回去是哪个标签底下留一道灰线。分了屏的标签图标是分屏的（格数写在提示里：
@@ -325,26 +322,26 @@ const renameMinW, renamePad = 48, 4
 func termTabMenu(act app.TermMod, m menu, r *app.Repo, tt *app.TermTab) {
 	ts := act.TermTabs(r)
 	i, p := slices.Index(ts, tt), tt.Current()
-	live := p.Term != nil
-	shortcut(m.Item(i18n.T("新建终端")), "term.new").Do(func() { act.NewTerminal(r, "") })
+	why := deadWhy(p)
+	cmdItem(m, "term.new", "").Do(func() { act.NewTerminal(r, "") })
 	m.Separator()
-	shortcut(m.Item(i18n.T("左右分屏")), "term.splitRight").Do(func() { act.SplitPane(r, tt, p, true) })
-	shortcut(m.Item(i18n.T("上下分屏")), "term.splitDown").Do(func() { act.SplitPane(r, tt, p, false) })
+	cmdItem(m, "term.splitRight", "").Do(func() { act.SplitPane(r, tt, p, true) })
+	cmdItem(m, "term.splitDown", "").Do(func() { act.SplitPane(r, tt, p, false) })
 	m.Separator()
-	m.Item(i18n.T("重命名…")).Do(func() { act.StartRenameTerm(r, tt) })
+	cmdItem(m, "term.rename", "").Do(func() { act.StartRenameTerm(r, tt) })
 	m.Item(i18n.T("向左移")).Disabled(i <= 0).Do(func() { act.MoveTermTab(r, i, i-1) })
 	m.Item(i18n.T("向右移")).Disabled(i < 0 || i >= len(ts)-1).Do(func() { act.MoveTermTab(r, i, i+1) })
 	m.Item(i18n.T("挪到编辑器区")).Do(func() { act.MoveTermToEditor(r, tt) })
 	m.Separator()
-	shortcut(m.Item(i18n.T("把终端内容开成标签")).Disabled(!live), "term.openText").Do(func() { act.OpenPaneText(r, tt, p) })
-	m.Item(i18n.T("复制全部输出")).Disabled(!live).Do(func() { act.CopyPaneOutput(p) })
+	cmdItem(m, "term.openText", why).Do(func() { act.OpenPaneText(r, tt, p) })
+	cmdItem(m, "term.copyAll", why).Do(func() { act.CopyPaneOutput(p) })
 	m.Separator()
-	m.Item(i18n.T("重新启动")).Do(func() { act.RestartPane(r, p) })
-	closing := m.Item(i18n.T("关闭终端标签"))
-	if tt.PaneCount() == 1 { // ⌘W 关的是一格：分了屏就不是这一项了
-		shortcut(closing, "term.closePane")
+	cmdItem(m, "term.restart", "").Do(func() { act.RestartPane(r, p) })
+	closing := "term.closeTab"
+	if tt.PaneCount() == 1 { // ⌘W 关的是一格：只有一格时就是关这个标签，分了屏就不是这一项了
+		closing = "term.closePane"
 	}
-	closing.Do(func() { act.CloseTermTab(r, tt) })
+	cmdItemAs(m, closing, app.MenuLabel("term.closeTab"), "").Do(func() { act.CloseTermTab(r, tt) })
 }
 
 // noTerminal 是换到了一个终端都关掉了的仓库时底栏的样子（关掉最后一个时底栏自己收起，app 的 foldEmpty）。哪个仓库写在标题行上。
@@ -644,7 +641,11 @@ func (b *bottomPanel) logEntry(lk *listLook, e app.LogEntry, row wui.Element) {
 	}
 	hot := wui.NewSignal(false)
 	row.OnHover(hot.Set)
-	wui.Column().Selectable().Style(s.Padding(4, sidePadR, 4, sideTextX)).Children(func() {
+	whole := func() {
+		b.win.Proc.CopyText(strings.TrimRight(e.Title+"\n"+e.Text, "\n"))
+		b.app.Say(i18n.T("已复制命令和输出"))
+	}
+	selectText(wui.Column(), func(m menu) { m.Item(i18n.T("复制命令和输出")).Do(whole) }).Style(s.Padding(4, sidePadR, 4, sideTextX)).Children(func() {
 		wui.Row().Style(s.Height(rowToolSize), s.Gap(8), s.Align(s.Center)).Children(func() {
 			wui.Text(e.Time.Format("15:04:05")).Style(s.Font(mono()), s.FontSize(noteFont), s.TextColor(t.TextMuted), s.NoShrink(true))
 			if e.Repo != "" {
@@ -655,10 +656,7 @@ func (b *bottomPanel) logEntry(lk *listLook, e app.LogEntry, row wui.Element) {
 			wui.Text(e.Title).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(600), s.TextColor(title), oneLine(), s.Shrink(1), s.MinWidth(0))
 			wui.Spacer()
 			hotActions(lk, hot.Get, func() {
-				rowButton(iconCopy, i18n.T("复制命令和输出"), i18n.T("复制命令和输出"), func() {
-					b.win.Proc.CopyText(strings.TrimRight(e.Title+"\n"+e.Text, "\n"))
-					b.app.Say(i18n.T("已复制命令和输出"))
-				})
+				rowButton(iconCopy, i18n.T("复制命令和输出"), i18n.T("复制命令和输出"), whole)
 			}, nil)
 		})
 		if e.Text != "" {
@@ -687,11 +685,11 @@ func (b *bottomPanel) newTermButtons(r *app.Repo, narrow func() bool) {
 // termMenu 是「+」旁边小箭头的菜单：新建（默认的 shell、设置里的每个终端配置）、运行任务，再是这个仓库的全部终端标签，当前的打勾——
 // 标签多得滚出去了也能从这里挑。
 func (b *bottomPanel) termMenu(m menu, r *app.Repo) {
-	shortcut(m.Item(i18n.T("新建终端")), "term.new").Do(func() { b.term.NewTerminal(r, "") })
+	cmdItem(m, "term.new", "").Do(func() { b.term.NewTerminal(r, "") })
 	for _, p := range b.win.Settings().Profiles() {
 		m.Item(p.Name).Do(func() { b.term.NewTerminalProfile(r, "", p.Name) })
 	}
-	shortcut(m.Item(i18n.T("运行任务…")), "task.run").Do(func() { b.app.Exec("task.run") })
+	cmdItem(m, "task.run", "").Do(func() { b.app.Exec("task.run") })
 	m.Separator()
 	cur := b.term.CurTermTab(r)
 	for _, tt := range b.term.TermTabs(r) {

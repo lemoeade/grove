@@ -276,7 +276,7 @@ func TestPaletteCommands(t *testing.T) {
 	}
 	p.Text = ">git"
 	a.Palette().UpdatePalette()
-	if !slices.Contains(itemTexts(p.Items), "刷新 Git 状态") {
+	if !slices.Contains(itemTexts(p.Items), "运行 git 命令…") {
 		t.Errorf(">git（没有空格）应还是找命令：%v", itemTexts(p.Items))
 	}
 	p.Text = ">zzz"

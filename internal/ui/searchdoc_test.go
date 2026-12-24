@@ -84,7 +84,7 @@ func TestSearchEditorUI(t *testing.T) {
 
 	// 摘要行的图标：开回同一个标签
 	n := len(a.Ed().AllDocs())
-	mustClick(t, tt, "在编辑器里打开")
+	mustClick(t, tt, "在编辑器中打开搜索结果")
 	wait("切回搜索编辑器", func() bool { return a.Ed().CurrentDoc() == d && !uitest.Loading(d) })
 	if len(a.Ed().AllDocs()) != n {
 		t.Errorf("又开了一个标签：%d → %d", n, len(a.Ed().AllDocs()))

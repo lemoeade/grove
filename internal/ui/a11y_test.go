@@ -83,7 +83,7 @@ func TestAccessLabels(t *testing.T) {
 
 	tab := a.Term().CurTermTab(r)
 	tt.Key(wui.Cmd, wui.KeyD)
-	wait("左右分屏", func() bool { return len(tab.Panes()) == 2 })
+	wait("向右拆分", func() bool { return len(tab.Panes()) == 2 })
 	readyPane(t, a, tt)
 	tt.Key(wui.Cmd, wui.KeyF)
 	tt.Frame()

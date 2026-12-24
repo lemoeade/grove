@@ -304,7 +304,7 @@ func TestUndoReplaceOnDisk(t *testing.T) {
 		t.Errorf("输出栏 %+v", e)
 	}
 	r1 := a.RepoFor(one.Root)
-	wait("刷新 Git 状态", func() bool { return idle(r1)() && r1.Status.Untracked == 1 && r1.Status.Unstaged == 1 }) // ja.txt 未跟踪、clean.go 改了
+	wait("刷新所有仓库", func() bool { return idle(r1)() && r1.Status.Untracked == 1 && r1.Status.Unstaged == 1 }) // ja.txt 未跟踪、clean.go 改了
 }
 
 // 撤销只写回还是替换完那个样子的：外面又改过的、开着改了没存的不动，输出栏列出来；

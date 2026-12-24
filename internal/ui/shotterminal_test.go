@@ -90,7 +90,7 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 // TestScreenshotProfilesTermEditor 是任务和终端配置截图里要设置窗口、编辑器区的两张（WORKBENCH_SHOT=目录 时才跑）：
 //
 //	profiles     设置 → 终端 的“其他配置”表（两个配置）
-//	term-editor  编辑器区的终端标签（左右分屏），旁边是文件标签，底栏照旧有自己的终端
+//	term-editor  编辑器区的终端标签（向右拆分），旁边是文件标签，底栏照旧有自己的终端
 func TestScreenshotProfilesTermEditor(t *testing.T) {
 	dir := shotDir(t)
 	shop := testutil.NewRepo(t, "shop")

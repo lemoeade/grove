@@ -825,6 +825,15 @@ func (m Mod) ProblemPlace(q Problem) string {
 	return files.Tilde(q.Abs()) + ":" + at
 }
 
+// ProblemLine 是复制出去的一条：“仓库/路径:行:列: 说明（谁说的）”，和检查命令印出来的一样，贴到别处还认得出位置。
+func (m Mod) ProblemLine(q Problem) string {
+	s := m.ProblemPlace(q) + ": " + q.Msg
+	if q.Source != "" {
+		s += " (" + q.Source + ")"
+	}
+	return s
+}
+
 // HasProblems 是有问题（“清空问题”亮着）。
 func (m Mod) HasProblems() bool { return len(m.h.ProblemState().byFile) > 0 }
 

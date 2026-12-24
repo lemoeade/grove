@@ -129,7 +129,7 @@ func zoomStatus(set *workspace.Settings, setZoom func(p int), zoomReset func()) 
 			m.Item(fmt.Sprintf("%d%%", s)).Checked(s == z).Do(func() { setZoom(s) })
 		}
 		m.Separator()
-		shortcut(m.Item(i18n.T("实际大小")), "view.zoomReset").Do(zoomReset)
+		cmdItem(m, "view.zoomReset", "").Do(zoomReset)
 	})
 }
 

@@ -23,7 +23,7 @@ func searchMenuCommands() []*Command {
 			Run: func(a *App) { a.Search().ReplaceAll() }},
 		{ID: "search.undoReplace", Title: "撤销上次替换或重构…", Writes: true, Group: "视图",
 			Enabled: func(a *App) bool { return a.Ws.Search.CanUndoReplace() }, Run: func(a *App) { a.Search().UndoReplace() }},
-		{ID: "search.openInEditor", Title: "在编辑器里打开搜索结果", Group: "视图",
+		{ID: "search.openInEditor", Title: "在编辑器中打开搜索结果", Group: "视图",
 			Enabled: func(a *App) bool { return a.Search().Shown().State().CanOpenSearchEditor() }, Run: func(a *App) { a.Search().Shown().OpenSearchEditor() }},
 	}
 }

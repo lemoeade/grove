@@ -281,7 +281,7 @@ func TestTermSplit(t *testing.T) {
 	tab := a.Term().CurTermTab(r)
 
 	tt.Key(wui.Cmd, wui.KeyD)
-	wait("左右分屏", func() bool { return len(tab.Panes()) == 2 })
+	wait("向右拆分", func() bool { return len(tab.Panes()) == 2 })
 	if uitest.NodePane(uitest.TermRoot(tab)) != nil || !uitest.NodeRow(uitest.TermRoot(tab)) || uitest.TermActive(tab) == p1 {
 		t.Fatalf("分屏的树不对：%+v", uitest.TermRoot(tab))
 	}
@@ -313,7 +313,7 @@ func TestTermSplit(t *testing.T) {
 
 	readyPane(t, a, tt)
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyD)
-	wait("上下分屏", func() bool { return len(tab.Panes()) == 3 })
+	wait("向下拆分", func() bool { return len(tab.Panes()) == 3 })
 	if uitest.NodePane(uitest.NodeB(uitest.TermRoot(tab))) != nil || uitest.NodeRow(uitest.NodeB(uitest.TermRoot(tab))) {
 		t.Fatalf("右边那格该上下分开：%+v", uitest.NodeB(uitest.TermRoot(tab)))
 	}
@@ -411,7 +411,7 @@ func TestTermPaneMenu(t *testing.T) {
 	p1 := readyPane(t, a, tt)
 	wait("知道 shell 是哪个进程", func() bool { return p1.Job() == "" })
 	tab := a.Term().CurTermTab(r)
-	label := func(id string) string { return app.Find(id).Label() }
+	label := app.MenuLabel
 
 	view, ok := tt.Find("Terminal")
 	if !ok {
@@ -435,7 +435,7 @@ func TestTermPaneMenu(t *testing.T) {
 	if err := chooseMenu(t, tt, label("term.splitRight")); err != nil {
 		t.Fatal(err)
 	}
-	wait("左右分屏", func() bool { return len(tab.Panes()) == 2 })
+	wait("向右拆分", func() bool { return len(tab.Panes()) == 2 })
 	p2 := readyPane(t, a, tt)
 	if p2 == p1 || uitest.TermActive(tab) != p2 {
 		t.Fatal("分出来的那格该有键盘")
@@ -727,11 +727,11 @@ func TestTermTabMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	want := []string{"新建终端", "左右分屏", "上下分屏", "重命名…", "向左移", "向右移", "挪到编辑器区", "把终端内容开成标签", "复制全部输出", "重新启动", "关闭终端标签"}
+	want := []string{"新建终端", "向右拆分", "向下拆分", "重命名…", "向左移", "向右移", "挪到编辑器区", "把终端内容开成标签", "复制全部输出", "重新启动终端", "关闭终端标签"}
 	if got := shownMenu(t, tt); !slices.Equal(got, want) {
 		t.Fatalf("菜单是 %q", got)
 	}
-	if err := chooseMenu(t, tt, "上下分屏"); err != nil {
+	if err := chooseMenu(t, tt, "向下拆分"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

@@ -34,9 +34,9 @@ func TestWebHostSetting(t *testing.T) {
 	d := a.Ed().OpenFile(r, "README.md", true)
 	wait("读 README", func() bool { return !d.Loading })
 	d.SetSelections(text.Selection{Anchor: d.Buf.Offset(text.Pos{Line: 0}), Head: d.Buf.Offset(text.Pos{Line: 2})})
-	u, ok := a.Git().WebLines(d)
-	if !ok || u != "https://git.corp.test/team/sub/demo/-/blob/HEAD/README.md#L1-2" {
-		t.Errorf("这几行：%q %v（选到第 3 行行首，不算第 3 行）", u, ok)
+	u, why := a.Git().WebLines(d)
+	if why != "" || u != "https://git.corp.test/team/sub/demo/-/blob/HEAD/README.md#L1-2" {
+		t.Errorf("这几行：%q %v（选到第 3 行行首，不算第 3 行）", u, why)
 	}
 	d.SetSelections(text.Selection{Anchor: d.Buf.Offset(text.Pos{Line: 2, Col: 1}), Head: d.Buf.Offset(text.Pos{Line: 2, Col: 1})})
 	if u, _ := a.Git().WebLines(d); u != "https://git.corp.test/team/sub/demo/-/blob/HEAD/README.md#L3" {
@@ -44,7 +44,7 @@ func TestWebHostSetting(t *testing.T) {
 	}
 	da := a.Ed().OpenFile(r, "a.txt", true)
 	wait("读 a.txt", func() bool { return !da.Loading })
-	if _, ok := a.Git().WebLines(da); ok {
-		t.Error("工作区里改过的文件，行号对不上网页，该灰")
+	if _, why := a.Git().WebLines(da); why == "" {
+		t.Error("工作区里改过的文件，行号对不上网页，该灰着说原因")
 	}
 }

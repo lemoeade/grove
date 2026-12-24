@@ -91,7 +91,7 @@ func aboutBuild(hooks app.MainHooks, show, copyText func(string)) {
 	if hooks.LogDir != "" {
 		logs = files.Tilde(hooks.LogDir)
 	}
-	groupCard().Style(s.Gap(4), s.Padding(8, 12)).Selectable().Children(func() {
+	selectText(groupCard(), nil).Style(s.Gap(4), s.Padding(8, 12)).Children(func() {
 		aboutRow("mygo", version.Mygo())
 		aboutRow("Go", version.Go()+" · "+version.Platform())
 		aboutRow(i18n.T("系统"), version.System())
