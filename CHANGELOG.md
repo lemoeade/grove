@@ -59,6 +59,7 @@ What changed in each version, newest first.
   - It lists the ways to open something, with their shortcuts, and your recent workspaces below. It used to have three buttons;
     recent workspaces were only in menus. `↑↓ ⏎` work as on the start page.
   - A recent workspace that can't be found stays in that list in gray, with its path. Plug the disk in and it can be opened.
+  - The status bar no longer says "No repositories" as well.
   - Quick Open (`⌘P`) in such a window lists recent workspaces, and typing filters them. With a workspace open they come up
     while you type, after files. `⏎` opens one in this window, `⌘⏎` in a new one.
   - The sidebar and the history panel say that no folder is open yet, where they were blank.

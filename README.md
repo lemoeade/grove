@@ -205,7 +205,8 @@ auto-updates, signing and DMG packaging.
 
 ## Usage
 
-Press `⌘O` to open a folder or a `.code-workspace` file, or run `open -a Grove <path>` from the command line.
+Press `⌘O` to open a folder, or choose File → Open Workspace File… for a `.code-workspace` file. From the command line,
+`open -a Grove <path>` opens a folder, a workspace file, or any other file, which opens in the window that has its repository.
 `⌘1–9` jumps to the repo with that number, `⌘J` shows or hides the bottom panel, and `⇧⌘J` maximizes the bottom panel over
 the editor area (press it again, or double-click the blank part of the panel's header, to restore).
 See [docs/shortcuts.md](docs/shortcuts.md) for the full shortcut list.

@@ -81,9 +81,7 @@ func statusBar(a *app.App) {
 	bar.Children(func() {
 		wui.Row().Style(style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
 			openGit := func() { a.Ed().ShowSidebar(workspace.ModeGit) }
-			when(func() bool { return a.Ws.Current() == nil }, func() {
-				statusItem(false).Children(func() { statusText(i18n.T("没有仓库")) })
-			}, func() {
+			when(func() bool { return a.Ws.Current() != nil }, func() { // 没有仓库时空着：主区和侧栏已经说了
 				// 所有仓库的总况（当前仓库和分支在标题栏、右栏头上已经有了）
 				reposStatus(func() reposSum { return reposSummary(a.Ws.Repos) }, openGit)
 				problemStatus(a.Exec, a.Probs().ProblemList) // 检查报的问题（所有仓库一起）

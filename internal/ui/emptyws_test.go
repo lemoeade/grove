@@ -71,6 +71,9 @@ func TestEmptyWorkspace(t *testing.T) {
 		if tt.HasText(i18n.T("最近的工作区")) {
 			t.Error("没有最近的工作区，还有它的标题")
 		}
+		if tt.HasText(i18n.T("没有仓库")) {
+			t.Error("状态栏又说了一遍没有仓库")
+		}
 	}
 	uitest.SetRightBar(a, true)
 	tt.Frame()

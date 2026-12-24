@@ -678,7 +678,7 @@ func TestScreenshotFileIcons(t *testing.T) {
 //
 //	tree-multi.png       文件树多选：两个仓库和一个普通文件夹（不是 Git 仓库），跨仓库选了四行（点一下、⌘点三下），
 //	                     编辑器里是第一行的预览
-//	empty-workspace.png  第一次用的空工作区：标题栏、侧栏两个按钮、右栏
+//	empty-workspace.png  第一次用的空工作区：主区列着几种打开的办法，侧栏和右栏各一句还没有打开文件夹
 func TestScreenshotTreeMulti(t *testing.T) {
 	dir := shotDir(t)
 	now := time.Now().Truncate(time.Minute)
