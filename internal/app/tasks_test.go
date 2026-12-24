@@ -11,7 +11,6 @@ import (
 
 	"github.com/egoist/mygo/transfer"
 
-	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/tasks"
 	"github.com/lemoeade/grove/internal/termd"
@@ -197,22 +196,27 @@ func TestTaskLeavesBackgroundShells(t *testing.T) {
 		infos, err := termd.List(termd.SockPath(stateDir))
 		return err == nil && slices.ContainsFunc(infos, func(in termd.Info) bool { return in.Sid == sid })
 	}
-	leave := func(p *TermPane) { // 关了窗口再开、还没显示过的样子
+	// leave 换成关了窗口再开、还没显示过的样子：记着同一个会话的新的一格。拿原来那一格清空了接着用的话，旧连接晚到的
+	// “会话没了”会算在新接上的头上。
+	leave := func(p *TermPane) *TermPane {
 		closePane(a.W.Proc, p, false)
-		p.Term, p.conn, p.gen = nil, nil, core.Latest{}
+		back := &TermPane{ID: p.ID, Sid: p.Sid}
+		tab := tm.CurTermTab(r)
+		tab.Root, tab.Active = &TermNode{Leaf: back}, back
+		return back
 	}
 
 	first := run()
 	sid := first.Sid
 	wait("跑完了", func() bool { return first.Job() == "" })
-	leave(first)
+	first = leave(first)
 	if p := run(); p != first || p.Sid != sid {
 		t.Errorf("空着的那个该接上接着用：%v %q（原来 %q）", p == first, p.Sid, sid)
 	}
 
 	first.Term.Send([]byte("sleep 60\r"))
 	wait("sleep 在跑", func() bool { return first.Job() == "sleep" })
-	leave(first)
+	first = leave(first)
 	second := run()
 	if second == first {
 		t.Error("敲进了还在跑 sleep 的终端")

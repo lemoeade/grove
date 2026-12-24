@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/testutil"
@@ -181,8 +180,8 @@ func TestPlainDotDirs(t *testing.T) {
 	p := &a.Ws.Palette
 	a.Palette().OpenPalette("pyvenv")
 	a.Palette().UpdatePalette()
-	if got := itemTexts(p.Items); slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "pyvenv") }) {
-		t.Errorf("⌘P 搜到了 .venv 里的：%v", got)
+	if len(p.Items) != 1 || p.Items[0].Kind != ItemSearch { // 只剩“在所有文件里搜”
+		t.Errorf("⌘P 搜到了 .venv 里的：%v", itemTexts(p.Items))
 	}
 	a.Palette().ClosePalette()
 

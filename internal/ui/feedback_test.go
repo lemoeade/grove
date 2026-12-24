@@ -201,6 +201,7 @@ func TestTipsSwitchInPlace(t *testing.T) {
 	repo.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	uitest.SetBottomBar(a, false) // 不起 shell
+	uitest.SetRightBar(a, false)  // 历史没读完时在转圈，每一帧都不一样
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
