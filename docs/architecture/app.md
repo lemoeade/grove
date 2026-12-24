@@ -24,7 +24,7 @@ function takes, ui's own view state, `internal/uikit`) is in [ui.md](ui.md).
   state.json (`Shared`) and the window's layout (`Lay`) (see [Multiple windows](#multiple-windows) and
   [state.md](state.md)), what main hands the window (`Main MainHooks`: the Settings / About windows and their callbacks,
   `LogDir`, `LastCrash`), the system hooks tests replace (`Host Host`: `Trash`, `OpenURL`, `ShowPath`, `InFinder`,
-  `OpenDialog`, `SaveDialog`, `Preview`, `clock`, `fgJobs`, `cwds`), the Output panel (`Output`, `BottomTab`), the
+  `OpenDialog`, `SaveDialog`, `Preview`, `clock`), the Output panel (`Output`, `BottomTab`), the
   dialog stack (`dialogs`), the focus request (`focus`), the frame-phase queues (`after`, `ticked`), the save state
   (`save`: whether a `Flush` is queued and when the last one ran), terminal pane IDs (`lastPane`, unique across
   switches), ui's per-window view state (`View`, an `any` that `app` never looks into) and `Proc`. A new per-window

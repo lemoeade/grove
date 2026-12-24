@@ -82,9 +82,9 @@ is expanded) is read by the row itself:
 
 - The file tree's rows are keyed by `FileKey`; each row reads a comparable `treeRowVM` (`fileTree.rowVM`).
 - The Git panel's items are `ChangeRow.Shape()`, the row without the parts that change all the time (`gitItems`).
-- History rows are keyed by `histKey` and look up where their commit is now (`readCommit`).
+- History rows are keyed by `HistKey` and look up where their commit is now (`readCommit`).
 
-The selected row is a key on both sides, in the list and in `app` (`FileKey`, `ChangeKey`, `SearchKey`, the history's own):
+The selected row is a key on both sides, in the list and in `app` (`FileKey`, `ChangeKey`, `SearchKey`, `HistKey`):
 never a row index, which means another row as soon as one above it comes or goes. `OnChange` hands the user's choice to
 one method of the module (`PickTreeRow`, `PickGitRow`, `PickSearchRow`), an `onBeat` carries a selection the app moved to
 the list, and a key whose row isn't there selects nothing. `app` asks where the row is now only when it needs to
@@ -245,7 +245,7 @@ Dock menu remain system menus.
   [ged.md](ged.md#editing-keys-and-context-menu)), tabs, history, search, terminals, status bar (including what is
   running) and settings.
 - **Stable row keys & menu size**: an open menu stays alive as long as its row element does (e.g. search rows key on
-  `searchRowKey` rather than slice index). `fileMenu` groups less common actions under `"More"`, which keeps a file's top
+  `SearchKey` rather than slice index). `fileMenu` groups less common actions under `"More"`, which keeps a file's top
   level at 15 items at most and a folder's at 14, in a fixed order: open/view → stage → Finder/paths → copy/paste →
   rename/Trash → More.
 

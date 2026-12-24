@@ -229,7 +229,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   holding ⌥ copies (without asking); a selection spanning repositories doesn't move. When moving, folders, multiple items
   or tabs with unsaved changes ask first. Nothing is written to disk until you let go.
 - A row asks for its `TreeDrag` when the drag starts (`dragSource` in `ui/treedrop.go`). `TreeDragOf` is cheap to ask again: with at most one row selected it is just that row (`MenuRows` doesn't scan the
-  rows), with several it is cached against the row cache's key and the selected set (`treeDragCache`), and `outermost`
+  rows), and with several `outermost`
   looks up each row's parent folders instead of comparing every pair.
 - Hovering over a collapsed folder for a moment expands it (`TreeDwell`, `OpenDropRow`). While a row is dragged, the rows it passes don't show their hover fill.
 - Dragging from Finder onto a folder row copies into it (asks first; items already in this repository are moved, `DropFiles`); dropping anywhere else in the window opens them.

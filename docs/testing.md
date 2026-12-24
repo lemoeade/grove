@@ -230,7 +230,7 @@ test can't reach the real Trash or system panels by accident; a test that needs 
   (`uitest.Text` / `Select` / `Cursor` / `Selected`), readiness (`AllLoaded` / `Idle` / `Ready`), settings
   (`SetSettings`), window layout (`SetBottomBar` / `SetRightBar` / `SetFullDiff` / `SetUnified` / `SetSidebarMode` …),
   repos and their status (`Repos` / `Status` / `Worktrees` / `Queued`, in `repos.go`), a repo's history (`Commits` /
-  `HistReady` / `ExpandedCommit`, in `history.go`), a tab's state (`Rel` / `Kind` / `Loading` / `Buf`, in `docs.go`) and
+  `HistReady` / `OpenCommits`, in `history.go`), a tab's state (`Rel` / `Kind` / `Loading` / `Buf`, in `docs.go`) and
   the palette, search and terminals (`PaletteItems` / `SearchDone` / `Term`, in `workspace.go`).
   `App` / `Repo` / `Doc` fields move; going through the driver keeps those moves out of the test files. If a test needs
   state the driver doesn't offer yet, add an accessor there.

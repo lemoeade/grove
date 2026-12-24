@@ -47,7 +47,7 @@ func (tm TermMod) st() *Terminals { return &tm.a.Ws.Term }
 // 设置里开了"关掉窗口后终端继续在后台运行"时 shell 跑在终端后台进程里（termd.go），会话还记各格的 sid、接回来时按格还原。
 // shell 是哪个进程、前台在跑什么、在哪个目录问 internal/procs（TermPane.shell）。
 
-// Terminals 是终端模块按工作区（窗口）记的状态。只有终端模块的文件（terminals.go、termeditor.go、termjobs.go、
+// Terminals 是终端模块按工作区（窗口）记的状态。只有终端模块的文件（terminals.go、termeditor.go、termcommands.go、
 // termhist.go、termd.go、termtext.go、agents.go）碰它的字段，别处经过方法（arch 的 modules/cross-refs 数着）。
 type Terminals struct {
 	focused   bool         // 这一帧键盘在终端里（底栏或编辑器区；View 的根上清，终端画出来时写）；终端的快捷键看它
