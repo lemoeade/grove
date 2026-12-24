@@ -230,20 +230,20 @@ func TestCommitButton(t *testing.T) {
 	a.Git().Commit(r)
 	tt.Frame()
 	label := i18n.Tn("提交 %d 个文件", 120)
-	var found *accNode
+	var found *wui.AccessInfo
 	nodes := accessTree(t, tt)
 	for i := range nodes {
-		if nodes[i].Label == label {
+		if nodes[i].Name == label {
 			found = &nodes[i]
 		}
 	}
 	switch {
 	case found == nil:
 		t.Fatalf("无障碍树里没有 %q", label)
-	case found.States&accessDisabled != 0:
+	case found.Disabled:
 		t.Error("不能提交时按钮不该是 Disabled：那样没有悬停提示")
-	case !strings.Contains(found.Desc, i18n.T("正在提交")):
-		t.Errorf("提示里该写原因：%q", found.Desc)
+	case !strings.Contains(found.Description, i18n.T("正在提交")):
+		t.Errorf("提示里该写原因：%q", found.Description)
 	}
 	_ = tt.Click(label)
 	tt.Frame()
@@ -371,8 +371,8 @@ func menuDisabled(t *testing.T, tt *uitest.Tester, label string) bool {
 		t.Fatal("菜单没开")
 	}
 	for _, it := range ms[len(ms)-1].Items {
-		if it.Label == i18n.T(label) {
-			return it.States&accessDisabled != 0
+		if it.Name == i18n.T(label) {
+			return it.Disabled
 		}
 	}
 	t.Fatalf("菜单里没有 %q：%q", label, shownMenu(t, tt))

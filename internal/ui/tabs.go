@@ -93,7 +93,7 @@ func (m *area) groupCard(g *app.Group) {
 				return zone.Get()
 			})
 		})
-	}, style.Grow(1), style.MinHeight(0), style.MinWidth(0)).TabStop(false)
+	}, style.Grow(1), style.MinHeight(0), style.MinWidth(0)).TabStop(false).Label(i18n.T("编辑器"))
 	m.dropRows(g, box, rows)
 	wui.Watch(box.Size().Get, func(v, _ wui.Size) {
 		if v.Width > 0 {

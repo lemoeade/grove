@@ -60,7 +60,7 @@ var Mygo = map[string][]string{
 	"internal/text":    {"ui", "ui/editor"},                                 // 缓冲区、选区、语言：编辑器数据类型的唯一入口
 	"internal/keys":    {"ui"},                                              // 键和修饰键
 	"internal/fonts":   {"", "ui"},                                          // 注册随包带的字体
-	"internal/render":  {"", "ui"},                                          // 位图、SVG，和画图用的那个看不见的 WebView
+	"internal/render":  {"", "protocol", "ui"},                              // 位图、SVG，和画图用的那个看不见的 WebView
 	"internal/watch":   {""},                                                // 文件监听
 	"internal/termd":   {"", "plugins/terminal"},                            // 后台进程里的终端
 	"internal/outline": {"ui/markdown/parser"},                              // Markdown 的标题

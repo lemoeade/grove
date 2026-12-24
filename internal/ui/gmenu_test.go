@@ -59,7 +59,7 @@ func menuWithWhy(t *testing.T, tt *uitest.Tester) []string {
 	}
 	out := make([]string, 0, len(ms[len(ms)-1].Items))
 	for _, it := range ms[len(ms)-1].Items {
-		out = append(out, withWhy(it.Label, it.Desc))
+		out = append(out, withWhy(it.Name, it.Description))
 	}
 	return out
 }
@@ -85,19 +85,19 @@ func TestTreeGroveMenu(t *testing.T) {
 			t.Fatalf("右键 %s 开了 %d 层弹出菜单（tt.Menu %q）", name, len(ms), tt.Menu())
 		}
 	}
-	item := func(lv int, label string) accNode {
+	item := func(lv int, label string) wui.AccessInfo {
 		t.Helper()
 		ms := popMenus(t, tt)
 		if len(ms) <= lv {
 			t.Fatalf("第 %d 层没开", lv)
 		}
 		for _, it := range ms[lv].Items {
-			if it.Label == label {
+			if it.Name == label {
 				return it
 			}
 		}
 		t.Fatalf("第 %d 层没有 %q：%q", lv, label, shownMenu(t, tt))
-		return accNode{}
+		return wui.AccessInfo{}
 	}
 
 	// 右键开、选中不变（MenuKeepsSelection）
@@ -112,13 +112,13 @@ func TestTreeGroveMenu(t *testing.T) {
 
 	// 灰项带原因描述，悬停出提示
 	d := item(0, "查看 diff")
-	if d.States&accessDisabled == 0 {
+	if !d.Disabled {
 		t.Fatal("没改动的文件，查看 diff 该灰着")
 	}
-	if d.Desc != "没有改动" {
-		t.Fatalf("灰项描述 %q，要 %q", d.Desc, "没有改动")
+	if d.Description != "没有改动" {
+		t.Fatalf("灰项描述 %q，要 %q", d.Description, "没有改动")
 	}
-	tt.Move(float32(d.X+d.W/2), float32(d.Y+d.H/2))
+	tt.MoveTo(d.UnclippedBounds.Center())
 	tt.Frame()
 	tt.Advance(700 * time.Millisecond)
 	tt.Frame()
@@ -131,7 +131,7 @@ func TestTreeGroveMenu(t *testing.T) {
 			tt.SetDark(dark)
 			tt.Frame()
 			open("menu.txt")
-			tt.Move(float32(d.X+d.W/2), float32(d.Y+d.H/2))
+			tt.MoveTo(d.UnclippedBounds.Center())
 			tt.Frame()
 			tt.Advance(700 * time.Millisecond)
 			tt.Frame()
@@ -142,13 +142,13 @@ func TestTreeGroveMenu(t *testing.T) {
 	}
 
 	// 点外面关菜单
-	panel := popMenus(t, tt)[0].Panel
+	panel := popMenus(t, tt)[0].Panel.UnclippedBounds
 	b, ok := tt.Find("alpha")
 	if !ok {
 		t.Fatal("找不到 alpha")
 	}
 	x, y := b.X+b.W/2, b.Y+b.H/2
-	if float64(y) >= panel.Y && float64(y) < panel.Y+panel.H && float64(x) >= panel.X && float64(x) < panel.X+panel.W {
+	if panel.Contains(b.Center()) {
 		t.Fatal("测不到：alpha 在菜单底下")
 	}
 	tt.ClickAt(x, y)
@@ -161,7 +161,7 @@ func TestTreeGroveMenu(t *testing.T) {
 	// 子菜单可展开
 	open("gamma")
 	r := item(0, "更多")
-	tt.Move(float32(r.X+r.W/2), float32(r.Y+r.H/2))
+	tt.MoveTo(r.UnclippedBounds.Center())
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -222,7 +222,7 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 		if len(ms) != 1 {
 			t.Fatalf("开了 %d 层", len(ms))
 		}
-		if p := ms[0].Panel; p.Y < float64(row.Y+row.H)-4 {
+		if p := ms[0].Panel.UnclippedBounds; p.Y < row.Y+row.H-4 {
 			t.Fatalf("菜单该在那一行下面：面板 (%.0f, %.0f)，行 %+v", p.X, p.Y, row)
 		}
 		tt.Key(0, wui.KeyEscape)
@@ -346,8 +346,8 @@ func TestGroveMenuGivesFocusBack(t *testing.T) {
 
 	openTab()
 	ms := popMenus(t, tt)
-	p := ms[0].Panel
-	tt.ClickAt(float32(p.X+p.W+40), float32(p.Y+p.H+40))
+	p := ms[0].Panel.UnclippedBounds
+	tt.ClickAt(p.X+p.W+40, p.Y+p.H+40)
 	tt.Frame()
 	tt.Frame()
 	if tt.Menu() != nil {
@@ -423,18 +423,18 @@ func TestGroveMenuShots(t *testing.T) {
 			closeMenu(t, tt)
 		}
 	}
-	item := func(label string) accNode {
+	item := func(label string) wui.AccessInfo {
 		t.Helper()
 		ms := popMenus(t, tt)
 		for i := len(ms) - 1; i >= 0; i-- {
 			for _, it := range ms[i].Items {
-				if it.Label == label {
+				if it.Name == label {
 					return it
 				}
 			}
 		}
 		t.Fatalf("菜单里没有 %q：%q", label, shownMenu(t, tt))
-		return accNode{}
+		return wui.AccessInfo{}
 	}
 
 	one := func(why string) {
@@ -455,7 +455,7 @@ func TestGroveMenuShots(t *testing.T) {
 	both("gmenu-submenu", func() {
 		repoMenu()
 		br := item(i18n.T("分支"))
-		tt.Move(float32(br.X+br.W/2), float32(br.Y+br.H/2))
+		tt.MoveTo(br.UnclippedBounds.Center())
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
@@ -618,7 +618,7 @@ func TestTreeMenuFitsAtBottom(t *testing.T) {
 	k := newTreeKit(t, alpha.Root, beta.Root, gamma.Root)
 	tt := k.tt
 	const name = "g29.txt"
-	open := func(h int) (popPanel, float32) {
+	open := func(h int) (uitest.PopMenu, float32) {
 		t.Helper()
 		tt.SetSize(1000, h)
 		tt.Frame()
@@ -649,23 +649,24 @@ func TestTreeMenuFitsAtBottom(t *testing.T) {
 	const h = 700
 	m, y := open(h)
 	defer closeMenu(t, tt)
-	p := m.Panel
-	t.Logf("点在 y=%.0f；菜单 %.0f..%.0f、%d 项（整份高 %.0f）；窗口高 %d", y, p.Y, p.Y+p.H, len(m.Items), full.Panel.H, h)
-	if room := h - float64(y); room >= full.Panel.H {
-		t.Fatalf("%s 下面还放得下整份菜单（y=%.0f，窗口高 %d，菜单高 %.0f），测不到", name, y, h, full.Panel.H)
+	p, whole := m.Panel.UnclippedBounds, full.Panel.UnclippedBounds
+	t.Logf("点在 y=%.0f；菜单 %.0f..%.0f、%d 项（整份高 %.0f）；窗口高 %d", y, p.Y, p.Y+p.H, len(m.Items), whole.H, h)
+	if room := h - y; room >= whole.H {
+		t.Fatalf("%s 下面还放得下整份菜单（y=%.0f，窗口高 %d，菜单高 %.0f），测不到", name, y, h, whole.H)
 	}
 	if p.Y < 0 || p.Y+p.H > h+0.5 {
 		t.Fatalf("菜单出了窗口：%.0f..%.0f，窗口高 %d", p.Y, p.Y+p.H, h)
 	}
-	if float32(p.Y) >= y {
+	if p.Y >= y {
 		t.Fatalf("下面放不下时菜单该往上开：菜单顶 %.0f，点在 %.0f", p.Y, y)
 	}
-	if len(m.Items) != len(full.Items) || p.H < full.Panel.H-0.5 {
-		t.Fatalf("菜单折起来了：%d 项、高 %.0f，整份是 %d 项、高 %.0f", len(m.Items), p.H, len(full.Items), full.Panel.H)
+	if len(m.Items) != len(full.Items) || p.H < whole.H-0.5 {
+		t.Fatalf("菜单折起来了：%d 项、高 %.0f，整份是 %d 项、高 %.0f", len(m.Items), p.H, len(full.Items), whole.H)
 	}
 	for _, it := range m.Items {
-		if it.Y < p.Y-0.5 || it.Y+it.H > p.Y+p.H+0.5 || it.H < full.Items[0].H-0.5 {
-			t.Fatalf("菜单项 %q 没整个露出来：%.0f..%.0f，菜单 %.0f..%.0f", it.Label, it.Y, it.Y+it.H, p.Y, p.Y+p.H)
+		b := it.UnclippedBounds
+		if b.Y < p.Y-0.5 || b.Y+b.H > p.Y+p.H+0.5 || b.H < full.Items[0].UnclippedBounds.H-0.5 {
+			t.Fatalf("菜单项 %q 没整个露出来：%.0f..%.0f，菜单 %.0f..%.0f", it.Name, b.Y, b.Y+b.H, p.Y, p.Y+p.H)
 		}
 	}
 }

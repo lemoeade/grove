@@ -7,61 +7,53 @@ import (
 	wui "github.com/egoist/mygo/ui"
 )
 
-// 菜单都画在窗口里（PopoverMenus），mygo 的 Tester.Menu / ChooseMenuItem 只认系统菜单，这里从无障碍树里读、点上去选。
+// 菜单都画在窗口里（PopoverMenus），mygo 的 Tester.Menu / ChooseMenuItem 只认系统菜单，这里从无障碍信息里读、点上去选。
 
-// menuNode 是画出来的菜单里的一项；Sep 是分隔线。
-type menuNode struct {
-	label    string
-	sep, off bool
-	x, y     float32
+// PopMenu 是画出来的一层菜单：面板、里面的项（按顺序，不含分隔线）和各项的名字（分隔线是 "-"）。
+type PopMenu struct {
+	Panel wui.AccessInfo
+	Items []wui.AccessInfo
+	Names []string
 }
 
-// menus 是画在窗口里的菜单，一层一层（子菜单在后）。
-func (t *Tester) menus() [][]menuNode {
-	tree := t.Tester.Access()
-	var out [][]menuNode
-	at := map[int]int{} // 菜单的下标 → out 里的下标
-	for i, n := range tree.Nodes {
-		if n.Role == wui.RoleMenu {
-			at[i] = len(out)
-			out = append(out, nil)
-			continue
-		}
-		it := menuNode{label: n.Label, off: n.States&accessDisabled != 0, x: float32(n.Bounds.X + n.Bounds.W/2), y: float32(n.Bounds.Y + n.Bounds.H/2)}
+// PopMenus 是画在窗口里的菜单，一层一层（子菜单在后）；没开着是空的。
+func (t *Tester) PopMenus() []PopMenu {
+	var out []PopMenu
+	for _, n := range t.AccessAll() {
 		switch n.Role {
-		case wui.RoleSeparator:
-			it.label, it.sep = "-", true
-		case wui.RoleMenuItem, wui.RoleMenuItemCheckBox, wui.RoleMenuItemRadio:
-		default:
-			continue
-		}
-		for p := n.Parent; p >= 0; p = tree.Nodes[p].Parent {
-			if k, ok := at[p]; ok {
-				out[k] = append(out[k], it)
-				break
+		case wui.RoleMenu:
+			out = append(out, PopMenu{Panel: n})
+		case wui.RoleSeparator, wui.RoleMenuItem, wui.RoleMenuItemCheckBox, wui.RoleMenuItemRadio:
+			// 读屏的顺序里项跟在自己的菜单后面；它的子菜单可能夹在中间，按位置认是哪一层的
+			for k := len(out) - 1; k >= 0; k-- {
+				if m := &out[k]; Inside(n.UnclippedBounds, m.Panel.UnclippedBounds) {
+					if n.Role == wui.RoleSeparator {
+						m.Names = append(m.Names, "-")
+					} else {
+						m.Items, m.Names = append(m.Items, n), append(m.Names, n.Name)
+					}
+					break
+				}
 			}
 		}
 	}
 	return out
 }
 
-// accessDisabled 是无障碍状态里"灰着"的那一位（mygo internal/platform 的 AccessDisabled）。
-const accessDisabled = 1 << 1
+// Inside 报告 r 的中心在 box 里。
+func Inside(r, box wui.Rect) bool {
+	return box.Contains(r.Center())
+}
 
 // Menu 是开着的菜单最外面一层的项，分隔线是 "-"；没开着是 nil。
 func (t *Tester) Menu() []string {
 	if m := t.Tester.Menu(); m != nil {
 		return m
 	}
-	ms := t.menus()
-	if len(ms) == 0 {
-		return nil
+	if ms := t.PopMenus(); len(ms) > 0 {
+		return ms[0].Names
 	}
-	out := make([]string, 0, len(ms[0]))
-	for _, it := range ms[0] {
-		out = append(out, it.label)
-	}
-	return out
+	return nil
 }
 
 // ChooseMenuItem 选开着的菜单里的一项，path 前面的是一层层子菜单；最后一项是子菜单的话就点开它。
@@ -70,20 +62,21 @@ func (t *Tester) ChooseMenuItem(path ...string) error {
 		return t.Tester.ChooseMenuItem(path...)
 	}
 	for i, label := range path {
-		ms := t.menus()
+		ms := t.PopMenus()
 		if len(ms) <= i {
 			return fmt.Errorf("ui: no menu shows for %q", path[:i+1])
 		}
-		k := slices.IndexFunc(ms[i], func(it menuNode) bool { return it.label == label && !it.sep })
+		k := slices.IndexFunc(ms[i].Items, func(it wui.AccessInfo) bool { return it.Name == label })
 		if k < 0 {
 			return fmt.Errorf("ui: no menu item %q", label)
 		}
-		it := ms[i][k]
-		if it.off {
+		it := ms[i].Items[k]
+		if it.Disabled {
 			return fmt.Errorf("ui: menu item %q is disabled", label)
 		}
-		t.Move(it.x, it.y)
-		t.ClickAt(it.x, it.y)
+		at := it.UnclippedBounds.Center()
+		t.Move(at.X, at.Y)
+		t.ClickAt(at.X, at.Y)
 		t.Tester.Frame()
 	}
 	return nil
@@ -95,7 +88,7 @@ func (t *Tester) CloseMenu() {
 		t.Tester.CloseMenu()
 		return
 	}
-	for range t.menus() {
+	for range t.PopMenus() {
 		t.Key(0, wui.KeyEscape)
 		t.Tester.Frame()
 	}

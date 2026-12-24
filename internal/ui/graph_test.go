@@ -307,8 +307,8 @@ func TestHistoryLanesFollow(t *testing.T) {
 	x := func(s string) (at float32) { // 标题的字从哪起（整行也叫这个名字，在它左边）
 		t.Helper()
 		for _, n := range accessTree(t, tt) {
-			if n.Label == s {
-				at = max(at, float32(n.X))
+			if n.Name == s {
+				at = max(at, n.UnclippedBounds.X)
 			}
 		}
 		if at == 0 {

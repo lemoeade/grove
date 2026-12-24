@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/protocol"
 )
 
 // assets 是渲染页和它要的脚本（mermaid.js、MathJax 4 和它的 TeX 扩展、字体分片，版本和许可证见
@@ -39,7 +40,7 @@ func Register() error {
 	if err != nil {
 		return err
 	}
-	return mygo.Protocol.Handle(scheme, assetHandler(sub))
+	return protocol.Handle(scheme, assetHandler(sub))
 }
 
 // assetHandler 给 fsys 里的文件：有原样的给原样的，没有就找 <名字>.gz 解开了给。别的（目录、找不到）404。

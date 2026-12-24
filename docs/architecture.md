@@ -32,7 +32,7 @@ mygo packages that a package in a layer without widgets may import (for data typ
 | `keys` | `mygo/ui` |
 | `mdprep` | `mygo/ui/markdown/parser` |
 | `outline` | `mygo/ui/markdown/parser` |
-| `render` | `mygo`, `mygo/ui` |
+| `render` | `mygo`, `mygo/protocol`, `mygo/ui` |
 | `termd` | `mygo`, `mygo/plugins/terminal` |
 | `text` | `mygo/ui`, `mygo/ui/editor` |
 | `watch` | `mygo` |

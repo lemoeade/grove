@@ -423,8 +423,9 @@ clipboard, so the system clipboard is never touched. A test that checks what was
 
 - **Accessibility labels**: `TestAccessLabels` walks through a dozen or so states of the main window, every page of
   Settings and the About window, checking that buttons have names a screen reader can use. New regions / overlays /
-  windows need drawing steps added to the test before they are covered. The check reads the accessibility tree
-  (`Tester.Access()`), which holds every element that can be clicked or focused, so anything clickable needs a name.
+  windows need drawing steps added to the test before they are covered. The check reads what screen
+  readers get (`Tester.AccessAll()`), which lists every element that can be clicked or focused, so anything clickable needs
+  a name.
   `TestAccessProbe` checks the check itself: of three controls it must report exactly the unnamed one.
 - **Opening paths**: `TestOpenArgs` tests on temporary repos (in the workspace, outside the workspace, a plain
   directory, not found, another `.code-workspace`), and confirms after "Add Repository" that the contents of the

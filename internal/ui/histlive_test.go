@@ -206,8 +206,8 @@ func TestBlameColumn(t *testing.T) {
 	seg := func(part string) wui.Rect {
 		t.Helper()
 		for _, n := range accessTree(t, col) {
-			if strings.HasPrefix(n.Label, "blame："+h[1][:7]) && strings.Contains(n.Label, part) {
-				return wui.Rect{X: float32(n.X), Y: float32(n.Y), W: float32(n.W), H: float32(n.H)}
+			if strings.HasPrefix(n.Name, "blame："+h[1][:7]) && strings.Contains(n.Name, part) {
+				return n.UnclippedBounds
 			}
 		}
 		t.Fatalf("没有 %q 那一段：%q", part, col.Texts())

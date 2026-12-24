@@ -76,10 +76,10 @@ func TestGroupActionsOnHover(t *testing.T) {
 	if len(ms) == 0 {
 		t.Fatal("右键没出菜单")
 	}
-	last := ms[len(ms)-1].Items[len(ms[len(ms)-1].Items)-1]
-	tt.Move(float32(last.X+last.W/2), float32(last.Y+last.H/2))
+	last := ms[len(ms)-1].Items[len(ms[len(ms)-1].Items)-1].UnclippedBounds
+	tt.MoveTo(last.Center())
 	tt.Frame()
-	if row, _ := tt.Visible("收起 改动"); float32(last.Y) < row.Y+row.H {
+	if row, _ := tt.Visible("收起 改动"); last.Y < row.Y+row.H {
 		t.Fatalf("菜单的最后一项 %+v 该在行 %+v 下面", last, row)
 	}
 	mustText(t, tt, stage)

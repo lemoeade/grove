@@ -46,8 +46,8 @@ func TestHistNarrow(t *testing.T) {
 	// 头部是"历史"加仓库名，不写分支名（标题栏的分支胶囊写着）；再窄仓库名也在
 	head := func() (texts []string) {
 		for _, n := range accessTree(t, tt) {
-			if n.X > float64(winW-uitest.Layout(a).RightW) && n.Y > 40 && n.Y < 40+headerHeight && n.Label != "" {
-				texts = append(texts, n.Label)
+			if b := n.UnclippedBounds; b.X > winW-uitest.Layout(a).RightW && b.Y > 40 && b.Y < 40+headerHeight && n.Name != "" {
+				texts = append(texts, n.Name)
 			}
 		}
 		return texts
@@ -112,12 +112,13 @@ func TestHistChipsKeepNames(t *testing.T) {
 	row := func(w float32) map[string]wui.Rect { // 右栏里提交那一行上写的 → 画在哪
 		out := map[string]wui.Rect{}
 		for _, n := range accessTree(t, tt) {
-			if n.X < float64(1440-w) || n.Y < 40+headerHeight {
+			b := n.UnclippedBounds
+			if b.X < 1440-w || b.Y < 40+headerHeight {
 				continue
 			}
-			switch n.Label {
+			switch n.Name {
 			case subject, when, "+1", "main", "session-expiry-handling", "feature/session-expiry-handling":
-				out[n.Label] = wui.Rect{X: float32(n.X), Y: float32(n.Y), W: float32(n.W), H: float32(n.H)}
+				out[n.Name] = b
 			}
 		}
 		return out

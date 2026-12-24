@@ -60,9 +60,9 @@ Docs:
      `~/Library/Application Support/Grove/`, `~/Library/Logs/Grove/`, and a running Grove instance and its termd (see
      "Single instance" below).
 3. **mygo is pinned to the version in go.mod**. Before upgrading, run the full test suite (including `-race`).
-   `TestAccessLabels` reads the accessibility tree through the Tester's public `Access()`, but the bits it looks for
-   (`accessDisabled`, `accessPress`) copy values internal to mygo: compare them too. `TestAccessProbe` checks the check
-   itself (exactly the one unnamed control is reported). `TestVersions` checks that the compiled-in mygo version matches
+   `TestAccessLabels` checks what `Tester.AccessAll()` returns: an element without a role or a name is in there only because
+   it can be clicked or focused, so it counts as unnamed. `TestAccessProbe` checks the check itself (exactly the one
+   unnamed control is reported). `TestVersions` checks that the compiled-in mygo version matches
    go.mod. Never run `go get -u` in CI.
 4. **Look at the UI through screenshots**: coding agents usually lack Screen Recording / Accessibility permissions, so
    they inspect the UI through headless Tester screenshots (`WORKBENCH_SHOT`) and `WORKBENCH_CAPTURE`. Things that can't
