@@ -19,6 +19,7 @@ type editModel struct {
 	sels   []text.Selection // 主选择最后（不一定按位置排）；空为光标在开头
 	selAt  text.Snapshot    // sels 按哪一版文字算的；还没读好文件时记下的是零值
 	placed int              // 选择被换过几次（Placed）
+	jumped int              // 其中几次要滚进视图（Jumped）
 	diags  []text.Diagnostic
 	diagAt text.Snapshot
 	opts   EditorOpts
@@ -46,11 +47,22 @@ func (d *Doc) selections() []text.Selection {
 	return m.sels
 }
 
-// setSelections 换上选择（主选择最后），按缓冲区现在的那一版记。
+// setSelections 换上选择（主选择最后），画的是 ged 时下一帧滚进视图。
 func (d *Doc) setSelections(sels []text.Selection) {
-	if len(sels) == 0 {
-		return
+	if len(sels) > 0 {
+		d.place(sels)
+		d.model.jumped++
 	}
+}
+
+// stay 是换了内容以后把光标放回 p（原来那行），视图留在原来的地方。
+func (d *Doc) stay(p text.Pos) {
+	o := d.Buf.Offset(p)
+	d.place([]text.Selection{{Anchor: o, Head: o}})
+}
+
+// place 换上选择 sels（至少一个，主选择最后），按缓冲区现在的那一版记。
+func (d *Doc) place(sels []text.Selection) {
 	m := &d.model
 	m.sels = slices.Clone(sels)
 	m.placed++

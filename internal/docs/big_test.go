@@ -200,7 +200,7 @@ func TestReloadBoundsBufferLog(t *testing.T) {
 	open(t, d)
 	sel := text.Selection{Anchor: 5000*len(line) + 7, Head: 5001*len(line) + 3}
 	d.SetSelections(sel)
-	before, buf, swaps := testutil.HeapMB(), d.Buf, 0
+	before, buf, swaps, jumped := testutil.HeapMB(), d.Buf, 0, d.Jumped()
 	f, err := os.OpenFile(d.Abs, os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -224,6 +224,9 @@ func TestReloadBoundsBufferLog(t *testing.T) {
 	}
 	if d.Buf.Language() != text.LanguageFor("gen.go") {
 		t.Error("换上的缓冲区也该认出语言")
+	}
+	if d.Jumped() != jumped {
+		t.Error("重读不该让视图滚到光标")
 	}
 	if grew := testutil.HeapMB() - before; grew > 40 {
 		t.Errorf("重读 %d 次后多占 %.0f MB，该在 40 MB 以内（留着的不超过 resetMax）", reloads, grew)

@@ -474,7 +474,7 @@ func (d *Doc) SetSettingsText(s string) {
 	d.Size, d.Enc = int64(len(s)), textenc.UTF8
 	d.Lines = CountLines(s)
 	if line > 0 {
-		d.JumpTo(Jump{Line: min(line, max(0, d.Lines-1))})
+		d.stay(text.Pos{Line: min(line, max(0, d.Lines-1))})
 	}
 }
 
@@ -494,7 +494,7 @@ func (d *Doc) SetSearchText(s string, hits []SearchHit) {
 	d.label, d.readOnly = d.Title, true
 	d.Size, d.Enc = int64(len(s)), textenc.UTF8
 	d.Lines = CountLines(s)
-	d.JumpTo(Jump{Line: min(line, max(0, d.Lines-1))})
+	d.stay(text.Pos{Line: min(line, max(0, d.Lines-1))})
 }
 
 // HitAt 是搜索编辑器里 offset（字节）所在那行指向的地方，和落在哪一处上（没落在哪一处上是这一行的第一处；上下文行为 nil）。

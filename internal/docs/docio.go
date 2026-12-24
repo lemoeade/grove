@@ -398,17 +398,17 @@ func (d *Doc) StopEdit() {
 const resetMax = MaxEditBytes
 
 // setText 把读到的内容放进标签：后台建好了缓冲区的（新标签、大文件重读）直接换上，否则重设原来的（Reset 进来的超过
-// resetMax 时换一个新的）；再换上 HEAD 里的版本。大文件重读换了缓冲区，光标留在原来那行（原来在最后一行的跟到新的
-// 最后一行；滚动 ged 自己留着），mirrors 的也是：不放的话按两版前后相同的部分挪，换了编码的每行都变了，就挪到别的行。
+// resetMax 时换一个新的）；再换上 HEAD 里的版本。大文件重读换了缓冲区，光标留在原来那行、视图不动（原来在最后一行的跟到新的
+// 最后一行，视图也跟过去），mirrors 的也是：不放的话按两版前后相同的部分挪，换了编码的每行都变了，就挪到别的行。
 func (d *Doc) setText(l Loaded, mirrors ...*Doc) {
 	var back []func()
 	if l.Buf != nil && d.Buf != nil {
 		for _, v := range append([]*Doc{d}, mirrors...) {
-			at := v.CaretPos()
+			at, put := v.CaretPos(), v.stay
 			if at.Line >= d.Buf.LineCount()-1 {
-				at = text.Pos{Line: l.Buf.LineCount() - 1}
+				at, put = text.Pos{Line: l.Buf.LineCount() - 1}, v.GoTo
 			}
-			back = append(back, func() { v.GoTo(at) })
+			back = append(back, func() { put(at) })
 		}
 	}
 	old := d.Buf

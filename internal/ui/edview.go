@@ -13,9 +13,10 @@ type edView struct {
 	diffView *gedDiffView // 交给 DiffModel.Attach 的那一面
 
 	// ed 是文件标签的单栏编辑器，gedFile 建。光标和选中的字和编辑模型两边对齐（edPull / push）：
-	// placed 是上次对齐时模型的选择换过几次（Doc.Placed），at 是哪一版文字，ranges 是那时 ged 的选择。
+	// placed、jumped 是上次对齐时模型的选择换过几次（Doc.Placed、Jumped），at 是哪一版文字，ranges 是那时 ged 的选择。
 	ed     *ged.Diff
 	placed int
+	jumped int
 	at     bufVer
 	ranges []ged.Range
 	out    bool // 指针离开了悬停的那个字：提示也没被指着就关

@@ -37,6 +37,9 @@ func (d *Doc) SetSelections(sels ...text.Selection) { d.setSelections(sels) }
 // Placed 是选择被换过几次（SetSelections、Select、GoTo……）。文字改了、光标跟着挪的不算。
 func (d *Doc) Placed() int { return d.model.placed }
 
+// Jumped 是 Placed 里要滚进视图的有几次：重新读了、重新生成了内容，光标放回原来那行的不算。
+func (d *Doc) Jumped() int { return d.model.jumped }
+
 // Select 选中 [start, end)（end 是光标那头）。
 func (d *Doc) Select(start, end int) { d.setSelections([]text.Selection{{Anchor: start, Head: end}}) }
 

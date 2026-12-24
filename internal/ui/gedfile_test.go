@@ -535,3 +535,89 @@ func TestGedFileOutsideEditKeepsView(t *testing.T) {
 		t.Errorf("视图从 %v 跳到了 %v", top, g.ScrollY)
 	}
 }
+
+// 内容整个换掉（大文件重新读了、搜索编辑器重搜、设置改了重新生成 settings.json）时，光标留在原来那行，滚到别处看着的视图
+// 不跳回去；光标在日志最后一行的跟到新的最后一行。
+func TestReloadKeepsView(t *testing.T) {
+	// scrolled 把视图滚到第 line 行，看 change 前后：视图没动，光标还在原来那行。
+	scrolled := func(t *testing.T, tt *uitest.Tester, d *docs.Doc, line int, change func()) {
+		t.Helper()
+		g := edViewOf(d).ed
+		frame := func() { g.Refresh(); tt.Frame(); tt.Frame() }
+		frame()
+		g.Viewport().ScrollToLine(line)
+		frame()
+		top, at := g.ScrollY, d.CaretPos().Line
+		if top == 0 {
+			t.Fatal("没滚下去")
+		}
+		change()
+		frame()
+		if moved := g.ScrollY - top; max(moved, -moved) >= 1 || d.CaretPos().Line != at {
+			t.Errorf("视图 %v → %v，光标第 %d 行 → 第 %d 行", top, g.ScrollY, at, d.CaretPos().Line)
+		}
+	}
+	t.Run("大文件", func(t *testing.T) {
+		a, tt, d, path, wait := openGedFile(t)
+		src := strings.Repeat("a log line that is long enough to fill the file quickly 0123456789\n", docs.MaxEditBytes/60)
+		reload := func() {
+			t.Helper()
+			src += "one more\n"
+			if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			a.Ed().Reload(d)
+			wait("重新读", func() bool { tt.Frame(); return uitest.Buf(d).Len() == len(src) })
+		}
+		reload()
+		d.GoTo(text.Pos{Line: 2})
+		scrolled(t, tt, d, 5000, reload)
+		d.GoTo(text.Pos{Line: uitest.Buf(d).LineCount() - 1})
+		reload()
+		tt.Frame()
+		tt.Frame()
+		end := uitest.Buf(d).LineCount() - 1
+		if _, last := edViewOf(d).ed.Viewport().VisibleLines(); d.CaretPos().Line != end || last < end {
+			t.Errorf("该跟到最后一行 %d：光标在 %d，看得见到 %d", end, d.CaretPos().Line, last)
+		}
+	})
+	t.Run("搜索编辑器", func(t *testing.T) {
+		repo := testutil.NewRepo(t, "s")
+		repo.Write("a.txt", strings.Repeat("needle\n\n\n\n\n\n\n", 400))
+		repo.Commit("a")
+		a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
+		a.Repos().RefreshAll(app.WhyManual)
+		wait("git status", uitest.AllLoaded(a))
+		tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
+		tt.Frame()
+		tt.Type("needle")
+		tt.Key(wui.Alt, wui.KeyEnter)
+		wait("开成搜索编辑器", func() bool {
+			d := a.Ed().CurrentDoc()
+			return d != nil && uitest.Kind(d) == docs.SearchDoc && uitest.Ready(d) && d.UsingEd()
+		})
+		d := a.Ed().CurrentDoc()
+		scrolled(t, tt, d, 900, func() {
+			ver := uitest.Buf(d).Version()
+			a.Search().ResearchSearchDoc(d)
+			wait("重搜", func() bool { tt.Frame(); return !app.SearchDocRunning(d) && uitest.Buf(d).Version() != ver })
+		})
+	})
+	t.Run("设置文件", func(t *testing.T) {
+		_, ws := testutil.TempRepo(t)
+		a, tt, wait := newUI(t, ws, t.TempDir())
+		a.Prefs().OpenSettingsDoc()
+		wait("设置文件", func() bool {
+			tt.Frame()
+			d := a.Ed().CurrentDoc()
+			return d != nil && uitest.Buf(d) != nil && d.UsingEd()
+		})
+		d := a.Ed().CurrentDoc()
+		d.JumpTo(docs.Jump{Line: 3})
+		scrolled(t, tt, d, uitest.Buf(d).LineCount()-1, func() { // 放大再缩回来：行高照旧，文字重新生成了两次
+			a.Prefs().SetZoom(110)
+			tt.Frame()
+			a.Prefs().SetZoom(100)
+		})
+	})
+}

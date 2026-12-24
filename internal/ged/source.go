@@ -22,8 +22,12 @@ import (
 // verifyLines 为真时每次换完行都和缓冲区整篇比一遍，对不上就 panic（测试里打开）。
 var verifyLines bool
 
-// lineEditsMax 是一次最多一处处地换几处，再多就当成一大段一起换（每处行数变了都要挪它后面的所有行）。
-const lineEditsMax = 500
+// 一次改了几处的一处处地换，行数变了的每处都要挪它后面的所有行；超过 lineEditsMax 处，或者处数乘行数超过 lineMovesMax，
+// 就当成一大段一起换（两百万行里四百处各插一行：一处处换 430 ms，一起换 70 ms）。
+const (
+	lineEditsMax = 500
+	lineMovesMax = 50_000_000
+)
 
 // SetBuffer 换上缓冲区 b 的内容（单栏编辑器用），返回内容变了没有。
 func (d *Diff) SetBuffer(b *text.Buffer, lang *editor.Language) bool {
@@ -134,7 +138,7 @@ func posAt(s text.Snapshot, off int) pos {
 // lineEdits 是改动 es 换了哪几行，从下往上排：换上面的不影响下面的行号，at 用的就是 old 的行号。整行插进来的、删掉的
 // 不算上挨着的那行：在折起来的那行前面加一行，折叠跟着挪。
 func lineEdits(old, now text.Snapshot, es text.Edits) []lineEdit {
-	if len(es) > lineEditsMax {
+	if n := len(es); n > lineEditsMax || n*old.LineCount() > lineMovesMax {
 		es = text.Edits{es.Hull()}
 	}
 	var out []lineEdit

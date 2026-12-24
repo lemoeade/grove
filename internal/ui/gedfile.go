@@ -23,7 +23,7 @@ import (
 // 都是 ged 的；App 那边的光标和选中的字在 Doc 的编辑模型里（docs/editing.go：Selections、GoTo、Select），代码片段、
 // 词补全、格式化、拖进来的字都只碰模型。两边对齐的规矩：
 //   - ged 每次重来（Style）、接输入之前，和每次跳（onBeat）：模型的选择换过了（Doc.Placed 和上次对齐时不一样），就是 App
-//     那边挪了光标，几个光标都给 ged（滚进视图）。只是文字在别处改了的不算：两边按同一条规则（text.Edits.Caret）各自
+//     那边挪了光标，几个光标都给 ged，滚进视图（重新读了内容、光标放回原来那行的不滚：Doc.Jumped）。只是文字在别处改了的不算：两边按同一条规则（text.Edits.Caret）各自
 //     跟上，视图不为它滚；
 //   - ged 接了输入以后（Style.Changed）：ged 的选择或者文字变了就推给模型。
 //
@@ -61,7 +61,7 @@ func edPull(d *docs.Doc) bool {
 			rs = append(rs, edRange(d.Buf, s))
 		}
 	}
-	v.ed.SetSelections(append(rs, edRange(d.Buf, prim)), true)
+	v.ed.SetSelections(append(rs, edRange(d.Buf, prim)), v.jumped != d.Jumped())
 	v.aligned(d)
 	return true
 }
@@ -85,7 +85,8 @@ func (w *edWire) push() {
 
 // aligned 记下两边刚对齐时的样子。
 func (v *edView) aligned(d *docs.Doc) {
-	v.placed, v.at, v.ranges = d.Placed(), bufVer{d.Buf, d.Buf.Version()}, v.ed.Selections()
+	v.placed, v.jumped = d.Placed(), d.Jumped()
+	v.at, v.ranges = bufVer{d.Buf, d.Buf.Version()}, v.ed.Selections()
 }
 
 // edActs 是编辑器要用的 App 的各个模块。
