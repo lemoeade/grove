@@ -132,7 +132,7 @@ func TestScreenshotLocalHistory(t *testing.T) {
 	sv.Frame()
 	mustClick(t, sv, "快捷键")
 	shots(sv, "settings-keys")
-	mustClick(t, sv, "命令面板…")
+	mustClick(t, sv, "新建文件…") // 第一屏里就有的一行
 	mustClick(t, sv, "改…")
 	sv.Key(wui.Cmd, wui.KeyR)
 	shots(sv, "key-recorder")

@@ -34,9 +34,11 @@ func TestWorkbenchView(t *testing.T) {
 		t.Fatalf("有 %d 个仓库，工作区里是 %d 个", len(uitest.Repos(a)), len(roots))
 	}
 	for _, r := range uitest.Repos(a) {
-		mustText(t, tt, uitest.RepoName(r))
-		if _, ok := tt.Find(uitest.RepoName(r) + "（仓库）"); !ok {
-			t.Errorf("文件树里没有仓库根 %s", uitest.RepoName(r))
+		if a.Ws.OneRepo() == nil { // 只有一个仓库时文件树里没有仓库那一行，标题栏写着工作区
+			mustText(t, tt, uitest.RepoName(r))
+			if _, ok := tt.Find(uitest.RepoName(r) + "（仓库）"); !ok {
+				t.Errorf("文件树里没有仓库根 %s", uitest.RepoName(r))
+			}
 		}
 		if uitest.Status(r).Count > 0 && !tt.HasText(strconv.Itoa(uitest.Status(r).Count)) {
 			t.Errorf("仓库 %s 的变更数 %d 没显示", uitest.RepoName(r), uitest.Status(r).Count)
@@ -96,7 +98,9 @@ func TestWorkbenchView(t *testing.T) {
 	}
 	mustText(t, tt, base)
 	mustText(t, tt, uitest.Change(d).Kind.String())
-	// 在标签条上：图标是现在的样子，点了换；"只看改动附近"是开关
+	// 在标签条上：图标是现在的样子，点了换；"只看改动附近"是开关。收起右栏才放得下两栏
+	uitest.SetRightBar(a, false)
+	tt.Frame()
 	scope := app.Tip(i18n.T("只看改动附近"), "diff.full")
 	mustClick(t, tt, app.Tip(i18n.T("并排，点了换成统一"), "diff.unified"))
 	if !uitest.Unified(a) {
@@ -116,6 +120,8 @@ func TestWorkbenchView(t *testing.T) {
 	}
 
 	// 右栏自己读当前仓库的 git log
+	uitest.SetRightBar(a, true)
+	tt.Frame()
 	wait("历史", func() bool { return uitest.HistReady(app.HistOf(repo)) })
 	if uitest.HistErr(app.HistOf(repo)) != nil {
 		t.Errorf("读历史失败: %v", uitest.HistErr(app.HistOf(repo)))
