@@ -126,7 +126,7 @@ radius and a shadow. The kind only says how big it is:
 | Kind | Radius | Used for |
 |---|---|---|
 | `floatTip` | 6 | Tooltips (`tipStyle`, always opaque) |
-| `floatPanel` | 8 | Completions, signature help, hover, the rename box, the Code Actions menu and inline changes, the card of a commit, the find bar, notifications |
+| `floatPanel` | 8 | Menus, completions, signature help, hover, the rename box, the Code Actions menu and inline changes, the card of a commit, the find bar, notifications |
 | `floatDialog` | 12 | Dialogs, the Command Palette, the ⌃Tab list |
 
 - What lies directly on content (sticky rows, the × of a split) has no edge, only `shadowLow`. Shadows are written nowhere
@@ -134,9 +134,10 @@ radius and a shadow. The kind only says how big it is:
 - **Tooltips**: `applyLook` sets `Inverse` / `InverseText` to the overlay background and body text, so tooltips and
   notifications aren't inverted blocks.
 - **Popup menus**: across every window, context and button menus use mygo's native `PopoverMenus` (see
-  [ui.md](ui.md#context-menus-and-button-menus)). `MenuLook` gives them, their submenus and the terminal's menu `overlayBg`, the
-  `floatLine` edge and separators in the same color; a menu takes colors only, so it isn't frosted. In a menu, red is for what
-  asks in red (`AskDanger`), nothing else. The menu bar, the Dock menu and dialogs of the system are drawn by macOS.
+  [ui.md](ui.md#context-menus-and-button-menus)). `MenuLook` gives them, their submenus and the terminal's menu the look of
+  a `floatPanel` (`menuLook` in `floats.go`) and separators in `floatLine`; a menu only takes a style, so it isn't frosted. Two
+  keep mygo's look, which has no way in: the list of a `selectBox` and the context menu of a text field. In a menu, red is for
+  what asks in red (`AskDanger`), nothing else. The menu bar, the Dock menu and dialogs of the system are drawn by macOS.
 - **Frosted glass (`ui/frost.go`)**: `floatLook` puts the background in with `frostFill(el, bg)`. When Reduce
   Transparency and Increase Contrast are off and opacity is below 100 (`Settings.Frost`, JSON `frostOpacity`, 50–100,
   default `DefaultFrost` 80), `frostMaterial` blurs what was drawn underneath via `glass.Blur{Radius: frostBlur}` and lays

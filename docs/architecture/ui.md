@@ -242,8 +242,9 @@ Dock menu remain system menus.
   - `whyItem(m, label, why)` is an item that isn't a command; it sets `Disabled(true).Tooltip(why)` when `why != ""` (submenus
     use `withWhy`, in parentheses). What can't be used stays in the menu in gray and says why; what makes no sense for the thing
     that was clicked isn't there.
-  - `ctxMenu(el, build)` and `menuButton(b, build)` attach context and button menus. `MenuLook` gives every menu the look of what
-    floats; `selectText(el, build)` makes text selectable and gives its menu the same look. Text fields keep mygo's own menu.
+  - `ctxMenu(el, build)` and `menuButton(b, build)` attach context and button menus. `MenuLook` gives them the look of what
+    floats; `selectText(el, build)` makes text selectable and gives its menu the same look. The context menu of a text field and the
+    list of a `selectBox` keep mygo's look.
 - **Where menus are wired**: file tree (`fileTree.blankMenu` / `rowMenu`, compact-folder segments, sticky rows, with
   `MenuKeepsSelection()`), the title of Open Editors, Git panel (headers, branches, changes, stashes, worktrees, commit box `▾` with
   `PopoverMenuButtonOptions{Open: open}` so the hover button stays mounted while open, queue button), title bar &

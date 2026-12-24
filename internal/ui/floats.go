@@ -6,7 +6,7 @@ import (
 )
 
 // 浮在内容上面的东西只有一种样子，按大小分三档（floatKind）：底是 overlayBg（磨砂跟着设置走，frost.go）、一道 floatLine 的边、
-// 圆角和阴影一档比一档大。留白和里面的东西由各处定。菜单是 mygo 画的，只拿这里的底和边（MenuLook）；菜单栏归系统。
+// 圆角和阴影一档比一档大。留白和里面的东西由各处定。菜单是 mygo 画的，样子从这里拿（menuLook）；菜单栏归系统。
 //
 // 阴影也只写在这里：贴着内容的一层 shadowLow，分段控件里选中的那段 shadowRaised，浮层的在 floatSpecs。深色主题的底近黑，
 // 同样的阴影看不出，所以深色的浓一些，真正分层的是边。
@@ -16,7 +16,7 @@ type floatKind uint8
 
 const (
 	floatTip    floatKind = iota // 一两行字：悬停提示
-	floatPanel                   // 弹出来的一块：补全、参数提示、就地看改动、查找条、终端的退出条、通知、标签选择
+	floatPanel                   // 弹出来的一块：菜单、补全、参数提示、就地看改动、查找条、终端的退出条、通知、标签选择
 	floatDialog                  // 对话框、命令面板
 )
 
@@ -44,6 +44,11 @@ func floatLook(el wui.Element, k floatKind) wui.Element {
 func tipStyle(t *wui.Theme) style.Attr {
 	return style.Of(floatFrame(t, floatTip), style.Padding(4, 8), style.Background(t.Inverse), style.TextColor(t.InverseText),
 		style.FontSize(noteFont), style.MaxWidth(tipMaxW))
+}
+
+// menuLook 是画在窗口里的菜单的样子（MenuLook）：和别的弹出来的一块一样。和提示一样只能给样式，不磨砂。
+func menuLook(t *wui.Theme) style.Attr {
+	return style.Of(floatFrame(t, floatPanel), style.Background(overlayBg(t)))
 }
 
 // tipMaxW 是提示最宽多少，再长折行。

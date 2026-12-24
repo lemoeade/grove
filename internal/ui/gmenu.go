@@ -63,12 +63,12 @@ func newMenu(m *wui.Menu, h *winHook) *wuiMenu {
 	return &wuiMenu{m: m, h: h}
 }
 
-// MenuLook 给画在窗口里的菜单上浮层的底和边（floats.go 那一套），它后面建的子菜单跟着；不给的话是 mygo 的样子：
-// 底和编辑器一个颜色，深色时和底下分不开。菜单的样式只收颜色，所以不磨砂。终端插件的菜单归 app 建，main 把这个交给它
-// （app.MainHooks.MenuLook）。
+// MenuLook 给画在窗口里的菜单上浮层的样子（menuLook），它后面建的子菜单跟着，所以要先调；不给的话是 mygo 的样子：底和
+// 编辑器一个颜色，深色时和底下分不开。终端插件的菜单归 app 建，main 把这个交给它（app.MainHooks.MenuLook）。输入框自己的
+// 右键菜单（selectText）和 selectBox 的下拉还是 mygo 的样子，没有地方给。
 func MenuLook(m *wui.Menu) {
 	t := theme()
-	m.Style(style.Background(overlayBg(t)), style.BorderColor(floatLine(t))).SeparatorStyle(style.Background(floatLine(t)))
+	m.Style(menuLook(t)).SeparatorStyle(style.Background(floatLine(t)))
 }
 
 func (w *wuiMenu) Submenu(label string, build func(menu)) menuItem {

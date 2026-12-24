@@ -222,7 +222,7 @@ func TestLanguageMenu(t *testing.T) {
 	}
 }
 
-// TestMenuLook：画在窗口里的菜单（右键的、按钮上的，和它们的子菜单）用浮层的底和边（floats.go），深浅色都是。
+// TestMenuLook：画在窗口里的菜单（右键的、按钮上的，和它们的子菜单）用浮层的底、边和阴影（floats.go），深浅色都是。
 func TestMenuLook(t *testing.T) {
 	alpha, beta, gamma, _ := testutil.ThreeRepos(t)
 	k := newTreeKit(t, alpha.Root, beta.Root, gamma.Root)
@@ -251,6 +251,12 @@ func TestMenuLook(t *testing.T) {
 			}
 		}
 		closeMenu(t, tt)
+		// 阴影：面板下边外面一点，开着时比关了以后暗。深色时 mygo 自己的那层淡，只暗一成
+		b := ms[0].Panel.UnclippedBounds
+		x, y := int((b.X+b.W/2)*scale), int((b.Y+b.H+3)*scale)
+		if on, off := img.RGBAAt(x, y), tt.Image().RGBAAt(x, y); th.Dark && float32(on.R) > 0.82*float32(off.R) {
+			t.Errorf("%s 底下的阴影太淡：开着 %v，关了 %v", name, on, off)
+		}
 	}
 	for _, th := range []*wui.Theme{wui.DarkTheme(), wui.LightTheme()} {
 		tt.SetDark(th.Dark)

@@ -28,7 +28,8 @@ What changed in each version, newest first.
     be added to `.gitignore` there. Several files selected in the file tree can be staged, unstaged and discarded.
   - Problems and the entries of Output have a context menu, and files in the search results can be opened, revealed in Finder
     and copied as a relative path.
-  - All of them have the background and edge of the other panels that float; in the dark theme most had the editor's.
+  - Context menus and the menus of buttons have the background, edge and shadow of the other panels that float; in the dark theme
+    most had the editor's background.
   - The status bar's language menu has the current language at the top.
 - **The menu bar is sorted by what you want to do.** All shortcuts are the same.
   - There is a Go menu for files, tabs, definitions, problems and history, and a Help menu, whose search field finds any item
