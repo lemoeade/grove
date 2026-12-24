@@ -29,15 +29,22 @@ const (
 
 // mdSync 是 mdView 里跳转、并排同步的那些（照 VS Code 的 scroll-sync：按源码行在块里按比例对齐，两边谁被滚了另一边跟过去）。
 type mdSync struct {
-	pending  string    // 打字时新来的源码：停下来 mdSettle 才换上
-	blocks   []mdBlock // 排着的顶层块，用之前现量（laidBlocks）
-	tries    int       // 跳转等了几帧
-	srcTop   float64   // 上次看源文件编辑器时顶上那一行（带小数）；变了预览跟过去
-	srcSeen  bool      // srcTop 记过了
-	edQuiet  time.Time // 编辑器是预览拖过去的：到这时之前编辑器的变化不往回传（不然两边来回拉）
-	pvQuiet  time.Time // 预览是编辑器拖过去的：到这时之前预览的变化不往回传
-	frac     float64   // AnchorLine 的小数部分（编辑器顶上那一行滚上去了几分之几），只对 fracLine 那个 AnchorLine 算
-	fracLine int
+	pending string    // 打字时新来的源码：停下来 mdSettle 才换上
+	blocks  []mdBlock // 排着的顶层块，用之前现量（laidBlocks）
+	tries   int       // 跳转等了几帧
+	srcTop  float64   // 上次看源文件编辑器时顶上那一行（带小数）；变了预览跟过去
+	srcSeen bool      // srcTop 记过了
+	edQuiet time.Time // 编辑器是预览拖过去的：到这时之前编辑器的变化不往回传（不然两边来回拉）
+	pvQuiet time.Time // 预览是编辑器拖过去的：到这时之前预览的变化不往回传
+	rest    float64   // ⇧⌘V 从源码带过来停下的地方；restIn 是滚到了、下一帧排好了再量它，-1 是没有
+	restIn  int
+	peek    *mdPeek // 预看着（命令面板里敲行号、挑标题）
+}
+
+// mdPeek 是命令面板里预看着一行：from 是预看以前顶上那一行，done 是收掉了、还没滚去选定的地方。
+type mdPeek struct {
+	from float64
+	done bool
 }
 
 // mdBlock 是预览里一个顶层块：源码的第 line 行到第 next 行之前（从 0 起），r 是它在窗口里的框（没排出来的高是 0）。
@@ -114,12 +121,67 @@ func (m *mdPane) followEditor() {
 	}
 	now := m.h.c.Now()
 	if v.srcSeen && math.Abs(L-v.srcTop) > 1e-3 && now.After(v.edQuiet) && !m.win.Settings().NoPreviewSync {
-		m.d.SeekLine(int(L))
-		v.frac, v.fracLine = L-float64(int(L)), m.d.AnchorLine
+		m.d.SeekLine(L)
 		v.tries = 0
 		v.pvQuiet = now.Add(mdSyncQuiet)
 	}
 	v.srcTop, v.srcSeen = L, true
+}
+
+// TopLine 见 docs.PreviewView。
+func (m *mdPane) TopLine() (float64, bool) {
+	switch {
+	case m.v.peek != nil:
+		return m.v.peek.from, true
+	case m.d.AnchorLine > 0: // 还没滚到
+		return m.d.AnchorLine - 1, true
+	case !m.view.Valid():
+		return 0, false
+	case wui.Untrack(m.v.scroll.Y) < 1: // 顶上还有一点留白，front matter 前面的行也算
+		return 0, true
+	}
+	return m.lineAt(m.view.Bounds().Y)
+}
+
+// mdMovedBy 是预览顶上差了多少行算滚过了：滚回去对齐到像素，差一点不算。
+const mdMovedBy = 0.5
+
+// Moved 见 docs.PreviewView。
+func (m *mdPane) Moved() bool {
+	if m.d.AnchorLine > 0 && m.v.peek == nil {
+		return !m.d.FromSource()
+	}
+	top, ok := m.TopLine()
+	return ok && m.v.restIn == 0 && math.Abs(top-m.v.rest) > mdMovedBy
+}
+
+// Peek 预看源码第 line 行所在的块，露在命令面板下面。
+func (m *mdPane) Peek(line int) {
+	if m.v.peek == nil {
+		top, _ := m.TopLine()
+		m.v.peek = &mdPeek{from: top}
+	}
+	m.d.SeekLine(float64(line))
+}
+
+// PeekEnd 收掉预看；back 是滚回原处，不滚回的马上要去别处，去之前 TopLine 还是原处（‹ › 记的是那里）。
+func (m *mdPane) PeekEnd(back bool) {
+	pk := m.v.peek
+	if pk == nil {
+		return
+	}
+	pk.done = true
+	if back {
+		m.d.SeekLine(pk.from)
+	}
+}
+
+// covered 是预看时视图顶上被命令面板盖着多高，见 gedFindView.covered。
+func (m *mdPane) covered() float32 {
+	if m.v.peek == nil || m.v.peek.done {
+		return 0
+	}
+	return paletteOver(m.h, m.view.Bounds())
 }
 
 // leadEditor 在预览滚了以后：是用户在预览上滚的，编辑器跟过去。
@@ -237,7 +299,7 @@ func (m *mdPane) headingLink(ch *mdChunk, b gmd.Block) {
 				slug := slugs[n]
 				m.win.Proc.CopyText(mdHeadingLink(m.d, slug))
 				m.acts.Say(i18n.T("已复制标题链接"))
-				m.d.SeekHeading(slug)
+				m.d.SeekHeading(slug, false)
 			})
 		})
 	})

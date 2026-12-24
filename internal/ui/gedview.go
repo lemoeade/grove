@@ -38,10 +38,15 @@ func (v gedFindView) PeekEnd(back bool) { v.Viewport().PeekEnd(back); v.Refresh(
 
 // covered 是视图顶上多高被开着的命令面板盖着，左右错开的不算。多算两行：面板的列表这一拍可能刚长出来，还没摆过。
 func (v gedFindView) covered() float32 {
-	if v.h == nil || !v.h.palette.Valid() {
+	return paletteOver(v.h, v.Bounds())
+}
+
+// paletteOver 是开着的命令面板盖着 b 顶上多高（连着下面留的两行）。
+func paletteOver(h *winHook, b wui.Rect) float32 {
+	if h == nil || !h.palette.Valid() {
 		return 0
 	}
-	p, b := v.h.palette.Bounds(), v.Bounds()
+	p := h.palette.Bounds()
 	if p.X >= b.X+b.W || p.X+p.W <= b.X {
 		return 0
 	}

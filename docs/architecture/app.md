@@ -88,7 +88,7 @@ once.
 | palette | `Palette()` `PaletteMod` | `palette.go`, `palettefind.go`, `palettemix.go`, `palettenames.go`, `palettepeek.go`, `palettequery.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
 | filetree | `Tree()` `TreeMod` | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treeload.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `emptylazy.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`), `RepoTree` (`TreeOf(r)`) |
 | gitpanel | `Git()` `GitMod` | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`PanelOf(r)`) |
-| editors | `Ed()` `EdMod` | `tabs.go`, `docload.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `held.go`, `mdside.go`, `peek.go`, `autosave.go`, `edsession.go` | `EditorState` (`Workspace.Editor`) |
+| editors | `Ed()` `EdMod` | `tabs.go`, `docload.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `held.go`, `mdside.go`, `mdplace.go`, `peek.go`, `autosave.go`, `edsession.go` | `EditorState` (`Workspace.Editor`) |
 | repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `repoload.go`, `ready.go`, `wtwatch.go`, `docstatus.go` | the `Repo` values themselves (`internal/repo`) |
 | gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `queue.go`, `ending.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `repoRebase` (`rebaseOf(r)`), `NetJobs` (`Workspace.Net`) |
 | worktrees | `Wt()` `WtMod` | `worktrees.go` | `Repo.Wt` |

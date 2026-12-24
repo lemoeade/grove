@@ -168,7 +168,7 @@ func TestMarkdownBigPreview(t *testing.T) {
 		return ok && rc.H > 0 && rc.Y < 160 && uitest.Anchor(d) == ""
 	})
 
-	uitest.SetAnchorLine(d, mid+1) // 大纲里点了“中间一节”
+	uitest.SetAnchorLine(d, float64(mid+1)) // 大纲里点了“中间一节”
 	wait("滚到中间", func() bool {
 		rc, ok := tt.Visible("中间一节")
 		return ok && rc.H > 0 && rc.Y < 160 && uitest.AnchorLine(d) == 0

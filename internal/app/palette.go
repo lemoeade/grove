@@ -844,7 +844,11 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 	case ItemLine, ItemSymbol:
 		pa.endPeek(false) // 预看着的地方就是要去的：看得见，跳过去不再滚
 		pa.ClosePalette()
-		pa.a.Ed().JumpHere(it.jump)
+		if kind == ItemSymbol {
+			pa.a.Ed().ShowLine(it.jump)
+		} else {
+			pa.a.Ed().JumpHere(it.jump)
+		}
 		pa.a.Win().RequestFocus(FocusEditor)
 	case ItemCommand:
 		if !pa.a.CanRun(it.cmd) { // 按现在的状态判，不按列表上次算的

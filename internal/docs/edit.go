@@ -93,12 +93,14 @@ func (d *Doc) ScrollTo(line int) {
 	}
 }
 
-// peeker 是画着这个标签的部件：Diff 的，或者编辑器的；还没画过为 nil。
+// peeker 是画着这个标签的部件：预览、Diff，或者编辑器；还没画过为 nil。
 func (d *Doc) peeker() Peeker {
 	switch {
+	case d.pvView != nil && (d.Previewing() || d.Kind == MDPreview):
+		return d.pvView
 	case d.UsingGed():
 		return d.DiffModel.View
-	case d.UsingEd():
+	case d.UsingEd() && !d.Previewing():
 		return d.edView
 	}
 	return nil

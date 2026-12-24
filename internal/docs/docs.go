@@ -107,8 +107,12 @@ type Doc struct {
 	// Markdown 预览（⇧⌘V）
 	Preview bool
 	Anchor  string // 预览里点了 #标题 的链接，下一帧滚到那个标题
-	// AnchorLine 是要滚到的源码行加一（0 是没有）：预览里点大纲、并排预览跟着编辑器时滚到这一行所在的块
-	AnchorLine int
+	// AnchorLine 是要滚到的源码行加一（0 是没有，带小数：那一行滚上去了几分之几）：预览里点大纲、⇧⌘V 带过来的位置、并排预览跟着编辑器
+	AnchorLine float64
+	// pvView 是界面画着的预览（preview.go）；fromSource 是 AnchorLine 那一处是从源码带过来的，anchorStep 是滚到标题时 ‹ › 记一步
+	pvView     PreviewView
+	fromSource bool
+	anchorStep bool
 
 	dol [2]diffOutline // Diff 两边的大纲（0 旧 1 新，derived.go）
 	// StickyCur 是粘性滚动上一帧看到的光标：变了、光标那一行落在吸着的行底下，就往上滚到露出来；-1 是下一帧再看一遍

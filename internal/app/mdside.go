@@ -72,8 +72,8 @@ func (em EdMod) ToggleSidePreview() {
 		return
 	}
 	pv := &docs.Doc{Kind: docs.MDPreview, Document: &docs.Document{Root: d.Root, Rel: d.Rel, Abs: d.Abs, Title: d.Title}, Side: docs.SidePreview{Source: d}}
-	if first, last := d.VisibleLines(); last > 0 && first > 0 {
-		pv.AnchorLine = first + 1 // 一开就是编辑器正看着的那一节
+	if top, ok := d.TopLine(); ok && top > 0 {
+		pv.SeekLine(top) // 一开就是编辑器正看着的那一节
 	}
 	em.st().Docs = append(em.st().Docs, pv)
 	pv.Pinned = true
@@ -150,11 +150,9 @@ func (em EdMod) FollowSidePreview(pv *docs.Doc) bool {
 		pv.Side.Source, pv.Root, pv.Rel, pv.Abs = cur, cur.Root, cur.Rel, cur.Abs
 	})
 	pv.Title = cur.Title
-	pv.Anchor = ""
-	pv.AnchorLine = 1 // 滚到新文件的开头，或者编辑器正停着的那一行（不然留着上一个文件滚过的位置）
-	if first, last := cur.VisibleLines(); last > 0 && first > 0 {
-		pv.AnchorLine = first + 1
-	}
+	pv.SeekHeading("", false)
+	top, _ := cur.TopLine() // 滚到编辑器正停着的那一行，还没画过是开头（不然留着上一个文件滚过的位置）
+	pv.SeekLine(top)
 	return true
 }
 
@@ -204,7 +202,7 @@ func (em EdMod) RevealSource(d *docs.Doc, line int) {
 		}
 		em.focusDocIn(src)
 	case d.Preview:
-		d.Preview, d.Anchor = false, ""
+		em.hidePreview(d)
 		em.a.Win().RequestFocus(FocusEditor)
 	default:
 		return

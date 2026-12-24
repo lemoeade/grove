@@ -115,7 +115,9 @@ type mdPane struct {
 	md    app.MDMod
 	prefs app.PrefsMod
 	acts  failSayActs
-	d     *docs.Doc // 预览所在的标签：链接、图片相对它的目录，跳转看它的 Anchor / AnchorLine
+	focus app.WinMod
+	mine  func() bool // 键盘归不归这一组（同 docContent 的 focused）
+	d     *docs.Doc   // 预览所在的标签：链接、图片相对它的目录，跳转看它的 Anchor / AnchorLine
 	v     *mdView
 
 	th      *markdown.Theme
@@ -131,16 +133,18 @@ type mdPane struct {
 	jump   func(k int) // 大文件：先把第 k 段滚到顶上
 	nested []gmd.Blocks
 	seeks  *wui.FrameLoop
+	held   bool   // 上一个 view 收掉时带着键盘（keys）
 	over   bool   // 指针在预览上
 	cancel func() // 排着的重排
 	quiet  func() // 排着的"编辑器跟过来以后再看一眼"
 }
 
-// markdownPreview 是 Markdown 的预览：靠左的一栏，字最宽 mdTextW，表格、图片、代码块用满标签（大文件是虚拟列表），点链接见 App.MarkdownLink。
-func markdownPreview(win *app.Window, actApp failSayActs, actEd app.EdMod, actMD app.MDMod, actPrefs app.PrefsMod, d *docs.Doc) {
+// markdownPreview 是 Markdown 的预览（focused 同 docContent）：靠左的一栏，字最宽 mdTextW，表格、图片、代码块用满标签（大文件是虚拟列表），点链接见 App.MarkdownLink。
+func markdownPreview(win *app.Window, actApp failSayActs, actEd app.EdMod, actMD app.MDMod, actPrefs app.PrefsMod, actWin app.WinMod, d *docs.Doc, focused func() bool) {
 	mdShown(win, actMD)
+	pane := mdPane{win: win, acts: actApp, ed: actEd, md: actMD, prefs: actPrefs, focus: actWin, mine: focused, d: d}
 	if !app.IsSidePreview(d) {
-		newMDPane(win, actApp, actEd, actMD, actPrefs, d, d).show()
+		pane.of(d).show()
 		return
 	}
 	// 没锁定的跟着换到当前的 Markdown 标签；源文件的标签没了（关了、被预览标签顶掉了）的也是，换到下一个 Markdown 文件就又有内容
@@ -160,7 +164,7 @@ func markdownPreview(win *app.Window, actApp failSayActs, actEd app.EdMod, actMD
 	})
 	wui.DynamicOn(src.Get, func(s *docs.Doc) {
 		if s != nil {
-			newMDPane(win, actApp, actEd, actMD, actPrefs, d, s).show()
+			pane.of(s).show()
 			return
 		}
 		remake(func() bool { return app.PreviewLocked(d) }, func(locked bool) {
@@ -200,16 +204,15 @@ func mdShown(win *app.Window, md app.MDMod) {
 	})
 }
 
-func newMDPane(win *app.Window, acts failSayActs, ed app.EdMod, md app.MDMod, prefs app.PrefsMod, d, src *docs.Doc) *mdPane {
-	m := &mdPane{
-		h: hook(), win: win, ed: ed, md: md, prefs: prefs, acts: acts, d: d, v: mdViewOf(d, src),
-		strings: mdStrings(), ink: newMDInk(theme()),
-	}
+// of 是照 m（应用那几个和标签 d 填好了）画源文件 src 的预览。
+func (base mdPane) of(src *docs.Doc) *mdPane {
+	m := &base
+	m.h, m.v, m.strings, m.ink = hook(), mdViewOf(m.d, src), mdStrings(), newMDInk(theme())
 	m.rend = read(m.readRend)
-	m.linkVer = read(func() uint64 { return md.CodeLinkVer(d) })
-	m.remote = read(func() bool { return win.Settings().NoRemoteImages })
-	m.dir = read(d.Dir)
-	if d != src {
+	m.linkVer = read(func() uint64 { return m.md.CodeLinkVer(m.d) })
+	m.remote = read(func() bool { return m.win.Settings().NoRemoteImages })
+	m.dir = read(m.d.Dir)
+	if m.d != src {
 		m.caret = read(func() int {
 			if p, ok := src.Cursor(); ok {
 				return p.Line
@@ -247,6 +250,13 @@ func (m *mdPane) show() {
 			m.page()
 		}
 	})
+	v.peek = nil
+	m.d.SetPreviewView(m)
+	wui.OnCleanup(func() {
+		if m.d.PreviewView() == docs.PreviewView(m) {
+			m.d.SetPreviewView(nil)
+		}
+	})
 	m.seeks = wui.OnFrame(func(wui.Frame) bool { return m.seek() })
 	onBeat(func() {
 		m.poll()
@@ -273,6 +283,7 @@ func (m *mdPane) page() {
 	m.jump = func(int) {}
 	m.view = wui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).TrackScroll(v.scroll).Label(m.label())
 	m.track(m.view)
+	m.keys()
 	view := m.view.Size()
 	m.view.Children(func() {
 		body := wui.Column().Style(style.AlignSelf(style.Stretch), style.NoShrink(true))
@@ -315,6 +326,18 @@ func (m *mdPane) list() {
 	view = m.view.Size()
 	m.jump = func(k int) { list.ScrollTo(k, style.Start) }
 	m.track(m.view)
+	m.keys()
+}
+
+// keys 让滚动的那个拿键盘：⇧⌘V、链接、‹ › 打开预览以后空格、PgDn、⌘↓ 就能滚，不用先点一下。
+func (m *mdPane) keys() {
+	view := m.view.Focusable().FocusRing(false)
+	takeFocus(view, func() bool { return m.mine() && m.focus.TakeFocus(app.FocusEditor) })
+	if m.held { // 上一个视图带着键盘重做了（渲染器有了、换了字体、大小过了分段的门槛）
+		m.held = false
+		view.Focus()
+	}
+	wui.OnCleanup(func() { m.held = view.FocusWithin() })
 }
 
 // tail 是比视图高的内容底下留多少空白：照编辑器的 scrollBeyondLastLine（ged 的 Diff.tail），能把最后一块滚到顶上，
@@ -485,9 +508,15 @@ func mdMatch(old []*mdChunk, parts []mdPart, lineOf func(int) int) []*mdChunk {
 // 没有这个标题就提示。目标还没排出来时先把它那一段滚进来，返回真：下一帧再来。
 func (m *mdPane) seek() (again bool) {
 	d, v := m.d, m.v
+	if v.restIn > 0 { // 滚到了源码带过来的地方：排好了量一下停在哪一行
+		if v.restIn--; v.restIn == 0 {
+			v.rest, _ = m.TopLine()
+		}
+		again = true
+	}
 	if d.Anchor == "" && d.AnchorLine <= 0 {
 		v.tries = 0
-		return false
+		return again
 	}
 	if v.tries++; v.tries > mdSeekTries { // 预览没在画（窗口太小、藏着）：不找了
 		d.LineFound()
@@ -497,8 +526,15 @@ func (m *mdPane) seek() (again bool) {
 	}
 	if d.AnchorLine > 0 {
 		if m.seekLine() {
+			if v.peek != nil && v.peek.done {
+				v.peek = nil
+			}
+			if d.FromSource() {
+				v.restIn = 2
+			}
 			d.LineFound()
-			v.tries, v.fracLine = 0, 0
+			v.tries = 0
+			again = again || v.restIn > 0
 		} else {
 			again = true
 		}
@@ -523,9 +559,10 @@ func (m *mdPane) seek() (again bool) {
 // seekLine 滚到第 d.AnchorLine 行；它那一段还没排出来返回假。
 func (m *mdPane) seekLine() bool {
 	v, chunks := m.v, m.v.chunks.Peek()
-	L := float64(m.d.AnchorLine - 1)
-	if v.fracLine == m.d.AnchorLine {
-		L += v.frac
+	L := m.d.AnchorLine - 1
+	if L <= 0 && m.d == v.src { // 开头连着顶上的留白；旁边的预览跟着编辑器一帧一帧滚，不在最后一帧多跳这一截
+		v.scroll.ScrollTo(0, 0)
+		return true
 	}
 	k := max(sort.Search(len(chunks), func(i int) bool { return chunks[i].line > int(L) })-1, 0)
 	ch := chunks[k]
@@ -536,7 +573,7 @@ func (m *mdPane) seekLine() bool {
 	v.blocks = v.laidBlocks()
 	i := sort.Search(len(v.blocks), func(i int) bool { return v.blocks[i].line > int(L) }) - 1
 	if i = max(i, 0); i < len(v.blocks) { // 一块也没有的（空文件）就算到了
-		m.scrollTo(v.blocks[i].r.Y + v.offset(i, L))
+		m.scrollTo(v.blocks[i].r.Y + v.offset(i, L) - m.covered())
 	}
 	return true
 }
@@ -562,6 +599,7 @@ func (m *mdPane) seekHeading(slug string) (found, ok bool) {
 		if n < 0 {
 			continue
 		}
+		m.ed.NoteAnchor(m.d)
 		if !ch.laidOut() {
 			m.jump(k)
 			return false, true
@@ -573,6 +611,7 @@ func (m *mdPane) seekHeading(slug string) (found, ok bool) {
 	}
 	for _, bs := range m.nested {
 		if b, ok := bs.Heading(slices.Index(bs.Slugs(), slug)); ok && b.Bounds().H > 0 {
+			m.ed.NoteAnchor(m.d)
 			m.scrollTo(b.Bounds().Y)
 			return true, true
 		}

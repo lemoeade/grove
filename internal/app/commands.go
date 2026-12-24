@@ -73,7 +73,7 @@ type Command struct {
 	Hint    string // Key 为 0 时命令面板里显示的键：编辑器自己接的（mygo 的默认键），这里只显示、不登记
 
 	Enabled func(a *App) bool // nil = 总能用
-	// Why 是 Git 操作现在不能做的原因（gitwhy.go，空 = 能做）：不空时也算不能用，命令面板把它写在灰着的命令后面，
+	// Why 是 Git 操作、作用在源码上的命令现在不能做的原因（gitwhy.go、sourceWhy，空 = 能做）：不空时也算不能用，命令面板把它写在灰着的命令后面，
 	// 从菜单栏点了提示它。Enabled 管"有没有当前仓库"这种前提，Why 管仓库的状态。
 	Why     func(a *App) string
 	Checked func(a *App) bool // 非 nil = 菜单里是勾选项
@@ -151,39 +151,76 @@ func findGed(a *App) docs.Finder {
 	return nil
 }
 
-func canFind(a *App) bool { return hasEditor(a) || gedFind(a) }
+// canFind 是查找能按；旁边的预览里查的是它的源文件。
+func canFind(a *App) bool {
+	return hasEditor(a) || gedFind(a) || a.Ed().shownSource(a.Ed().CurrentDoc()) != nil
+}
 
 // canReplace 是替换能按：文件编辑器，或能改的 Diff（查找条下面开替换）。
 func canReplace(a *App) bool {
 	if g, d := findGed(a), a.Ed().CurrentDoc(); g != nil && (d.IsChangeDiff() || IsCompare(d)) {
 		return g.CanEdit()
 	}
-	return hasEditor(a)
+	return canFind(a)
 }
 
 func replaceIn(a *App) {
-	if g := findGed(a); g != nil {
-		g.OpenReplace()
+	onSource(a, func() {
+		if g := findGed(a); g != nil {
+			g.OpenReplace()
+			return
+		}
+		a.Ed().CurrentDoc().Run(text.FindReplace)
+	})
+}
+
+// onSource 在当前标签的源码上做 fn：显示着预览就先换回源码（findSource）；编辑器这次启动还没画过的，等它画出来。
+func onSource(a *App, fn func()) {
+	if a.Ed().findSource() && !a.Ed().CurrentDoc().UsingEd() {
+		a.AfterFrame(fn)
 		return
 	}
-	a.Ed().CurrentDoc().Run(text.FindReplace)
+	fn()
 }
 
 // findIn 是查找、查找下一个的 Run：ged（Diff 或单栏编辑器）上开它的查找条（dir 0）或跳到下一处（查找条没开、
 // 没字时先开），别的在编辑器里执行 cmd。
 func findIn(cmd text.Command, dir int) func(a *App) {
 	return func(a *App) {
-		g := findGed(a)
-		if g == nil {
-			a.Ed().CurrentDoc().Run(cmd)
-			return
-		}
-		if dir == 0 || !g.FindShown() {
-			g.OpenFind()
-			return
-		}
-		g.FindStep(dir)
+		onSource(a, func() {
+			g := findGed(a)
+			if g == nil {
+				a.Ed().CurrentDoc().Run(cmd)
+				return
+			}
+			if dir == 0 || !g.FindShown() {
+				g.OpenFind()
+				return
+			}
+			g.FindStep(dir)
+		})
 	}
+}
+
+// onSourceOnly 是命令作用在源码编辑器上（光标、选中的字、折行、装订线）：显示着预览时源码看不见，不能用（sourceWhy）。
+// 查找、替换、跳到行自己换回源码，跳到符号在预览里滚，切标签和语言服务器的几条不碰源码。
+func (c *Command) onSourceOnly() bool {
+	switch c.ID {
+	case "edit.find", "edit.replace", "edit.findNext", "edit.goToLine", "editor.symbol", "view.prevTabAlt", "view.nextTabAlt",
+		"lsp.restart", "lsp.stop", "lsp.log":
+		return false
+	case "view.softWrap", "view.blame":
+		return true
+	}
+	return c.Context == Editor && !strings.HasPrefix(c.ID, "lsp.toggle.")
+}
+
+// sourceWhy 是当前标签显示着预览时，作用在源码上的命令不能用的原因。
+func sourceWhy(a *App) string {
+	if d := a.Ed().CurrentDoc(); d != nil && d.Previewing() {
+		return i18n.T("先切到源码")
+	}
+	return ""
 }
 
 // goToLine 是跳到行的 Run：ged 上开命令面板的 ":"（Diff 跳的是新的一边的行），别的在编辑器里开它的跳行条。
@@ -578,6 +615,16 @@ func buildCommands() []*Command {
 	cs = append(cs, editorCommands(cs)...)
 	// Git 命令管的仓库（GitRepo）是普通文件夹（不是 Git 仓库）时它们都不能用；刷新、取消、全部抓取 / 拉取 / 停止不看是哪个，
 	// "交互式变基…"看的是右栏历史里选中的提交（canRebaseHere），"运行 git 命令…"留着（能 git init，别的命令 RunCommand 会说不行）。
+	for _, c := range cs {
+		if why := c.Why; c.onSourceOnly() {
+			c.Why = func(a *App) string {
+				if s := sourceWhy(a); s != "" || why == nil {
+					return s
+				}
+				return why(a)
+			}
+		}
+	}
 	for _, c := range cs {
 		if !c.onGitRepo() || c.ID == "git.command" || c.ID == "git.cancel" {
 			continue

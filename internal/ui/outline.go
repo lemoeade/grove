@@ -201,11 +201,10 @@ func outlineTree(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod, d 
 		line := cur.Flat[i].Line
 		switch pv := actEd.CurrentDoc(); {
 		case pv != nil && pv != d: // 旁边的预览：预览滚过去，源文件的光标也挪过去
-			pv.SeekLine(line)
+			pv.SeekLine(float64(line))
 			d.JumpTo(docs.Jump{Line: line})
-		case d.Preview && d.CanPreview() && !docs.IsSVG(d.Name()): // 显示着预览：预览滚到那一节，键盘不回（看不见的）编辑器
-			actEd.JumpHere(docs.Jump{Line: line})
-			d.SeekLine(line)
+		case d.Previewing() && !docs.IsSVG(d.Name()): // 显示着预览：预览滚到那一节，键盘不回（看不见的）编辑器
+			actEd.ShowLine(docs.Jump{Line: line})
 		default:
 			actEd.JumpHere(docs.Jump{Line: line})
 			if focus {

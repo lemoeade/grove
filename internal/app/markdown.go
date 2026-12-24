@@ -23,19 +23,17 @@ func (a *App) MD() MDMod { return MDMod{a} }
 // 这个文件是 Markdown 预览（⇧⌘V）和编辑器的显示选项（软换行 ⌥Z、空白字符、缩进、字体），
 // 显示选项存在 state.json 的设置里，所有标签共用。
 
-// TogglePreview 在当前 Markdown / SVG 标签的源码和预览之间切换；切回源码时焦点给编辑器，SVG 预览时给画布（= - 0 缩放）。
+// TogglePreview 在当前 Markdown / SVG 标签的源码和预览之间切换，看着的地方带过去（mdplace.go）。键盘给换上的那个：
+// 编辑器、预览（空格、PgDn 滚动），SVG 是画布（= - 0 缩放）。
 func (md MDMod) TogglePreview() {
 	d := md.a.Ed().CurrentDoc()
 	if d == nil || !d.CanPreview() {
 		return
 	}
-	d.Preview = !d.Preview
-	d.Anchor = ""
-	if !d.Preview || docs.IsSVG(d.Name()) {
-		md.a.Win().RequestFocus(FocusEditor)
-	} else {
-		md.a.Win().DropFocus(FocusEditor)
+	if !md.a.Ed().toSource(d) {
+		md.a.Ed().showPreview(d)
 	}
+	md.a.Win().RequestFocus(FocusEditor)
 }
 
 // MarkdownLink 处理预览里点的链接：#标题 滚到那个标题；http、https、mailto 用系统浏览器 / 邮件开；
@@ -44,7 +42,7 @@ func (md MDMod) TogglePreview() {
 func (md MDMod) MarkdownLink(d *docs.Doc, u string) {
 	switch scheme := linkScheme(u); {
 	case strings.HasPrefix(u, "#"):
-		d.Anchor = anchorName(u[1:])
+		d.SeekHeading(anchorName(u[1:]), true)
 	case scheme == "http" || scheme == "https" || scheme == "mailto":
 		if !ui.SafeToOpen(u) {
 			md.a.SayNot(i18n.Tf("不打开这个链接：%s", u))
@@ -72,7 +70,7 @@ func (md MDMod) MarkdownLink(d *docs.Doc, u string) {
 			return
 		}
 		if t.is(d) || t.is(PreviewSource(d)) { // 指着这个文件自己（README.md#用法）：就在点的这个预览里滚，别的标签不动
-			d.Anchor = anchorName(frag)
+			d.SeekHeading(anchorName(frag), true)
 			return
 		}
 		md.openTarget(t)
@@ -80,10 +78,9 @@ func (md MDMod) MarkdownLink(d *docs.Doc, u string) {
 		if nd == nil || nd.IsChangeDiff() || !docs.IsMarkdown(nd.Name()) {
 			return
 		}
-		nd.Preview, nd.Anchor = true, anchorName(frag)
-		if nd.Preview {
-			md.a.Win().DropFocus(FocusEditor)
-		}
+		nd.Preview = true
+		nd.SeekHeading(anchorName(frag), false)
+		md.a.Win().RequestFocus(FocusEditor)
 	}
 }
 

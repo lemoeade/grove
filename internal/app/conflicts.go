@@ -62,6 +62,7 @@ func (om OpsMod) ConflictAtCursor(d *docs.Doc) int {
 func (om OpsMod) GoToConflict(d *docs.Doc, dir int) {
 	blocks := d.ConflictBlocks()
 	if i := docs.NextConflict(blocks, d.CaretPos().Line, dir); i >= 0 {
+		om.a.Ed().hidePreview(d)
 		d.JumpTo(docs.Jump{Line: blocks[i].Start})
 	}
 }

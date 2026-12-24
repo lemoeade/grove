@@ -236,7 +236,7 @@ func fileViewOf(d *docs.Doc) docView {
 		return viewImage
 	case svgShown(d):
 		return viewSVG
-	case d.Buf != nil && d.Preview:
+	case d.Previewing():
 		return viewMarkdown
 	case d.Buf != nil:
 		return viewText
@@ -270,7 +270,7 @@ func (m *area) content(g *app.Group, focused func() bool, swapping func()) {
 		case viewCompare:
 			m.diffDocView(d)
 		case viewSource:
-			markdownPreview(m.win, m.app, m.ed, m.md, m.prefs, d)
+			markdownPreview(m.win, m.app, m.ed, m.md, m.prefs, m.focus, d, focused)
 		default:
 			if d.IsChangeDiff() {
 				m.diffContent(k)
@@ -296,7 +296,7 @@ func (m *area) fileContent(k contentKey, focused func() bool) {
 		svgPreview(m.md, m.focus, d, focused)
 	case viewMarkdown:
 		m.saveBars(d)
-		markdownPreview(m.win, m.app, m.ed, m.md, m.prefs, d)
+		markdownPreview(m.win, m.app, m.ed, m.md, m.prefs, m.focus, d, focused)
 	case viewText:
 		m.textContent(d, k.readOnly, focused)
 	}

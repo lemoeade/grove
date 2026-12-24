@@ -107,6 +107,7 @@ func (om OpsMod) DoOngoingStep(r *Repo, st OngoingStep) {
 			return
 		}
 		if d := om.OpenConflict(r, r.Status.Changes[i], false); d.IsFile() {
+			om.a.Ed().hidePreview(d)
 			d.JumpTo(docs.Jump{Conflict: true})
 		}
 		om.a.Win().RequestFocus(FocusEditor)

@@ -58,6 +58,9 @@ func (pa PaletteMod) peekBack(d *docs.Doc) int {
 		return pk.back
 	}
 	c, ok := d.Cursor()
+	if d.Previewing() {
+		return -1 // 光标在看不见的源码里
+	}
 	if first, last := d.VisibleLines(); !ok || c.Line < first || c.Line > last {
 		return -1
 	}
@@ -76,6 +79,9 @@ func (pa PaletteMod) endPeek(back bool) {
 func (pa PaletteMod) peekNote(d *docs.Doc, line int, at string) string {
 	if !d.CanPeek() {
 		return ""
+	}
+	if d.Previewing() { // 预览滚过去了；要去的是源码的一行
+		return i18n.Tf("%s · 回车切到源码，Esc 回到原处", at)
 	}
 	switch back := pa.peekBack(d); back {
 	case line:

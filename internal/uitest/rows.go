@@ -1,6 +1,8 @@
 package uitest
 
 import (
+	"strings"
+
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -131,6 +133,17 @@ func RunCmd(a *app.App, c *app.Command) { c.Run(a) }
 
 // CmdGated 是命令有 Enabled 前提（不是总能用）。
 func CmdGated(c *app.Command) bool { return c.Enabled != nil }
+
+// EditorCmds 是 ID 以 prefix 开头、键盘在编辑器里才管用的命令的 ID。
+func EditorCmds(prefix string) []string {
+	var ids []string
+	for _, c := range app.Commands {
+		if c.Context == app.Editor && strings.HasPrefix(c.ID, prefix) {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids
+}
 
 // CmdEnabled 是命令的 Enabled 前提现在成立；没有前提的总成立。不看上下文和 Why（那些看 a.CanRun）。
 func CmdEnabled(a *app.App, c *app.Command) bool { return c.Enabled == nil || c.Enabled(a) }

@@ -121,10 +121,10 @@ func SetTop(d *docs.Doc, line int) { d.Top = line }
 func Anchor(d *docs.Doc) string { return d.Anchor }
 
 // AnchorLine 是预览要滚到的源文件行（大纲里点的）；SetAnchorLine 直接设它（像在大纲里点了那一节）。
-func AnchorLine(d *docs.Doc) int { return d.AnchorLine }
+func AnchorLine(d *docs.Doc) float64 { return d.AnchorLine }
 
 // SetAnchorLine 见 AnchorLine。
-func SetAnchorLine(d *docs.Doc, line int) { d.AnchorLine = line }
+func SetAnchorLine(d *docs.Doc, line float64) { d.AnchorLine = line }
 
 // Size 是文件的字节数；Big 是它大到只读、不比较。
 func Size(d *docs.Doc) int64 { return d.Size }

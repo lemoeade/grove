@@ -148,7 +148,7 @@ func (em EdMod) EditorShown(d *docs.Doc) bool {
 		return false
 	}
 	ds, sel := em.GroupDocs(g)
-	return sel >= 0 && sel < len(ds) && ds[sel] == d && !(d.Preview && d.CanPreview())
+	return sel >= 0 && sel < len(ds) && ds[sel] == d && !d.Previewing()
 }
 
 // locate 是 k 那个标签在哪一组的第几个；没开着为 nil, -1。

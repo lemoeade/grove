@@ -259,7 +259,7 @@ func imageStatus(d *docs.Doc) string {
 }
 
 // svgShown 是这个标签显示着 SVG 的预览（不是源码）。
-func svgShown(d *docs.Doc) bool { return d.Buf != nil && d.Preview && docs.IsSVG(d.Name()) }
+func svgShown(d *docs.Doc) bool { return d.Previewing() && docs.IsSVG(d.Name()) }
 
 // termStatus 是编辑器区终端标签多出来的一项：退出码，或程序报的标题。
 func termStatus(termTabOf func(d *docs.Doc) (*app.Repo, *app.TermTab), d *docs.Doc) string {

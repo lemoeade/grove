@@ -107,11 +107,22 @@ func (em EdMod) SelectDoc(i int) {
 	em.a.Git().syncChangeSel()
 }
 
-// navPoint 是 ‹ › 历史里的一步：哪个标签，at 时还有光标位置（离开时记下的，或跳过去的地方）。
+// navPoint 是 ‹ › 历史里的一步：哪个标签，at 时还有光标位置（离开时记下的，或跳过去的地方）；preview 时看的是预览
+// （⇧⌘V 的、旁边的），at 时停在源码的第 top 行（带小数）。
 type navPoint struct {
-	key docs.Key
-	pos text.Pos
-	at  bool
+	key     docs.Key
+	pos     text.Pos
+	at      bool
+	preview bool
+	top     float64
+}
+
+// line 是这一步在第几行（从 0 起）。
+func (p *navPoint) line() int {
+	if p.preview {
+		return int(p.top)
+	}
+	return p.pos.Line
 }
 
 // navTrail 是 ‹ › 走的那串位置：at 是现在站在哪一步。
@@ -140,14 +151,17 @@ func (n *navTrail) push(p navPoint) {
 	n.at = len(n.steps) - 1
 }
 
-// markNav 在离开当前这一步之前记下光标在哪，回来时放回去。
+// markNav 在离开当前这一步之前记下光标（显示着预览就是预览）在哪，回来时放回去。
 func (em EdMod) markNav() {
 	d, cur := em.CurrentDoc(), em.st().nav.cur()
 	if d == nil || cur == nil || cur.key != d.Key() {
 		return
 	}
-	if p, ok := d.Cursor(); ok {
-		cur.pos, cur.at = p, true
+	if d.Previewing() || IsSidePreview(d) {
+		top, ok := d.PreviewTop()
+		*cur = navPoint{key: cur.key, preview: true, top: top, at: ok}
+	} else if p, ok := d.Cursor(); ok {
+		*cur = navPoint{key: cur.key, pos: p, at: true}
 	}
 }
 
@@ -191,9 +205,7 @@ func (em EdMod) navGo(step int) {
 	g, i := em.locate(np.key)
 	em.toGroup(g)
 	em.st().Sel = i
-	if np.at {
-		em.st().Docs[i].JumpTo(docs.Jump{Line: np.pos.Line, Col: np.pos.Col})
-	}
+	em.resumeNav(em.st().Docs[i], np)
 	em.a.Git().syncChangeSel()
 }
 
@@ -225,13 +237,18 @@ func (em EdMod) JumpHere(j docs.Jump) {
 }
 
 // jumpIn 让 d 跳到 j 并记进 ‹ ›：d 本来就是当前这一步（same）且已经记了别的行，就为 j 再加一步；
-// 否则就把当前这一步的位置定在 j。
+// 否则就把当前这一步的位置定在 j。显示着预览的换回源码：要去的是源码的一行。
 func (em EdMod) jumpIn(d *docs.Doc, j docs.Jump, same bool) {
+	em.hidePreview(d)
 	d.JumpTo(j)
 	d.Top = 0 // 跳到哪看哪，不回 resumeView 记下的那一行
-	to := navPoint{key: d.Key(), pos: text.Pos{Line: j.Line, Col: j.Col}, at: true}
+	em.stepTo(navPoint{key: d.Key(), pos: text.Pos{Line: j.Line, Col: j.Col}, at: true}, same)
+}
+
+// stepTo 把跳到的地方 to 记进 ‹ ›，same 见 jumpIn。
+func (em EdMod) stepTo(to navPoint, same bool) {
 	nav := &em.st().nav
-	if cur := nav.cur(); cur == nil || cur.key != to.key || same && cur.at && cur.pos.Line != j.Line {
+	if cur := nav.cur(); cur == nil || cur.key != to.key || same && cur.at && (cur.preview != to.preview || cur.line() != to.line()) {
 		nav.push(to)
 		return
 	}

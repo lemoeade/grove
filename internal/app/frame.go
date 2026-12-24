@@ -75,7 +75,7 @@ func (a *App) docFrame(d *docs.Doc, focused bool) {
 	if !d.TextTab() { // 替换 / 重构预览、变基、终端、Markdown 预览有自己的视图
 		return
 	}
-	if d.Loading || d.Info != "" || d.Image != nil || d.Buf == nil || d.Preview {
+	if d.Loading || d.Info != "" || d.Image != nil || d.Buf == nil || d.Previewing() {
 		return
 	}
 	a.Hist().SyncInlineBlame(d, focused) // 设置里开着行内 blame：光标行末尾那一条（只在键盘所在那组的当前标签上）

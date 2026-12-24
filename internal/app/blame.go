@@ -112,7 +112,7 @@ func LineBlame(d *docs.Doc) *git.BlameCommit {
 
 // StatusBlame 是状态栏给 d 写的那次提交（设置"状态栏 blame"，默认开）；关着、开着装订线（那里每行都写着）、是预览、没有时为 nil。
 func (hm HistMod) StatusBlame(d *docs.Doc) *git.BlameCommit {
-	if hm.a.W.Shared.Settings.NoBlameStatus || BlameOf(d).Show || d.Preview || !hm.CanBlame(d) {
+	if hm.a.W.Shared.Settings.NoBlameStatus || BlameOf(d).Show || d.Previewing() || !hm.CanBlame(d) {
 		return nil
 	}
 	return LineBlame(d)

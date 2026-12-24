@@ -178,9 +178,7 @@ func (w *edWire) beat() {
 	if w.stale || w.seen != (bufVer{d.Buf, d.Buf.Version()}) {
 		w.g.Refresh()
 	}
-	if d.Top > 0 {
-		d.RestoreTop() // 恢复的标签：先滚过去，排过版再滚一次（placed：光标不在视野里时第一次会被挪走）
-	}
+	d.RestoreTop() // 恢复的标签、预览切回来的：先滚过去，排过版再滚一次（placed：光标不在视野里时第一次会被挪走）
 	w.pops.beat()
 }
 
