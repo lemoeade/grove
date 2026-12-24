@@ -55,8 +55,8 @@ about 79 MiB of memory when idle.
   (GB18030, Big5, Shift-JIS, EUC-KR, UTF-16…), a filterable language switcher in the status bar, and formatters (`gofmt`,
   `prettier`, or `lsp`) and check commands (`go vet`, `eslint`, `ruff`) on save.
 - **Name-based navigation** (works with no language server): `⌘`-click or `F12` goes to a definition across all repos,
-  hovering shows its declaration and comment, `⇧F12` lists references in the sidebar next to your search, and typing suggests words from open files and the
-  symbol index (`⌃Space` to trigger).
+  hovering shows its declaration and comment, `⇧F12` lists references in the sidebar next to your search, and typing
+  suggests words from open files and the symbol index (`⌃Space` to trigger).
 - **Markdown preview** (`⇧⌘V` keeps your place both ways; `⌥⇧⌘V` for a synced side-by-side preview with caret tracking,
   double-click back to source, heading `🔗` link copy and optional lock): renders Mermaid diagrams, vector MathJax
   formulas, front matter, emoji shortcodes (`:tada:`), remote badges, and styled HTML (`<style>` / `style=` grid, flex,
@@ -71,10 +71,10 @@ about 79 MiB of memory when idle.
   lists diagnostics labeled by server, `⌘.` Code Actions merges fixes from both, and the status bar shows `"ty, ruff"`.
 - When ready, language servers answer Go to Definition, hover, completions (with kind, type, docs and auto-imports in
   one undo step), Signature Help (`⇧⌘Space`, or typing `(` / `,`; `↑` / `↓` switch overloads), outline, `⌘T` workspace
-  symbols and Find References (`⇧F12`, with the definition marked), falling back to name-based lookup when off, starting or slow. **Go to
-  Implementation** (`⌘F12`) and **Go to Type Definition** need a server, and hovering a problem offers **Quick Fix…**.
-  Definitions outside the workspace open read-only; files changed on disk (branch switch, `git pull`) are forwarded to the
-  server.
+  symbols and Find References (`⇧F12`, with the definition marked), falling back to name-based lookup when off, starting
+  or slow. **Go to Implementation** (`⌘F12`) and **Go to Type Definition** need a server, and hovering a problem offers
+  **Quick Fix…**. Definitions outside the workspace open read-only; files changed on disk (branch switch, `git pull`) are
+  forwarded to the server.
 - **Rename Symbol** (`F2`) opens a box right under the name, **Code Actions** (`⌘.`) a menu at the caret (type to filter
   it). Both apply single-file edits directly in the open editor (`⌘Z` to undo) and open a multi-repo **refactor
   preview** for wider changes — nothing changes until you click **Apply**, and a rename can be recalculated there when
