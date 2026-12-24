@@ -61,7 +61,7 @@ func TestUndoRename(t *testing.T) {
 	if e := a.W.Output[len(a.W.Output)-1]; e.Title != "重命名 v.txt → u.txt" || e.Failed {
 		t.Errorf("输出栏：%+v", e)
 	}
-	wait("树里换回来", func() bool { return idle(r)() && hasFile(r, "u.txt") && !hasFile(r, "v.txt") })
+	wait("树里换回来", func() bool { return idle(r)() && hasFile(r, "u.txt") && goneFile(r, "v.txt") })
 
 	// 封顶 20 条，丢最老的；移除仓库时那个仓库的条目丢掉
 	for i := range 25 {
@@ -161,7 +161,7 @@ func TestUndoCreateEmpty(t *testing.T) {
 		t.Fatalf("空文件也问了：%+v", a.Win().Confirming())
 	}
 	wait("notes 进废纸篓", func() bool { return len(moved()) == 2 && !testutil.Exists(filepath.Join(root, "notes")) })
-	wait("树里没了", func() bool { return idle(r)() && !hasFile(r, "notes/deep/todo.md") })
+	wait("树里没了", func() bool { return idle(r)() && goneFile(r, "notes/deep/todo.md") })
 	if slices.ContainsFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Rel == "notes/deep/todo.md" }) {
 		t.Error("没改过的标签还开着")
 	}

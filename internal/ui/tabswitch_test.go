@@ -187,13 +187,13 @@ func TestKeyboardFollowsTabs(t *testing.T) {
 			tt.Key(wui.Cmd, wui.KeyW)
 			settle()
 		default: // 指针移上去出的 ×
-			f, ok := tt.Find("标签 " + uitest.Title(other))
+			f, ok := tt.Find("标签 " + uitest.FullTitle(other))
 			if !ok {
 				t.Fatalf("没有%s的标签", kind.name)
 			}
 			tt.Move(f.X+f.W/2, f.Y+f.H/2)
 			tt.Frame()
-			click("关闭 " + uitest.Title(other))
+			click("关闭 " + uitest.FullTitle(other))
 		}
 		if gone := a.Ed().GroupOf(other) == nil; gone == other.IsTerm() || !typed() {
 			t.Fatalf("关掉%s（关了 %v）以后键盘不在 a.txt 里了", kind.name, gone)

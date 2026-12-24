@@ -49,7 +49,7 @@ func TestMoveTree(t *testing.T) {
 	}
 	wait("树里换到 lib 下", func() bool {
 		row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel)
-		return idle(r)() && hasFile(r, "lib/u.txt") && !hasFile(r, "u.txt") && ok && row.Path == "lib/u.txt"
+		return idle(r)() && hasFile(r, "lib/u.txt") && goneFile(r, "u.txt") && ok && row.Path == "lib/u.txt"
 	})
 	if e := a.W.Output[len(a.W.Output)-1]; e.Title != "移动 u.txt → lib/u.txt" || e.Failed {
 		t.Errorf("输出栏：%+v", e)

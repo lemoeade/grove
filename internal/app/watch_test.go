@@ -135,6 +135,11 @@ func hasFile(r *Repo, rel string) bool {
 	return FilesOf(r).Loaded && !FilesOf(r).Loading && FilesOf(r).Has(rel)
 }
 
+// goneFile 说文件列表读好了、里面没有 rel。等文件没了用它：!hasFile 在列表正重读时也是真的，等早了，后面看别的文件就都"没了"。
+func goneFile(r *Repo, rel string) bool {
+	return FilesOf(r).Loaded && !FilesOf(r).Loading && !FilesOf(r).Has(rel)
+}
+
 // 增量刷新：子目录里改、新建、删文件和保存，文件树跟上、不整棵 git ls-files；被忽略的新文件不加；
 // 新建目录、根下的变化（"."）、切分支（.git 变了）、手动刷新各整棵读一次。变化照监听报的样子造（不开真的监听，
 // FSEvents 偶尔补的 "." 会让计数不稳）；全在临时仓库上。

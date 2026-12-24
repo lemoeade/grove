@@ -174,11 +174,11 @@ func TestNewFileSpelledAsListed(t *testing.T) {
 		t.Errorf("树里多了：%+q", FilesOf(r).Paths)
 	}
 	a.Tree().UndoFile()
-	wait("改回来", func() bool { return idle(r)() && hasFile(r, "u.txt") && !hasFile(r, "r"+nfc+".txt") })
+	wait("改回来", func() bool { return idle(r)() && hasFile(r, "u.txt") && goneFile(r, "r"+nfc+".txt") })
 
 	// 撤销新建只拿走那个文件，docs 还在
 	a.Tree().UndoFile()
-	wait("撤了新建", func() bool { return len(moved()) == 1 && idle(r)() && !hasFile(r, want) })
+	wait("撤了新建", func() bool { return len(moved()) == 1 && idle(r)() && goneFile(r, want) })
 	if !hasFile(r, "docs/x.md") {
 		t.Errorf("docs 也没了：%q", moved())
 	}
@@ -279,7 +279,7 @@ func TestRename(t *testing.T) {
 	if err := a.Ed().WriteDoc(d, true); err != nil || !strings.HasPrefix(testutil.ReadFile(t, filepath.Join(root, "b.md")), "没保存的\n") {
 		t.Fatalf("存到新路径：%v", err)
 	}
-	wait("树里换成新名字", func() bool { return idle(r)() && hasFile(r, "b.md") && !hasFile(r, "a.txt") })
+	wait("树里换成新名字", func() bool { return idle(r)() && hasFile(r, "b.md") && goneFile(r, "a.txt") })
 
 	// 只改大小写（同一个文件）可以
 	a.Tree().StartRename(r, "b.md", false)
@@ -460,7 +460,7 @@ func TestTrashAsksFirst(t *testing.T) {
 
 	a.Tree().TrashPath(r, "u.txt", false)
 	a.Win().Accept()
-	wait("挪走 u.txt", func() bool { return idle(r)() && !hasFile(r, "u.txt") && len(moved()) == 1 })
+	wait("挪走 u.txt", func() bool { return idle(r)() && goneFile(r, "u.txt") && len(moved()) == 1 })
 	if got := moved(); got[0] != filepath.Join(root, "u.txt") || slices.Contains(a.Ws.Editor.Docs, u) {
 		t.Fatalf("废纸篓 %v，标签还在=%v", got, slices.Contains(a.Ws.Editor.Docs, u))
 	}
@@ -471,7 +471,7 @@ func TestTrashAsksFirst(t *testing.T) {
 		t.Fatalf("目录的确认：%+v", a.Win().Confirming())
 	}
 	a.Win().Accept()
-	wait("挪走 docs", func() bool { return idle(r)() && !hasFile(r, "docs/x.md") && len(moved()) == 2 })
+	wait("挪走 docs", func() bool { return idle(r)() && goneFile(r, "docs/x.md") && len(moved()) == 2 })
 	if slices.Contains(a.Ws.Editor.Docs, x) || !slices.Contains(a.Ws.Editor.Docs, y) {
 		t.Fatalf("标签：x 在=%v y 在=%v", slices.Contains(a.Ws.Editor.Docs, x), slices.Contains(a.Ws.Editor.Docs, y))
 	}
