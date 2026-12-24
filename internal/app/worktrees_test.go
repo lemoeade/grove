@@ -545,6 +545,73 @@ func TestRemoveWorktreeUnread(t *testing.T) {
 	kept()
 }
 
+// 有子模块的仓库的工作树：干净的能移除（git 要 --force，自己先看过），它和里面的子模块在工作区里打开的段都关掉；问着的
+// 时候子模块里多了提交就不移除，外面的 git status 是看不出来的；看不清的不让移除，不管锁没锁。
+func TestRemoveWorktreeSubmodule(t *testing.T) {
+	m, _ := testutil.SubmoduleRepo(t, "proj")
+	dir := filepath.Join(filepath.Dir(m.Root), "proj-feat")
+	m.Git("worktree", "add", "-q", "-b", "feat", dir)
+	in, sub := m.In(dir), m.In(filepath.Join(dir, "vendor", "lib"))
+	in.Git("-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init", "--", "vendor/lib")
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "子模块", m.Root, dir, sub.Root))
+	r := a.Ws.Repos[0]
+	for _, r := range a.Ws.Repos {
+		refresh(a, r, wait)
+	}
+	gone := func() bool { _, err := os.Stat(dir); return os.IsNotExist(err) }
+	ask := func(what string, subs ...git.SubLoss) {
+		t.Helper()
+		a.Wt().RemoveWorktree(r, r.Wt.List[0])
+		lossRead(a, wait)
+		if d := a.Wt().WtDlg(); d.Loss.Dirty != 0 || !slices.Equal(d.Loss.Subs, subs) || d.WtForce() != 1 || a.Wt().WtRemoveWhy() != "" {
+			t.Fatalf("%s：%+v，--force %d 个，%q", what, d.Loss, d.WtForce(), a.Wt().WtRemoveWhy())
+		}
+	}
+	ask("干净的")
+	sub.Git("switch", "-q", "-c", "topic")
+	sub.Write("new.txt", "新\n")
+	sub.Commit("问着的时候提交的")
+	in.Commit("记下它")
+	a.Wt().DoRemoveWorktree()
+	wait("又多了提交", func() bool { return a.Win().Alerting() != nil || gone() })
+	if al := a.Win().AlertShown(); gone() || !strings.Contains(al.Msg, "又有了新的提交或改动") {
+		t.Fatalf("没说过的提交跟着丢了：%+v", al)
+	}
+	a.Win().Dismiss(a.Win().Alerting())
+	wait("停下", idle(r))
+	ask("没推送的提交", git.SubLoss{Path: "vendor/lib", Commits: 1})
+	a.Win().Dismiss(a.Wt().WtDlg())
+
+	head := filepath.Join(m.Root, ".git", "worktrees", "proj-feat", "modules", "vendor", "lib", "HEAD")
+	if err := os.Rename(head, head+".off"); err != nil {
+		t.Fatal(err)
+	}
+	a.Wt().RemoveWorktree(r, r.Wt.List[0])
+	lossRead(a, wait)
+	d := a.Wt().WtDlg()
+	if d.Loss.Err == nil || a.Wt().WtRemoveWhy() == "" {
+		t.Fatalf("没看清的能移除：%+v", d.Loss)
+	}
+	if a.Wt().DoRemoveWorktree(); a.Wt().WtDlg() != d {
+		t.Fatal("点不了的移除往下走了")
+	}
+	a.Win().Dismiss(d)
+	if err := os.Rename(head+".off", head); err != nil {
+		t.Fatal(err)
+	}
+
+	sub.Git("push", "-q", "origin", "topic")
+	ask("推送了的")
+	if got := a.Wt().WtCloses(r.Wt.List[0]); got != "它和里面的子模块在工作区里打开的段和标签也会关掉。" {
+		t.Errorf("跟着关的：%q", got)
+	}
+	a.Wt().DoRemoveWorktree()
+	wait("移除", func() bool { return idle(r)() && len(r.Wt.List) == 0 })
+	if !gone() || len(a.Ws.Repos) != 1 || a.Win().Alerting() != nil {
+		t.Errorf("移除后：目录没了 %v，%d 段，%+v", gone(), len(a.Ws.Repos), a.Win().Alerting())
+	}
+}
+
 // 锁定 / 移除对话框开着时工作树在终端里被移除了：对话框关掉，确认也不跑 git。
 func TestWorktreeDialogGone(t *testing.T) {
 	m := testutil.NewRepo(t, "proj")

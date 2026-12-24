@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -221,6 +222,26 @@ func TestWorktreeDialogs(t *testing.T) {
 	wait("移除", func() bool { _, err := os.Stat(dir); return os.IsNotExist(err) && uitest.Idle(pr)() })
 	if a.Win().Confirming() != nil || a.Win().Alerting() != nil {
 		t.Errorf("又问了一次：%+v", a.Win().Confirming())
+	}
+}
+
+// 有子模块的工作树：干净的说明为什么命令里有 --force；子模块里有会丢的一个个写明，太多时只说个数；看不清的说不能移除，
+// 不说"git 不会移除"。
+func TestWorktreeSubmoduleNote(t *testing.T) {
+	note := func(l git.WorktreeLoss, err error) string {
+		return wtLossNote(&app.WorktreeDialog{Loss: app.WtLoss{WorktreeLoss: l, Read: true, Err: err}}, nil)
+	}
+	if got := note(git.WorktreeLoss{Force: true}, nil); !strings.Contains(got, "要 --force 才移除；看过了，没有会丢的。") {
+		t.Errorf("干净的：%q", got)
+	}
+	subs := []git.SubLoss{{Path: "vendor/lib", Dirty: 2, Commits: 1, Stashes: 3}, {Path: "b", Commits: 1}, {Path: "c", Stashes: 1}, {Path: "d", Dirty: 1}, {Path: "e", Dirty: 1}}
+	got := note(git.WorktreeLoss{Force: true, Subs: subs}, nil)
+	want := "子模块 vendor/lib 里会丢、不能撤销的：2 处没提交的改动、1 个没推送的提交、3 个贮藏。"
+	if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, "1 个贮藏。还有 2 个子模块里也有。") {
+		t.Errorf("会丢的：%q", got)
+	}
+	if got := note(git.WorktreeLoss{Force: true}, errors.New("坏了")); got != "里面有子模块，没能看清有没有会丢的，不能移除：坏了。" {
+		t.Errorf("看不清的：%q", got)
 	}
 }
 

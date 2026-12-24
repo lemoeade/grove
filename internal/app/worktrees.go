@@ -294,7 +294,7 @@ type WorktreeDialog struct {
 type WtLoss struct {
 	git.WorktreeLoss
 	Read     bool  // 看完了
-	Err      error // 没能看清有没有没提交的改动：不强制，有的话 git 自己会拒绝；锁着的非强制不可，不让移除
+	Err      error // 没能看清有没有没提交的改动：不强制，有的话 git 自己会拒绝；锁着的、有子模块的非强制不可，不让移除
 	LooseErr error // 没能数出提交：不让移除
 }
 
@@ -615,34 +615,55 @@ func (wm WtMod) WtRemoveWhy() string {
 		return i18n.T("正在看里面有什么会丢…")
 	case d.Loss.LooseErr != nil:
 		return i18n.T("没能数出有几个提交只在这里")
-	case d.Loss.Err != nil && d.Wt.Locked: // 锁着的要强制，git 就不拦了，改动跟着丢
+	case d.Loss.Err != nil && d.Loss.Force: // 要强制的，git 就不拦了，改动跟着丢；下面锁着的也是
+		return i18n.T("里面有子模块，没能看清有没有会丢的")
+	case d.Loss.Err != nil && d.Wt.Locked:
 		return i18n.T("没能看清里面有没有改动，锁着时不能强制移除；先解锁")
 	}
 	return ""
 }
 
-// WtForce 是移除时要给 git 几个 --force：有没提交的改动一个，锁着的两个。
+// WtForce 是移除时要给 git 几个 --force：有没提交的改动、有子模块的一个，锁着的两个。
 func (d *WorktreeDialog) WtForce() int {
 	switch {
 	case d.Wt.Locked:
 		return 2
-	case d.Loss.Dirty > 0:
+	case d.Loss.Dirty > 0 || d.Loss.Force:
 		return 1
 	}
 	return 0
 }
 
-// WtCloses 是移除时跟着关掉的：它在工作区里打开的那一段、里面在跑的命令。没有打开是空的。
+// openIn 是工作区里目录在工作树 w 里的那几段：它自己、里面打开着的子模块。只比路径、不碰磁盘。
+func (wm WtMod) openIn(w Worktree) (rs []*Repo) {
+	for _, r := range wm.a.Ws.Repos {
+		if r.InWorktree(w) {
+			rs = append(rs, r)
+		}
+	}
+	return rs
+}
+
+// WtCloses 是移除时跟着关掉的：它（和里面的子模块）在工作区里打开的那一段、里面在跑的命令。没有打开是空的。
 func (wm WtMod) WtCloses(w Worktree) string {
-	r := wm.WtRepo(w)
-	if r == nil {
+	rs := wm.openIn(w)
+	if len(rs) == 0 {
 		return ""
 	}
-	line := i18n.T("它在工作区里打开的那一段和标签也会关掉。")
-	if slices.ContainsFunc(wm.a.Ed().AllDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Root == r.Root && d.Modified() }) {
-		line = i18n.T("它在工作区里打开的那一段和标签也会关掉，没保存的标签留着。")
+	var jobs []string
+	for _, r := range rs {
+		jobs = append(jobs, wm.a.Term().repoJobs(r)...)
 	}
-	if jobs := wm.a.Term().repoJobs(r); len(jobs) > 0 {
+	line := i18n.T("它在工作区里打开的那一段和标签也会关掉。")
+	if slices.ContainsFunc(rs, func(r *Repo) bool { return !r.IsWorktree(w) }) {
+		line = i18n.T("它和里面的子模块在工作区里打开的段和标签也会关掉。")
+	}
+	if slices.ContainsFunc(wm.a.Ed().AllDocs(), func(d *docs.Doc) bool {
+		return d.IsFile() && d.Modified() && slices.ContainsFunc(rs, func(r *Repo) bool { return r.Root == d.Root })
+	}) {
+		line = i18n.Sentences(line, i18n.T("没保存的标签留着。"))
+	}
+	if len(jobs) > 0 {
 		line = i18n.Sentences(line, jobMessage(jobs))
 	}
 	return line
@@ -713,18 +734,16 @@ func (wm WtMod) removeWorktree(d *WorktreeDialog) {
 	}})
 }
 
-// dropWorktreeRepo 是移除了的工作树在工作区里的那一段：拿掉，关掉它没改过的文件标签（改过的留着，保存会报错）。
+// dropWorktreeRepo 是移除了的工作树在工作区里的那几段（openIn）：拿掉，关掉没改过的文件标签（改过的留着，保存会报错）。
 func (wm WtMod) dropWorktreeRepo(w Worktree) {
-	wr := wm.WtRepo(w)
-	if wr == nil {
-		return
-	}
-	for _, d := range slices.Clone(wm.a.Ed().AllDocs()) {
-		if d.IsFile() && d.Root == wr.Root && !d.Modified() {
-			wm.a.Ed().RemoveDoc(d)
+	for _, wr := range wm.openIn(w) {
+		for _, d := range slices.Clone(wm.a.Ed().AllDocs()) {
+			if d.IsFile() && d.Root == wr.Root && !d.Modified() {
+				wm.a.Ed().RemoveDoc(d)
+			}
 		}
+		wm.a.Repos().removeRepo(wr) // 移除前它的写命令已经排不进去了：目录没了
 	}
-	wm.a.Repos().removeRepo(wr) // 移除前它的写命令已经排不进去了：目录没了
 }
 
 // deleteBranch 删掉分支（git branch -d）；没合并的再问一次，点了才 -D。

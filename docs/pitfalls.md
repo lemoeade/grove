@@ -349,8 +349,12 @@ traps:
   compare `refs/stash` before and after. Changes inside a submodule are never stashed.
 - `git worktree add -b new origin/main` makes `new` track `origin/main` (`branch.autoSetupMerge`), and a push would go
   there: pass `--no-track` when the remote branch is only the starting point.
-- `git worktree remove` refuses a worktree of a repository with submodules unless forced, also when it is clean; a locked
-  one needs `--force` twice.
+- `git worktree remove` refuses a worktree with an initialized submodule unless forced, also when it is clean; a locked one
+  needs `--force` twice. Forced, it checks nothing and deletes the submodules' own repositories
+  (`.git/worktrees/<name>/modules`) with their unpushed commits and stashes: look into them first (`git/wtsubs.go`). Files in
+  the folder of an uninitialized submodule don't show in `git status`, and are deleted without a word even unforced.
+- A submodule's repository has `core.worktree` in its config, and every git command in there fails once that folder is gone
+  ("cannot chdir"): pass `--git-dir=. --work-tree=.`.
 - `git ls-files -s --others` mixes `mode sha stage\tpath` (tracked) with bare paths (untracked); `Readlink` only
   `Links` + `Others`, never all 50,000 entries. `git ls-files --ignored --directory` lists untracked dirs holding only
   ignored files with trailing `/`. `git check-ignore` exits 1 when *none* are ignored (not an error).

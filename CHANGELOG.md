@@ -123,6 +123,8 @@ What changed in each version, newest first.
   - Removing one asks once, with the number of changes and commits that would be lost, and says that its section and tabs close
     with it. It used to ask twice, and only the second question said what was lost. If something new appears in there in the
     meantime, nothing is removed.
+  - A worktree with submodules can be removed now; git refused, even when nothing in it had changed. Changes, unpushed commits
+    and stashes that are only in its submodules are listed first, and submodules open in the workspace close with it.
   - Menu items that can't be used are gray with the reason in their tooltip, where some were missing.
 - **A changed submodule in the Git panel has a submodule's menu**, with staging in it; it had the menu of a file, with Open grayed out.
   - Its row says "New commit" or "Changed inside", and its Diff has a button that updates it to the recorded commit.

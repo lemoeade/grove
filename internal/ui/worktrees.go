@@ -2,6 +2,7 @@ package ui
 
 import (
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -459,8 +460,17 @@ func wtLossNote(d *app.WorktreeDialog, r *app.Repo) string {
 	if l.Dirty > 0 {
 		lines = append(lines, i18n.Tn("里面有 %d 处没提交的改动，移除就丢了，不能撤销。", l.Dirty))
 	}
+	for i, sub := range l.Subs {
+		if i == maxSubLoss {
+			lines = append(lines, i18n.Tn("还有 %d 个子模块里也有。", len(l.Subs)-i))
+			break
+		}
+		lines = append(lines, subLossLine(sub))
+	}
 	switch {
 	case l.Err == nil:
+	case l.Force:
+		lines = append(lines, i18n.Tf("里面有子模块，没能看清有没有会丢的，不能移除：%s", l.Err.Error()))
 	case d.Wt.Locked:
 		lines = append(lines, i18n.Tf("没能看清里面有没有改动，锁着时不能强制移除，先解锁：%s", l.Err.Error()))
 	default:
@@ -473,9 +483,31 @@ func wtLossNote(d *app.WorktreeDialog, r *app.Repo) string {
 		lines = append(lines, i18n.Tf("没能数出有几个提交只在这里：%s", l.LooseErr.Error()))
 	}
 	if len(lines) == 0 {
-		return i18n.T("会删掉这个目录，被忽略的文件（.env 之类）也在内；分支和提交还在。")
+		note := i18n.T("会删掉这个目录，被忽略的文件（.env 之类）也在内；分支和提交还在。")
+		if l.Force {
+			note = i18n.Sentences(note, i18n.T("里面有子模块，git 要 --force 才移除；看过了，没有会丢的。"))
+		}
+		return note
 	}
 	return i18n.Sentences(lines...)
+}
+
+// maxSubLoss 是最多写几个子模块里会丢的东西，再多的只说个数。
+const maxSubLoss = 3
+
+// subLossLine 是移除对话框里说的、一个子模块里会丢的东西。
+func subLossLine(l git.SubLoss) string {
+	var lost []string
+	if l.Dirty > 0 {
+		lost = append(lost, i18n.Tn("%d 处没提交的改动", l.Dirty))
+	}
+	if l.Commits > 0 {
+		lost = append(lost, i18n.Tn("%d 个没推送的提交", l.Commits))
+	}
+	if l.Stashes > 0 {
+		lost = append(lost, i18n.Tn("%d 个贮藏", l.Stashes))
+	}
+	return i18n.Tf("子模块 %s 里会丢、不能撤销的：%s。", l.Path, i18n.List(lost))
 }
 
 // removeWorktreeDlg 是"移除工作树"：会丢掉什么、跟着关掉什么，"同时删除分支"默认不勾，要跑的命令（路径在里面）；红的，⏎ 移除。
@@ -504,7 +536,7 @@ func removeWorktreeDlg(actWt app.WtMod, o dialogOpts, cancel func(), d *app.Work
 	}, func() {
 		dlgCancel(cancel)
 		dlgButtonWhy(func() string {
-			if d.Loss.Dirty > 0 {
+			if d.Loss.Dirty > 0 || slices.ContainsFunc(d.Loss.Subs, func(l git.SubLoss) bool { return l.Dirty > 0 }) {
 				return i18n.T("移除并丢掉改动")
 			}
 			return i18n.T("移除")

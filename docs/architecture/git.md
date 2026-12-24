@@ -808,7 +808,7 @@ Code: `app/stashing.go` (stashing, picking one to pop, names), `app/stash.go` (o
 `git worktree`'s linked worktrees appear as a "Worktrees" block in the repository's Git panel section. The whole block
 only exists when "Show worktrees in the Git panel" is on in Settings (see
 [Show worktrees / stashes toggles](#show-worktrees--stashes-toggles) above). Code: `app/worktrees.go`,
-`app/wtstate.go`, `app/wtwatch.go`, `git/worktree.go`.
+`app/wtstate.go`, `app/wtwatch.go`, `git/worktree.go`, `git/wtsubs.go`.
 
 ### Reading
 
@@ -895,6 +895,15 @@ merge → has changes → idle → no agent → merged → gone. The order only 
   passes it twice (`WtForce`), and can't be removed at all while its changes can't be read: with `--force` git would no longer
   refuse. An agent may still be working in there, so `wtSame` checks in the background, right before
   the command, that commit and changed files are the ones the dialog counted (`git.WorktreeMark`); otherwise nothing is removed.
+- A worktree with an initialized submodule is refused by git without `--force`, also when it is clean, and with `--force` git
+  checks nothing. Such a worktree has a repository of its own for each submodule (`.git/worktrees/<name>/modules/…`), which is
+  deleted with it, and what is only in there doesn't show in the outer `git status`. So `git/wtsubs.go` looks into every one
+  first, nested ones, old-style ones with the repository in their folder and ones no longer checked out too: changed files,
+  stashes, and commits that no remote branch, no commit just fetched (`FETCH_HEAD`, for shallow clones) and no ref of the main
+  repository's copy leads to (`WorktreeLoss.Subs`). The dialog names each submodule that would lose something; with nothing to
+  lose it says why the command has `--force`. If one can't be read, the worktree can't be removed. `WorktreeMark` covers the
+  submodules' HEAD, refs, stashes and files as well. Submodules of the worktree that are open in the workspace close with it
+  (`Repo.InWorktree`).
 - The Lock and Remove dialogs close as soon as their worktree is no longer in the repository's list (`WtMod.WtGone`, e.g.
   removed from a terminal or another window), and confirming then runs nothing.
 - "Prune Stale Worktrees…" first runs `git.PruneList` (`prune --dry-run -v`, reading what would be removed from

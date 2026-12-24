@@ -180,20 +180,31 @@ func WorktreeDirty(ctx context.Context, wt string) (int, error) {
 
 // WorktreeLoss 是移除一个工作树会丢掉的东西（只读）。
 type WorktreeLoss struct {
-	Dirty int    // 几处没提交的改动，未跟踪的也算（一个目录算一处）
-	Loose int    // HEAD 不在分支上时，几个提交别的分支、标签里都没有
-	Mark  string // 看的时候它是什么样（WorktreeMark）；没看清是空的
+	Dirty int       // 几处没提交的改动，未跟踪的也算（一个目录算一处）；子模块里面的不在这里
+	Loose int       // HEAD 不在分支上时，几个提交别的分支、标签里都没有
+	Subs  []SubLoss // 里面有东西会丢的子模块
+	Force bool      // 有初始化了的子模块：干净的 git 也要 --force 才肯移除，那时它什么都不查了
+	Mark  string    // 看的时候它是什么样（WorktreeMark）；没看清是空的
 }
 
 // ReadWorktreeLoss 看移除工作树 w 会丢掉什么，root 是它的仓库。先记下样子再数：中间又多出来的，和 Mark 对不上。
-// 看不清有没有改动时 err 不空、Mark 是空的；数不出提交时错误在 looseErr 里。
+// 看不清有没有改动（子模块里的也是）时 err 不空、Mark 是空的，Force 照样说；数不出提交时错误在 looseErr 里。
 func ReadWorktreeLoss(ctx context.Context, root string, w Worktree) (l WorktreeLoss, err, looseErr error) {
-	mark, err := WorktreeMark(ctx, w)
+	mark, subs, force, err := markWorktree(ctx, w)
+	l.Force = force
 	if err == nil {
 		var fs []dirtyFile
-		fs, err = readDirty(ctx, w.Path, "--untracked-files=normal") // 用户设了 status.showUntrackedFiles=no 也要看到
+		fs, err = readDirty(ctx, w.Path, "--untracked-files=normal", "--ignore-submodules=dirty") // 用户设了 status.showUntrackedFiles=no 也要看到
+		losses := make([]SubLoss, len(subs))
+		if err == nil {
+			err = eachSub(subs, func(i int, s *wtSub) (err error) {
+				losses[i], err = s.loss(ctx)
+				return err
+			})
+		}
 		if err == nil {
 			l.Dirty, l.Mark = len(fs), mark
+			l.Subs = slices.DeleteFunc(losses, func(s SubLoss) bool { return !s.Any() })
 		}
 	}
 	if w.Branch == "" {
@@ -202,13 +213,31 @@ func ReadWorktreeLoss(ctx context.Context, root string, w Worktree) (l WorktreeL
 	return l, err, looseErr
 }
 
-// WorktreeMark 是工作树 w 现在的样子：在哪个提交上、哪些文件有改动（未跟踪的一个个列）。两次一样，就没有多出新的来。
+// WorktreeMark 是工作树 w 现在的样子：在哪个提交上、哪些文件有改动（未跟踪的一个个列），每个子模块里也是，加上它的分支、
+// 标签和贮藏。两次一样，就没有多出新的来。
 func WorktreeMark(ctx context.Context, w Worktree) (string, error) {
-	out, err := RunCtx(ctx, w.Path, "status", "--porcelain", "--untracked-files=all", "-z")
+	mark, _, _, err := markWorktree(ctx, w)
+	return mark, err
+}
+
+// markWorktree 同 WorktreeMark，连看过的子模块一起返回；force 见 WorktreeLoss.Force。
+func markWorktree(ctx context.Context, w Worktree) (mark string, subs []*wtSub, force bool, err error) {
+	out, err := RunCtx(ctx, w.Path, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=dirty", "-z")
 	if err != nil {
-		return "", err
+		return "", nil, false, err
 	}
-	return fmt.Sprintf("%s %x", RevHash(ctx, w.Path, "HEAD"), sha256.Sum256(out)), nil
+	if subs, force, err = findSubs(ctx, w.Path); err == nil {
+		err = eachSub(subs, func(_ int, s *wtSub) error { return s.read(ctx) })
+	}
+	if err != nil {
+		return "", nil, force, err
+	}
+	sum := sha256.New()
+	fmt.Fprintf(sum, "%q", out)
+	for _, s := range subs {
+		fmt.Fprintf(sum, "%q %q %q %d %q", s.path, s.head, s.refs, s.stashes, s.status)
+	}
+	return fmt.Sprintf("%s %x", RevHash(ctx, w.Path, "HEAD"), sum.Sum(nil)), subs, force, nil
 }
 
 // AheadBehind 是 head 比 base 多几个提交（领先）、少几个（落后），在 root 里跑

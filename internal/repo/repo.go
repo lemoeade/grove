@@ -67,6 +67,11 @@ func (r *Repo) IsWorktree(w Worktree) bool {
 	return r.Root == w.Path || r.real != "" && (r.real == w.Real || strings.EqualFold(r.real, w.Real))
 }
 
+// InWorktree 是这个仓库就是工作树 w，或在它的目录里（里面的子模块）。只比路径。
+func (r *Repo) InWorktree(w Worktree) bool {
+	return r.IsWorktree(w) || files.Under(r.Root, w.Path) || r.real != "" && w.Real != "" && files.Under(r.real, w.Real)
+}
+
 // IsSubmodule 是这个仓库就是 in 里的子模块 p（仓库内路径）。只比路径、不碰磁盘，画菜单时能问。
 func (r *Repo) IsSubmodule(in *Repo, p string) bool {
 	at := func(root string) bool {
