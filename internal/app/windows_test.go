@@ -246,10 +246,10 @@ func TestWindowsOpenFocus(t *testing.T) {
 	}
 	h.idle()
 
-	// 打不开的：报在发起的窗口上，从最近的工作区里去掉，不开窗口
+	// 打不开的：报在发起的窗口上，不开窗口；还留在最近的工作区里
 	gone := filepath.Join(t.TempDir(), "没有了.code-workspace")
 	a.W.Shared.RecentWs = append(a.W.Shared.RecentWs, gone)
-	if o := h.w.Open(gone, a); o != nil || a.Win().Alerting() == nil || slices.Contains(a.W.Shared.RecentWs, gone) || len(h.w.Apps) != 3 {
+	if o := h.w.Open(gone, a); o != nil || a.Win().Alerting() == nil || !slices.Contains(a.W.Shared.RecentWs, gone) || len(h.w.Apps) != 3 {
 		t.Errorf("打不开的：%v alert=%v recent=%v", winPaths(h.w), a.Win().Alerting() != nil, a.W.Shared.RecentWs)
 	}
 }
@@ -1142,7 +1142,29 @@ func TestDockMenu(t *testing.T) {
 	if !m.Items()[0].Disabled {
 		t.Errorf("\"最近的工作区\"是标题，应不可点")
 	}
-	item := m.Items()[1]
+	os.Rename(ws[2], ws[2]+".拿走") // 硬盘没接上：还列着，灰的，悬停说为什么
+	h.q.Drain()
+	a.Ws.Space.looked = time.Time{}
+	gone := func() bool {
+		return slices.Contains(a.Space().RecentWorkspaces(), RecentWorkspace{Path: ws[2], Gone: true})
+	}
+	h.wait("看出丙不在了", gone)
+	if it := a.DockMenu().Items()[1]; it.Label != WsLabel(ws[2]) || !it.Disabled || it.ToolTip != ws[2]+"\n找不到，硬盘可能没有接上" {
+		t.Errorf("丙不在了：%+v", it)
+	}
+	for _, it := range a.recentMenu().Submenu {
+		if it.Label == WsLabel(ws[2]) != it.Disabled {
+			t.Errorf("文件菜单里只有丙是灰的：%+v", it)
+		}
+	}
+	sig := a.menuSignature()
+	os.Rename(ws[2]+".拿走", ws[2])
+	a.Ws.Space.looked = time.Time{}
+	h.wait("丙回来了", func() bool { return !gone() })
+	if a.menuSignature() == sig {
+		t.Error("丙回来了，菜单没重建")
+	}
+	item := a.DockMenu().Items()[1]
 	item.Click(item, nil) // 程序坞菜单点的时候可能没有前台窗口
 	h.q.Drain()
 	h.idle()

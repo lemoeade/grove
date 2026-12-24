@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -112,15 +113,28 @@ func TestSwitchWorkspace(t *testing.T) {
 		t.Errorf("普通文件夹：plain=%v err=%v", a.Ws.Repos[0].Plain, a.Ws.Repos[0].Err)
 	}
 
-	// 打不开的：报错，还在原来的工作区；最近的里面有它就去掉
+	// 打不开的：报错，说是找不到，还在原来的工作区；多半是硬盘没接上，最近的里面照样留着它
 	gone := filepath.Join(empty, "没有了")
 	a.W.Shared.RecentWs = append(a.W.Shared.RecentWs, gone)
 	a.Space().OpenWorkspace(gone)
-	if a.Win().Alerting() == nil || a.Ws.WsPath != empty || slices.Contains(a.W.Shared.RecentWs, gone) {
+	if a.Win().Alerting() == nil || !strings.HasPrefix(a.Win().AlertShown().Msg, "找不到 "+files.Tilde(gone)+"，硬盘可能没有接上") ||
+		a.Ws.WsPath != empty || !slices.Contains(a.W.Shared.RecentWs, gone) {
 		t.Errorf("没有的目录：alert=%v %q ws=%s recent=%v", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Ws.WsPath, a.W.Shared.RecentWs)
 	}
 	a.Win().Dismiss(a.Win().Alerting())
 
+	// 清除：提示上能撤销，撤销之前又打开过的排在前面
+	old := slices.Clone(a.W.Shared.RecentWs)
+	a.Space().ClearRecentWs()
+	undo := a.Ws.saying
+	if undo.Text != "已清除最近工作区" || undo.Action != "撤销" || len(a.W.Shared.RecentWs) != 0 {
+		t.Errorf("清除后的提示：%+v，还有 %v", undo, a.W.Shared.RecentWs)
+	}
+	a.W.Shared.RecentWs = []string{"/又开的", old[1]}
+	undo.Run()
+	if want := []string{"/又开的", old[1], old[0]}; !slices.Equal(a.W.Shared.RecentWs[:3], want) || len(a.W.Shared.RecentWs) != len(old)+1 {
+		t.Errorf("撤销清除：%v，原来 %v", a.W.Shared.RecentWs, old)
+	}
 	a.Space().ClearRecentWs()
 	if len(a.W.Shared.RecentWs) != 0 || a.Space().RecentWorkspaces() != nil {
 		t.Errorf("清除后：%v", a.W.Shared.RecentWs)

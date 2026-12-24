@@ -73,6 +73,12 @@ What changed in each version, newest first.
     without a workspace shows it in the middle, says where the clone goes, and opens it when it's done.
   - When a clone fails, "Edit and Try Again" goes back to the dialog with everything you filled in.
   - One message says "Cloned and opened hello-world", where there were two.
+- **Opening a folder inside a repository opens the repository**, and selects that folder in the file tree. The title and the recent
+  workspaces show the repository's name; they used to show the folder's.
+  - A recent workspace that can't be found is gray in every menu, with the reason in its tooltip, and can be opened again when
+    its disk is back. Trying to open it used to remove it from the list. The error says that the disk may not be connected.
+  - The message after Clear Recent Workspaces has Undo. The menu of the workspace name no longer has an empty Recent group.
+  - The Open panel says that it replaces the current workspace only when there is one.
 - Grove has one look. The second style (rounded cards on a window backdrop) is gone, and with it the Style, Window backdrop
   and Material settings; if you had picked it, Grove now opens in the look everyone else had. Python docstrings are always
   colored as strings.

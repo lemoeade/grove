@@ -8,9 +8,12 @@ Where workspaces come from, where settings and sessions are stored, and the form
 
 A workspace is either a `.code-workspace` file (each entry in `folders` is a repository) or a folder.
 
-- When a folder is opened, if it is inside a git repository, that repository is used; otherwise the folders one level down are
-  scanned for git repositories (skipping folders whose names start with a dot). If no repository is found, the folder is treated
-  as a plain folder (`Repo.Plain`; see the plain-folder section of [Git](git.md)).
+- When a folder is opened, if it is inside a git repository, that repository is the workspace, under its own path and name, and
+  the file tree expands to the folder and selects it (`findWs`, `showDir` in `app/workspaces.go`). Otherwise the folders one
+  level down are scanned for git repositories (skipping folders whose names start with a dot). If no repository is found, the
+  folder is treated as a plain folder (`Repo.Plain`; see the plain-folder section of [Git](git.md)).
+- Earlier versions kept the folder's path as the workspace. When such a session is opened, the repository takes it over unless
+  it has one of its own, and the folder leaves the recent workspaces (`wsTarget.takeOver`).
 - Repositories added temporarily outside the workspace, and hidden repositories, are recorded in the session's `added` /
   `hidden`; the workspace file is not changed.
 
@@ -21,7 +24,7 @@ starts in the home folder (the terminals module's `home`, a plain-folder `Repo` 
 in the repository list).
 
 `RecentWs` holds at most 10 recent workspaces (`MaxRecentWs`). The File menu's Recent Workspaces and the Dock icon's menu
-(`DockMenu` in `app/menu.go`) list them; the Dock menu leaves out workspaces already open in a window (the Dock lists the
+(`DockMenu` in `app/menu.go`) list them, one that can't be found in gray with its path in the tooltip; the Dock menu leaves out workspaces already open in a window (the Dock lists the
 windows itself) and opens the chosen one through `Windows.Route`, like a folder dropped on the Dock icon. Nothing is handed
 to the system's recent items: Grove's own Dock menu covers folders too, and system entries would show up a second time.
 `cmd/workbench/main.go` clears what earlier versions handed over (`ClearRecentDocuments`) at launch, except with
@@ -31,13 +34,16 @@ to the system's recent items: Grove's own Dock menu covers folders too, and syst
 
 `OpenWorkspace` (`app/workspaces.go`):
 
-- If it's the current workspace: show "Workspace … is already open" and do nothing.
+- If it's the current workspace: show "Workspace … is already open" and do nothing. For a folder inside its repository, select
+  that folder in the file tree.
 - If it's already open in another window: bring that window forward; this window doesn't change.
 - Otherwise `RequestLeave` checks, in order, for unsaved files (`LeaveDirty`), running git write commands (`LeaveWrites`) and
   programs running in terminals (`LeaveJobs`, asked only when changing workspaces; closing a window or quitting just closes the
   terminals), asks for confirmation where needed, and only then calls `switchTo`. A second request while one is still being
   asked (switching workspaces, then ⌘Q) replaces it and dismisses its dialog. If the new workspace can't be opened, an error
-  is shown, the current workspace stays as it is, and the new one is removed from `RecentWs`.
+  is shown and the current workspace stays as it is. The new one stays in `RecentWs`: its disk may only be unplugged.
+
+Clearing the recent workspaces (`ClearRecentWs`) needs no confirmation, since its message has Undo.
 
 "Open in New Window" calls `Open` of the window registry (see the multiple-windows section of [app.md](app.md)).
 

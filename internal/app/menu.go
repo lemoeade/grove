@@ -34,6 +34,11 @@ func (a *App) menuSignature() string {
 		add("repo", r.Root, r.Name)
 	}
 	add(a.W.Shared.RecentWs...)
+	for _, w := range a.Space().RecentWorkspaces() { // 磁盘上没有了、又接回来了：灰着、能点
+		if w.Gone {
+			add("gone", w.Path)
+		}
+	}
 	for _, o := range a.Space().peers() { // 开着的工作区不进程序坞菜单
 		add("open", o.Ws.WsPath)
 	}
@@ -147,15 +152,23 @@ func (a *App) BuildMenu() *mygo.Menu {
 	return mygo.NewMenu(append(top, &mygo.MenuItem{Role: mygo.RoleWindowMenu}))
 }
 
+// recentItem 是菜单栏、程序坞菜单里的一个最近的工作区，点了跑 open；磁盘上找不到它的灰着，悬停说为什么。
+func (a *App) recentItem(w RecentWorkspace, open func(t *App)) *mygo.MenuItem {
+	if w.Gone {
+		return &mygo.MenuItem{Label: WsLabel(w.Path), ToolTip: w.Path + "\n" + WsGone(), Disabled: true}
+	}
+	return &mygo.MenuItem{Label: WsLabel(w.Path), ToolTip: w.Path,
+		Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+			t := a.Space().target(win)
+			t.W.Update(func() { open(t) })
+		}}
+}
+
 // recentMenu 是文件菜单里的"最近的工作区"：点了换过去，最后是"清除最近工作区"。
 func (a *App) recentMenu() *mygo.MenuItem {
 	var items []*mygo.MenuItem
-	for _, p := range a.Space().openable() {
-		items = append(items, &mygo.MenuItem{Label: WsLabel(p), ToolTip: p,
-			Click: func(_ *mygo.MenuItem, win *mygo.Window) {
-				t := a.Space().target(win)
-				t.W.Update(func() { t.Space().OpenWorkspace(p) })
-			}})
+	for _, w := range a.Space().RecentWorkspaces() {
+		items = append(items, a.recentItem(w, func(t *App) { t.Space().OpenWorkspace(w.Path) }))
 	}
 	if len(items) > 0 {
 		items = append(items, mygo.Separator())
@@ -168,15 +181,11 @@ func (a *App) recentMenu() *mygo.MenuItem {
 // （和从访达交进来的一样走 Route），再是"新建窗口"。
 func (a *App) DockMenu() *mygo.Menu {
 	var items []*mygo.MenuItem
-	for _, p := range a.Space().openable() {
-		if slices.ContainsFunc(a.Space().peers(), func(o *App) bool { return o.Ws.WsPath == p }) {
+	for _, w := range a.Space().RecentWorkspaces() {
+		if slices.ContainsFunc(a.Space().peers(), func(o *App) bool { return o.Ws.WsPath == w.Path }) {
 			continue
 		}
-		items = append(items, &mygo.MenuItem{Label: WsLabel(p), ToolTip: p,
-			Click: func(_ *mygo.MenuItem, win *mygo.Window) {
-				t := a.Space().target(win)
-				t.W.Update(func() { t.openFromDock(p) })
-			}})
+		items = append(items, a.recentItem(w, func(t *App) { t.openFromDock(w.Path) }))
 	}
 	if len(items) > 0 {
 		items = append([]*mygo.MenuItem{{Label: i18n.T("最近的工作区"), Disabled: true}}, items...)

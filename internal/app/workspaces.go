@@ -1,6 +1,9 @@
 package app
 
 import (
+	"errors"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -58,15 +62,95 @@ func workspaceRoots(p string) ([]string, error) {
 	return roots, nil
 }
 
-// startWorkspace 是没指定工作区时打开的：最近一个还打得开的；一个都没有（第一次用）或都打不开就是空工作区
-// （p 为 ""、没有仓库），都打不开时 failed。
-func startWorkspace(st *workspace.State) (p string, roots []string, failed bool) {
-	for _, p := range st.RecentWs {
-		if roots, err := workspaceRoots(p); err == nil {
-			return p, roots, false
+// wsTarget 是要打开的一个工作区：path 是它的路径，roots 是里面的仓库。要打开的是 Git 仓库里的一个子目录时，工作区是整个仓库
+// （Git 面板、标题栏说的都是它），dir 是那个子目录，打开以后在文件树里展开到它（showDir）；别的时候 dir 是空的。
+type wsTarget struct {
+	path  string
+	roots []string
+	dir   string
+}
+
+// findWs 看 p 打开的是哪个工作区；打不开时报错。
+func findWs(p string) (wsTarget, error) {
+	t := wsTarget{path: absPath(p)}
+	if repo := repoAbove(t.path); repo != "" {
+		t.path, t.dir = repo, t.path
+	}
+	var err error
+	t.roots, err = workspaceRoots(t.path)
+	return t, err
+}
+
+// repoAbove 是目录 p 所在的 Git 仓库，p 自己就是仓库的根、不是目录、不在仓库里时为空。照 p 的写法：
+// 经符号链接的目录不换成 git 报的解开以后的，不然同一个仓库在最近的工作区里有两种写法。
+func repoAbove(p string) string {
+	if !isDir(p) || !inGit(p) && !inGit(files.RealPath(p)) { // 不在仓库里的不用跑 git
+		return ""
+	}
+	if _, err := os.Lstat(filepath.Join(p, ".git")); err == nil {
+		return ""
+	}
+	root, err := git.Toplevel(p)
+	if err != nil {
+		return ""
+	}
+	at, err := os.Stat(root)
+	if err != nil {
+		return ""
+	}
+	for q := p; ; q = filepath.Dir(q) {
+		if fi, err := os.Stat(q); err == nil && os.SameFile(fi, at) {
+			if q == p {
+				return ""
+			}
+			return q
+		}
+		if q == filepath.Dir(q) { // p 是从别处链接进仓库里的：没有一段是仓库的根
+			return root
 		}
 	}
-	return "", nil, len(st.RecentWs) > 0
+}
+
+// takeOver 把以前按子目录 dir 记着的归到仓库名下（老版本里打开子目录，工作区就是那个子目录）：最近的工作区里不再列它，
+// 仓库还没有会话时接着用它的。
+func (t wsTarget) takeOver(st *workspace.State) {
+	if t.dir == "" {
+		return
+	}
+	st.RecentWs = slices.DeleteFunc(st.RecentWs, func(p string) bool { return p == t.dir })
+	if s := st.Sessions[t.dir]; s != nil && st.Sessions[t.path] == nil {
+		st.Sessions = maps.Clone(st.Sessions)
+		st.Sessions[t.path] = s
+	}
+}
+
+// showDir 在文件树里展开到磁盘上的目录 p 并选中它；p 是空的、不在哪个仓库里、就是仓库的根时什么都不做。
+func (sp SpaceMod) showDir(p string) {
+	if p == "" {
+		return
+	}
+	if r, rel := sp.a.MD().linkRepo(p); r != nil && rel != "" {
+		sp.a.Tree().Reveal(r, rel)
+	}
+}
+
+// startWorkspace 是没指定工作区时打开的：最近一个还打得开的；一个都没有（第一次用）或都打不开就是空工作区
+// （没有路径、没有仓库），都打不开时 failed。
+func startWorkspace(st *workspace.State) (t wsTarget, failed bool) {
+	for _, p := range st.RecentWs {
+		if t, err := findWs(p); err == nil {
+			return t, false
+		}
+	}
+	return wsTarget{}, len(st.RecentWs) > 0
+}
+
+// cantOpen 说工作区 p 打不开。磁盘上没有它时多半是硬盘没接上：照样留在最近的工作区里，接上就能再点。
+func (sp SpaceMod) cantOpen(p string, err error) {
+	if errors.Is(err, fs.ErrNotExist) {
+		err = humanErr(i18n.Tf("找不到 %s，硬盘可能没有接上，或者它被移走、改名了。", files.Tilde(p)))
+	}
+	sp.a.Fail(i18n.T("打开工作区失败"), err)
 }
 
 // wsName 是工作区的名字：工作区文件去掉 .code-workspace，目录就是目录名。
@@ -106,18 +190,29 @@ func (sp SpaceMod) noteWs() {
 	sp.a.MarkDirty()
 }
 
-// ClearRecentWs 清空最近的工作区（菜单里的"清除最近工作区"）。
+// ClearRecentWs 清空最近的工作区（菜单里的"清除最近工作区"）；提示上能撤销，这几秒里又打开过的排在找回来的前面。
 func (sp SpaceMod) ClearRecentWs() {
+	old := sp.a.W.Shared.RecentWs
 	sp.a.W.Shared.RecentWs = nil
 	sp.a.MarkDirty()
 	sp.a.Say(i18n.T("已清除最近工作区"))
+	sp.a.Offer(i18n.T("撤销"), func() {
+		ps := slices.Clone(sp.a.W.Shared.RecentWs)
+		for _, p := range old {
+			if !slices.Contains(ps, p) {
+				ps = append(ps, p)
+			}
+		}
+		sp.a.W.Shared.RecentWs = ps[:min(len(ps), workspace.MaxRecentWs)]
+		sp.a.MarkDirty()
+	})
 }
 
 // ChooseFolder 用系统的打开面板选一个文件夹当工作区（⌘O）。
 func (sp SpaceMod) ChooseFolder() {
 	sp.chooseWorkspace(mygo.OpenDialogOptions{
 		Title:     i18n.T("打开文件夹"),
-		Message:   i18n.T("选一个文件夹：Git 仓库、下面一层有仓库的文件夹，或普通文件夹；会换掉现在的工作区"),
+		Message:   sp.replaces(i18n.T("选一个文件夹：Git 仓库、下面一层有仓库的文件夹，或普通文件夹")),
 		Directory: true,
 	}, false)
 }
@@ -126,9 +221,17 @@ func (sp SpaceMod) ChooseFolder() {
 func (sp SpaceMod) ChooseWsFile() {
 	sp.chooseWorkspace(mygo.OpenDialogOptions{
 		Title:   i18n.T("打开工作区文件"),
-		Message: i18n.T("选一个 VS Code 的 .code-workspace；会换掉现在的工作区"),
+		Message: sp.replaces(i18n.T("选一个 VS Code 的 .code-workspace")),
 		Filters: []mygo.FileFilter{{Name: i18n.T("VS Code 工作区"), Extensions: []string{"code-workspace"}}},
 	}, false)
+}
+
+// replaces 是打开面板上的说明 s；现在开着工作区时加一句会换掉它。
+func (sp SpaceMod) replaces(s string) string {
+	if sp.a.Ws.WsPath == "" {
+		return s
+	}
+	return s + i18n.T("；会换掉现在的工作区")
 }
 
 // ChooseFolderNewWindow 选一个文件夹，在新窗口里打开（⌥⌘O）。
@@ -165,18 +268,29 @@ func (sp SpaceMod) chooseWorkspace(opts mygo.OpenDialogOptions, newWin bool) {
 }
 
 // OpenWorkspace 换到工作区 p（.code-workspace 或目录）：先问该问的（RequestLeave），再关掉现在的、打开 p。
-// p 已经开在别的窗口里就把那个窗口叫到前面，这个窗口不换。
+// p 已经开在别的窗口里就把那个窗口叫到前面，这个窗口不换。p 是仓库里的一个子目录时打开整个仓库、文件树展开到它。
 func (sp SpaceMod) OpenWorkspace(p string) {
 	p = absPath(p)
 	if p == sp.a.Ws.WsPath {
 		sp.a.Say(i18n.Tf("已经开着工作区 %s", sp.a.Ws.WsName()))
 		return
 	}
-	if sp.a.W.Windows != nil && sp.a.W.Windows.Find(p) != nil {
-		sp.a.W.Windows.Open(p, sp.a)
+	ws := sp.a.W.Windows
+	if ws != nil && ws.Find(p) != nil { // 先找：开着的工作区磁盘上没有了，也还是叫到前面
+		ws.Open(p, sp.a)
 		return
 	}
-	sp.RequestLeave(p)
+	t, err := findWs(p)
+	switch {
+	case err != nil:
+		sp.cantOpen(p, err)
+	case t.path == sp.a.Ws.WsPath:
+		sp.showDir(t.dir)
+	case t.dir != "" && ws != nil && ws.Find(t.path) != nil:
+		ws.Open(p, sp.a)
+	default:
+		sp.leaveFor(t)
+	}
 }
 
 // QuitState 是退出或换工作区之前问到哪了。
@@ -189,10 +303,10 @@ type QuitState struct {
 // 在跑的 git 写命令，换工作区时还有终端里在跑的程序。不用问的步骤直接跳过。
 type Leave struct {
 	To      string // 要换去的工作区；空为退出
+	target  wsTarget
 	Step    int    // LeaveDirty / LeaveWrites / LeaveJobs
 	Waiting bool   // 选了中断，等在跑的 git 命令结束
 	alert   *Alert // 开始等时最上面的出错提示（早就开着的，比如克隆失败）：等完了还是它就接着走，换了新的才停
-	roots   []string
 	jobs    []string
 }
 
@@ -207,20 +321,25 @@ const (
 // RequestLeave 开始退出（to 为空）或换到工作区 to：问完了才真的关窗口或换工作区。
 // 工作区打不开就报错，现在的工作区不动。
 func (sp SpaceMod) RequestLeave(to string) {
+	if to == "" {
+		sp.leaveFor(wsTarget{})
+		return
+	}
+	t, err := findWs(to)
+	if err != nil {
+		sp.cantOpen(to, err)
+		return
+	}
+	sp.leaveFor(t)
+}
+
+// leaveFor 是 RequestLeave：要换去的 t 已经看过、打得开；没有路径是退出。
+func (sp SpaceMod) leaveFor(t wsTarget) {
 	if l := sp.a.Ws.Quit.Leave; l != nil && l.Waiting {
 		sp.a.Say(i18n.T("正在中断 git 命令…"))
 		return
 	}
-	l := &Leave{To: to}
-	if to != "" {
-		roots, err := workspaceRoots(to)
-		if err != nil {
-			sp.a.W.Shared.RecentWs = slices.DeleteFunc(sp.a.W.Shared.RecentWs, func(s string) bool { return s == to })
-			sp.a.Fail(i18n.T("打开工作区失败"), err)
-			return
-		}
-		l.roots = roots
-	}
+	l := &Leave{To: t.path, target: t}
 	// 上一次还在问（⌘W 没回答又按了 ⌘Q）：先收掉它的对话框，换成这一次的。不收的话旧的留在对话框栈里，
 	// 回答却总落在新的上，取消了新的以后旧的再也关不掉
 	if old := sp.a.Ws.Quit.Leave; old != nil {
@@ -248,7 +367,7 @@ func (sp SpaceMod) leaveNext() {
 		return
 	}
 	sp.leaveDropped() // 问到一半按过 ⌘Q 的：窗口还开着，不算在退出了
-	sp.switchTo(l.To, l.roots)
+	sp.switchTo(l.target)
 }
 
 func (sp SpaceMod) leaveNeeds(l *Leave) bool {
@@ -388,9 +507,9 @@ func (sp SpaceMod) writesStopped() {
 	sp.leaveNext()
 }
 
-// switchTo 换到工作区 p（问完之后）：存下现在的会话，关掉终端、文件监听、还在跑的 git 命令和所有标签，
-// 按 p 和它上次的会话建新的 Workspace 换上。Window（窗口、输出栏……）和命令面板的历史留着。
-func (sp SpaceMod) switchTo(p string, roots []string) {
+// switchTo 换到工作区 t（问完之后）：存下现在的会话，关掉终端、文件监听、还在跑的 git 命令和所有标签，
+// 按 t 和它上次的会话建新的 Workspace 换上。Window（窗口、输出栏……）和命令面板的历史留着。
+func (sp SpaceMod) switchTo(t wsTarget) {
 	sp.a.Term().SaveTermHist()
 	sp.a.Flush()
 	open := sp.looseFiles() // 空工作区里开着的文件：是这个工作区里的就接着开着
@@ -402,7 +521,8 @@ func (sp SpaceMod) switchTo(p string, roots []string) {
 	if sp.a.Ws.WsPath != "" {
 		st.Added, st.Hidden = nil, nil // 现在这个工作区的已经存进它的会话（空工作区没有会话，老版本顶层的归给下一个）
 	}
-	n := newApp(p, roots, st, sp.a.W)
+	t.takeOver(&st)
+	n := newApp(t.path, t.roots, st, sp.a.W)
 	sp.a.Palette().handOver(n.Ws)
 	// 旧的后台回调经 a 读这两个计数认出自己过期了（停手计时器在 Close 里停了，回调读的是旧 Workspace 里的 tick）
 	sp.a.LSP().HandOver(&n.Ws.lsps)                                                     // Manager 留着（Close 里已经退订）；旧的语言服务器回调认出旧 Workspace 的 ctx 取消了
@@ -415,5 +535,6 @@ func (sp SpaceMod) switchTo(p string, roots []string) {
 	}
 	sp.a.Start()
 	sp.keepOpen(open)
+	sp.showDir(t.dir)
 	sp.a.Say(i18n.Tf("已打开工作区 %s", sp.a.Ws.WsName()))
 }

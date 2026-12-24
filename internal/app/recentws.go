@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/files"
+	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -71,7 +72,10 @@ func (sp SpaceMod) RecentWorkspaces() []RecentWorkspace {
 	return out
 }
 
-// openable 是 RecentWorkspaces 里现在能打开的路径（面板、菜单栏的"打开最近的工作区"、Dock 菜单）。
+// WsGone 是最近的工作区灰着时说的为什么（菜单里悬停看得到）。
+func WsGone() string { return i18n.T("找不到，硬盘可能没有接上") }
+
+// openable 是 RecentWorkspaces 里现在能打开的路径（快速打开、克隆时"放到"先填的）。
 func (sp SpaceMod) openable() (ps []string) {
 	for _, w := range sp.RecentWorkspaces() {
 		if !w.Gone {

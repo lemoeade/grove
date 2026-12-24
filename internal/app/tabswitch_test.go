@@ -35,7 +35,7 @@ func TestTabPickGoneWithWorkspace(t *testing.T) {
 	a.Ed().OpenFile(r, "a.txt", true)
 	a.Ed().StepTabByUse(1)
 	other := testutil.NewRepo(t, "other")
-	a.Space().switchTo(testutil.Workspace(t, other.Root), []string{other.Root})
+	a.Space().switchTo(wsTarget{path: testutil.Workspace(t, other.Root), roots: []string{other.Root}})
 	if a.Ed().TakeTabPick(); a.Ed().PickingTab() || a.Ed().CurrentDoc() != nil {
 		t.Error("还记着旧工作区里挑的标签")
 	}

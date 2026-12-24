@@ -564,7 +564,7 @@ func TestLSPDetachAndSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Space().switchTo(a.Ws.WsPath, roots)
+	a.Space().switchTo(wsTarget{path: a.Ws.WsPath, roots: roots})
 	if act := a.LSP().Activity(); old.Alive() || !wsScope(a).Alive() || act.Docs != 0 || act.Subscribed {
 		t.Fatalf("换工作区应清掉登记：旧作用域还活着=%v %+v", old.Alive(), act)
 	}

@@ -50,19 +50,22 @@ func (c *ctxMenus) wsMenu(m menu) {
 		c.space.ChooseFolderNewWindow()
 	})
 	m.Separator()
-	m.Item(i18n.T("最近的工作区")).Disabled(true)
-	for _, w := range c.space.RecentWorkspaces() {
-		if w.Gone {
-			continue
+	if recent := c.space.RecentWorkspaces(); len(recent) > 0 {
+		m.Item(i18n.T("最近的工作区")).Disabled(true)
+		for _, w := range recent {
+			why := ""
+			if w.Gone { // 灰着留在这里：多半是硬盘没接上，接上就能点
+				why = app.WsGone()
+			}
+			whyItem(m, app.WsLabel(w.Path), why).Do(func() {
+				c.space.OpenWorkspace(w.Path)
+			})
 		}
-		m.Item(app.WsLabel(w.Path)).Do(func() {
-			c.space.OpenWorkspace(w.Path)
+		m.Item(i18n.T("清除最近工作区")).Do(func() {
+			c.space.ClearRecentWs()
 		})
+		m.Separator()
 	}
-	m.Item(i18n.T("清除最近工作区")).Disabled(len(c.win.Shared.RecentWs) == 0).Do(func() {
-		c.space.ClearRecentWs()
-	})
-	m.Separator()
 	none := c.wsp.WsPath == "" // 空工作区
 	shortcut(m.Item(i18n.T("添加仓库…")), "repo.add").Disabled(none).Do(func() {
 		c.repos.ChooseRepoDir()

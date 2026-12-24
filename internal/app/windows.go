@@ -54,8 +54,9 @@ type Windows struct {
 	waiting *App        // 还原时等它画完第一帧（Ready）再开下一个
 	due     bool        // 已经约了 Later 开下一个
 	trim    memTrimmer  // 闲下来之后还内存（memtrim.go）
-	front   string      // 还原完叫到前面的工作区（命令行给的、本来就在 windows 里）
-	failed  error       // 命令行给的工作区打不开：还原完报在前台窗口上
+	front   wsTarget    // 还原完叫到前面的工作区（命令行给的、本来就在 windows 里）
+	failed  error       // 命令行给的工作区 failWs 打不开：还原完报在前台窗口上
+	failWs  string
 }
 
 // openWin 是记进 state.json 的一个窗口：开着的工作区；空工作区的还有里面开着的文件，在 win.loose 里（窗口存一次更新一次），
@@ -75,8 +76,7 @@ func (o openWin) files() *workspace.Session {
 
 // restoring 是还原时排着的一个窗口。
 type restoring struct {
-	ws      string
-	roots   []string
+	wsTarget
 	loose   *workspace.Session // 空工作区里上次开着的文件
 	cascade bool               // 命令行给的：错开前台窗口放
 	gone    bool               // 最近的工作区都打不开了，开的是空工作区：提示一声
@@ -113,7 +113,7 @@ func (w *Windows) state() workspace.State {
 func (w *Windows) Restore(ws string) {
 	st := w.store.State()
 	var todo []restoring
-	has := func(p string) bool { return slices.ContainsFunc(todo, func(r restoring) bool { return r.ws == p }) }
+	has := func(p string) bool { return slices.ContainsFunc(todo, func(r restoring) bool { return r.path == p }) }
 	loose := st.Loose
 	for _, p := range st.Windows {
 		if p == "" { // 空工作区：第几个空的对着第几份开着的文件
@@ -124,31 +124,29 @@ func (w *Windows) Restore(ws string) {
 			todo = append(todo, r)
 			continue
 		}
-		if has(p) {
-			continue
-		}
-		roots, err := workspaceRoots(p)
+		t, err := findWs(p)
 		if err != nil {
 			log.Printf("开回窗口 %s: %v", p, err)
 			continue
 		}
-		todo = append(todo, restoring{ws: p, roots: roots})
+		if !has(t.path) {
+			todo = append(todo, restoring{wsTarget: t})
+		}
 	}
 	if ws != "" {
-		ws = absPath(ws)
-		roots, err := workspaceRoots(ws)
+		t, err := findWs(ws)
 		switch {
 		case err != nil:
-			w.failed = err
-		case has(ws):
-			w.front = ws
+			w.failed, w.failWs = err, absPath(ws)
+		case has(t.path):
+			w.front = t
 		default:
-			todo = append(todo, restoring{ws: ws, roots: roots, cascade: true})
+			todo = append(todo, restoring{wsTarget: t, cascade: true})
 		}
 	}
 	if len(todo) == 0 {
-		p, roots, failed := startWorkspace(&st)
-		todo = append(todo, restoring{ws: p, roots: roots, gone: failed})
+		t, failed := startWorkspace(&st)
+		todo = append(todo, restoring{wsTarget: t, gone: failed})
 	}
 	w.queue = todo
 	w.next()
@@ -167,14 +165,14 @@ func (w *Windows) next() {
 		}
 		r := w.queue[0]
 		w.queue = w.queue[1:]
-		if r.ws != "" && w.Find(r.ws) != nil { // 这期间从别处开了
+		if r.path != "" && w.Find(r.path) != nil { // 这期间从别处开了
 			continue
 		}
 		var from *App
 		if r.cascade {
 			from = w.Focused()
 		}
-		a := w.open(r.ws, r.roots, r.loose, from)
+		a := w.open(r.wsTarget, r.loose, from)
 		if r.gone {
 			a.SayNot(i18n.T("最近的工作区都打不开了"))
 		}
@@ -184,13 +182,14 @@ func (w *Windows) next() {
 		}
 	}
 	w.waiting = nil
-	if o := w.Find(w.front); o != nil {
+	if o := w.Find(w.front.path); o != nil {
 		w.Show(o)
+		o.Space().showDir(w.front.dir)
 	}
 	if f := w.Focused(); f != nil && w.failed != nil {
-		f.Fail(i18n.T("打开工作区失败"), w.failed)
+		f.Space().cantOpen(w.failWs, w.failed)
 	}
-	w.front, w.failed = "", nil
+	w.front, w.failed, w.failWs = wsTarget{}, nil, ""
 	if w.Restored != nil {
 		w.Restored()
 	}
@@ -215,10 +214,11 @@ func (w *Windows) after() {
 
 // Open 在新窗口里打开工作区 ws（.code-workspace 或目录，"" 是空工作区），新窗口错开 from（为 nil 时是前台窗口）放。
 // ws 已经开在哪个窗口里就把那个窗口叫到前面、在那里说一声，返回它；打不开的报在 from（或前台窗口）上，返回 nil。
+// ws 是仓库里的一个子目录时打开整个仓库，文件树展开到它。
 func (w *Windows) Open(ws string, from *App) *App {
 	from = cmp.Or(from, w.Focused())
 	if ws == "" {
-		return w.open("", nil, nil, from)
+		return w.open(wsTarget{}, nil, from)
 	}
 	ws = absPath(ws)
 	if o := w.Find(ws); o != nil {
@@ -227,20 +227,24 @@ func (w *Windows) Open(ws string, from *App) *App {
 		o.W.Update(func() {})
 		return o
 	}
-	roots, err := workspaceRoots(ws)
+	t, err := findWs(ws)
 	if err != nil {
 		if from != nil {
-			from.W.Shared.RecentWs = slices.DeleteFunc(from.W.Shared.RecentWs, func(s string) bool { return s == ws })
-			from.Fail(i18n.T("打开工作区失败"), err)
+			from.Space().cantOpen(ws, err)
 		}
 		return nil
 	}
-	return w.open(ws, roots, nil, from)
+	if o := w.Find(t.path); o != nil { // 开着的仓库里的一个子目录
+		w.Show(o)
+		o.W.Update(func() { o.Space().showDir(t.dir) })
+		return o
+	}
+	return w.open(t, nil, from)
 }
 
-// open 建工作区 ws（仓库 roots）的 App，占最小的空槽位，建窗口，再启动（终端、状态读取要等窗口建好）。
+// open 建工作区 t 的 App，占最小的空槽位，建窗口，再启动（终端、状态读取要等窗口建好）。
 // loose 是空工作区里要重开的文件。
-func (w *Windows) open(ws string, roots []string, loose *workspace.Session, from *App) *App {
+func (w *Windows) open(t wsTarget, loose *workspace.Session, from *App) *App {
 	win := newWindow()
 	win.Windows = w
 	st := w.state()
@@ -248,7 +252,8 @@ func (w *Windows) open(ws string, roots []string, loose *workspace.Session, from
 	if loose != nil {
 		st.Loose = []*workspace.Session{loose}
 	}
-	a := newApp(ws, roots, st, win)
+	t.takeOver(&st)
+	a := newApp(t.path, t.roots, st, win)
 	a.W.StateDir = w.store.Dir()
 	a.defaults()
 	if w.Setup != nil {
@@ -265,6 +270,7 @@ func (w *Windows) open(ws string, roots []string, loose *workspace.Session, from
 	}
 	w.focused = a
 	a.Start()
+	a.Space().showDir(t.dir)
 	return a
 }
 
@@ -468,8 +474,8 @@ func (w *Windows) windows() []openWin {
 		l = append(l, openWin{ws: a.Ws.WsPath, win: a.W})
 	}
 	for _, r := range w.queue {
-		if r.ws == "" || !slices.ContainsFunc(l, func(o openWin) bool { return o.ws == r.ws }) {
-			l = append(l, openWin{ws: r.ws, loose: r.loose})
+		if r.path == "" || !slices.ContainsFunc(l, func(o openWin) bool { return o.ws == r.path }) {
+			l = append(l, openWin{ws: r.path, loose: r.loose})
 		}
 	}
 	return l

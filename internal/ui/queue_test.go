@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -257,7 +258,7 @@ func TestStatusBarRunning(t *testing.T) {
 }
 
 // 工作区菜单里的最近工作区：列出别的（不列现在这个），点了换过去；终端里有程序在跑时先问；
-// 清除最近工作区之后菜单里没有了，那一项变灰。
+// 清除最近工作区之后这一组都没有了，提示上能撤销；磁盘上找不到的留着、变灰。
 func TestRecentWorkspacesUI(t *testing.T) {
 	ra, rb := testutil.NewRepo(t, "a"), testutil.NewRepo(t, "b")
 	for _, r := range []*testutil.Repo{ra, rb} {
@@ -319,11 +320,25 @@ func TestRecentWorkspacesUI(t *testing.T) {
 	choose(t, tt, "清除最近工作区")
 	mustText(t, tt, "已清除最近工作区")
 	mustClick(t, tt, "工作区 乙")
-	if menu := shownMenu(t, tt); slices.Contains(menu, itemA) || slices.Contains(menu, itemB) {
-		t.Errorf("清除后还列着：%q", menu)
+	if menu := shownMenu(t, tt); slices.Contains(menu, itemA) || slices.Contains(menu, "最近的工作区") || slices.Contains(menu, "清除最近工作区") {
+		t.Errorf("清除后这一组应都没有了：%q", menu)
 	}
-	if err := chooseMenu(t, tt, "清除最近工作区"); err == nil || !strings.Contains(err.Error(), "disabled") {
-		t.Errorf("清除后\"清除最近工作区\"应变灰：%v", err)
+	tt.CloseMenu()
+	mustClick(t, tt, "撤销")
+	mustClick(t, tt, "工作区 乙")
+	if menu := shownMenu(t, tt); !slices.Contains(menu, itemA) {
+		t.Errorf("撤销清除后甲没回来：%q", menu)
+	}
+	tt.CloseMenu()
+
+	// 磁盘上找不到的留着、变灰
+	os.Remove(wsA)
+	wait("看出甲不在了", func() bool {
+		return slices.Contains(a.Space().RecentWorkspaces(), app.RecentWorkspace{Path: wsA, Gone: true})
+	})
+	mustClick(t, tt, "工作区 乙")
+	if err := chooseMenu(t, tt, itemA); err == nil || !strings.Contains(err.Error(), "disabled") {
+		t.Errorf("甲不在了，那一项应是灰的：%v", err)
 	}
 	tt.CloseMenu()
 }

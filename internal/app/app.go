@@ -198,18 +198,18 @@ func New(wsPath, stateDir string) (*App, error) {
 			log.Printf("读 %s: %v", workspace.StateFile, err)
 		}
 	}
-	var roots []string
+	var t wsTarget
 	failed := false
 	if wsPath == "" {
-		wsPath, roots, failed = startWorkspace(&st)
+		t, failed = startWorkspace(&st)
 	} else {
-		wsPath = absPath(wsPath)
 		var err error
-		if roots, err = workspaceRoots(wsPath); err != nil {
+		if t, err = findWs(wsPath); err != nil {
 			return nil, err
 		}
 	}
-	a := newApp(wsPath, roots, st, newWindow())
+	t.takeOver(&st)
+	a := newApp(t.path, t.roots, st, newWindow())
 	a.W.StateDir = stateDir
 	a.defaults()
 	if failed {

@@ -36,7 +36,7 @@ func TestSwitchClearsAfterFrame(t *testing.T) {
 
 	ran := false
 	a.AfterFrame(func() { ran = true })
-	a.Space().switchTo(ws2, []string{r2.Root})
+	a.Space().switchTo(wsTarget{path: ws2, roots: []string{r2.Root}})
 	if len(a.W.after) != 0 {
 		t.Fatalf("switchTo 后仍有旧 AfterFrame：%d", len(a.W.after))
 	}

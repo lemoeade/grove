@@ -125,7 +125,7 @@ func TestSwitchDropsReplaceAndRestore(t *testing.T) {
 	heldMu.Unlock()
 	a.W.Update = origUp
 
-	a.Space().switchTo(ws2, []string{r2.Root})
+	a.Space().switchTo(wsTarget{path: ws2, roots: []string{r2.Root}})
 	if a.Ws.WsPath != ws2 {
 		t.Fatalf("未切换到新工作区：%q", a.Ws.WsPath)
 	}
@@ -185,7 +185,7 @@ func TestSwitchDropsReplaceAndRestore(t *testing.T) {
 	held2Mu.Unlock()
 	a2.W.Update = origUp2
 
-	a2.Space().switchTo(ws2, []string{r2.Root})
+	a2.Space().switchTo(wsTarget{path: ws2, roots: []string{r2.Root}})
 	if a2.Ws.WsPath != ws2 {
 		t.Fatalf("a2 未切换到新工作区：%q", a2.Ws.WsPath)
 	}
