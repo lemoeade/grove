@@ -56,10 +56,10 @@ about 79 MiB of memory when idle.
 - **Name-based navigation** (works with no language server): `⌘`-click or `F12` goes to a definition across all repos,
   hovering shows its declaration and comment, `⇧F12` finds references, and typing suggests words from open files and the
   symbol index (`⌃Space` to trigger).
-- **Markdown preview** (`⇧⌘V`, or `⌥⇧⌘V` for a synced side-by-side preview with caret tracking, double-click back to
-  source, heading `🔗` link copy and optional lock): renders Mermaid diagrams, vector MathJax formulas, front matter,
-  emoji shortcodes (`:tada:`), remote badges, and styled HTML (`<style>` / `style=` grid, flex, tables, `<details>`,
-  `<picture>`).
+- **Markdown preview** (`⇧⌘V` keeps your place both ways; `⌥⇧⌘V` for a synced side-by-side preview with caret tracking,
+  double-click back to source, heading `🔗` link copy and optional lock): renders Mermaid diagrams, vector MathJax
+  formulas, front matter, emoji shortcodes (`:tada:`), remote badges, and styled HTML (`<style>` / `style=` grid, flex,
+  tables, `<details>`, `<picture>`).
 
 ### Language servers (optional)
 

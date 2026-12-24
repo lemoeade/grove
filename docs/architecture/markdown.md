@@ -2,7 +2,7 @@
 
 [← Architecture overview](../architecture.md)
 
-The Markdown preview (internal/gmd), styles for HTML blocks (internal/css), source preprocessing (internal/mdprep, internal/emoji), Mermaid and math (internal/render), plus the side-by-side preview and synchronized scrolling.
+The Markdown preview (internal/gmd), styles for HTML blocks (internal/css), source preprocessing (internal/mdprep, internal/emoji), Mermaid and math (internal/render), plus how a preview and its source keep the same place, the side-by-side preview and synchronized scrolling.
 
 ## Overview: how a Markdown document gets drawn
 
@@ -14,9 +14,9 @@ The Markdown preview (internal/gmd), styles for HTML blocks (internal/css), sour
 | HTML blocks | `internal/css` + `gmd/html*.go` | Native HTML + CSS layout (grid / flex / tables / `<details>` / `<picture>` / badge rows / `<pre><code>` highlighting) |
 | Content Grove adds | Hooks installed by `mdPane.env` in `ui/mdblocks.go` | Mermaid diagrams and TeX math (through the WebView in `internal/render`), tables with images (`ui/mdtable.go`), front matter cards, cross-block collapsible/aligned containers, Markdown image-link badge rows… |
 
-`gmd.Options` exposes `Theme`, `Extensions`, `CodeBlock`, `Code`, `Block`, `Math`, `InlineMath`, `LinkMenu`,
-`OnLink`, `CodeLink`, `CodeLinkVer`, `Preview`, `Image`, `ImageVer`, `ImageError`, `CSS` and `Strings`
-(`mdStrings` in `ui/mdtheme.go`, including `Details`). A view doesn't notice a field being changed: `Options.Refresh`
+`gmd.Options` exposes `Theme`, `Extensions`, `CodeBlock`, `Code`, `Block`, `Math`, `InlineMath`, `LinkMenu`, `Menu`,
+`OnLink`, `CodeLink`, `CodeLinkVer`, `Preview`, `Image`, `ImageVer`, `ImageError`, `OnImage`, `TextWidth`, `CSS` and
+`Strings` (`mdStrings` in `ui/mdtheme.go`, including `Details`). A view doesn't notice a field being changed: `Options.Refresh`
 tells every view using these options to look at them again.
 
 ## internal/gmd: Grove's own Markdown view
@@ -28,12 +28,18 @@ Main files:
 - `view.go`: `View(src, o)` draws a document; `src` is a string, a function or a signal. The view is made once: `viewState` keeps a `blockRow` per block (its elements, paragraph text, code highlighting, table column widths, computed HTML styles), and a new source, theme or `Options.Refresh` changes only the rows that differ. It dispatches by block kind (paragraph, heading, thematic break, code block, HTML block, `$$` math, blockquotes and GitHub alerts, lists, tables), and also handles footnote numbering and the footnote list.
 - `runs.go`: turns a paragraph's comparable spans into RichText runs, links and inline objects.
 - `options.go`: `Options` (see above), `Refresh`.
-- `spans.go`: a paragraph is styled text (RichText), split at links, with each link being a `ui.Link` inside; it records where each span of text sits in the source, for copying.
-- `code.go`: `CodeBlockView` and `DefaultCodeBlock` (the default look when no hook takes over, with a copy button); only changed lines are re-highlighted.
+- `spans.go`: a paragraph is styled text (RichText), split at links, with each link being a `ui.Link` inside; it records where each span of text sits in the source, for copying. A full-width punctuation mark right before inline code is written in the system's Han font (`fonts.Han`), see [pitfalls](../pitfalls.md#markdown-preview-rendering); superscripts and footnote numbers are raised by `supRaise`, subscripts lowered by `subRaise`.
+- `softbreak.go`: what a line break inside a paragraph is drawn as: nothing between two Chinese or Japanese characters, a space otherwise (Korean has spaces between words).
+- `code.go`: `CodeBlockView` and `DefaultCodeBlock` (the default look when no hook takes over); only changed lines are
+  re-highlighted. There is no header row: `corner` puts the language at the top right, level with the first line, and the
+  copy button in its place while the pointer or the keyboard is in the block. `Fit` makes a block at least as wide as the
+  text and at most as wide as the view, following its longest line in between.
 - `table.go`: automatic table layout (see [Tables and tables with images](#tables-and-tables-with-images) below).
 - `image.go`: images come from `Options.Image`; the caller manages the cache. A view keeps only an image's size and asks
   again for the pixels when it paints (`Picture`); with `Options.ImageVer` set, it asks again only for images inside the
-  window.
+  window. `ImageNote` is what stands in for a picture that isn't there, in Markdown, in `<img>` and in the badge rows
+  Grove builds: a spinner and the alt text while it is being read, a struck-out picture, the alt text and the reason
+  (`Options.ImageError`) when it can't be.
 - `html.go` parses an HTML block and computes every element's style; `htmlbox.go` turns CSS values into mygo styles;
   `htmlrender.go` makes the elements of block flow, lists, `<pre>` and `<details>`, `htmlinline.go` those of inline
   content, `htmlflexgrid.go`, `htmltable.go` and `htmlimage.go` the rest (see [HTML blocks](#html-blocks) below).
@@ -49,6 +55,7 @@ Main files:
   can place and are left out rather than turning the copy into plain text; an alert's title, which gmd writes itself, is
   noted with `lineTitle` and copies as the alert's `> [!NOTE]` line. `Options.Original` (`mdprep.Doc.Restore`) puts back
   the lines that preprocessing replaced with region fences.
+- `pieces.go`: `Pieces`, copying from a document drawn in chunks (see [Large files](#large-files)).
 - `macros.go`: `DocMacros` collects `\newcommand` / `\def` definitions per document for MathJax.
 - `alert_icons.go`: Octicons icons for GitHub alerts (Note, Tip…).
 
@@ -97,7 +104,7 @@ Only what the preview can actually draw is supported. Unrecognized rules, select
      `capCols` then limits what is left to 1000 columns and `maxTableCells` (about a million) rows ×
      columns, so a long table with many real columns gets fewer of them and cells past the limit aren't drawn), images (`imgSide`: a percentage `width` / `height`
      resolves against the containing block, or is treated as auto when that has no definite size; a side given alone
-     keeps the image's proportions; `Options.ImageError` maps failures to placeholder tooltips), `<picture>`
+     keeps the image's proportions; one that can't be shown is an `ImageNote`), `<picture>`
      (`<source media="prefers-color-scheme:...">` and `srcset`), image-only badge rows (centered wrap rows with
      clickable `linkBox` links), native collapsible `<details>` / `<summary>` (`Options.Strings.Details` fallback),
      unstyled `<pre><code>` syntax highlighting, theme defaults for `<blockquote>`, `<mark>` (`themeDefaults`), `<code>`
@@ -112,10 +119,13 @@ Only what the preview can actually draw is supported. Unrecognized rules, select
 
 ## Tables and tables with images
 
-Text is at most `mdTextW` (900) wide and starts at the left edge (`gmd.Options.TextWidth`, applied to each block by
-`viewState.column`): paragraphs, headings, rules, math and plain HTML with the images in it, also inside quotes and lists. Tables, images, code
-blocks and HTML with a table, grid or flex layout (`htmlState.laid`) use the full width of the tab. A centered container
-(`<div align="center">`) is centered within the text width.
+The preview has one right edge. Text is at most `mdTextW` (900) wide and starts at the left edge
+(`gmd.Options.TextWidth`, applied to each block by `viewState.column`): paragraphs, headings, rules, math and plain HTML
+with the images in it. Inside lists and quotes the indentation is taken off (`viewState.inset`), so that text ends where
+paragraphs end. Front matter, `<details>` cards and code blocks end there too, and a Mermaid diagram is centered within
+that width, as is a centered container (`<div align="center">`). What needs more room takes it, up to the width of the
+tab: a code block with longer lines (`CodeBlockView.Fit`), tables, images, and HTML with a table, grid or flex layout
+(`htmlState.laid`).
 
 Tables follow the browser's automatic table layout (`gmd/table.go`):
 
@@ -229,14 +239,15 @@ gets its options and hooks from `mdPane.env`, an `mdEnv`; a changed style sheet,
 setting refreshes them:
 
 - Blocks: `CodeBlock` (`codeBlock` in `ui/mdblocks.go`) recognizes `grove-region` fences: front matter is drawn as a
-  collapsible key-value card (`mdEnv.frontMatter`), and cross-block containers read the align, summary, open
+  card (`mdEnv.frontMatter`), closed at first with one line that says what it is ("Metadata", the format and the number of
+  entries); its column of names is as wide as the longest one. And cross-block containers read the align, summary, open
   state (an `open` attribute of the tag; the word inside a quoted attribute value, or `open-…`, isn't one) and remaining HTML of their opening tag from `mdprep.Region.Opener` and draw collapsible cards or aligned columns, rendering any
   header HTML through `Options.HTMLView` and the inner Markdown through a nested `ShareSelection` view (`mdEnv.nested`,
   with its own `mdEnv` and preprocessing result). Cards stay open or collapsed while the text inside them is edited. The
   `Block` hook (`mdEnv.block`) places the bar for the source's caret and the link button of headings (below), and takes
   over Markdown paragraphs consisting only of images / linked images (`mdImageItems`) and tables with images
   (`ui/mdtable.go`).
-- HTML blocks are drawn by `internal/gmd` itself (see [HTML blocks](#html-blocks) above); `Options.ImageError` (`mdImageError`) supplies the localized placeholder tooltips for `NoRemoteImages` and decode errors, and `Options.Strings.Details` supplies the default `<details>` summary.
+- HTML blocks are drawn by `internal/gmd` itself (see [HTML blocks](#html-blocks) above); `Options.Strings.Details` supplies the default `<details>` summary.
 - Images all go through `PreviewImage` in `app/mdimages.go`:
   - They reach it through `Options.Image` (`ImageSource`, set in `mdPane.env` for every gmd view of a preview), those
     gmd draws itself as well as the badge rows Grove builds (`mdEnv.image`, over `Options.Picture`).
@@ -256,7 +267,12 @@ setting refreshes them:
     (`mdIdle`, `mdIdleTrimAge`), `MDMod.TrimIdleImages` and `MDMod.TrimIdleRender` shrink the image and diagram caches
     to 4 MB. `trimBackgroundTabs` drops the preprocessed source of previews in tabs hidden for long (`mdTrim`,
     `Doc.TrimPreviewSource`) and keeps their scroll position (`mdView.scroll`).
-  - It accepts local files (read relative to the document's folder), `data:` URLs and remote URLs; remote ones are fetched in the background via `FetchImage` (GET only, no cookies, 8 MB limit, at most 6 at once; stubbed out in tests). Bitmaps whose header claims more than `docs.MaxImagePixels` (50 megapixels) aren't decoded and show an error. `http:` URLs aren't loaded (`imageKey` returns `errInsecure`). The `NoRemoteImages` setting turns off remote images, showing only their alt text. `ForgetImages` clears the process-wide cache (for tests).
+  - It accepts local files (read relative to the document's folder), `data:` URLs and remote URLs; remote ones are fetched in the background via `FetchImage` (GET only, no cookies, 8 MB limit, at most 6 at once; stubbed out in tests). Bitmaps whose header claims more than `docs.MaxImagePixels` (50 megapixels) aren't decoded and show an error. `http:` URLs aren't loaded (`imageKey` returns `errInsecure`). The `NoRemoteImages` setting turns off remote images. `ForgetImages` clears the process-wide cache (for tests).
+  - Why an image can't be shown is said by `MDMod.ImageProblem` (behind `Options.ImageError`), in one sentence and never
+    in Go's words: the errors of `mdimages.go` and `mdimagenet.go` are typed (`imgErr` for the fixed sentences, `imgSaid`
+    for one with a name or a number in it, `imgStatus` for what a site answered, `imgFetchErr` for no answer). A local
+    file is named by its path in the repository, a remote one by its site.
+  - An image inside a line of text, between words, is still drawn as its alt text.
 - Theme: `mdTheme` in `ui/mdtheme.go` adjusts font size, line height, and heading and block spacing on top of mygo's
   default theme, using the editor font for code; sizes follow VS Code's `markdown.preview.fontSize` 14 /
   `lineHeight` 1.6. It is computed when the preview is built; a change of theme rebuilds the window
@@ -264,7 +280,7 @@ setting refreshes them:
 - Emoji shortcodes: see `internal/emoji` above.
 - Links:
   - `LinkMenu` (`mdPane.linkMenu` in `ui/mdlinks.go`): Open Link and Copy Link, plus Copy Path and Reveal in Finder for
-    local files, followed by editing items for the selected text.
+    local files, followed by the items below and the editing items for the selected text.
   - `Preview` (`mdLinkPreview`): resting on a link to a local file shows its path within the repository (written as
     `~/…` outside a repository), or says if it can't be found. gmd asks for it when it builds a link: `mdLinkRawPath`
     rejects external URLs and `#anchors` with zero allocations (ASCII byte scanning, no regex), and local path joining,
@@ -279,12 +295,40 @@ setting refreshes them:
     are checked again in the background, so a file created since then is found without the links flickering.
   - The link menu and the tooltip stat on the main thread, when they open; none of these ever reads contents.
 
+The context menu starts with Go to Source Line, and with Open Image on a picture of the workspace (`mdPane.menuTop` in
+`ui/mdmenu.go`, also given to gmd's own menus through `Options.Menu`). Where the button went down is noted in
+`mdPane.press`, and which picture is there by `mdPics`, filled in through `Options.OnImage`.
+
+An empty file says "This file is empty" (`mdPane.blank`) instead of leaving the page white.
+
 Clicking a link (`MarkdownLink` in `app/markdown.go`): `#heading` scrolls to that heading; http, https and mailto are handed to the system; anything else is treated as a file path (relative to the document's folder, optionally with `:line[:col]`) and opened in the editor — Markdown files open straight into the preview (scrolling to the heading if there's a `#fragment`; a link to the file itself scrolls the preview it was clicked in), and directories are revealed in the file tree. Other schemes aren't opened.
+
+## The preview and its source
+
+⇧⌘V swaps the two in the same tab. While the preview is drawn, `mdPane` stands behind `Doc.PreviewView`
+(`docs/preview.go`) as the ged view stands behind the editor, and says which line of the source is at its top
+(`TopLine`), which section is being read (`ReadingLine`) and whether it was scrolled since it was switched to (`Moved`).
+What the app does with that is in `app/mdplace.go`:
+
+- **Place.** The line at the top of the source is at the top of the preview, and the other way round. A preview that
+  wasn't scrolled leaves the source as it was; the caret only moves if it would be out of sight.
+- **Keyboard.** `FocusEditor` goes to whichever of the two is shown.
+- **To a line.** Whatever goes to a line (a search result, `:42`, a problem, a definition, a conflict) shows the source
+  first (`hidePreview`); what goes to a section (the outline, the breadcrumb, `@`, a `#heading` link) scrolls the preview
+  (`EdMod.ShowLine`, `NoteAnchor`). Both are steps of Back and Forward, which also remember what was shown (`navPoint`,
+  `resumeNav`).
+- **Find and Replace** look through the source: `findSource` switches to it at the same place, or from a preview to the
+  side to the tab of its source, before the bar opens.
+- **Commands on the source** (folding, comments, the caret, blame, soft wrap…) can't run while the preview hides it.
+  `Command.onSourceOnly` says which they are, and their `Why` is "Switch to the source first".
+- **Where you are.** With the preview shown, the outline, the breadcrumb and the first entry of `@` follow
+  `Doc.ReadingLine`; the tab has an eye and "Preview" after its name, and the status bar only the language, since no caret
+  is to be seen.
 
 ## Jumping
 
 Clicking a `#heading` link sets `Doc.Anchor` (`SeekHeading`); clicking an item in the sidebar outline, or scrolling the
-editor alongside, sets `Doc.AnchorLine` (1-based, `SeekLine`). `mdPane.seek` serves both on the next beat by scrolling the
+editor alongside, sets `Doc.AnchorLine` (1-based, `SeekLine`; `SeekSource` for the place brought over from the source). `mdPane.seek` serves both on the next beat by scrolling the
 block to the top of the view:
 
 - A line is looked up among the laid-out top-level blocks (`mdView.laidBlocks`), a heading by its slug among the
@@ -308,6 +352,9 @@ KB). Each chunk (`mdChunk`) is its own gmd view, a row of a `ui.List` that lays 
 - When the source changes, `mdMatch` matches the new chunks to the old ones: unchanged chunks keep their views, and an
   edited one only gets its new source, so its view changes just the blocks that differ.
 - The line range of each chunk's last block extends up to the first line of the next chunk.
+- Copying (`ui/mdcopy.go`, `gmd.Pieces`): the selection only holds text that is laid out. One that reaches the first or
+  the last text laid out goes on to that end of the file, the chunks not laid out being taken from their source. Select
+  All is remembered (`mdCopy.all`) until the next click, so ⌘A ⌘C copies everything even after scrolling.
 - `mdView` (an attachment on the tab, `mdViewKey`; started over when a side preview follows a different source) remembers
   the preprocessing result, the chunks and the scroll position: switching between source and preview doesn't preprocess
   again. When the source changes while typing, the preview waits for a 150 ms pause before taking it over (`mdSettle`);
@@ -357,7 +404,9 @@ Modeled on VS Code's Markdown preview:
 - The block containing the source file's caret gets a vertical bar on its left (VS Code's `markEditorSelection`, built
   by `mdEnv.marks`).
 - Double-clicking the preview (`mdPane.track` observes the scroll container's input) runs `EdMod.RevealSource` once the
-  click is over, to go back to that line (VS Code's `doubleClickToSwitchToEditor`).
+  click is over, to go back to that line (VS Code's `doubleClickToSwitchToEditor`), as does Go to Source Line in the
+  context menu. A block reaches down to the next one, blank lines included, so `sourceLine` steps back from a blank line
+  to the text that was clicked.
 - Hovering to the left of a heading shows 🔗 (`headingLink`); clicking it copies `repo-relative-path#slug` and scrolls to the heading.
 
 ### Following the current tab
@@ -366,5 +415,5 @@ Modeled on VS Code's Markdown preview:
   `FollowSidePreview`, called on every beat, retargets this preview to it and scrolls to where that editor is currently
   looking.
 - A preview whose source tab is gone (when the preview tab is pushed out by `addDoc` without going through `RemoveDoc`) also follows, so it follows first and then checks whether the source file still exists.
-- `view.markdownLockPreview` ("Lock Preview" is also in the tab context menu) locks it so it doesn't follow; its title becomes `[Preview] x` (unlocked it's `Preview x`).
+- `view.markdownLockPreview` ("Lock Preview" is also in the tab context menu) locks it so it doesn't follow; the gray word after its name is then "Locked Preview" instead of "Preview".
 - When the source file is closed (`RemoveDoc` → `closeSidePreviews`), the preview switches to another copy of the same file, or closes along with it if there is none.

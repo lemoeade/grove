@@ -87,9 +87,32 @@ What changed in each version, newest first.
     a regular expression is said next to the box.
   - "Replace" and "Replace All" are written out, and the two boxes are the same size.
   - The match you jump to is never under the find bar or the lines that stick to the top.
-- Markdown preview, blame and search results:
-  - Text in the Markdown preview is at most 900 points wide, so long lines stay readable in a wide window. Tables, images and
-    code blocks still use the whole tab. Inline code has a little room on both sides.
+- The Markdown preview keeps your place and has one right edge:
+  - `⇧⌘V` shows the same place in the preview and in the source, both ways, and the keyboard goes along: Space and Page Down
+    scroll the preview at once. It used to open at the top and leave the source where it was.
+  - A search result, `:42`, a problem or a definition in a file shown as a preview opens the source at that line. The
+    outline, the breadcrumb and `@` go to the heading in the preview instead, and all of these, links to a heading
+    included, are steps of Back and Forward.
+  - `⌘F` in a preview opens the find bar in the source, at the same place. Commands that change the source or move its
+    caret can't be run while the preview hides it, and the Command Palette says why. They used to change text you
+    couldn't see.
+  - The tab of a preview has an eye and "Preview" after its name. The outline and the breadcrumb follow what you are
+    reading, and the status bar no longer reports a caret that isn't shown.
+  - Text is at most 900 points wide, so long lines stay readable in a wide window, and code blocks, metadata, `<details>` and
+    text in lists end at the same edge. Wide code, tables and images still get the whole tab.
+  - Code blocks have no header row: the language is at the top right, and the copy button takes its place while the
+    pointer is on the block. Metadata at the top of a file starts as one line.
+  - `⌘A` `⌘C` in the preview of a large file copies all of it. It used to copy the few screens around you, or nothing
+    after scrolling, without a word. "Copy as Markdown" (`⇧⌘C`) works there too.
+  - A picture that can't be shown says why next to its name ("Can't find docs/images/gone.png"), and one that is still
+    loading has a spinner.
+  - The context menu has "Go to Source Line", and "Open Image" on a picture. Go to Source Line and a double click always
+    land on the text you clicked, not on the empty line below it.
+  - In Chinese text, a line break inside a paragraph no longer shows as a space, and inline code after a full-width comma or
+    colon sits in the middle of its background.
+  - Footnote numbers and superscripts are raised, small headings and the titles of alerts are closer to their text, and an
+    empty file says that it is empty.
+- Blame and search results:
   - While the blame column is open, the end of the line and the status bar don't repeat what it says. In a file with a single
     commit the column is light instead of dark.
   - Search results opened in the editor show the line numbers of the files only, not a second column of their own.

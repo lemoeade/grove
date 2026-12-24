@@ -45,8 +45,8 @@ Grove 使用 Go 编写，界面由 [mygo](https://github.com/egoist/mygo) 原生
   状态栏可筛选语言切换，以及保存时运行格式化工具（`gofmt`、`prettier` 或 `lsp`）和检查工具（`go vet`、`eslint`、`ruff`）。
 - **按名字导航**（无需语言服务器）：`⌘` 点击或 `F12` 跨仓库跳到定义，悬停显示声明与注释，`⇧F12` 查找引用，敲字时补全当前文件、
   已打开文件和符号索引中的词（`⌃Space` 手动触发）。
-- **Markdown 预览**（`⇧⌘V`，或 `⌥⇧⌘V` 在侧边打开同步预览，支持双向滚动同步、光标块高亮、双击回源码、标题 `🔗` 复制链接与
-  锁定）：原生渲染 Mermaid 图、矢量 MathJax 公式、front matter、emoji 短代码（`:tada:`）、在线徽章，以及带 `<style>` /
+- **Markdown 预览**（`⇧⌘V` 来回切都停在同一处；`⌥⇧⌘V` 在侧边打开同步预览，支持双向滚动同步、光标块高亮、双击回源码、
+  标题 `🔗` 复制链接与锁定）：原生渲染 Mermaid 图、矢量 MathJax 公式、front matter、emoji 短代码（`:tada:`）、在线徽章，以及带 `<style>` /
   `style=` 的 HTML（grid、flex、表格、`<details>`、`<picture>`）。
 
 ### 语言服务器（可选）

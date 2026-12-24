@@ -107,6 +107,9 @@ traps:
   watchers run after both — guard focus watchers against undoing a menu action (`held` in `ui/tabs.go`). Hover-only
   menu buttons must pass `PopoverMenuButtonOptions{Open: open}` so moving into the menu doesn't unmount the button and
   close the menu.
+- A `Selectable` around a `List` selects only what is laid out. Selected text that is scrolled out of view leaves the
+  selection, and once none is left the selection doesn't take `⌘C` any more. What must outlast scrolling, such as Select
+  All in a preview drawn in chunks, is remembered beside it (`mdCopy` in `ui/mdcopy.go`).
 - `OnClick` / `OnPointer` / `DragFrom` on a child inside a list row steals presses from list selection. Put whole-row
   handlers on `row.Element()`, which runs **alongside** the list: row press (old selection) → list `OnChange` (new
   selection) → row `OnClick` on release. Record whether the row was already selected on press (`treePress.chosen`,
@@ -439,3 +442,8 @@ traps:
   `Overflow(ScrollX)` on tables only when content exceeds viewport width (inside `ScrollX`, `Fill` / `MaxWidth` resolve
   against infinite width); compute min-content by splitting at spaces/hyphens/CJK (`ShapeText` at 1 pt breaks mid-word);
   guard side-preview scroll sync with `a.Ed().EditorShown` so a hidden editor doesn't pull the preview back.
+- **A full-width mark pulls what follows it closer when it comes from a fallback font.** Core Text tightens the text
+  after "：" or "，", but mygo lays out the background of the next span without that, so the text of a code chip sat at the
+  left edge of its own background, with the room left over on the right. Turning kerning off on the mark doesn't help: `FontFeatures` only
+  works on a whole paragraph, a span drops it. Writing the mark in the Han font itself, instead of leaving it to the
+  fallback, gives both the same width (`loosen` in `spans.go`, `TestCodeChipEven`).
