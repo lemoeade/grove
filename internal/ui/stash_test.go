@@ -69,7 +69,7 @@ func TestStashAndWeb(t *testing.T) {
 	if read() != "一\n" || len(uitest.Extra(r).Stashes) != 2 {
 		t.Fatalf("应用后 a.txt=%q，贮藏 %d 条", read(), len(uitest.Extra(r).Stashes))
 	}
-	if !slices.Contains(outputTitles(a), "$ git stash apply -q "+first) { // 按提交应用，不按会挪的序号
+	if !slices.Contains(outputTitles(a), "$ git stash apply "+first) { // 按提交应用，不按会挪的序号
 		t.Errorf("输出栏没记这条命令: %q", outputTitles(a))
 	}
 	repo.Git("checkout", "--", ".")
