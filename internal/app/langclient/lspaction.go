@@ -249,7 +249,7 @@ func (lm Mod) ActionItems(ask *ActionAsk, text string) ([]Item, string) {
 	var items []Item
 	for i, it := range ask.list {
 		pi := Item{Kind: ItemCodeAction, Text: it.a.Title, Detail: actionGroupName(it.group), Off: it.off != "", Pick: i,
-			Group: it.group, Preferred: it.a.Preferred && it.off == ""}
+			Group: it.group, Preferred: it.a.Preferred && it.off == "", Run: func() { lm.AcceptAction(ask, i) }}
 		if it.off != "" {
 			pi.Detail = it.off
 		}

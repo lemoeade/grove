@@ -783,7 +783,7 @@ func (hm HistMod) deletedItems(q string) ([]PaletteItem, string) {
 		if _, hits, ok := pat.Match(text, name); ok {
 			last, _ := x.Latest()
 			items = append(items, PaletteItem{Kind: ItemDeleted, Text: text, Name: name, Hits: hits, path: x.Path,
-				Detail: i18n.Tn("%d 条 · %s", len(x.Entries), git.Ago(last.Time()))})
+				Detail: i18n.Tn("%d 条 · %s", len(x.Entries), git.Ago(last.Time())), run: func() { hm.RestoreDeleted(x.Path) }})
 		}
 	}
 	if len(items) == 0 && q == "" {

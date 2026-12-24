@@ -96,7 +96,7 @@ func (f *renameFix) rename(t *testing.T, name string) *docs.Doc {
 	a.LSP().SyncLSP(f.use)
 	cursorAt(t, f.main, "Shared()", 2)
 	a.LSP().RenameSymbol(f.main)
-	f.wait("问新名字", func() bool { return a.Ws.Palette.rename != nil })
+	f.wait("问新名字", func() bool { return a.Ws.Palette.ask.of != nil })
 	if a.Ws.Palette.Text != "Shared" || a.Ws.Palette.Mode() != PaletteRename {
 		t.Fatalf("输入框 %q，模式 %v", a.Ws.Palette.Text, a.Ws.Palette.Mode())
 	}
@@ -439,7 +439,7 @@ func TestCodeActionSingleBuffer(t *testing.T) {
 		a.LSP().SyncLSP(d)
 		cursorAt(t, d, needle, 1)
 		a.LSP().CodeAction(d)
-		wait("列代码操作", func() bool { return a.Ws.Palette.actions != nil })
+		wait("列代码操作", func() bool { return a.Ws.Palette.ask.of != nil })
 		a.Palette().UpdatePalette()
 	}
 	titles := func() []string {
@@ -550,7 +550,7 @@ func cmdFix(t *testing.T) (*App, func(string, func() bool), *lsptest.Server, *do
 	sv.Index(lsp.FileURI(wAbs), "package beta\n\nfunc word() {}\n")
 	cursorAt(t, d, "word", 1)
 	a.LSP().CodeAction(d)
-	wait("列代码操作", func() bool { return a.Ws.Palette.actions != nil })
+	wait("列代码操作", func() bool { return a.Ws.Palette.ask.of != nil })
 	a.Palette().UpdatePalette()
 	i := slices.IndexFunc(a.Ws.Palette.Items, func(it PaletteItem) bool { return it.Text == lsptest.TitleExtract })
 	if i < 0 {
@@ -655,7 +655,7 @@ func TestUnsolicitedApplyEdit(t *testing.T) {
 	a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
 	cursorAt(t, f.main, "Shared", 1)
 	a.LSP().CodeAction(f.main)
-	wait("列代码操作", func() bool { return a.Ws.Palette.actions != nil })
+	wait("列代码操作", func() bool { return a.Ws.Palette.ask.of != nil })
 	unsolicited(t, wait, sv, f.otherAbs)
 	a.Palette().ClosePalette()
 	f.untouched(t, "主动的 applyEdit 之后")
@@ -679,7 +679,7 @@ func TestRenameSymbolEdges(t *testing.T) {
 	// 空的、一样的：只有一项灰着的、写着原因，回车不做
 	cursorAt(t, f.main, "Shared", 1)
 	a.LSP().RenameSymbol(f.main)
-	wait("问新名字", func() bool { return a.Ws.Palette.rename != nil })
+	wait("问新名字", func() bool { return a.Ws.Palette.ask.of != nil })
 	for _, s := range []string{"", "  ", "Shared"} {
 		a.Ws.Palette.Text = s
 		a.Palette().UpdatePalette()
@@ -693,15 +693,15 @@ func TestRenameSymbolEdges(t *testing.T) {
 	if !a.Ws.Palette.Open || preview(a) != nil {
 		t.Fatal("一样的名字回车不该关面板、不该改")
 	}
-	a.LSP().AcceptRename(a.Ws.Palette.rename, "Shared")
+	a.LSP().AcceptRename(a.Ws.Palette.ask.of.(*langclient.RenameAsk), "Shared")
 	if a.Ws.Palette.Open || preview(a) != nil {
 		t.Fatal("一样的名字不该改")
 	}
 
 	// 问名字的时候改了
 	a.LSP().RenameSymbol(f.main)
-	wait("问新名字", func() bool { return a.Ws.Palette.rename != nil })
-	ask := a.Ws.Palette.rename
+	wait("问新名字", func() bool { return a.Ws.Palette.ask.of != nil })
+	ask := a.Ws.Palette.ask.of.(*langclient.RenameAsk)
 	f.main.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// \n"})
 	a.LSP().AcceptRename(ask, "Common")
 	if a.Ws.saying.Text != "文件在问名字的时候改了，没有重命名" || preview(a) != nil {
@@ -713,9 +713,9 @@ func TestRenameSymbolEdges(t *testing.T) {
 	a.LSP().SyncLSP(f.main)
 	cursorAt(t, f.main, "Shared", 1)
 	a.LSP().RenameSymbol(f.main)
-	wait("问新名字", func() bool { return a.Ws.Palette.rename != nil })
+	wait("问新名字", func() bool { return a.Ws.Palette.ask.of != nil })
 	a.Ws.saying = Saying{}
-	a.LSP().AcceptRename(a.Ws.Palette.rename, "Common")
+	a.LSP().AcceptRename(a.Ws.Palette.ask.of.(*langclient.RenameAsk), "Common")
 	f.main.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// \n"})
 	wait("作废的提示", func() bool { return a.Ws.saying.Text != "" })
 	if a.Ws.saying.Text != "等服务器的时候文件改了，没有重命名" || preview(a) != nil {
@@ -728,9 +728,9 @@ func TestRenameSymbolEdges(t *testing.T) {
 	a.LSP().SyncLSP(f.main)
 	cursorAt(t, f.main, "Shared", 1)
 	a.LSP().RenameSymbol(f.main)
-	wait("问新名字", func() bool { return a.Ws.Palette.rename != nil })
+	wait("问新名字", func() bool { return a.Ws.Palette.ask.of != nil })
 	a.Ws.saying = Saying{}
-	a.LSP().AcceptRename(a.Ws.Palette.rename, "Common")
+	a.LSP().AcceptRename(a.Ws.Palette.ask.of.(*langclient.RenameAsk), "Common")
 	wait("出错的提示", func() bool { return a.Ws.saying.Text != "" })
 	if !strings.HasPrefix(a.Ws.saying.Text, "重命名失败：") {
 		t.Errorf("出错：%q", a.Ws.saying.Text)

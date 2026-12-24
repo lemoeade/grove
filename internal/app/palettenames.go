@@ -134,6 +134,10 @@ func (pa PaletteMod) settingHits(q string) []rowHit {
 	var hs []rowHit
 	for _, ref := range pa.a.W.SettingRefs() {
 		if h, ok := settingHit(q, ref); ok {
+			h.item.run = func() {
+				pa.a.W.Proc.WantSetting(ref.SettingAt)
+				pa.a.Exec("app.settings")
+			}
 			hs = append(hs, h)
 		}
 	}
@@ -143,7 +147,7 @@ func (pa PaletteMod) settingHits(q string) []rowHit {
 // settingHit 是一项设置对不对得上 q。
 func settingHit(q string, ref SettingRef) (rowHit, bool) {
 	name := i18n.T(ref.Name)
-	h := rowHit{item: PaletteItem{Kind: ItemSetting, Text: name, Detail: i18n.T("设置") + " › " + i18n.T(ref.Page), setting: ref.SettingAt}}
+	h := rowHit{item: PaletteItem{Kind: ItemSetting, Text: name, Detail: i18n.T("设置") + " › " + i18n.T(ref.Page)}}
 	names := []string{name}
 	for _, n := range []string{i18n.T(ref.Label), ref.Name, i18n.En(ref.Name), ref.Label, i18n.En(ref.Label)} {
 		if n != "" && !slices.Contains(names, n) {

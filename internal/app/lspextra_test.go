@@ -256,7 +256,7 @@ func TestLSPExtraCodeActions(t *testing.T) {
 		a.LSP().SyncLSP(d)
 		cursorAt(t, d, needle, k)
 		a.LSP().CodeAction(d)
-		wait("列代码操作", func() bool { return a.Ws.Palette.actions != nil })
+		wait("列代码操作", func() bool { return a.Ws.Palette.ask.of != nil })
 		a.Palette().UpdatePalette()
 	}
 	rows := func() []string {
@@ -282,8 +282,8 @@ func TestLSPExtraCodeActions(t *testing.T) {
 	if got := rows(); !slices.Equal(got, want) {
 		t.Fatalf("合在一起的列表：\n%q\n要\n%q", got, want)
 	}
-	if a.Ws.Palette.askServer != "ty, ruff" {
-		t.Errorf("面板标题的服务器：%q", a.Ws.Palette.askServer)
+	if a.Ws.Palette.ask.server != "ty, ruff" {
+		t.Errorf("面板标题的服务器：%q", a.Ws.Palette.ask.server)
 	}
 	for _, s := range []*lsptest.Server{tySrv, ruffSrv} {
 		if ctx := s.CodeActionContexts(); len(ctx) != 1 || strings.Count(string(ctx[0]), "bad line") != 1 {
@@ -489,7 +489,7 @@ func TestLSPExtraToggle(t *testing.T) {
 		a.Palette().ClosePalette()
 		cursorAt(t, d, "BAD", 1)
 		a.LSP().CodeAction(d)
-		wait("列代码操作", func() bool { return a.Ws.Palette.actions != nil })
+		wait("列代码操作", func() bool { return a.Ws.Palette.ask.of != nil })
 		a.Palette().UpdatePalette()
 	}
 	ask()

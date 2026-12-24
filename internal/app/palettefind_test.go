@@ -6,7 +6,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
@@ -25,17 +24,17 @@ func (v peekView) PeekEnd(back bool) {
 
 // 每种找法都认得出来，命令也都在；">git " 这种比 ">" 长的认长的。
 func TestFinders(t *testing.T) {
-	for _, f := range finders {
+	for _, f := range finders() {
 		if f.cmd != "" && Find(f.cmd) == nil {
 			t.Errorf("没有命令 %s", f.cmd)
 		}
-		if got := finderOf(f.prefix + "x"); got != f.prefix {
-			t.Errorf("%q 认成了 %q", f.prefix+"x", got)
+		if got, rest := finderOf(f.prefix + " x "); got.prefix != f.prefix || rest != "x" || got.items == nil {
+			t.Errorf("%q 认成了 %q，后面是 %q", f.prefix+" x ", got.prefix, rest)
 		}
 	}
-	for q, want := range map[string]string{"a.go:12": "", "a.go@x": "", ">gitk": ">", "": "", "?": "?", "?git": "?"} {
-		if got := finderOf(q); got != want {
-			t.Errorf("%q 认成了 %q，应为 %q", q, got, want)
+	for q, want := range map[string]string{"a.go:12": "", "a.go@x": "", ">gitk": ">", ">  git x": ">git ", "": "", "?": "?", "?git": "?"} {
+		if got, _ := finderOf(q); got.prefix != want {
+			t.Errorf("%q 认成了 %q，应为 %q", q, got.prefix, want)
 		}
 	}
 }
@@ -51,7 +50,7 @@ func TestPaletteHelp(t *testing.T) {
 		return itemTexts(p.Items)
 	}
 	got := ask("？")
-	if len(got) != len(finders) || got[0] != "名字 文件和命令一起找" || p.Items[0].Keys != "⌘P" || p.Sel != 0 || p.Note != "" {
+	if len(got) != len(finders())-1 || got[0] != "名字 文件和命令一起找" || p.Items[0].Keys != "⌘P" || p.Sel != 0 || p.Note != "" {
 		t.Fatalf("? 列的：%q 选中 %d，快捷键 %q", got, p.Sel, p.Items[0].Keys)
 	}
 	for q, want := range map[string]string{"?git": ">git 运行 git 命令", "?符号": "名字@ 那个文件里的符号", "?snippet": ">snip 插入代码片段", "?#": "# 仓库里的符号"} {
@@ -141,11 +140,11 @@ func TestPaletteKey(t *testing.T) {
 		}
 	}
 
-	p.rename, p.Text = new(langclient.RenameAsk), "helper"
-	if !pal.PaletteKey(ui.Cmd, ui.KeyP, 12) || p.Text != "helper" || p.rename == nil {
+	p.ask, p.Text = paletteAsk{mode: PaletteRename}, "helper"
+	if !pal.PaletteKey(ui.Cmd, ui.KeyP, 12) || p.Text != "helper" || p.Mode() != PaletteRename {
 		t.Errorf("改名时 ⌘P 把打着的字弄没了：%q", p.Text)
 	}
-	p.rename = nil
+	p.ask = paletteAsk{}
 }
 
 // 输行号、挑符号时编辑器跟着滚；换了找法、关掉就回去，回车留在那里。说明里写着回车、Esc 各是什么。

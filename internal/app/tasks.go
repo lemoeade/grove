@@ -49,7 +49,11 @@ func (tm TermMod) taskItems(q string) ([]PaletteItem, string) {
 				sc += recentBonus * (len(hist) - k) / len(hist)
 			}
 			hs = append(hs, hit{PaletteItem{Kind: ItemTask, Text: text, Name: name, Hits: hits, Detail: t.Source,
-				Recent: k >= 0, repo: r, task: t}, sc, k})
+				Recent: k >= 0, repo: r, run: func() {
+					if !r.Gone() {
+						tm.RunTask(r, t)
+					}
+				}}, sc, k})
 		}
 	}
 	switch {

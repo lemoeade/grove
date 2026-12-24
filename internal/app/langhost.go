@@ -89,19 +89,21 @@ func (h langHost) Refactored(title string, done []langclient.Refactored) error {
 
 // langclient.Palette
 func (h langHost) ShowDefs(word string, from *docs.Doc, qual string, items []langclient.Item, note string) {
-	h.a.Palette().showDefs(word, from, qual, langRows(items), note)
+	h.a.Palette().showDefs(word, from, qual, h.a.Palette().langRows(items), note)
 }
 func (h langHost) AskRename(ask *langclient.RenameAsk, old, server string) {
-	h.a.Palette().askRename(ask, old, server)
+	h.a.Palette().openAsk(paletteAsk{mode: PaletteRename, of: ask, sym: old, server: server,
+		list: func(text string) ([]langclient.Item, string) { return h.a.LSP().RenameItems(ask, text) }}, old)
 }
 func (h langHost) AskAction(ask *langclient.ActionAsk, server string) {
-	h.a.Palette().askActions(ask, server)
+	h.a.Palette().openAsk(paletteAsk{mode: PaletteCodeAction, of: ask, server: server,
+		list: func(text string) ([]langclient.Item, string) { return h.a.LSP().ActionItems(ask, text) }}, "")
 }
 func (h langHost) AskingAction(ask *langclient.ActionAsk) bool {
-	return h.a.Palette().askingActions(ask)
+	return h.a.Palette().asking(ask)
 }
 func (h langHost) ActionBusy(ask *langclient.ActionAsk, pick int, note string) {
-	h.a.Palette().actionBusy(ask, pick, note)
+	h.a.Palette().askBusy(ask, pick, note)
 }
 func (h langHost) ClosePalette()   { h.a.Palette().ClosePalette() }
 func (h langHost) SymbolsChanged() { h.a.Palette().symbolsChanged() }
@@ -110,39 +112,6 @@ func (h langHost) FindByName(word, include string) {
 }
 
 func (h langHost) Problems() langclient.Problems { return h.a.Probs() }
-
-// langKind 是 langclient 的一种行在面板里是哪种。
-func langKind(k langclient.ItemKind) PaletteKind {
-	switch k {
-	case langclient.ItemRename:
-		return ItemRename
-	case langclient.ItemCodeAction:
-		return ItemCodeAction
-	}
-	return ItemSymbol
-}
-
-// langRows 把语言功能给的行换成面板的。
-func langRows(items []langclient.Item) []PaletteItem {
-	out := make([]PaletteItem, len(items))
-	for i, it := range items {
-		out[i] = PaletteItem{Kind: langKind(it.Kind), Text: it.Text, Hits: it.Hits, Detail: it.Detail, Off: it.Off,
-			Sym: it.Sym, Loc: it.Loc, repo: it.Repo, path: it.Path, abs: it.Abs, jump: it.Jump, at: it.Kind == langclient.ItemSymbol, ref: it.Ref,
-			args: it.Arg, pick: it.Pick, Group: it.Group, Preferred: it.Preferred}
-	}
-	return out
-}
-
-// langPaletteRows 是 langclient 给的一张列表（行和输入框下面的提示）换成面板的。
-func langPaletteRows(items []langclient.Item, note string) ([]PaletteItem, string) {
-	return langRows(items), note
-}
-
-// langSymbol 是 langRows 换过来的一处符号换回去（选中的记进最近跳过的）。
-func langSymbol(it PaletteItem) langclient.Item {
-	return langclient.Item{Kind: langclient.ItemSymbol, Text: it.Text, Hits: it.Hits, Detail: it.Detail, Sym: it.Sym, Loc: it.Loc,
-		Repo: it.repo, Path: it.path, Abs: it.abs, Jump: it.jump, Ref: it.ref}
-}
 
 // reportRefactor 说一次重构改了哪些文件 done（提示、每个仓库一条输出栏记录）：写了盘的记进"撤销上次重构"、刷新它的仓库；
 // 有没写成的弹错误并返回它。

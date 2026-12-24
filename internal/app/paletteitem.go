@@ -3,8 +3,6 @@ package app
 import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/outline"
-	"github.com/lemoeade/grove/internal/snippets"
-	"github.com/lemoeade/grove/internal/tasks"
 )
 
 // 面板的一项（PaletteItem）放在拼装层：它不是命令面板模块的状态，是几个模块交给面板的列表行——命令面板自己列文件和命令，
@@ -53,21 +51,21 @@ type PaletteItem struct {
 	AltHits []int  // 命中的字在 Alt 里的字节下标
 	Value   string // ItemSetting 现在的值；没有一个值的（一张表、几个按钮）为空
 
-	repo    *Repo
-	path    string
-	cmd     *Command
-	args    string    // git 命令的参数（不带 git）
-	jump    docs.Jump // ItemLine、ItemSymbol，和带 :行号 的文件
-	at      bool      // 有 jump
-	task    tasks.Task
-	snip    snippets.Snippet
-	abs     string // 仓库外的文件（语言服务器给的定义在标准库、模块缓存里）：只读打开再跳到 jump
-	outside string // 仓库外的文件（粘来的路径）：照平常打开，能改
+	// 回车做什么，是下面三种里的一种（acceptPalette）。跑这条命令
+	cmd *Command
+	// 做这件事，列它的模块给的；stay 是先不关面板（要不要关由 run 定），为 nil 是现在做不了
+	run  func()
+	stay bool
+	// 都没有的是去一个地方（goTo）：仓库里的文件（repo、path）、仓库外的文件（abs），都没有是当前文件里的 jump
+	repo   *Repo
+	path   string
+	abs    string
+	locked bool      // abs 只读打开：语言服务器给的定义在标准库、模块缓存里（粘来的路径照平常打开，能改）
+	jump   docs.Jump // ItemLine、ItemSymbol，和带 :行号 的文件
+	at     bool      // 有 jump
+	opened func()    // 去了以后还做什么（记进最近跳过的符号）；nil 是没有
 
-	ref  bool // 查找引用的一处（不记进最近跳过的符号）
-	pick int  // ItemCodeAction 在 langclient.ActionAsk 的列表里的下标
-
-	setting SettingAt // ItemSetting 在设置窗口的哪里
+	pick int // ItemCodeAction 在 langclient.ActionAsk 的列表里的下标
 
 	Group     int  // ItemCodeAction 的分组：0 快速修复、1 重构、2 源代码操作、3 其他（界面按它画图标）
 	Preferred bool // ItemCodeAction 是服务器推荐的（界面画“推荐”）
@@ -75,7 +73,7 @@ type PaletteItem struct {
 
 // Side 是这一项能在侧边打开（AcceptPaletteSide）：仓库里的文件，和别的文件里的符号。
 func (it PaletteItem) Side() bool {
-	return it.repo != nil && it.abs == "" && (it.Kind == ItemFile || it.Kind == ItemSymbol)
+	return it.repo != nil && (it.Kind == ItemFile || it.Kind == ItemSymbol)
 }
 
 // Plain 是这一项是个仓库、但只是普通文件夹（不是 Git 仓库）：图标不一样。
@@ -84,6 +82,5 @@ func (it *PaletteItem) Plain() bool { return it.Kind == ItemRepo && it.repo.Plai
 // same 报 o 是不是同一样东西（列表重算前后）：命中的字、说明这些会变的不看。
 func (it *PaletteItem) same(o PaletteItem) bool {
 	return it.Kind == o.Kind && it.Text == o.Text && it.Loc == o.Loc && it.repo == o.repo && it.path == o.path && it.cmd == o.cmd &&
-		it.args == o.args && it.abs == o.abs && it.outside == o.outside && it.jump == o.jump && it.pick == o.pick &&
-		it.setting == o.setting
+		it.abs == o.abs && it.jump == o.jump && it.pick == o.pick
 }

@@ -117,8 +117,8 @@ type ItemKind int
 
 const (
 	ItemSymbol     ItemKind = iota // 一处符号、定义、引用：选了打开它
-	ItemRename                     // 用输入的名字（Arg）改名
-	ItemCodeAction                 // 第 Pick 个代码操作
+	ItemRename                     // 用输入的名字改名
+	ItemCodeAction                 // 执行这个代码操作
 )
 
 // Item 是交给命令面板列的一行。
@@ -138,9 +138,9 @@ type Item struct {
 	Jump docs.Jump
 	Ref  bool // 查找引用的一处（不记进最近跳过的符号）
 
-	Arg string
+	Run func() // 改名、代码操作：选了做什么，面板由它来关；nil 是不做
 
-	Pick      int
+	Pick      int  // 代码操作在列表里的下标
 	Group     int  // 代码操作的分组：0 快速修复、1 重构、2 源代码操作、3 其他
 	Preferred bool // 服务器推荐的
 }

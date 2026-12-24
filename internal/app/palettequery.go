@@ -7,7 +7,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/repo"
 )
@@ -161,13 +160,4 @@ func (pa PaletteMod) recentItems() (items []PaletteItem) {
 		}
 	}
 	return items
-}
-
-// openOutside 打开仓库外的文件（粘来的路径）。
-func (pa PaletteMod) openOutside(abs string, j docs.Jump, at bool) {
-	d := pa.a.Ed().OpenPath(abs)
-	if at {
-		pa.a.Ed().jumpIn(d, j, false)
-	}
-	pa.a.Win().RequestFocus(FocusEditor)
 }

@@ -126,9 +126,9 @@ workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `
 - **A module's data stays its own.** Other modules call a module's facade methods, never its fields and never methods of
   its state types: saving and restoring a session goes through `GitMod.savePanel` / `restorePanel`,
   `TreeMod.saveRepoTree` / `restoreRepoTree` and `TermMod.restoreTerms` rather than `RepoPanel.save` / `restore` or
-  `RepoTerms.restore`; the language features drive the palette they borrow with `PaletteMod.showDefs` / `askRename` /
-  `askActions` / `actionBusy`, which push what the palette shows (heading, busy row) into `PaletteState` instead of
-  letting the palette read their `RenameAsk` / `ActionAsk`. Three arch metrics hold this at 0: `modules/cross-refs`
+  `RepoTerms.restore`; the language features drive the palette they borrow with `PaletteMod.showDefs` / `openAsk` /
+  `askBusy`: a `paletteAsk` holds what the palette shows (heading, rows, the busy one), so the palette never reads their
+  `RenameAsk` / `ActionAsk`. Three arch metrics hold this at 0: `modules/cross-refs`
   counts references to a module's state fields from other `app` files (tests don't count);
   `modules/foreign-state-calls` counts a module's code calling a method or reading / writing a field of a type declared
   in another module's files (module state such as `RepoPanel` or `TreeState`, attachments, the structs inside them and
@@ -138,7 +138,9 @@ workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `
   but are missing from that list. A module's code is attributed by facade receiver first, then by file (`AppModules` in
   `internal/arch/modules.go`); files in no module are the composition core.
   Value types several modules share live in core files instead of in one module: `PaletteItem` / `PaletteKind`
-  (`paletteitem.go`, built by the language features and search, shown by the palette); helpers that need nothing from
+  (`paletteitem.go`, built by the module whose things are listed, shown by the palette). A row says itself what Enter
+  does, so the palette knows nothing about tasks, snippets or settings: it goes to a place (a file, a line), runs a command
+  (`cmd`) or calls `run`, after closing unless `stay` is set. Helpers that need nothing from
   `App` move out to a package (`internal/shellrun`: running a formatter or linter command through the login shell and
   quoting for it; `files.Tilde`).
 - **Per-document state** of a module is an attachment on the document rather than a `Doc` field (`docs.ExtKey[T]`):
@@ -199,7 +201,7 @@ calls into two more interfaces, each wider than any of the host's groups.
   `Opener`, `Saver` (writing files, local history, reporting a refactoring), `Palette` (the Command Palette it borrows to
   ask and to list, and the sidebar search for name-based references) and `Problems()`, the five methods of `problems.Mod` that
   take a server's diagnostics.
-- It doesn't know the palette's row type: it returns `langclient.Item`s and `langhost.go` turns them into `PaletteItem`s.
+- It doesn't know the palette's row type: it returns `langclient.Item`s and `PaletteMod.langRows` turns them into `PaletteItem`s.
   What a refactoring changed goes back as `[]Refactored`; the toast, the Output entries and the undo record are written by
   `reportRefactor` in `app`.
 - `langclient.Env` holds its process seams and time limits (`LSPOptions`, `LSPSpecs`, `LSPTimeout`, `MaxIndexSymbols` …) and is
@@ -399,7 +401,7 @@ editor commands on the same key. A command has:
 - `Enabled` (preconditions, such as whether there is a current repository), `Why` (the reason a Git operation can't run
   right now, `app/gitwhy.go`; a non-empty value also counts as disabled, the command palette shows it after the
   grayed-out command, and clicking it from the menu bar shows it as a message), `Run`, `Checked`. The palette's list is
-  only rebuilt when its signature (input, file lists, …) changes, which leaves out availability, so `UpdatePalette`
+  only rebuilt when what it was made from (`paletteSeen`: input, file lists, …) changes, which leaves out availability, so `UpdatePalette`
   refreshes each command row's detail and gray state in place on every beat (`commandState`; the selection stays put),
   and Return re-checks `CanRun`
 - `Writes`: running it changes files, a repository or a remote, or stops or clears something; ⌘P never preselects such a

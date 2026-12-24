@@ -144,7 +144,7 @@ func TestPalettePath(t *testing.T) {
 	}
 	a.Palette().OpenPalette(one.Root)
 	a.Palette().UpdatePalette()
-	if slices.ContainsFunc(p.Items, func(it PaletteItem) bool { return it.outside != "" }) {
+	if slices.ContainsFunc(p.Items, func(it PaletteItem) bool { return it.abs != "" }) {
 		t.Errorf("目录不该当文件：%v", itemTexts(p.Items))
 	}
 }

@@ -27,7 +27,7 @@ func TestNewTerminalProfile(t *testing.T) {
 	if items, _ := a.Palette().paletteItems(">term "); len(items) != 3 || items[0].Kind != ItemProfile || items[1].Text != "fish" || items[1].Detail != "/opt/homebrew/bin/fish -i" {
 		t.Fatalf(">term 列表：%+v", items)
 	}
-	if items, _ := a.Palette().paletteItems(">term zs"); len(items) != 1 || items[0].args != "zsh" {
+	if items, _ := a.Palette().paletteItems(">term zs"); len(items) != 1 || items[0].Text != "zsh" {
 		t.Fatalf(">term zs：%+v", items)
 	}
 	if items, _ := a.Palette().paletteItems(">term qqqq"); slices.ContainsFunc(items, func(it PaletteItem) bool { return it.Kind == ItemProfile }) {

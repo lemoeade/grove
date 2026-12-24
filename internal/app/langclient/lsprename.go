@@ -148,7 +148,8 @@ func (lm Mod) RenameItems(ask *RenameAsk, text string) ([]Item, string) {
 		return []Item{{Kind: ItemRename, Text: i18n.Tf("重命名为 %s", name), Detail: off, Off: true}},
 			i18n.Tf("给 %s 起个新名字，回车改名（改到别的文件时会先给你看预览）", ask.old)
 	}
-	return []Item{{Kind: ItemRename, Text: i18n.Tf("重命名为 %s", name), Detail: ask.old + " → " + name, Arg: name}},
+	return []Item{{Kind: ItemRename, Text: i18n.Tf("重命名为 %s", name), Detail: ask.old + " → " + name,
+			Run: func() { lm.AcceptRename(ask, name) }}},
 		i18n.T("回车改名：只改一个开着的文件时直接改（不保存），改到别的文件先给你看预览")
 }
 

@@ -97,7 +97,7 @@ func (md MDMod) fileItem(dir, link string) (it PaletteItem, ok bool) {
 		it = md.a.Palette().fileRow(t.repo, t.rel)
 	} else {
 		text := files.Tilde(t.path)
-		it = PaletteItem{Kind: ItemFile, Text: text, Name: strings.LastIndexAny(text, "/\\") + 1, outside: t.path}
+		it = PaletteItem{Kind: ItemFile, Text: text, Name: strings.LastIndexAny(text, "/\\") + 1, abs: t.path}
 	}
 	it.jump, it.at = t.jump, t.at
 	return it, true

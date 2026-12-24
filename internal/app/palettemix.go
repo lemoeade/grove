@@ -48,7 +48,7 @@ func (pa PaletteMod) mixItems(q string) ([]PaletteItem, string) {
 			if pa.FindsRepos() {
 				why = i18n.T("没有匹配的文件、命令和仓库")
 			}
-			return []PaletteItem{searchItem(q, why)}, ""
+			return []PaletteItem{pa.searchItem(q, why)}, ""
 		}
 		return files, note
 	}
@@ -79,9 +79,10 @@ func (pa PaletteMod) mixItems(q string) ([]PaletteItem, string) {
 }
 
 // searchItem 是什么都没找到时的那一行：到搜索页里搜这几个字；why 是灰字，说没找到什么。
-func searchItem(q, why string) PaletteItem {
+func (pa PaletteMod) searchItem(q, why string) PaletteItem {
 	q = strings.TrimSpace(q)
-	return PaletteItem{Kind: ItemSearch, Text: i18n.Tf("在所有文件里搜 “%s”", q), Detail: why, Keys: ShownKeys(Find("view.search")), args: q}
+	return PaletteItem{Kind: ItemSearch, Text: i18n.Tf("在所有文件里搜 “%s”", q), Detail: why, Keys: ShownKeys(Find("view.search")),
+		run: func() { pa.a.Search().searchFor(q) }}
 }
 
 // orSearch 是找文件的结果 items、note；一个文件都没有（不是还没读完）时换成“在所有文件里搜”输入的整段字。
@@ -89,7 +90,7 @@ func (pa PaletteMod) orSearch(items []PaletteItem, note string) ([]PaletteItem, 
 	if len(items) > 0 || pa.st().reading {
 		return items, note
 	}
-	return []PaletteItem{searchItem(pa.st().Text, note)}, ""
+	return []PaletteItem{pa.searchItem(pa.st().Text, note)}, ""
 }
 
 // FindsRepos 报不带前缀时找不找仓库：只有一个仓库的工作区没有可切的，输入框里也不提。
@@ -107,7 +108,7 @@ func (pa PaletteMod) repoItems(q string) []PaletteItem {
 		if !ok {
 			continue
 		}
-		it := PaletteItem{Kind: ItemRepo, Text: r.Name, Hits: hits, Detail: repoDetail(r), repo: r}
+		it := PaletteItem{Kind: ItemRepo, Text: r.Name, Hits: hits, Detail: repoDetail(r), repo: r, run: func() { pa.jumpRepo(r) }}
 		if c := Find("repo." + strconv.Itoa(i+1)); c != nil {
 			it.Keys = ShownKeys(c)
 		}
@@ -116,6 +117,16 @@ func (pa PaletteMod) repoItems(q string) []PaletteItem {
 	}
 	slices.SortStableFunc(items, func(x, y PaletteItem) int { return score[y.repo] - score[x.repo] })
 	return items[:min(len(items), mixRepos)]
+}
+
+// jumpRepo 切到仓库 r。
+func (pa PaletteMod) jumpRepo(r *Repo) {
+	i := slices.Index(pa.a.Ws.Repos, r)
+	if i < 0 {
+		pa.a.SayNot(i18n.Tf("%s 已经不在列表里了", r.Name))
+		return
+	}
+	pa.a.JumpRepo(i)
 }
 
 // repoDetail 是仓库那一行的灰字：它是什么、在哪个分支。

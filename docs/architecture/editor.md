@@ -175,8 +175,9 @@ say is under the list, so rows don't move when a note comes or goes.
 | `:line` | Go to line |
 | `?` | All of the above, one row each: how to type it, what it finds, its shortcut |
 
-The table `finders` in `app/palettefind.go` has a row for each of them: the prefix, the command that opens it and the two
-texts of the `?` list. A new way to search is one more row there. `finderOf` reads it to say which one the input uses (the
+The table `finders()` in `app/palettefind.go` has a row for each of them: the prefix, the command that opens it, the two
+texts of the `?` list, the function that lists, and what else that list follows (a value: a different one lists again). A new
+way to search is one more row there. `finderOf` reads it to say which one the input uses (the
 longest prefix wins, `>git ` before `>`), and `PaletteKey` to let the shortcuts of these commands work while the palette is
 open: the window's shortcuts are blocked by the overlay then, so the input asks `PaletteKey` first. Pressing the shortcut of
 the way already in use moves the selection down one row instead.
