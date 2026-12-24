@@ -58,10 +58,18 @@ func (d *Diff) undo(s *Style, redo bool) {
 		return
 	}
 	d.hist.cut()
-	before, now := d.lines[1], text.Lines(s.Buf)
-	c := changedEnd(before, now)
-	d.update(d.lines[0], now)
-	d.keyTo(s.Buf)
-	d.sel = selection{side: 1, a: c, b: c}
+	if es := d.catchUp(s.Buf, true); len(es) > 0 {
+		c := changedEnd(d.at[1], es[len(es)-1])
+		d.sel = selection{side: 1, a: c, b: c}
+	}
 	d.side, d.goalX, d.reveal = 1, -1, true
+}
+
+// changedEnd 是改动 c 换上的字的末尾（撤销、重做后光标放到末了那处的末尾）；整行加回来的放到最后那行的行尾。
+func changedEnd(now text.Snapshot, c text.Change) pos {
+	end := posAt(now, c.NewEnd)
+	if c.OldStart == c.OldEnd && end.off == 0 && c.NewStart < c.NewEnd && posAt(now, c.NewStart).off == 0 {
+		return posAt(now, c.NewEnd-1)
+	}
+	return end
 }

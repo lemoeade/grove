@@ -18,7 +18,7 @@ func TestExpandMore(t *testing.T) {
 	new := append([]string{}, old...)
 	new[60] = "改"
 	d := NewDiff()
-	d.Set(1, func() ([]string, []string) { return old, new }, nil)
+	d.setLines(old, new, nil)
 	if r := d.Rows()[0]; r.Kind != Fold || r.N != 57 {
 		t.Fatalf("开头：%v", r)
 	}
@@ -60,7 +60,7 @@ func TestFoldSteps(t *testing.T) {
 		new := slices.Clone(old)
 		new[len(new)-1] = "改"
 		d := NewDiff()
-		d.Set(1, func() ([]string, []string) { return old, new }, nil)
+		d.setLines(old, new, nil)
 		if r := d.Rows()[0]; r.Kind != Fold || r.N != hidden {
 			t.Fatalf("藏 %d 行：开头是 %v", hidden, r)
 		}
@@ -91,7 +91,7 @@ func TestAlignTrim(t *testing.T) {
 		t.Errorf("忽略空白时只改了 return 那行：%v", rows)
 	}
 	d := NewDiff()
-	d.Set(1, func() ([]string, []string) { return old, new }, nil)
+	d.setLines(old, new, nil)
 	if len(d.Hunks()) != 1 || d.Hunks()[0].NewEnd-d.Hunks()[0].NewStart != 3 {
 		t.Fatalf("不忽略：%+v", d.Hunks())
 	}
@@ -109,7 +109,7 @@ func TestOccurrences(t *testing.T) {
 	old := []string{"foo := bar(foo)", "x"}
 	new := []string{"foo := bar(foo)", "y foo", "  "}
 	d := NewDiff()
-	d.Set(1, func() ([]string, []string) { return old, new }, nil)
+	d.setLines(old, new, nil)
 	d.sel = selection{side: 1, a: pos{0, 0}, b: pos{0, 3}} // 选中新的一边第一行的 foo
 	d.occ.text = d.occ.pick()
 	if d.occ.text != "foo" {
@@ -140,7 +140,7 @@ func TestChangedWordsLimits(t *testing.T) {
 	prefix := strings.Repeat("a", lineMax)
 	old := []string{prefix + "OLD_TAIL"}
 	cur := []string{prefix + "NEW_TAIL"}
-	d.update(old, cur)
+	d.setLines(old, cur, d.lang)
 	// lineMax 之后的不同截断后相同，词级差异为空
 	if ws := d.wordsOf(d.row(0)); len(ws[0]) != 0 || len(ws[1]) != 0 {
 		t.Errorf("超过 lineMax 的尾部不应参与词级差异：%v", ws)
@@ -153,7 +153,7 @@ func TestChangedWordsLimits(t *testing.T) {
 		c2[i] = "bar " + strconv.Itoa(i)
 	}
 	d2 := NewDiff()
-	d2.update(o2, c2)
+	d2.setLines(o2, c2, d2.lang)
 	for i := range n {
 		d2.wordsOf(d2.row(i))
 	}

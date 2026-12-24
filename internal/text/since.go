@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui/editor"
 
@@ -145,18 +146,48 @@ func (s Snapshot) Since(old Snapshot) Edits {
 	return Edits{{0, old.Len(), 0, s.Len()}}.trim(old.s, s.s)
 }
 
+// near 是最后一处开头不在 off 后面的改动，没有时是空的一处。
+func (es Edits) near(off int) Change {
+	if i := sort.Search(len(es), func(i int) bool { return es[i].OldStart > off }); i > 0 {
+		return es[i-1]
+	}
+	return Change{}
+}
+
 // At 是旧的一版里的偏移 off 现在在哪：在改动前面的不动，后面的跟着挪，在换掉的字里面的夹进换上的那段。
 // 正好插在它这里的字把它往后推。
 func (es Edits) At(off int) int {
-	i := sort.Search(len(es), func(i int) bool { return es[i].OldStart > off }) // 最后一处开头不在 off 后面的
-	if i == 0 {
-		return off
-	}
-	c := es[i-1]
+	c := es.near(off)
 	if off < c.OldEnd {
 		return min(c.NewStart+off-c.OldStart, c.NewEnd)
 	}
 	return off - c.OldEnd + c.NewEnd
+}
+
+// Caret 是停在 old 那一版偏移 off 处的光标到 now 里去了哪。和 At 不一样的有两处：在换掉的字里面的留在那段的第几行第几列
+// （一大段里可能只动了几个字，说不准它该去哪，别的行变长变短了不该带着它走），换上的没那么长就停在末尾；停在行尾的，
+// 在这行后面加了整行时留在这行。
+func (es Edits) Caret(old, now Snapshot, off int) int {
+	c := es.near(off)
+	if off == c.OldStart && c.OldStart == c.OldEnd && off == old.LineEnd(old.LineOf(off)) && c.NewStart == now.LineEnd(now.LineOf(c.NewStart)) {
+		return c.NewStart
+	}
+	if off <= c.OldStart || off >= c.OldEnd {
+		return es.At(off)
+	}
+	from, line, to := old.LineOf(c.OldStart), old.LineOf(off), now.LineOf(c.NewStart)
+	col := off - old.LineStart(line)
+	if line == from {
+		col = c.NewStart - now.LineStart(to) + off - c.OldStart
+	}
+	if to += line - from; to >= now.LineCount() {
+		return c.NewEnd
+	}
+	off = min(now.LineStart(to)+col, now.LineEnd(to), c.NewEnd)
+	for off > c.NewStart && off < now.Len() && !utf8.RuneStart(now.Slice(off, off+1)[0]) {
+		off--
+	}
+	return off
 }
 
 // Move 是旧的一版里的 [start, end) 现在在哪；整个落在换掉的字里面的（两头都不挨着）ok 为 false。

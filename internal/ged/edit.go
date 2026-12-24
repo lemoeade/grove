@@ -1,7 +1,6 @@
 package ged
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/lemoeade/grove/internal/linediff"
@@ -198,13 +197,12 @@ func (d *Diff) replace(s *Style, a, b pos, ins string, kind editKind) {
 		kind = editOther
 	}
 	ed := text.Edit{Start: s.Buf.Offset(text.Pos{Line: a.line, Col: a.off}), End: s.Buf.Offset(text.Pos{Line: b.line, Col: b.off}), Text: ins}
-	pre := s.Buf.Version()
 	d.hist.edit(s.Buf, kind, d.inMulti, ed)
 	c := after(a, ins)
 	if d.inMulti {
 		d.recs = append(d.recs, change{a, b, c})
 	}
-	d.edited(s, pre, a, b, ins)
+	d.catchUp(s.Buf, false)
 	d.sel = selection{side: 1, a: c, b: c}
 	d.side, d.goalX, d.reveal = 1, -1, true
 }
@@ -216,44 +214,6 @@ func after(p pos, text string) pos {
 		return pos{p.line, p.off + len(text)}
 	}
 	return pos{p.line + strings.Count(text, "\n"), len(text) - i - 1}
-}
-
-// reload 按缓冲区现在的字重新对齐（旧的一边不变）。
-func (d *Diff) reload(s *Style) { d.update(d.lines[0], text.Lines(s.Buf)); d.keyTo(s.Buf) }
-
-// changeOf 是 before 变成 now 换掉的那段字：两头一样的行、头尾两行里一样的字不算。
-func changeOf(before, now []string) change {
-	e := diffSpan(before, now)
-	c := change{pos{e.at, 0}, pos{e.at + e.del, 0}, pos{e.at + e.add, 0}}
-	if e.del == 0 || e.add == 0 { // 整行加的、删的
-		return c
-	}
-	first, last := e.at+e.del-1, e.at+e.add-1
-	o, t := before[first], now[last]
-	h, k := 0, 0
-	for a, b := before[e.at], now[e.at]; h < len(a) && h < len(b) && a[h] == b[h]; {
-		h++
-	}
-	for k < len(o) && k < len(t) && o[len(o)-1-k] == t[len(t)-1-k] {
-		k++
-	}
-	if e.del == 1 { // 头尾是一行：一样的开头不再算进一样的结尾
-		k = min(k, len(o)-h)
-	}
-	if e.add == 1 {
-		k = min(k, len(t)-h)
-	}
-	return change{pos{e.at, h}, pos{first, len(o) - k}, pos{last, len(t) - k}}
-}
-
-// changedEnd 是从 before 变成 now 时，now 里变了的那段的末尾（撤销、重做后光标放这）。
-func changedEnd(before, now []string) pos {
-	c := changeOf(before, now)
-	if last := c.e.line - 1; c.a == c.b && c.a.off == 0 && c.e.off == 0 && c.a.line <= last { // 整行加的：放到最后那行的行尾
-		return pos{last, len(now[last])}
-	}
-	line := min(c.e.line, len(now)-1)
-	return pos{line, runeFloor(now[line], c.e.off)}
 }
 
 // editInput 接就地编辑时的字、输入法、编辑菜单的剪切 / 粘贴 / 撤销 / 重做；不是这些（或不在编辑）返回 handled 为 false。
@@ -425,9 +385,4 @@ func (d *Diff) rowShown(side, line int) int {
 		return i
 	}
 	return -1
-}
-
-// sameLines 是两份行一样不一样：同一份切片不用一行行比。
-func sameLines(a, b []string) bool {
-	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0] || slices.Equal(a, b))
 }

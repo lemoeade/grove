@@ -43,7 +43,7 @@ func TestEditKeepsLinesBelow(t *testing.T) {
 	checkMatchesFresh := func(label string) {
 		t.Helper()
 		ref := NewEditor()
-		ref.Set(1, func() ([]string, []string) { return d.lines[1], d.lines[1] }, lang)
+		ref.setLines(d.lines[1], d.lines[1], lang)
 		ref.stateAt(1, len(d.lines[1]))
 		// d.states[1] 可能只算到已收敛或截断前缀，但所有已存条目必须与从头分词逐项一致
 		if len(d.states[1]) != len(d.depths[1]) {
@@ -98,7 +98,7 @@ func TestEditKeepsLinesBelow(t *testing.T) {
 	oldLines := slices.Clone(lines)
 	newBuf := text.NewBuffer(strings.Join(lines, "\n"))
 	df := NewDiff()
-	df.Set(1, func() ([]string, []string) { return oldLines, text.Lines(newBuf) }, lang)
+	df.setLines(oldLines, text.Lines(newBuf), lang)
 	df.stateAt(0, len(oldLines))
 	df.stateAt(1, len(oldLines))
 	for i := range 30 {
@@ -109,7 +109,7 @@ func TestEditKeepsLinesBelow(t *testing.T) {
 	newL15 := df.cache.peek(1, 15)
 	modLines := slices.Clone(oldLines)
 	modLines[10] = "\tx := (1 + 99)"
-	df.update(oldLines, modLines)
+	df.setLines(oldLines, modLines, df.lang)
 	if df.cache.peek(0, 15) != oldL15 {
 		t.Error("Diff 编辑新边不应作废旧边缓存")
 	}
@@ -183,7 +183,7 @@ func TestLineOffsets(t *testing.T) {
 
 	for _, tc := range cases {
 		d := NewEditor()
-		d.Set(1, func() ([]string, []string) { return []string{tc.src}, []string{tc.src} }, lang)
+		d.setLines([]string{tc.src}, []string{tc.src}, lang)
 		st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Tab: tc.tab}
 		d.cache.restyle(&st)
 		d.stateAt(1, 1)
@@ -419,7 +419,7 @@ func TestRowOfAndHunkNav(t *testing.T) {
 			d := NewDiff()
 			d.SetLayout(layoutOf(unified))
 			d.Collapse().SetFull(full)
-			d.Set(1, func() ([]string, []string) { return old, cur }, nil)
+			d.setLines(old, cur, nil)
 			d.lh, d.h = 20, 200
 
 			for l := 0; l <= len(cur)+2; l++ {
@@ -491,7 +491,7 @@ func TestTabAfterNonASCII(t *testing.T) {
 	lang := editor.LanguageFor("main.go")
 	width := func(src string) float32 {
 		d := NewEditor()
-		d.Set(1, func() ([]string, []string) { return []string{src}, []string{src} }, lang)
+		d.setLines([]string{src}, []string{src}, lang)
 		st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Tab: 4}
 		d.cache.restyle(&st)
 		d.stateAt(1, 1)
@@ -515,7 +515,7 @@ func TestColorRuns(t *testing.T) {
 	st := Style{Code: &th, Brackets: []style.Color{th.Added, th.Modified}}
 	d := NewEditor()
 	src := "return f((1)) // ok"
-	d.SetText(1, func() []string { return []string{src} }, editor.LanguageFor("a.go"))
+	d.setLines([]string{src}, []string{src}, editor.LanguageFor("a.go"))
 	runs, ok := d.colorRuns(1, 0, src, &st)
 	if !ok || len(runs) == 0 || runs[0] != (colorRun{end: len("return"), col: th.TokenColor(editor.TokenKeyword), bold: true}) {
 		t.Fatalf("关键字那段：%+v %v", runs, ok)
@@ -539,7 +539,7 @@ func TestColorRuns(t *testing.T) {
 			t.Errorf("第 %d 个字节 %q 的颜色 %v，要 %v", off, src[off], look[off].col, want)
 		}
 	}
-	d.SetText(2, func() []string { return []string{src} }, nil)
+	d.setLines([]string{src}, []string{src}, nil)
 	if runs, ok := d.colorRuns(1, 0, src, &st); !ok || !slices.Equal(runs, []colorRun{{end: len(src), col: th.Text}}) {
 		t.Errorf("没有高亮：%+v %v", runs, ok)
 	}
@@ -584,7 +584,7 @@ func TestLayoutCacheDrops(t *testing.T) {
 	for i := range lines {
 		lines[i] = "x"
 	}
-	d2.update(lines, lines)
+	d2.setLines(lines, lines, d2.lang)
 	for _, wrap := range []bool{false, true} {
 		d2.wrap.on = wrap
 		d2.cache.m = make(map[lineKey]*lineLayout, 4050)
@@ -610,7 +610,7 @@ func TestLayoutCacheDrops(t *testing.T) {
 	}
 	d.mm.lines = map[int]mmLine{0: {src: "x"}}
 	d.aligned = nil
-	d.update([]string{"other"}, []string{"other"})
+	d.setLines([]string{"other"}, []string{"other"}, d.lang)
 	if d.mm.lines != nil {
 		t.Error("!keep 后 d.mm.lines 应清空")
 	}
@@ -623,7 +623,7 @@ func TestSelectionScrollsSideways(t *testing.T) {
 	for i := range lines {
 		lines[i] = strings.Repeat("x", 200)
 	}
-	d.update(lines, lines)
+	d.setLines(lines, lines, d.lang)
 	d.lh, d.h = 20, 200
 	d.reveal = false
 	d.SetSelection(Range{AL: 80, AO: 150, BL: 80, BO: 150}, true)

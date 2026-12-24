@@ -295,7 +295,7 @@ func TestMountHunkBar(t *testing.T) {
 	for _, unified := range []bool{false, true} {
 		d := NewDiff()
 		d.SetLayout(layoutOf(unified))
-		d.Set(1, func() ([]string, []string) { return before, after }, nil)
+		d.setLines(before, after, nil)
 		th := DefaultTheme(wui.LightTheme())
 		clicked, made := []int(nil), 0
 		tt := mounted(d, func() Style {
@@ -484,7 +484,7 @@ func TestMountHunkBarAtFirst(t *testing.T) {
 	}
 	after[150] += " changed"
 	d := NewDiff()
-	d.Set(1, func() ([]string, []string) { return before, after }, nil)
+	d.setLines(before, after, nil)
 	d.nav.GoTo(0)
 	th := DefaultTheme(wui.LightTheme())
 	tt := mounted(d, func() Style {
@@ -640,7 +640,7 @@ func TestMountPressEndsWithElement(t *testing.T) {
 					d.SetBuffer(b, nil)
 					s.Buf = b
 				} else {
-					d.Set(1, func() ([]string, []string) { return old, lines }, nil)
+					d.setLines(old, lines, nil)
 				}
 				return s
 			}
@@ -909,7 +909,7 @@ func TestAutoLayout(t *testing.T) {
 	d := NewDiff()
 	d.Collapse().SetFull(true)
 	d.SetLayout(LayoutAuto)
-	d.Set(1, func() ([]string, []string) { return before, after }, nil)
+	d.setLines(before, after, nil)
 	th, w, size, placed := DefaultTheme(wui.LightTheme()), wui.NewSignal(float32(1200)), wui.NewSignal(float32(13)), 0
 	tt := &tester{wui.NewTester(func() {
 		wui.Column().Style(style.Dynamic(func() style.Attr { return style.Width(w.Get()) }), style.Height(300)).Children(func() {
@@ -990,7 +990,7 @@ func TestJumpBeforeNarrow(t *testing.T) {
 				d := NewDiff()
 				d.Collapse().SetFull(true)
 				d.SetLayout(l)
-				d.Set(1, func() ([]string, []string) { return before, after }, nil)
+				d.setLines(before, after, nil)
 				jump(d)
 				tt := mounted(d, func() Style {
 					return Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Wrap: wrap}
@@ -1027,7 +1027,7 @@ func TestLayoutKeepsPlace(t *testing.T) {
 	for _, wrap := range []bool{false, true} {
 		d := NewDiff()
 		d.SetLayout(LayoutSplit)
-		d.Set(1, func() ([]string, []string) { return before, after }, nil)
+		d.setLines(before, after, nil)
 		tt := mounted(d, func() Style {
 			return Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Wrap: wrap}
 		}, 1200, 300)

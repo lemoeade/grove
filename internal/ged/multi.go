@@ -46,14 +46,6 @@ func (c change) mapPos(p pos) pos {
 	return c.a
 }
 
-// mapOutside 同 mapPos，在换掉的那段里的不动：别处改的（格式化、重新读了文件）一段里可能只动了几个字，说不准它该去哪。
-func (c change) mapOutside(p pos) pos {
-	if p.less(c.b) {
-		return p
-	}
-	return c.mapPos(p)
-}
-
 func (s selection) mapped(c change) selection {
 	return selection{side: s.side, a: c.mapPos(s.a), b: c.mapPos(s.b)}
 }
@@ -281,9 +273,7 @@ func (d *Diff) together(s *Style, f func()) {
 	d.inMulti, d.hist.some = true, false
 	f()
 	d.inMulti = false
-	if s.Buf != nil {
-		d.verify(s.Buf)
-	}
+	d.verify()
 	d.flush()
 }
 

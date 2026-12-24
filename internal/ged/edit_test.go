@@ -1,6 +1,7 @@
 package ged
 
 import (
+	"strings"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
@@ -42,7 +43,11 @@ func TestChangedEnd(t *testing.T) {
 		{"汉字不切半", []string{"你好"}, []string{"你们好"}, pos{0, 6}},
 		{"全删空", []string{"x"}, []string{""}, pos{0, 0}},
 	} {
-		if got := changedEnd(c.before, c.now); got != c.want {
+		b := text.NewBuffer(strings.Join(c.before, "\n"))
+		was := b.Snapshot()
+		b.Set(strings.Join(c.now, "\n"))
+		es := b.Snapshot().Since(was)
+		if got := changedEnd(b.Snapshot(), es[len(es)-1]); got != c.want {
 			t.Errorf("%s：changedEnd = %v，应为 %v", c.name, got, c.want)
 		}
 	}

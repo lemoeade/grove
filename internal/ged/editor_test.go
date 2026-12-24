@@ -41,7 +41,7 @@ tail`, "\n")
 func plainEd(t *testing.T, lines []string) *Diff {
 	t.Helper()
 	d := NewEditor()
-	d.SetText(1, func() []string { return lines }, editor.LanguageFor("main.go"))
+	d.setLines(lines, lines, editor.LanguageFor("main.go"))
 	return d
 }
 
@@ -107,7 +107,7 @@ func TestEditorFolding(t *testing.T) {
 	}
 	// 上面加两行：折叠跟着挪到 9
 	more := append([]string{"// a", "// b"}, goSrc...)
-	d.SetText(2, func() []string { return more }, d.lang)
+	d.setLines(more, more, d.lang)
 	if !slices.Equal(d.Folded(), []int{9}) || d.fold.folded[9] != 13 {
 		t.Fatalf("加了两行后折叠：%v %v", d.Folded(), d.fold.folded)
 	}
@@ -149,7 +149,7 @@ func TestEditorFolding(t *testing.T) {
 	d.fold.fold(16)
 	gone := slices.Clone(more)
 	gone[16] = ""
-	d.SetText(3, func() []string { return gone }, d.lang)
+	d.setLines(gone, gone, d.lang)
 	if d.fold.has(16) {
 		t.Errorf("不能折了的还折着")
 	}
@@ -172,13 +172,13 @@ func TestEditorFoldHeadEdit(t *testing.T) {
 	}
 	ren := slices.Clone(d.Lines())
 	ren[7] = "func run() { // x"
-	d.SetText(9, func() []string { return ren }, d.lang)
+	d.setLines(ren, ren, d.lang)
 	if !d.fold.has(7) {
 		t.Errorf("外面改了头一行展开了折叠：%v", d.Folded())
 	}
 	// 头一行往上插一行：折叠跟着挪
 	moved := append([]string{"// top"}, ren...)
-	d.SetText(10, func() []string { return moved }, d.lang)
+	d.setLines(moved, moved, d.lang)
 	if !slices.Equal(d.Folded(), []int{8}) {
 		t.Errorf("上面插一行后折叠在 %v", d.Folded())
 	}
@@ -188,7 +188,7 @@ func TestEditorFoldHeadEdit(t *testing.T) {
 func TestBracketLevels(t *testing.T) {
 	d := NewEditor()
 	lines := []string{"func f() {", "\ts := \"(\" // )", "\tg(a[0])", "}", "}"}
-	d.SetText(1, func() []string { return lines }, editor.LanguageFor("main.go"))
+	d.setLines(lines, lines, editor.LanguageFor("main.go"))
 	type mark struct{ off, level int }
 	depthAt := func(line int) int {
 		d.stateAt(1, line)
@@ -656,7 +656,7 @@ func TestFoldRangesAndManualFolds(t *testing.T) {
 		}
 	}
 	d := NewEditor()
-	d.update(lines, lines)
+	d.setLines(lines, lines, d.lang)
 	start := time.Now()
 	rs := d.fold.ranges()
 	elapsed := time.Since(start)
@@ -681,7 +681,7 @@ func TestFoldRangesAndManualFolds(t *testing.T) {
 		deep[i] = "    child"
 	}
 	d2 := NewEditor()
-	d2.update(deep, deep)
+	d2.setLines(deep, deep, d2.lang)
 	d2.sel = selection{side: 1, a: pos{5900, 0}, b: pos{5900, 0}}
 	if d2.fold.foldAt() {
 		t.Error("超过 5000 行的 foldAt 应提前放弃")
@@ -716,7 +716,7 @@ func TestMinimapSliderAtEnd(t *testing.T) {
 		for i := range lines {
 			lines[i] = "code"
 		}
-		d.update(lines, lines)
+		d.setLines(lines, lines, d.lang)
 		g := geom{h: 400, lh: 20, content: float32(n) * 20}
 		d.ScrollY = g.content - g.h + d.tail(g)
 		top, h := d.mm.slider(g)
@@ -834,7 +834,7 @@ func TestTrailingOpener(t *testing.T) {
 		"\treturn",
 		"}",
 	}
-	d.Set(1, func() ([]string, []string) { return lines, lines }, editor.LanguageFor("a.go"))
+	d.setLines(lines, lines, editor.LanguageFor("a.go"))
 
 	if off, ok := d.trailingOpener(1, lines[1]); !ok || off != strings.IndexByte(lines[1], '{') {
 		t.Errorf("func foo() { // a // b：得到 (%d, %v)，要 (%d, true)", off, ok, strings.IndexByte(lines[1], '{'))
@@ -859,7 +859,7 @@ func TestKeySpotKeepsFolds(t *testing.T) {
 	cur[2] = "changed 2"
 	cur[57] = "changed 57"
 	d := NewDiff()
-	d.Set(1, func() ([]string, []string) { return old, cur }, nil)
+	d.setLines(old, cur, nil)
 	rowsBefore := d.nrows()
 	openBefore := len(d.coll.open)
 	// 把选区指向被折叠的中间行（第 30 行）

@@ -115,6 +115,9 @@ type Snapshot struct {
 // Zero 是这份快照是零值，不是哪个缓冲区的。
 func (s Snapshot) Zero() bool { return s.b == nil }
 
+// Is 是这份快照就是缓冲区 b 现在的样子。
+func (s Snapshot) Is(b *Buffer) bool { return s.b == b && s.Version() == b.Version() }
+
 // Version 是这份快照对着的缓冲区版本。
 func (s Snapshot) Version() uint64 { return s.s.Version() }
 

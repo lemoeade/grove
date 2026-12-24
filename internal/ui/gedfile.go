@@ -22,9 +22,10 @@ import (
 // 文件标签的编辑器用 Grove 自己画的单栏编辑器（ged.NewEditor）：排字、画、光标、编辑、查找、折叠、换行、粘性滚动
 // 都是 ged 的；App 那边的光标和选中的字在 Doc 的编辑模型里（docs/editing.go：Selections、GoTo、Select），代码片段、
 // 词补全、格式化、拖进来的字都只碰模型。两边对齐的规矩：
-//   - ged 每次重来（Style）、接输入之前，和每次跳（onBeat）：模型的选择和上次对齐时（edView.sels）不一样，就是 App 那边
-//     挪过光标，几个光标都给 ged（滚进视图）；
-//   - ged 接了输入以后（Style.Changed）：ged 的选择变了就推给模型。
+//   - ged 每次重来（Style）、接输入之前，和每次跳（onBeat）：模型的选择换过了（Doc.Placed 和上次对齐时不一样），就是 App
+//     那边挪了光标，几个光标都给 ged（滚进视图）。只是文字在别处改了的不算：两边按同一条规则（text.Edits.Caret）各自
+//     跟上，视图不为它滚；
+//   - ged 接了输入以后（Style.Changed）：ged 的选择或者文字变了就推给模型。
 //
 // 多光标是 ged 的（打字、按键、⌥点击加光标都在 ged 里做），几个光标都和模型对齐。
 // 补全列表、悬停提示、就地卡叠在上面（edpopup.go；ged 不认 App），跳到定义走 App。
@@ -49,11 +50,11 @@ func edSel(b *text.Buffer, r ged.Range) text.Selection {
 
 // edPull 把模型的选择给 ged（App 那边挪过光标时，返回 true）：几个光标都给，主光标最后。
 func edPull(d *docs.Doc) bool {
-	v, sels := edViewOf(d), d.Selections()
-	if slices.Equal(sels, v.sels) {
+	v := edViewOf(d)
+	if v.placed == d.Placed() && v.at.buf == d.Buf {
 		return false
 	}
-	prim := d.Selection()
+	sels, prim := d.Selections(), d.Selection()
 	rs := make([]ged.Range, 0, len(sels))
 	for _, s := range sels {
 		if s != prim {
@@ -61,24 +62,30 @@ func edPull(d *docs.Doc) bool {
 		}
 	}
 	v.ed.SetSelections(append(rs, edRange(d.Buf, prim)), true)
-	v.sels, v.ranges = sels, v.ed.Selections()
+	v.aligned(d)
 	return true
 }
 
-// edPush 把 ged 的选择推给模型（ged 的变了才推）。
-func edPush(d *docs.Doc) {
-	v := edViewOf(d)
+// push 把 ged 的选择推给模型（ged 的变了，或者它改了字：还在第几行第几列，偏移也不一样了）。先 sync：ged 没跟上的文字
+// 上，它的第几行第几列说的是别的地方；App 刚放的光标比 ged 的新。
+func (w *edWire) push() {
+	w.sync()
+	d, v := w.d, edViewOf(w.d)
 	rs := v.ed.Selections()
-	if slices.Equal(rs, v.ranges) {
+	if slices.Equal(rs, v.ranges) && v.at == (bufVer{d.Buf, d.Buf.Version()}) {
 		return
 	}
-	v.ranges = rs
 	sels := make([]text.Selection, len(rs))
 	for i, r := range rs {
 		sels[i] = edSel(d.Buf, r)
 	}
 	d.SetSelections(sels...)
-	v.sels = d.Selections()
+	v.aligned(d)
+}
+
+// aligned 记下两边刚对齐时的样子。
+func (v *edView) aligned(d *docs.Doc) {
+	v.placed, v.at, v.ranges = d.Placed(), bufVer{d.Buf, d.Buf.Version()}, v.ed.Selections()
 }
 
 // edActs 是编辑器要用的 App 的各个模块。
@@ -440,7 +447,7 @@ func (w *edWire) changed() {
 	if d.Buf == nil {
 		return
 	}
-	edPush(d)
+	w.push()
 	if w.trigger || w.typed && langclient.PopupsOf(d).Compl == nil {
 		edComplete(w.lsp.Complete, d, false)
 	}
@@ -451,8 +458,9 @@ func (w *edWire) changed() {
 // run 是跑一条编辑菜单的命令（右键菜单用）。
 func (w *edWire) run(cmd string) func() {
 	return func() {
+		w.sync()
 		w.g.Run(cmd)
-		edPush(w.d)
+		w.push()
 		w.g.Refresh()
 	}
 }
@@ -537,7 +545,7 @@ func gedEditorStyle(font wui.Font, t *wui.Theme) ged.Style {
 // fallback 是 ged 自己不做的命令：跳行开命令面板的 ":"，补全、跳到定义、悬停、软换行、丢弃这一块走 App。
 func (w *edWire) fallback(cmd text.Command) bool {
 	d := w.d
-	edPush(d) // ged 刚挪过的光标先推给模型：下面问的是模型的光标
+	w.push() // ged 刚挪过的光标先推给模型：下面问的是模型的光标
 	switch cmd {
 	case text.GoToLine:
 		w.palette.OpenPalette(":")

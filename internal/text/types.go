@@ -75,12 +75,6 @@ type Completion struct {
 	FilterText string
 }
 
-// HoverRequest 问 Version 那一版文字 Offset 处（指针下或光标处）该显示什么。
-type HoverRequest struct {
-	Offset  int
-	Version uint64
-}
-
 // Inlay 是显示在行里、但不是文字一部分的字（行尾的追溯）：在 Offset 处，淡色。
 type Inlay struct {
 	Offset int

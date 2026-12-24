@@ -19,7 +19,7 @@ func TestRulerRunsMerge(t *testing.T) {
 		old[i], cur[i] = "old "+strconv.Itoa(i), "new "+strconv.Itoa(i)
 	}
 	d := NewDiff()
-	d.update(old, cur)
+	d.setLines(old, cur, d.lang)
 	const h = 600
 	scale := float32(h) / float32(d.nrows())
 	runs := rulerRuns(d, 0, scale, max(2, scale))
@@ -34,7 +34,7 @@ func TestRulerRunsMerge(t *testing.T) {
 	cur = append([]string(nil), old...)
 	cur[10], cur[n-100] = "changed", "changed"
 	d = NewDiff()
-	d.update(old, cur)
+	d.setLines(old, cur, d.lang)
 	scale = float32(h) / float32(d.nrows())
 	runs = rulerRuns(d, 0, scale, max(2, scale))
 	if len(runs[0]) != 2 || len(runs[1]) != 2 {
@@ -86,7 +86,7 @@ func TestRulerRunsMatchScan(t *testing.T) {
 	for _, unified := range []bool{false, true} {
 		d := NewDiff()
 		d.SetLayout(layoutOf(unified))
-		d.Set(1, func() ([]string, []string) { return old, cur }, nil)
+		d.setLines(old, cur, nil)
 		scale := float32(400) / float32(d.nrows())
 		got := rulerRuns(d, 0, scale, max(2, scale))
 		want := scanRef(d, 0, scale, max(2, scale))

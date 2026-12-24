@@ -34,6 +34,9 @@ func (d *Doc) Selections() []text.Selection { return sorted(slices.Clone(d.selec
 // SetSelections 换掉所有选择（最后一个是主选择）。
 func (d *Doc) SetSelections(sels ...text.Selection) { d.setSelections(sels) }
 
+// Placed 是选择被换过几次（SetSelections、Select、GoTo……）。文字改了、光标跟着挪的不算。
+func (d *Doc) Placed() int { return d.model.placed }
+
 // Select 选中 [start, end)（end 是光标那头）。
 func (d *Doc) Select(start, end int) { d.setSelections([]text.Selection{{Anchor: start, Head: end}}) }
 

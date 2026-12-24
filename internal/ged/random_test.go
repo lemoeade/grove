@@ -40,11 +40,12 @@ func TestRandomCommands(t *testing.T) {
 			Copy: func(t string) { clip = t }, Paste: func() string { return clip }}
 		d := NewEditor()
 		tt := mounted(d, func() Style { d.SetBuffer(buf, lang); return s }, 300, 200)
+		d.PlaceCaret(0, 0) // ui 一打开就放
 		tt.Frame()
 		for step := range 40 {
 			g, did := d.geomNow(&s), ""
 			before := fmt.Sprintf("%q %v 折着 %v", buf, d.Selections(), d.Folded())
-			switch r.IntN(8) {
+			switch r.IntN(9) {
 			case 0:
 				var rs []Range
 				for range 1 + r.IntN(4) {
@@ -65,6 +66,22 @@ func TestRandomCommands(t *testing.T) {
 			case 3:
 				did = []string{"cut", "paste"}[r.IntN(2)]
 				d.editInput(InputEvent{Kind: InputCommand, Text: did}, g, &s)
+			case 4: // 别处一次改几处（格式化、重命名）
+				var es []text.Edit
+				for at := 0; len(es) < 4; {
+					a := runeFloor(buf.String(), at+r.IntN(12))
+					b := runeFloor(buf.String(), a+r.IntN(3)*r.IntN(6))
+					if a < at || a > buf.Len() || b < a {
+						break
+					}
+					es = append(es, text.Edit{Start: a, End: b, Text: strings.Repeat(typed[r.IntN(len(typed))], r.IntN(3))})
+					if at = b + 1; at > buf.Len() {
+						break
+					}
+				}
+				did = fmt.Sprintf("别处改了 %+v", es)
+				buf.Edit(es...)
+				d.SetBuffer(buf, lang)
 			default:
 				cmd := cmds[r.IntN(len(cmds))]
 				did = fmt.Sprint("命令 ", cmd)

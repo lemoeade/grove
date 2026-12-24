@@ -171,3 +171,30 @@ func TestSinceFallsBack(t *testing.T) {
 		t.Error("记满了，早的那步还在")
 	}
 }
+
+// 光标跟着自己那行、那几个字走：整行整行加在它前面、后面都一样；在换掉的一大段里的留在原来的第几行第几列。
+func TestEditsCaret(t *testing.T) {
+	for _, c := range []struct{ name, before, now, want string }{
+		{"前面加一行", "a\nb|c", "x\na\nbc", "x\na\nb|c"},
+		{"紧挨着的上一行后面加一行", "a\n|bc", "a\nx\nbc", "a\nx\n|bc"},
+		{"行尾后面加一行", "a|\nb", "a\nx\nb", "a|\nx\nb"},
+		{"文件末尾后面加一行", "a\nb|", "a\nb\nx", "a\nb|\nx"},
+		{"光标处插字", "ab|cd", "abXcd", "abX|cd"},
+		{"行尾接着写", "ab|\nc", "abX\nc", "abX|\nc"},
+		{"换掉的一段里", "one\ntwo|\nthree\nx", "ONE!\nTWO!\nTHREE!\nx", "ONE!\nTWO|!\nTHREE!\nx"},
+		{"换掉的一段里，那行变短了", "one\nsecond|\nthree\nx", "ONE\nS\nT\nx", "ONE\nS|\nT\nx"},
+		{"换掉的一段里，没那么多行了", "one\ntwo\nthr|ee\nx", "ONE\nx", "ONE|\nx"},
+		{"不停在一个字中间", "ab|c\nx", "你好\nx", "|你好\nx"},
+		{"前面全删掉", "ab\nc|d", "", "|"},
+	} {
+		off, before := strings.Index(c.before, "|"), strings.Replace(c.before, "|", "", 1)
+		b := NewBuffer(before)
+		old := b.Snapshot()
+		b.Set(c.now)
+		now := b.Snapshot()
+		at := now.Since(old).Caret(old, now, off)
+		if got := c.now[:at] + "|" + c.now[at:]; got != c.want {
+			t.Errorf("%s：%q → %q，要 %q", c.name, c.before, got, c.want)
+		}
+	}
+}

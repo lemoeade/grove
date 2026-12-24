@@ -45,7 +45,7 @@ func cursorsState(t *testing.T, src string) (*Diff, *Style) {
 	s := &Style{Buf: buf}
 	d := NewEditor()
 	d.lang = editor.LanguageFor("a.go")
-	d.update(lines, text.Lines(buf))
+	d.setLines(lines, text.Lines(buf), d.lang)
 	d.editable = true
 	d.sel = all[len(all)-1]
 	d.setCursors(all, len(all)-1)
@@ -301,7 +301,7 @@ func TestExtraCursorsFollowContent(t *testing.T) {
 	th := DefaultTheme(wui.LightTheme())
 	d, _ := cursorsState(t, "abcdef|\n123456|\nxyz|")
 	// 模拟外部修改让文件缩短为 1 行 "ab"（keep=true）
-	d.update([]string{"ab"}, []string{"ab"})
+	d.setLines([]string{"ab"}, []string{"ab"}, d.lang)
 	if len(d.extra) != 0 {
 		t.Errorf("缩成同一位置后 d.extra 应去重为空，得到 %v", d.extra)
 	}
@@ -312,7 +312,7 @@ func TestExtraCursorsFollowContent(t *testing.T) {
 	// !keep 时直接清空 d.extra
 	d, _ = cursorsState(t, "a|\nb|\nc|")
 	d.aligned = nil
-	d.update([]string{"a", "b", "c"}, []string{"a", "b", "c"})
+	d.setLines([]string{"a", "b", "c"}, []string{"a", "b", "c"}, d.lang)
 	if len(d.extra) != 0 {
 		t.Errorf("!keep 应清空 d.extra：%v", d.extra)
 	}

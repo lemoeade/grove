@@ -195,6 +195,7 @@ type diffLayer struct {
 	bare    bool   // 单栏、这一帧给了 Style.NoGutter：没有行号那一列，不能折
 	fold    folder // 单栏编辑器的折叠（fold.go）
 	lines   [2][]string
+	at      [2]text.Snapshot // lines 是哪一版的（source.go）；还没给过内容时是零值
 	lang    *editor.Language
 	aligned []Row
 	rows    []Row
@@ -217,10 +218,9 @@ type alignMemo struct {
 // viewCore 是 Diff 怎么画、怎么滚：大小、行高、指针，加上布局缓存、滚动、自动换行、指针停稳、小地图、粘性滚动、
 // 参考线、分栏、右键菜单这些各管各的小类型。
 type viewCore struct {
-	wrap     wrapState // 自动换行（wrap.go）
-	dwell    dwell     // 指针在字上停稳（dwell.go）
-	style    Style     // 上一次刷新时的样子（还没挂上时是零值：Code 是 nil）
-	key      any
+	wrap     wrapState   // 自动换行（wrap.go）
+	dwell    dwell       // 指针在字上停稳（dwell.go）
+	style    Style       // 上一次刷新时的样子（还没挂上时是零值：Code 是 nil）
 	guide    guides      // 这一帧的缩进参考线
 	sticky   sticky      // 粘性滚动（sticky.go）
 	cache    layoutCache // 排好的行（layout.go）
@@ -328,71 +328,6 @@ func NewDiff() *Diff {
 	d.coll.open, d.hover, d.nav.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.search.cur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
 	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.search.d, d.occ.d, d.mm.d, d.sticky.d, d.guide.d, d.menu.d, d.split.d, d.dwell.d, d.nav.d, d.coll.d = d, d, d, d, d, d, d, d, d, d, d, d, d, d
 	return d
-}
-
-// diffSpan 是 before 变成 now 最少换了哪几行。
-func diffSpan(before, now []string) lineEdit {
-	first := firstDiff(before, now)
-	q := 0
-	for q < len(before)-first && q < len(now)-first && before[len(before)-1-q] == now[len(now)-1-q] {
-		q++
-	}
-	return lineEdit{at: first, del: len(before) - first - q, add: len(now) - first - q}
-}
-
-// Set 换上两边的内容：key 和上次一样就什么都不做（调用方拿两边的版本号当 key），不一样才调 load，
-// 内容变了才重新对齐，返回重新对齐了没有。滚动位置留着；只有新的一边变了时（就地编辑、文件标签里改了）
-// 折叠的展开、选中的字、光标也留着，不然折叠的展开状态清掉（就地编辑的光标还留着）。
-func (d *Diff) Set(key any, load func() (old, new []string), lang *editor.Language) bool {
-	if d.aligned != nil && d.key == key && d.lang == lang {
-		return false
-	}
-	if d.lang != lang {
-		d.aligned = nil // 换了语言：排好的字、分词状态、小地图都得重来
-	}
-	d.key, d.lang = key, lang
-	old, new := load()
-	return d.update(old, new)
-}
-
-// update 换上两边的行，变了才重新对齐。旧的一边没变时（单栏：同一个文件改了）只跟上改了的那几行：折叠的展开、
-// 旧的一边排好的字、选中的字都留着。
-func (d *Diff) update(old, new []string) bool {
-	if d.plain { // 单栏只有一份行
-		old = new
-	}
-	before := d.lines[1]
-	keep := d.aligned != nil && (d.plain || sameLines(old, d.lines[0]))
-	if keep && sameLines(new, before) {
-		return false
-	}
-	d.lines = [2][]string{old, new}
-	if len(before) > 0 && (len(before) > 1 || before[0] != "") { // 原来是空的：光标留在开头
-		d.follow(changeOf(before, new).mapOutside)
-	}
-	if keep {
-		d.pending = append(d.pending, d.touch(diffSpan(before, new)))
-		d.flush()
-		return true
-	}
-	d.pending = nil
-	d.align()
-	d.coll.reset()
-	d.nav.cur = -1
-	d.states, d.depths = [2][]uint64{}, [2][]int{}
-	d.cache.reset()
-	d.mm.lines, d.guide.last = nil, block{}
-	if d.buf == nil || d.sel.side != 1 {
-		d.sel, d.extra, d.selecting = selection{}, nil, false
-	} else { // 就地编辑着、旧的一边变了（暂存了一块、提交了）：光标留着
-		d.clampCursors()
-	}
-	if d.plain {
-		d.fold.shift([]lineEdit{diffSpan(before, new)})
-	}
-	d.refold()
-	d.search.again()
-	return true
 }
 
 // align 按 lines、trim 从头对齐。

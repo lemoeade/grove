@@ -506,3 +506,32 @@ func TestWordOccurrenceUI(t *testing.T) {
 		t.Errorf("打了字还在涂：%v", got)
 	}
 }
+
+// 光标在看不见的地方时，别处（格式化、另一个程序）改了这个文件：光标跟着字走，正看着的地方不跳到光标那里去；
+// App 放的光标才滚过去。
+func TestGedFileOutsideEditKeepsView(t *testing.T) {
+	_, tt, d, _, _ := openGedFile(t)
+	buf, g := uitest.Buf(d), edViewOf(d).ed
+	frame := func() { g.Refresh(); tt.Frame(); tt.Frame() }
+	buf.Set(gedFileSrc + strings.Repeat("// line\n", 400))
+	at := buf.Offset(text.Pos{Line: 300, Col: 2})
+	d.Select(at, at)
+	frame()
+	if first, last := g.Viewport().VisibleLines(); first > 300 || last < 300 {
+		t.Fatalf("App 放的光标没滚进来：看得见 %d–%d", first, last)
+	}
+	g.Viewport().ScrollToLine(20)
+	frame()
+	top := g.ScrollY
+	if first, last := g.Viewport().VisibleLines(); first != 20 {
+		t.Fatalf("没滚到第 20 行：看得见 %d–%d", first, last)
+	}
+	buf.Edit(text.Edit{Start: buf.Offset(text.Pos{Line: 200}), End: buf.Offset(text.Pos{Line: 200}), Text: "// 加一行\n"})
+	frame()
+	if l, off, _ := g.Caret(); l != 301 || off != 2 || d.CaretPos() != (text.Pos{Line: 301, Col: 2}) {
+		t.Errorf("光标在 %d:%d（模型 %v），要跟到 301:2", l, off, d.CaretPos())
+	}
+	if g.ScrollY != top {
+		t.Errorf("视图从 %v 跳到了 %v", top, g.ScrollY)
+	}
+}

@@ -5,7 +5,6 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/ged"
-	"github.com/lemoeade/grove/internal/text"
 )
 
 // edView 是编辑器和 Diff 按标签记的状态，挂在标签上（docs.Ext，标签关了一起丢）：切走再回来，滚动、折叠、查找还在。
@@ -13,10 +12,11 @@ type edView struct {
 	diff     *ged.Diff    // Diff（并排、统一、就地编辑），gedDiff 建
 	diffView *gedDiffView // 交给 DiffModel.Attach 的那一面
 
-	// ed 是文件标签的单栏编辑器，gedFile 建。光标和选中的字和编辑模型两边对齐（edPull / edPush）：
-	// sels 是上次对齐时模型的选择，ranges 是上次对齐时 ged 的。
+	// ed 是文件标签的单栏编辑器，gedFile 建。光标和选中的字和编辑模型两边对齐（edPull / push）：
+	// placed 是上次对齐时模型的选择换过几次（Doc.Placed），at 是哪一版文字，ranges 是那时 ged 的选择。
 	ed     *ged.Diff
-	sels   []text.Selection
+	placed int
+	at     bufVer
 	ranges []ged.Range
 	out    bool // 指针离开了悬停的那个字：提示也没被指着就关
 

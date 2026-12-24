@@ -1,9 +1,8 @@
 // Package text 是 Grove 用的文字模型：缓冲区、位置、选择、改动、诊断、补全、分词、语言、编辑命令。
 // app、ui、docs 只经过这里用这些类型，不直接 import mygo 的 ui/editor（internal/arch 数着）。
 //
-// 现在（决定 D1-A）它们是 mygo editor 包里数据类型的别名（alias.go 由 gen.go 生成），方法也是 mygo 的；
-// 换成 Grove 自己的缓冲区时只换这个包，调用方不用再迁一遍。mygo 的编辑器控件（View、State、DiffState、Theme、
-// FindBar……）不在这里，第 5b 阶段整个删掉。
+// 缓冲区包着 mygo 的（buffer.go），值类型是自己的（types.go），整数那几种和不透明的是 mygo 的别名（alias.go，gen.go 生成）。
+// 缓冲区从一版到另一版改了哪几处在 since.go，光标、诊断、折叠、排好的行都按它跟上。
 package text
 
 //go:generate go run gen.go

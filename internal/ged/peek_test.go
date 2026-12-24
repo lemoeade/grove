@@ -92,8 +92,8 @@ func TestGoToLineSeen(t *testing.T) {
 		a, b = append(a, fmt.Sprintf("old %d", i)), append(b, fmt.Sprintf("new %d", i))
 	}
 	d := NewDiff()
-	d.SetText(0, func() []string { return a }, nil)
-	d.SetText(1, func() []string { return b }, nil)
+	d.setLines(a, a, nil)
+	d.setLines(b, b, nil)
 	th := DefaultTheme(wui.LightTheme())
 	tt := mounted(d, func() Style { return Style{Code: th, Font: wui.Font{Size: 13}} }, 600, 400)
 	tt.Frame()

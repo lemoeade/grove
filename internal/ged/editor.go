@@ -20,12 +20,6 @@ func NewEditor() *Diff {
 	return d
 }
 
-// SetText 换上内容（单栏编辑器用）：key 和上次一样就什么都不做（拿缓冲区的版本号当 key），返回内容变了没有。
-// 光标、选中的字、折叠、滚动都留着（夹到新的行里）。
-func (d *Diff) SetText(key any, load func() []string, lang *editor.Language) bool {
-	return d.Set(key, func() (old, new []string) { l := load(); return l, l }, lang)
-}
-
 // Lines 是现在的每一行（单栏编辑器的内容）。
 func (d *diffLayer) Lines() []string { return d.lines[1] }
 
@@ -131,15 +125,6 @@ func (d *diffLayer) stepLine(line, n int) int {
 		return len(d.lines[1])
 	}
 	return d.row(j).New
-}
-
-// firstDiff 是 a、b 从第几行开始不一样（一样长且全一样时是长度）。
-func firstDiff(a, b []string) int {
-	p := 0
-	for p < len(a) && p < len(b) && a[p] == b[p] {
-		p++
-	}
-	return p
 }
 
 // Selection 是选择（新的一边）：起点 (AL, AO)、光标那头 (BL, BO)。

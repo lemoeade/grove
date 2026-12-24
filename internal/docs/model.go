@@ -8,16 +8,17 @@ import (
 )
 
 // 编辑模型：文件标签的光标、选择、只读、诊断和编辑器选项，Grove 自己记（不靠 mygo 的 editor.State）。画的是 ui 的
-// ged 编辑器，ged 改了光标推过来、App 挪了光标 ged 下一帧拉过去（ui/gedfile.go 的 edPull / edPush）。
+// ged 编辑器，ged 改了光标推过来、App 挪了光标 ged 下一帧拉过去（ui/gedfile.go 的 edPull / push）。
 //
 // 位置都是缓冲区的字节偏移，记着是按哪一版文字算的（selAt / diagAt）。之后缓冲区被别处改了（格式化、重命名、撤销、
 // 语言服务器的编辑……），读的时候问从那一版到现在改了哪几处（text.Snapshot.Since），把位置挪过来：在改动前面的不动，
-// 在后面的跟着挪，在换掉的字里面的夹进换上的那段。
+// 在后面的跟着挪；在换掉的字里面的，光标留在那段的第几行第几列，诊断丢掉。
 
 // editModel 是 Doc 里的编辑模型。
 type editModel struct {
 	sels   []text.Selection // 主选择最后（不一定按位置排）；空为光标在开头
 	selAt  text.Snapshot    // sels 按哪一版文字算的；还没读好文件时记下的是零值
+	placed int              // 选择被换过几次（Placed）
 	diags  []text.Diagnostic
 	diagAt text.Snapshot
 	opts   EditorOpts
@@ -30,13 +31,13 @@ func (d *Doc) selections() []text.Selection {
 		return []text.Selection{{}}
 	}
 	m, now := &d.model, d.Buf.Snapshot()
-	var es text.Edits
+	n, move := now.Len(), func(off int) int { return off }
 	if !m.selAt.Zero() {
-		es = now.Since(m.selAt)
+		es := now.Since(m.selAt)
+		move = func(off int) int { return es.Caret(m.selAt, now, off) }
 	}
-	n := now.Len()
 	for i, s := range m.sels {
-		m.sels[i] = text.Selection{Anchor: max(0, min(es.At(s.Anchor), n)), Head: max(0, min(es.At(s.Head), n))}
+		m.sels[i] = text.Selection{Anchor: max(0, min(move(s.Anchor), n)), Head: max(0, min(move(s.Head), n))}
 	}
 	m.selAt = now
 	if len(m.sels) == 0 {
@@ -52,6 +53,7 @@ func (d *Doc) setSelections(sels []text.Selection) {
 	}
 	m := &d.model
 	m.sels = slices.Clone(sels)
+	m.placed++
 	if d.Buf == nil {
 		m.selAt = text.Snapshot{}
 		return

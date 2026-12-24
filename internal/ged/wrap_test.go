@@ -141,7 +141,7 @@ func TestDiffWrapShaped(t *testing.T) {
 	for _, unified := range []bool{false, true} {
 		d := NewDiff()
 		d.SetLayout(layoutOf(unified))
-		d.Set(1, func() ([]string, []string) { return old, cur }, nil)
+		d.setLines(old, cur, nil)
 		st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Wrap: true}
 		tt := mounted(d, func() Style { return st }, 500, 300)
 		tt.Frame()
