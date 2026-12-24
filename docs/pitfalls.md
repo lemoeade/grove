@@ -357,7 +357,7 @@ traps:
   first; when replacing a file with a symlink in tests, `os.Remove` first (`os.WriteFile` writes through symlinks).
 - macOS FSEvents and `os.ReadDir` report decomposed Unicode (NFD), while Git reports composed (NFC) via
   `core.precomposeunicode`: `files.Tree.Diff`, `linkRepo` and `fuzzy` normalize comparisons.
-- `find -empty` descends into submodules and nested repos (`dropNested` filters them); ignored directories sort after
+- `files.FindEmpty` descends into submodules and nested repos (`dropNested` filters them); ignored directories sort after
   regular directories and before files.
 - `fuzzy` needs original case for word-start bonuses (don't `ToLower` before scoring); file tree uses `MatchPath` /
   `ScorePath` (`name == 0` means root file) and keeps only the top 500 in a heap (`topHits`).

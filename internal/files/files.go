@@ -1110,22 +1110,9 @@ func (d *differ) hint(p string) bool {
 	return true
 }
 
-// MaxEmptyScan 是后台整棵找空目录的仓库最多有几个文件：再多的整棵 find 一遍太久，改成展开到哪一层读哪一层
+// MaxEmptyScan 是后台整棵找空目录的仓库最多有几个文件：再多的整棵走一遍太久，改成展开到哪一层读哪一层
 // （app 的 lazyEmpty）。是变量只为测试调小。
 var MaxEmptyScan = 20000
-
-// FindEmpty 是 root（磁盘路径）下的空目录（findEmpty：find，Windows 上是 walkEmpty；不进 .git），仓库内路径、排好序；
-// in 不空时只在这几个目录（仓库内路径）里找。读不了的目录跳过，读到的照用。
-// 子模块、嵌套仓库里的也会列出来，调用方去掉。只读磁盘，在后台调；ctx 取消了返回 nil。
-func FindEmpty(ctx context.Context, root string, in ...string) []string {
-	return findEmpty(ctx, root, in, nil)
-}
-
-// FindEmptySkip 和 FindEmpty 一样整棵找，但不进 skip 里的目录（仓库内路径，末尾的 / 可有可无），它们自己也不列：
-// 被忽略的 node_modules 那样的目录里的空目录反正不显示，整棵走一遍却要几秒（回测：一个大仓库 6.9 s → 0.2 s）。
-func FindEmptySkip(ctx context.Context, root string, skip []string) []string {
-	return findEmpty(ctx, root, nil, skip)
-}
 
 // SetEmpty 放进整棵找到的空目录 dirs（FindEmpty 再去掉被忽略的；gen 是那次读文件列表的编号，
 // 不是最近一次 Start 的不放）：记进 Extra（之后整棵重读时 WithExtra 留着它们）、树里建出来；

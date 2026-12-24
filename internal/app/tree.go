@@ -448,7 +448,7 @@ func (tr TreeMod) TreeRowAt(i int) (TreeRow, bool) {
 	return rows[i], true
 }
 
-// emptyDirs 是整棵找到的空目录（files.FindEmptySkip）：被忽略的目录（git ls-files --directory 列出来的 node_modules/ 那样的）
+// emptyDirs 是整棵找到的空目录（files.FindEmpty）：被忽略的目录（git ls-files --directory 列出来的 node_modules/ 那样的）
 // 不进去找；去掉嵌套仓库里的；不显示被忽略的文件时再去掉被忽略的。haveSkip 为真时直接复用已取到的被忽略目录列表，免再起一次 git。
 // 子模块、被忽略的目录里的由 Files.SetEmpty 去掉。
 func emptyDirs(ctx context.Context, root string, nested []string, showIgnored bool, skip []string, haveSkip bool) []string {
@@ -457,7 +457,7 @@ func emptyDirs(ctx context.Context, root string, nested []string, showIgnored bo
 			skip = slices.DeleteFunc(ig, func(p string) bool { return !strings.HasSuffix(p, "/") })
 		}
 	}
-	dirs := dropNested(gitNames(files.FindEmptySkip(ctx, root, skip)), nested)
+	dirs := dropNested(gitNames(files.FindEmpty(ctx, root, nil, skip)), nested)
 	if showIgnored {
 		return dirs
 	}

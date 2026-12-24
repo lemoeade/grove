@@ -129,7 +129,7 @@ func emptyIn(ctx context.Context, root string, removed, newDirs []string, lazy b
 		cands = append(cands, newDirs...)
 	case len(newDirs) > 0:
 		if in := notIgnored(ctx, root, slices.Clone(newDirs)); len(in) > 0 {
-			cands = append(cands, files.FindEmpty(ctx, root, in...)...)
+			cands = append(cands, files.FindEmpty(ctx, root, in, nil)...)
 		}
 	}
 	slices.Sort(gitNames(cands))

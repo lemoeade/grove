@@ -867,25 +867,25 @@ func TestEmptyDirs(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "full/f.txt"), []byte("f\n"), 0o644)
 	os.WriteFile(filepath.Join(root, "only/.DS_Store"), nil, 0o644)
 	ctx := context.Background()
-	if got, want := FindEmpty(ctx, root), []string{"a/b/c", "e"}; !reflect.DeepEqual(got, want) {
+	if got, want := FindEmpty(ctx, root, nil, nil), []string{"a/b/c", "e"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("FindEmpty %v，要 %v", got, want)
 	}
-	if got, want := FindEmpty(ctx, root, "a"), []string{"a/b/c"}; !reflect.DeepEqual(got, want) {
+	if got, want := FindEmpty(ctx, root, []string{"a"}, nil), []string{"a/b/c"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("只找 a：%v，要 %v", got, want)
 	}
 	done, cancel := context.WithCancel(ctx)
 	cancel()
-	if got := FindEmpty(done, root); got != nil {
+	if got := FindEmpty(done, root, nil, nil); got != nil {
 		t.Errorf("取消了还返回 %v", got)
 	}
 	// 不进被忽略的目录（它们自己也不列）；目录名按字面比，[id] 不当成 i 或 d
 	for _, d := range []string{"nm/pkg/empty", "[id]/x", "i/y", "skipped"} {
 		os.MkdirAll(filepath.Join(root, d), 0o755)
 	}
-	if got, want := FindEmptySkip(ctx, root, []string{"nm/", "[id]/", "skipped"}), []string{"a/b/c", "e", "i/y"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("FindEmptySkip %v，要 %v", got, want)
+	if got, want := FindEmpty(ctx, root, nil, []string{"nm/", "[id]/", "skipped"}), []string{"a/b/c", "e", "i/y"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("FindEmpty 跳过几个 %v，要 %v", got, want)
 	}
-	if got, want := FindEmptySkip(ctx, root, nil), []string{"[id]/x", "a/b/c", "e", "i/y", "nm/pkg/empty", "skipped"}; !reflect.DeepEqual(got, want) {
+	if got, want := FindEmpty(ctx, root, nil, nil), []string{"[id]/x", "a/b/c", "e", "i/y", "nm/pkg/empty", "skipped"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("什么都不跳：%v，要 %v", got, want)
 	}
 	for _, d := range []string{"nm/pkg/empty", "[id]", "i", "skipped"} {

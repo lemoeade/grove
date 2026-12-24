@@ -140,8 +140,9 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   inside the app in an ignored directory (`Extra`) don't become tree nodes under it, so it stays lazy and lists them from
   disk with the rest.
 - Empty folders: git doesn't track empty directories, so they're found separately. The tree is drawn first, then a
-  background `find` (`FindEmptySkip`: doesn't enter ignored directories, skipping at most `MaxEmptySkip` 500 of them)
-  fills them in (`SetEmpty`). Windows has no Unix `find`, so there `walkEmpty` walks the directories in Go. When a repository has more than `MaxEmptyScan` (20,000) files, the whole tree isn't searched;
+  background walk (`files.FindEmpty`, which doesn't enter ignored directories; it reads the same directories as `find` would
+  and is 2–4× faster than starting one) fills them in (`SetEmpty`). When a repository has more than `MaxEmptyScan` (20,000)
+  files, the whole tree isn't searched;
   each level is read as it gets expanded (`lazyEmpty` in `app/emptylazy.go`). Empty folders that turn up during incremental refresh are computed by `emptyIn`.
 - Submodules: one row that doesn't expand (`Row.Sub`).
 - A folder with a single subfolder and no files is merged with that subfolder into one row (`CompactRows`, `Row.Chain`,
