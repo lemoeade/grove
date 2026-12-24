@@ -579,6 +579,7 @@ func buildCommands() []*Command {
 	)
 	cs = append(cs, lspEditorCommands()...)
 	cs = append(cs, lintEditorCommands()...)
+	cs = append(cs, searchStepCommands()...)
 	cs = append(cs, lspServerCommands()...)
 	cs = append(cs,
 

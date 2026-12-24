@@ -348,3 +348,49 @@ func TestSearchLineRow(t *testing.T) {
 	mustText(t, tt, row)
 	mustText(t, tt, "4 处，1 个文件")
 }
+
+// 搜索页开着时编辑器里标出搜到的几处；F4 / ⇧F4 在编辑器里一处一处走，跨文件，列表跟着选中。
+func TestResultsInEditor(t *testing.T) {
+	_, ws := replaceRepo(t)
+	a, tt, wait := newUI(t, ws, "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	uitest.SetSearchText(a, "foo")
+	a.Search().ShowSearch()
+	a.Search().SearchNow()
+	wait("搜完", func() bool { return uitest.SearchDone(a) })
+	tt.Frame()
+
+	at := func(rel string, line, hit int) {
+		t.Helper()
+		wait("打开 "+rel, func() bool {
+			d := a.Ed().CurrentDoc()
+			return d != nil && uitest.Rel(d) == rel && uitest.Buf(d) != nil
+		})
+		tt.Frame()
+		tt.Frame()
+		d := a.Ed().CurrentDoc()
+		if got := uitest.Buf(d).Pos(d.Selection().Start()).Line; got != line || d.SelectedText() != "foo" {
+			t.Fatalf("%s 里到了第 %d 行，选着 %q，要第 %d 行的 foo", rel, got, d.SelectedText(), line)
+		}
+		if got := uitest.SearchRowMatch(uitest.SearchRows(a)[uitest.SearchSel(a)]); got != hit {
+			t.Errorf("列表选着第 %d 处，要第 %d 处", got, hit)
+		}
+	}
+	mustClickRow(t, tt, "结果 a.txt:1:1")
+	at("a.txt", 0, 0)
+	if n := len(a.Search().Found(a.Ed().CurrentDoc())); n != 3 {
+		t.Errorf("a.txt 里标了 %d 处，要 3", n)
+	}
+	a.Win().RequestFocus(app.FocusEditor)
+	tt.Frame()
+	tt.Key(0, wui.KeyF4)
+	at("a.txt", 1, 1)
+	tt.Key(0, wui.KeyF4)
+	at("a.txt", 2, 2)
+	tt.Key(0, wui.KeyF4)
+	at("docs/b.md", 0, 3)
+	tt.Key(wui.Shift, wui.KeyF4)
+	at("a.txt", 2, 2)
+}

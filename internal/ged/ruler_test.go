@@ -125,6 +125,33 @@ func TestPlainRuler(t *testing.T) {
 	}
 }
 
+// 侧栏的搜索找到的几处标在中间那道、涂在字上（跨行的一行一段）；查找条找着字时让给它。
+func TestFound(t *testing.T) {
+	lines := make([]string, 1000)
+	for i := range lines {
+		lines[i] = "a hit x"
+	}
+	d := plainEd(t, lines)
+	ct := DefaultTheme(wui.LightTheme())
+	s := &Style{Code: ct, Font: wui.Font{Family: "monospace", Size: 13},
+		Found: []Range{{500, 0, 500, 1}, {500, 2, 500, 5}, {600, 2, 602, 1}}}
+	d.style = *s
+	on := func(line int) [][2]int { return (&cell{d: d, s: s, side: 1, line: line}).foundOn() }
+	for line, want := range map[int][][2]int{499: nil, 500: {{0, 1}, {2, 5}}, 501: nil, 600: {{2, 7}}, 601: {{0, 7}}, 602: {{0, 1}}, 603: nil} {
+		if got := on(line); !slices.Equal(got, want) {
+			t.Errorf("第 %d 行涂 %v，要 %v", line, got, want)
+		}
+	}
+	if l := d.plainRuler(rulerScale{d: d, k: 1, least: 1}, s)[1]; len(l) != 1 || !slices.Equal(l[0].runs, []rulerRun{{500, 501}, {600, 603}}) {
+		t.Errorf("标尺中间那道：%+v", l)
+	}
+	d.Find.Open, d.Find.Text = true, "x"
+	d.search.Set("x")
+	if l := d.plainRuler(rulerScale{d: d, k: 1, least: 1}, s)[1]; on(500) != nil || len(l) != 1 || !slices.Equal(l[0].runs, []rulerRun{{0, 1000}}) {
+		t.Errorf("查找条找着字：涂 %v，标尺 %+v", on(500), l)
+	}
+}
+
 // TestFitGlyphs：行尾的淡字放得下就是整条，放不下截短、最后是“…”，不超过给的宽；只剩几个字宽就不画。
 func TestFitGlyphs(t *testing.T) {
 	f := wui.Font{Family: "monospace", Size: 13}

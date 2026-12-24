@@ -2,6 +2,7 @@ package ged
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -249,8 +250,15 @@ func (c *cell) paintUnder(words []Span) {
 	for _, w := range words {
 		c.fill(w.Start, w.End, 0, [2]style.Color{s.DeletedWord, s.AddedWord}[c.side])
 	}
+	found := c.foundOn()
+	for _, f := range found {
+		c.fill(f[0], f[1], 1, s.Code.Match)
+	}
 	for _, o := range d.occ.in(c.side, c.line) { // 和选中的字一样的别处：淡淡的一层
-		c.fill(o, o+len(d.occ.text), 1, s.Code.Occurrence)
+		end := o + len(d.occ.text)
+		if !slices.ContainsFunc(found, func(f [2]int) bool { return f[0] < end && o < f[1] }) { // 搜到的那几处已经涂了
+			c.fill(o, end, 1, s.Code.Occurrence)
+		}
 	}
 	if c.side == 1 && s.LineMarks != nil {
 		for _, m := range s.LineMarks(c.line) {

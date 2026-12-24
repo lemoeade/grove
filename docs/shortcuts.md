@@ -97,6 +97,8 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 | ⌥⇧F | Format Document |
 | F8 | Next Problem |
 | ⇧F8 | Previous Problem |
+| F4 | Next Search Result |
+| ⇧F4 | Previous Search Result |
 | ⌥F7 | Next Conflict |
 | ⌥⇧F7 | Previous Conflict |
 | ⌃⌥↓ | Next Conflict |

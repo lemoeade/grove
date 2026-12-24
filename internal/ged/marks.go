@@ -50,6 +50,36 @@ func deletedMark(p *wui.Painter, x, y, lh float32, c style.Color) {
 	p.Fill(wui.Rect{X: x, Y: y - k/2, W: k * 0.6, H: k}, c, 0)
 }
 
+// found 是要画的 Style.Found：单栏编辑器、查找条没在找字时。
+func (d *Diff) found() []Range {
+	if !d.plain || d.Find.Open && d.Find.Text != "" {
+		return nil
+	}
+	return d.style.Found
+}
+
+// foundOn 是 Style.Found 落在这一行上的几段（跨行的切成一行一段）。
+func (c *cell) foundOn() (out [][2]int) {
+	fs := c.d.found()
+	if c.side != 1 {
+		return nil
+	}
+	i := sort.Search(len(fs), func(i int) bool { return fs[i].BL >= c.line })
+	for ; i < len(fs) && fs[i].AL <= c.line; i++ {
+		a, b := 0, len(c.d.lines[1][c.line])
+		if fs[i].AL == c.line {
+			a = fs[i].AO
+		}
+		if fs[i].BL == c.line {
+			b = fs[i].BO
+		}
+		if a < b {
+			out = append(out, [2]int{a, b})
+		}
+	}
+	return out
+}
+
 // paintSquiggles 画这一行上诊断的波浪线（在字的下沿），后给的盖住先给的。
 func (c *cell) paintSquiggles() {
 	for _, q := range c.s.Squiggles {

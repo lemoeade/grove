@@ -226,8 +226,10 @@ type edState struct {
 	diags                     int
 	note                      string // 行内 blame
 	noteAt                    int
-	problems                  string  // 哪些行的行尾写问题（Settings.ProblemText）
-	caretLine                 int     // 只在光标所在的行写时，是哪一行
+	problems                  string          // 哪些行的行尾写问题（Settings.ProblemText）
+	caretLine                 int             // 只在光标所在的行写时，是哪一行
+	found                     *app.FoundRange // 侧栏的搜索在这个文件里找到的（重算过就是新的）
+	founds                    int
 	lineHeight                float32 // Settings.LineHeight
 	minimap                   bool
 }
@@ -238,12 +240,12 @@ func (w *edWire) state() edState {
 		return edState{}
 	}
 	set := w.win.Settings()
-	hs, ds, in := w.ed.DocHunks(d), d.Diagnostics(), app.BlameOf(d).Inlay
+	hs, ds, fs, in := w.ed.DocHunks(d), d.Diagnostics(), w.search.Found(d), app.BlameOf(d).Inlay
 	st := edState{buf: d.Buf, lang: d.Buf.Language(), font: w.md.EditorFont(), label: d.EditLabel(), indent: w.repos.DocIndent(d), whitespace: set.Whitespace,
 		readOnly: !edWritable(d), wrap: w.md.WrapOf(d), hex: d.Hex, sticky: stickyOn(set, d), def: langclient.CanGoToDefinition(d), search: app.IsSearchDoc(d),
 		snippet:   langclient.SnippetsOf(d).Active != nil,
 		mineBelow: w.ops.MineBelow(d),
-		change:    unsafe.SliceData(hs), changes: len(hs), diag: unsafe.SliceData(ds), diags: len(ds), note: in.Text, noteAt: in.Offset,
+		change:    unsafe.SliceData(hs), changes: len(hs), diag: unsafe.SliceData(ds), diags: len(ds), found: unsafe.SliceData(fs), founds: len(fs), note: in.Text, noteAt: in.Offset,
 		problems: set.ProblemText, lineHeight: set.LineHeight, minimap: set.Minimap}
 	if st.diags > 0 && st.problems == "" {
 		st.caretLine = d.CaretPos().Line
@@ -267,6 +269,7 @@ func (w *edWire) style() func() ged.Style {
 	}
 	var squiggles memo1[diagKey, []ged.Squiggle]
 	var problems memo1[diagKey, []ged.Note]
+	var found memo1[*app.FoundRange, []ged.Range]
 	return func() ged.Style {
 		st, s := state.Get(), base.Get()
 		if st.buf == nil || d.Buf == nil {
@@ -289,6 +292,9 @@ func (w *edWire) style() func() ged.Style {
 			s.Changes = changes.get(st.change, func() []ged.Change { return edChanges(w.ed.DocHunks(d)) })
 		} else {
 			s.GutterClick = nil
+		}
+		if st.founds > 0 {
+			s.Found = found.get(st.found, func() []ged.Range { return edFound(w.search.Found(d)) })
 		}
 		if st.diags > 0 {
 			key := diagKey{unsafe.SliceData(d.Diagnostics()), w.seen}
@@ -478,6 +484,15 @@ func edChanges(hs []text.DiffHunk) []ged.Change {
 			k = ged.ChangeAdded
 		}
 		out = append(out, ged.Change{Start: h.NewStart, End: max(h.NewEnd, h.NewStart), Kind: k})
+	}
+	return out
+}
+
+// edFound 是搜索结果在这个文件里的几处。
+func edFound(fs []app.FoundRange) []ged.Range {
+	out := make([]ged.Range, len(fs))
+	for i, f := range fs {
+		out[i] = ged.Range{AL: f.A.Line, AO: f.A.Col, BL: f.B.Line, BO: f.B.Col}
 	}
 	return out
 }

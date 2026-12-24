@@ -8,7 +8,7 @@ import (
 )
 
 // 概览标尺：滚动条那一条里，整个文件哪里有东西。Diff 画改动，旧的一边（删）占左半、新的一边（加）占右半；单栏编辑器
-// 分三道，从左到右是跟 HEAD 不一样的行（Style.Changes）、查找条找到的、诊断（Style.Squiggles）。
+// 分三道，从左到右是跟 HEAD 不一样的行（Style.Changes）、查找条或侧栏的搜索（Style.Found）找到的、诊断（Style.Squiggles）。
 
 // rulerRun 是概览标尺上一段连着的记号（y0 到 y1）。
 type rulerRun struct{ y0, y1 float32 }
@@ -85,6 +85,14 @@ func (d *Diff) plainRuler(sc rulerScale, s *Style) (lanes [3]rulerLane) {
 		if l := d.search.matches[i].line; l != last { // 一行里的几处只算一次
 			lanes[1].add(sc, hit, l, l+1)
 			last = l
+		}
+	}
+	if len(d.search.at[1]) == 0 {
+		for _, f := range d.found() {
+			if f.AL != last {
+				lanes[1].add(sc, hit, f.AL, f.BL+1)
+				last = f.AL
+			}
 		}
 	}
 	for _, q := range s.Squiggles { // 一条诊断只标它开头那一行

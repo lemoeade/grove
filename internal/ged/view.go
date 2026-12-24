@@ -119,6 +119,9 @@ type Style struct {
 	GutterClick func(line int) bool
 	// LineMarks 给第 line 行上要涂底色的几段字（搜索编辑器里搜到的每一处）；只问画出来的行，返回的切片只用到下一次调用。nil 没有。
 	LineMarks func(line int) []Mark
+	// Found 是别处（侧栏的搜索）在这个文件里找到的几处，按位置排、不重叠：和查找条找到的一样的底、标在概览标尺中间那道。
+	// 查找条开着找着字时不画：底色只留给它找到的。
+	Found []Range
 	// LineFill 给第 line 行整行的底色和行号左边竖条的颜色（冲突块：我的、共同祖先、他们的，<<<<<<< 那行一道红条）；
 	// 零值不画。只问画出来的行。nil 没有。
 	LineFill func(line int) (back, bar style.Color)

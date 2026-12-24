@@ -25,6 +25,15 @@ func searchMenuCommands() []*Command {
 	}
 }
 
+// searchStepCommands 是在编辑器里去下一处 / 上一处搜索结果。
+func searchStepCommands() []*Command {
+	step := func(dir int) func(*App) { return func(a *App) { a.Search().StepResult(dir) } }
+	return []*Command{
+		{ID: "editor.nextResult", Title: "下一处搜索结果", Key: ui.KeyF4, Context: Editor, Run: step(1)},
+		{ID: "editor.prevResult", Title: "上一处搜索结果", Mods: ui.Shift, Key: ui.KeyF4, Context: Editor, Run: step(-1)},
+	}
+}
+
 // searchKeyCommands 是搜索结果列表有焦点时的键（列表自己接，这里登记给快捷键文档）。
 func searchKeyCommands() []*Command {
 	cmd := ui.Cmd

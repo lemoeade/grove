@@ -84,6 +84,7 @@ type searchAux struct {
 	collapsed map[fileKey]bool
 	typing    debounce // 改了查询之后停手 SearchDebounce 再搜
 	toEditor  int      // 第几次搜索（gen）搜完就开成搜索编辑器（⌥⏎），0 是不开
+	stepped   matchKey // F4 上一次去的那处：它的文件还没读好时接着它数
 	counts    searchCounts
 }
 
@@ -712,7 +713,7 @@ func (sm SearchMod) matchTarget(i int) (r *Repo, path string, to docs.Jump) {
 		return nil, "", to
 	}
 	sm.noteSearch(sm.st().resQ)
-	return r, m.Path, docs.Jump{Line: m.Line, Col: m.Col, Len: m.BufLen()}
+	return r, m.Path, sm.hitNow(i)
 }
 
 // SearchIn 只在仓库 r 的目录 dir（空是整个仓库）里搜：打开搜索页、显示范围胶囊，框里有字就马上搜（树右键"在此搜索"）。
