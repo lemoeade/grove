@@ -82,7 +82,7 @@ type Progress struct {
 	From        string // 合并：合进来的是哪（分支、标签的名字，MERGE_MSG 上写的，拉取的是 origin/main；认不出是短哈希）
 }
 
-// ReadProgress 读 op 停在哪：只读 git 目录里的文件，Subject 读不到时再跑一条 git log，变基时一条 name-rev。
+// ReadProgress 读 op 停在哪：读 git 目录里的文件，Subject 读不到时再跑一条 git log，变基、拉取停下的合并再跑一两条命令认分支名。
 // 读不了的都是零值，不报错。
 func ReadProgress(ctx context.Context, root, gitDir string, op Ongoing) Progress {
 	read := func(name string) string {

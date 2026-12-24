@@ -323,8 +323,14 @@ traps:
 - `git worktree prune --dry-run -v` prints to stderr (use `RunOp` combined output, not `git.Run`).
 - Resolving a conflict to match HEAD stages nothing (`Staged == 0`); `app.MergeReady` still allows committing a merge.
   Multi-step ops (`merge`, `rebase`, `cherry-pick`, `revert`, `--continue`, `--skip`) exit non-zero when stopping on the
-  next conflict (`CONFLICT (` in output → `runStep` / `stopOp`), while `git rebase -i` exits **0** when stopping at an
-  `edit` (check `git.ReadOngoing` before assuming completion; keep todo/message files until `Rebasing` ends).
+  next conflict, while `git rebase -i` exits **0** when stopping at an `edit`: read what is in progress from the repository
+  (`Op.Halted`), not from the exit code or the output, and keep the todo / message files until `Rebasing` ends.
+- `rebase-merge/msgnum` and `end` count `exec` lines too; count the commits in `done` and `git-rebase-todo` yourself.
+- `MERGE_MSG` of a pull names a URL and the branch over there ("Merge branch 'main' of …"). For `origin/main`, ask
+  `for-each-ref --points-at` which remote branches are at that commit, and leave `origin/HEAD` out.
+- When uncommitted changes conflict on their way back (`--autostash`, `git stash pop`), Git exits 0 or 1, nothing is in
+  progress, `git status` lists unmerged files, and the stash is kept. There is nothing to continue or abort.
+- `git cherry-pick --continue` refuses an empty commit, so a pick that is already there can only be skipped.
 - `git commit`, `merge`, `fetch`, `rebase` … start `git maintenance run --auto --detach` when they finish, and the
   detached process is still in the repository after the command has returned (it removes
   `.git/objects/maintenance.lock`). Listing a directory right after such a command can list a file that is gone by the

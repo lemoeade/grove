@@ -22,7 +22,7 @@ Terms in quotes are exact UI strings; the rest are the words to use in prose.
 | "Fetch" / "Pull" / "Push"; "Force Push"; "Sync" ("Sync (Pull, then Push)") | 抓取 / 拉取 / 推送；强制推送；同步（拉取再推送） | fetch / pull / push. Avoid: get, upload; 获取、拉、上传 |
 | ahead / behind (↑ / ↓) | 领先 / 落后（↑ / ↓） | Commits ahead of / behind the upstream ("%d ahead", "Commits ahead of / behind the upstream"). Avoid: to push; 超前、待推送 |
 | "cherry-pick" / "Revert Commit" | 拣选 / 还原提交 | cherry-pick / revert. Avoid: 挑选、回滚 |
-| "Abort" / "Continue" / "Skip" | 中止 / 继续 / 跳过 | An in-progress merge, rebase or cherry-pick, in the banner in the Git panel. Avoid: cancel, resume; 取消、恢复 |
+| "Abort" / "Continue" / "Skip" | 中止 / 继续 / 跳过 | An in-progress merge, rebase or cherry-pick, in the banner in the Git panel, the conflict bar and the tab of an interactive rebase. Avoid: cancel, resume; 取消、恢复 |
 | "merging", "rebasing", "Detached HEAD · %s" | 合并中、变基中、分离 HEAD · %s | What a repository is on, after its branch in the title bar, file tree and Git panel ("main · merging"). Avoid: Git's "(detached 8122999)"; 游离 |
 | ours / theirs ("Accept Ours", "Accept All Theirs") | 我的 / 他们的（“用我的”“全部用他们的”） | The two sides of a conflict; ours is the user's own work, also in a rebase, where Git calls it theirs. Avoid: local / remote; ours / theirs（中文里）、本地 / 远程 |
 | "Working tree clean" | 工作区干净 | A repo with no changes at all. Avoid: no changes; 无变更、clean |
