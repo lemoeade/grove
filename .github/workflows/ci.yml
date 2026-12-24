@@ -123,7 +123,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: go test
-        run: bash .github/scripts/test-shard.sh "${{ matrix.shard }}" -count=1 -timeout 20m
+        run: JOBS=3 bash tools/test.sh "${{ matrix.shard }}" # 机器 3 核
 
   race:
     name: test -race (${{ matrix.shard }})
@@ -146,7 +146,7 @@ jobs:
             go.sum
       # internal/ui 带 -race 要十几分钟，过了 go test 默认的 10 分钟一个包的上限，所以放到 30 分钟
       - name: go test -race
-        run: bash .github/scripts/test-shard.sh "${{ matrix.shard }}" -count=1 -race -timeout 30m
+        run: JOBS=3 bash tools/test.sh "${{ matrix.shard }}" -race
 
   # main 的规则只认这一项：上面几项都过了，或者同一个提交已经通过过（seen），它才绿
   ok:

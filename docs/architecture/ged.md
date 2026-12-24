@@ -75,7 +75,7 @@ One type, `ged.Diff`, serves both roles:
   depth) once painted past it.
 
 `ged.Diff` declares no fields of its own; it embeds three layers, with methods placed on the narrowest layer whose
-state they need (`internal/arch` reports each layer's field count and `methods/ged.Diff`):
+state they need:
 
 - `diffLayer`: both sides' lines and language, aligned rows, word ranges, tokenizer states and bracket depths
   (`source.go`; each side remembers the `text.Snapshot` its lines are of, see below).

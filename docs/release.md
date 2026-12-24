@@ -329,8 +329,8 @@ everyday `.github/workflows/ci.yml` runs on `macos-latest`:
 - On every push to a branch and every PR (main: see below), the `gofmt / vet / build` job runs gofmt, `go vet ./...` (for macOS,
   Linux and Windows), builds the Windows and Linux binaries and `mygo build -skip-dmg -skip-notarize -sign -`, zips
   the .app and keeps it as a build artifact for 14 days. Next to it, the tests run in three parallel shards
-  (`internal/ui`, `internal/app`, everything else; the split is in `.github/scripts/test-shard.sh`, and new packages
-  land in "everything else" automatically), each with `-count=1 -timeout 20m`.
+  (`internal/ui`, `internal/app`, everything else; the split is in `tools/test.sh`, which CI and developers share, and new packages
+  land in "everything else" automatically), each with several test processes on the runner's three cores (`JOBS=3`).
 - `CI ok` passes only when all of those passed. The repository ruleset "main: CI ok" (Settings → Rules) requires it on
   the default branch, with no pull request required: a commit can only be pushed to main after `CI ok` passed on it.
   The same ruleset blocks force pushes and deleting main. So the flow is: commit on a branch, push the branch, wait
@@ -339,7 +339,7 @@ everyday `.github/workflows/ci.yml` runs on `macos-latest`:
   on that commit, and if there is one, the build and test jobs are skipped and `CI ok` passes right away. If it finds
   none, or the lookup fails, everything runs as usual. To run it all on main anyway, trigger the workflow manually.
 - `go test -race` takes longer (`internal/ui` alone is over ten minutes), so it runs every night on main
-  (19:00 UTC), in the same three shards with `-timeout 30m`, and when triggered manually with `race` checked. It keeps
+  (19:00 UTC), in the same three shards, and when triggered manually with `race` checked. It keeps
   its own Go build cache: packages built with `-race` are no use to the other jobs.
 - "The job was not acquired by Runner of type hosted" means GitHub had no free macOS machine and the job never ran:
   rerun just those jobs with `gh run rerun <run id> --failed`.

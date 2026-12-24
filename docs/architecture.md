@@ -89,7 +89,7 @@ Why the layers are cut this way:
   (`internal/ui/acts.go` for common ones, at most eight methods each) for what's left on `*app.App`. The functions of one panel are methods of a
   struct holding what they share (`gitPanel`, `fileTree`, …). Only composition
   functions (whole panels, the root view, Settings) take `*app.App`. `internal/arch` checks this
-  (`ui/narrowable-app-funcs` = 0, `ui/app-param-funcs` = 10); see [The UI layer](architecture/ui.md).
+  (`ui/app-param-funcs` = 10); see [The UI layer](architecture/ui.md).
 
 ### Logic packages and widget packages
 
@@ -239,8 +239,7 @@ Other documents: [product scope](product.md), [testing](testing.md), [releasing]
 
 `internal/arch` loads the module with go/types and measures its structure; `TestRatchet` fails when a metric rises above
 `internal/arch/baseline.json`, and asks for `go test ./internal/arch -run TestRatchet -update` when one drops. Fix a rise
-by changing the structure, never by hiding it from the counter. Every metric's definition is in `internal/arch/metrics.go`
-(`Metrics` are held, `Sizes` are only reported, see the end of this section);
+by changing the structure, never by hiding it from the counter. Every metric's definition is in `internal/arch/metrics.go`;
 `ARCH_DEBUG=1` lists the individual hits for most of them. A metric that names a type or function the source no longer has
 (it was renamed or moved and `metrics.go` / `modules.go` weren't updated) measures 0, so `TestRatchet` fails for it
 instead of reporting a drop that `-update` would pin; only a metric whose baseline is already 0 may lose its subject.
@@ -264,13 +263,13 @@ Held at 0 (a new hit is a design error):
   `modules/unlisted-state` (module state missing from its `State` list in `internal/arch/modules.go`, which
   `modules/cross-refs` would not see). Modules call each other's facade methods directly; what stays private is their
   data (see [app.md](architecture/app.md#modules));
-- UI narrowing: `ui/narrowable-app-funcs`;
 - async: `app/go-stmts` (bare `go` in `app`), `gen-fields` (hand-rolled generation counters instead of `core.Latest`);
 - tests: `uitest/app-field-refs` / `uitest/docs-field-refs` (ui tests reading `app` / `repo` / `docs` fields directly
   instead of through `internal/uitest` accessors or the app facades).
 
 A metric stays only while it guards something the compiler can't and that could still go wrong; counters for finished
-migrations and totals that only measure size are removed.
+migrations and totals that only measure size are removed (a number that may never rise gets changes shaped to fit it,
+without saying anything about structure).
 
 Ratchets that are not at their floor and may only go down:
 
@@ -281,14 +280,8 @@ Ratchets that are not at their floor and may only go down:
 | `docs/payload-files` | 10 | files that touch a per-kind payload: `docs` itself, the module that opens each kind, and ui's rebase wizard |
 | `pkg-vars-written/app` / `ui` | 1 / 1 | package variables written after init: in `app` only `System` (process-wide state is on `Process`, see [app.md](architecture/app.md#app)); in `ui` only `hooks` (the open windows' connections to `app`, see [ui.md](architecture/ui.md#how-state-reaches-the-screen)). The Settings window's drawing state is a `settingsForm` per open window (on `Process.SettingsViewSlot`), test switches are fields of `winState` |
 
-Reported, not held: the field counts of `App`, `Window`, `Workspace`, `Repo` (`repo.Repo` behind the alias), `docs.Doc`
-and the three `ged.Diff` layers, and the method counts of `App` and `ged.Diff` (`Sizes` in `metrics.go`). `TestRatchet`
-prints them at the end of its report (`go test -v -run TestRatchet ./internal/arch`) and compares them with nothing: a
-number that may never rise gets changes shaped to fit it (two fields of `Window` were once wrapped in a struct to keep
-its count) without saying anything about structure. What they stand for is held by the metrics above: state belongs to a
-module and only that module touches it (`modules/*`), no struct on the roots has more than 25 fields
-(`app/big-structs`), ui doesn't write state (`ui/*-writes`). Where new state and methods go is in the recipes of
-[AGENTS.md](../AGENTS.md#recipes): a module's state struct, a tab attachment, a module facade.
+Where new state and methods go is in the recipes of [AGENTS.md](../AGENTS.md#recipes): a module's state struct, a tab
+attachment, a module facade.
 
 ## Development conventions
 

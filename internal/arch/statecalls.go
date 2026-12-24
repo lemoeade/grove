@@ -4,7 +4,9 @@ import (
 	"go/ast"
 	"go/types"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 )
 
 // declModule 是具名类型 nt 声明在哪个模块的文件里：nil 为不是 app 包的类型，或声明在拼装层的文件里
@@ -91,3 +93,9 @@ func ForeignStateCalls(p *Program) []string {
 }
 
 func foreignStateCalls(p *Program) int { return debugList("foreign state call", ForeignStateCalls(p)) }
+
+// isFacade 说 t 是不是 app 的模块门面（type XMod struct{ a *App }，或拆出来的模块包的 Mod；从 App 的访问器拿）。
+func isFacade(t types.Type) bool {
+	nt, ok := t.(*types.Named)
+	return ok && slices.Contains(appPaths(), objPkg(nt.Obj())) && strings.HasSuffix(nt.Obj().Name(), "Mod")
+}

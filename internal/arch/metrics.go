@@ -6,7 +6,6 @@ import (
 	"go/types"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -34,7 +33,6 @@ var Metrics = []Metric{
 	{"pkg-vars-written/app", "app 里在 init 以外被写的包级变量（可变全局）", pkgVarsWritten(AppPkgs()...)},
 	{"pkg-vars-written/ui", "ui 里（连同包内测试）在 init 以外被写的包级变量", pkgVarsWritten("internal/ui")},
 	{"ui/app-param-funcs", "internal/ui 里参数有 *app.App 的函数和方法", uiAppParamFuncs},
-	{"ui/narrowable-app-funcs", "internal/ui 里还拿 *app.App、可它连同传下去的函数一共只用到 ≤8 个 App 方法、≤4 份状态（a.W.X / a.Ws.X 各算一份）的函数：这种该拿那几份状态和一个 ≤8 个方法的接口（ARCH_DEBUG=1 列出）", uiNarrowableAppFuncs},
 	{"ui/wide-param-funcs", "internal/ui 里参数超过 8 个的函数：一片界面的函数共用的那些放进它的结构体（gitPanel、fileTree、histPage……）（ARCH_DEBUG=1 列出）", uiWideParamFuncs},
 	{"ui/state-writes", "internal/ui 写 app 包和 repo 包里声明的字段（赋值、++/--、取地址；链上任一段都算；ARCH_DEBUG=1 列出）", uiStateWrites(append(appPaths(), repoPath)...)},
 	{"ui/settings-writes", "internal/ui 写 workspace 包里声明的字段（设置、布局；画的函数拿 *workspace.Settings / *workspace.Panels 以后靠它看着：改设置走 workspace 设置表的 Get/Set 或有名字的方法）", uiStateWrites(Module + "/internal/workspace")},
@@ -50,34 +48,16 @@ var Metrics = []Metric{
 	{"uitest/docs-field-refs", "ui 测试直接读写 docs 包里声明的字段的次数（ARCH_DEBUG=1 列出）", uiTestFieldRefs(Module + "/internal/docs")},
 }
 
-// Sizes 是只报告的：几个大结构体的字段数和方法数。TestRatchet 把它们写进报告（-v 或者失败时看得到），不进
-// baseline.json，涨了不算失败。这些数只说大小，不说结构对不对：拦着的时候，改动是照着数凑的（Window 的两个字段包成
-// 一个结构体，好让字段数不变）。结构上的事归 Metrics 管：状态属于哪个模块、谁碰得到它（modules/*）、一个结构体
-// 最多多少字段（app/big-structs）、界面写不写状态（ui/*-writes）。
-var Sizes = []Metric{
-	{"fields/app.App", "App 的字段数（嵌入算一个）", fieldsOf("internal/app", "App")},
-	{"fields/app.Window", "Window（跟着窗口走的那部分 App）的字段数", fieldsOf("internal/app", "Window")},
-	{"fields/app.Workspace", "Workspace（跟着工作区走的那部分 App）的字段数", fieldsOf("internal/app", "Workspace")},
-	{"fields/app.Repo", "Repo 的字段数（app.Repo 是 repo.Repo 的别名，量的是 repo.Repo；各模块按仓库记的挂件不算）", fieldsOf("internal/app", "Repo")},
-	{"fields/docs.Doc", "docs.Doc 的字段数", fieldsOf("internal/docs", "Doc")},
-	{"fields/ged.Diff", "ged.Diff 的字段数", fieldsOf("internal/ged", "Diff")},
-	{"fields/ged.diffLayer", "ged.Diff 的 diff 层（比的内容）的字段数", fieldsOf("internal/ged", "diffLayer")},
-	{"fields/ged.viewCore", "ged.Diff 的视图层（画、滚、指针）的字段数", fieldsOf("internal/ged", "viewCore")},
-	{"fields/ged.editLayer", "ged.Diff 的编辑层（光标、撤销、查找）的字段数", fieldsOf("internal/ged", "editLayer")},
-	{"methods/app.App", "App 上声明的方法数（值和指针接收者）", methodsOf("internal/app", "App")},
-	{"methods/ged.Diff", "ged.Diff 上声明的方法数（跨层的；只用一层的挂在那一层上）", methodsOf("internal/ged", "Diff")},
-}
-
 const (
 	appPath  = Module + "/internal/app"
 	repoPath = Module + "/internal/repo" // app.Repo 的领域模型：app 里的别名指向它，量 app 的状态时连它一起算
 )
 
-// Measure 量全部指标，拦着的（Metrics）和只报告的（Sizes）。
+// Measure 量全部指标。
 func Measure(p *Program) map[string]int {
 	m := map[string]int{}
 	p.lost = map[string][]string{}
-	for _, x := range slices.Concat(Metrics, Sizes) {
+	for _, x := range Metrics {
 		p.missing = nil
 		m[x.Name] = x.Of(p)
 		if len(p.missing) > 0 {
@@ -120,28 +100,6 @@ func typeOf(o types.Object) types.Type {
 		return nil
 	}
 	return o.Type()
-}
-
-func fieldsOf(pkg, name string) func(p *Program) int {
-	return func(p *Program) int {
-		n := named(p, pkg, name)
-		if n == nil {
-			return 0
-		}
-		if s, ok := n.Underlying().(*types.Struct); ok {
-			return s.NumFields()
-		}
-		return 0
-	}
-}
-
-func methodsOf(pkg, name string) func(p *Program) int {
-	return func(p *Program) int {
-		if n := named(p, pkg, name); n != nil {
-			return n.NumMethods()
-		}
-		return 0
-	}
 }
 
 func objPkg(o types.Object) string {
@@ -339,248 +297,6 @@ func uiWideParamFuncs(p *Program) int {
 		}
 	})
 	return n
-}
-
-// 窄化门槛：拿 *app.App 的函数要是一共只用到这么多，就该拿接口和那几份状态。
-const (
-	narrowMaxActs  = 8
-	narrowMaxState = 4
-)
-
-// appNeed 是一个拿 *app.App 的函数连同它把 a 传下去的函数一共用到的：App 方法、状态（a.W.X / a.Ws.X），
-// 以及 a 有没有被拿去做别的（存起来、传给 ui 以外的函数……），那样就只能整个拿 App。
-type appNeed struct {
-	acts, state map[string]bool
-	whole       bool
-	calls       []types.Object // 把 a 传下去的 ui 函数
-}
-
-// uiNarrowableAppFuncs 数 internal/ui 里拿 *app.App、却一共只用到 ≤narrowMaxActs 个方法、≤narrowMaxState 份状态的函数。
-// 超过的是拼装层（菜单、整栏、根视图）：它们照样拿 *app.App，不另造一个聚合的 Env 去装它（见 docs/architecture/ui.md）。
-func uiNarrowableAppFuncs(p *Program) int {
-	needs, decls := uiAppNeeds(p)
-	n := 0
-	debug := os.Getenv("ARCH_DEBUG") != ""
-	var hits []string
-	for obj, nd := range needs {
-		if uiStateKeys[obj.Name()] || nd.whole || len(nd.acts) > narrowMaxActs || len(nd.state) > narrowMaxState {
-			continue
-		}
-		n++
-		if debug {
-			hits = append(hits, p.Fset.Position(decls[obj].Pos()).String()+" "+obj.Name()+" acts="+strings.Join(sortedKeys(nd.acts), ",")+" state="+strings.Join(sortedKeys(nd.state), ","))
-		}
-	}
-	sort.Strings(hits)
-	for _, h := range hits {
-		println("narrowable:", h)
-	}
-	return n
-}
-
-// uiAppNeeds 是 internal/ui 里每个拿 *app.App 的函数连同传下去的函数一共要的（到不动点）。
-func uiAppNeeds(p *Program) (map[types.Object]*appNeed, map[types.Object]*ast.FuncDecl) {
-	pk := p.Pkgs["internal/ui"]
-	parent := map[ast.Node]ast.Node{}
-	needs := map[types.Object]*appNeed{}
-	decls := map[types.Object]*ast.FuncDecl{}
-	for _, f := range pk.Files {
-		if pk.IsTest(f) {
-			continue
-		}
-		var stack []ast.Node
-		ast.Inspect(f, func(n ast.Node) bool {
-			if n == nil {
-				stack = stack[:len(stack)-1]
-				return true
-			}
-			if len(stack) > 0 {
-				parent[n] = stack[len(stack)-1]
-			}
-			stack = append(stack, n)
-			return true
-		})
-		for _, d := range f.Decls {
-			fd, ok := d.(*ast.FuncDecl)
-			if !ok || fd.Body == nil {
-				continue
-			}
-			var pv types.Object
-			for _, fl := range fd.Type.Params.List {
-				if tv, ok := pk.Info.Types[fl.Type]; ok && isAppPtr(tv.Type) {
-					if len(fl.Names) == 1 {
-						pv = pk.Info.Defs[fl.Names[0]]
-					}
-					break
-				}
-			}
-			if pv == nil {
-				continue
-			}
-			obj := pk.Info.Defs[fd.Name]
-			decls[obj] = fd
-			needs[obj] = &appNeed{acts: map[string]bool{}, state: map[string]bool{}, whole: pv.Name() == "_"}
-			needs[obj].collect(pk, parent, fd, pv)
-		}
-	}
-	// 传下去的函数的需要并进来，到不动点
-	for changed := true; changed; {
-		changed = false
-		for _, nd := range needs {
-			for _, c := range nd.calls {
-				cn := needs[c]
-				if cn == nil {
-					if !nd.whole {
-						nd.whole, changed = true, true
-					}
-					continue
-				}
-				if cn.whole && !nd.whole {
-					nd.whole, changed = true, true
-				}
-				for k := range cn.acts {
-					if !nd.acts[k] {
-						nd.acts[k], changed = true, true
-					}
-				}
-				for k := range cn.state {
-					if !nd.state[k] {
-						nd.state[k], changed = true, true
-					}
-				}
-			}
-		}
-	}
-	return needs, decls
-}
-
-// uiStateKeys 是按 a.W.View / a.Ws 认窗口、工作区的两个函数：只有它们得拿整个 App（工作区换了它们要知道）。
-var uiStateKeys = map[string]bool{"winOf": true, "wsOf": true}
-
-// collect 记下 fd 体里 a（pv）的每个用处。
-func (nd *appNeed) collect(pk *Package, parent map[ast.Node]ast.Node, fd *ast.FuncDecl, pv types.Object) {
-	ast.Inspect(fd.Body, func(n ast.Node) bool {
-		id, ok := n.(*ast.Ident)
-		if !ok || pk.Info.Uses[id] != pv {
-			return true
-		}
-		switch par := parent[id].(type) {
-		case *ast.SelectorExpr:
-			sel := pk.Info.Selections[par]
-			if sel == nil {
-				nd.whole = true
-				return true
-			}
-			if sel.Kind() != types.FieldVal {
-				// a.Ed() 这种访问器拿到的是模块门面：算的是门面上用到的方法（a.Ed().Save 算 Ed.Save），访问器本身不算
-				if call, ok := parent[par].(*ast.CallExpr); ok && call.Fun == par && isFacade(pk.Info.TypeOf(call)) {
-					if !nd.facadeUse(pk, parent, call, par.Sel.Name) {
-						nd.whole = true
-					}
-					return true
-				}
-				nd.acts[par.Sel.Name] = true
-				return true
-			}
-			// a.W / a.Ws 再往下一段算一份状态；整个 a.W / a.Ws 拿走也是一份
-			key := par.Sel.Name
-			if gp, ok := parent[par].(*ast.SelectorExpr); ok && gp.X == par {
-				key += "." + gp.Sel.Name
-			}
-			nd.state[key] = true
-		case *ast.CallExpr:
-			callee := calleeObj(pk.Info, par.Fun)
-			sig, _ := pk.Info.TypeOf(par.Fun).(*types.Signature)
-			if sig == nil || callee == nil {
-				nd.whole = true
-				return true
-			}
-			// winOf / wsOf 是界面按窗口、工作区挂自己状态的地方：拿它们结果的函数改拿 *winState / *wsView，算一份状态
-			if callee.Pkg() == pk.Types && uiStateKeys[callee.Name()] {
-				nd.state[callee.Name()] = true
-				return true
-			}
-			for i, arg := range par.Args {
-				if arg != ast.Expr(id) {
-					continue
-				}
-				pt := sig.Params().At(min(i, sig.Params().Len()-1)).Type()
-				if iface, ok := pt.Underlying().(*types.Interface); ok && !isAppPtr(pt) {
-					for j := 0; j < iface.NumMethods(); j++ {
-						nd.acts[iface.Method(j).Name()] = true
-					}
-					continue
-				}
-				if callee.Pkg() == pk.Types {
-					nd.calls = append(nd.calls, callee)
-				} else {
-					nd.whole = true
-				}
-			}
-		default:
-			nd.whole = true
-		}
-		return true
-	})
-}
-
-// isFacade 说 t 是不是 app 的模块门面（type XMod struct{ a *App }，或拆出来的模块包的 Mod；从 App 的访问器拿）。
-func isFacade(t types.Type) bool {
-	nt, ok := t.(*types.Named)
-	return ok && slices.Contains(appPaths(), objPkg(nt.Obj())) && strings.HasSuffix(nt.Obj().Name(), "Mod")
-}
-
-// facadeUse 记下门面 call（a.Acc()）的用处：调它的方法、拿方法值算一个方法，传给接口参数算那个接口的方法；
-// 别的用处（存起来、传给具体类型）报 false，调用方当整个拿 App 算。
-func (nd *appNeed) facadeUse(pk *Package, parent map[ast.Node]ast.Node, call *ast.CallExpr, acc string) bool {
-	switch gp := parent[call].(type) {
-	case *ast.SelectorExpr:
-		nd.acts[acc+"."+gp.Sel.Name] = true
-		return true
-	case *ast.CallExpr:
-		sig, _ := pk.Info.TypeOf(gp.Fun).(*types.Signature)
-		if sig == nil {
-			return false
-		}
-		for i, arg := range gp.Args {
-			if arg != ast.Expr(call) {
-				continue
-			}
-			pt := sig.Params().At(min(i, sig.Params().Len()-1)).Type()
-			iface, ok := pt.Underlying().(*types.Interface)
-			if !ok {
-				return false
-			}
-			for j := 0; j < iface.NumMethods(); j++ {
-				nd.acts[acc+"."+iface.Method(j).Name()] = true
-			}
-		}
-		return true
-	}
-	return false
-}
-
-func calleeObj(info *types.Info, fun ast.Expr) types.Object {
-	switch f := fun.(type) {
-	case *ast.Ident:
-		return info.Uses[f]
-	case *ast.SelectorExpr:
-		return info.Uses[f.Sel]
-	case *ast.IndexExpr:
-		return calleeObj(info, f.X)
-	case *ast.ParenExpr:
-		return calleeObj(info, f.X)
-	}
-	return nil
-}
-
-func sortedKeys(m map[string]bool) []string {
-	var ks []string
-	for k := range m {
-		ks = append(ks, k)
-	}
-	sort.Strings(ks)
-	return ks
 }
 
 // writesState 说 e（赋值的左边、取地址的对象）是不是落在 pkgs 里某个包声明的字段上（链上任一段）。

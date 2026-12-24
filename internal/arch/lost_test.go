@@ -23,23 +23,28 @@ func TestMeasureNotesLostSubjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &Program{Fset: fset, Pkgs: map[string]*Package{"internal/x": {Path: "internal/x", Files: []*ast.File{f}, Types: tp}}}
-	saved, sizes := Metrics, Sizes
-	t.Cleanup(func() { Metrics, Sizes = saved, sizes })
-	Sizes = nil
+	saved := Metrics
+	t.Cleanup(func() { Metrics = saved })
+	methods := func(pkg, name string) func(*Program) int {
+		return func(p *Program) int {
+			if n := named(p, pkg, name); n != nil {
+				return n.NumMethods()
+			}
+			return 0
+		}
+	}
 	Metrics = []Metric{
-		{"fields/x.T", "", fieldsOf("internal/x", "T")},
-		{"fields/x.Gone", "", fieldsOf("internal/x", "Gone")},
-		{"methods/x.Gone", "", methodsOf("internal/x", "Gone")},
-		{"fields/y.T", "", fieldsOf("internal/y", "T")},
+		{"x.T", "", methods("internal/x", "T")},
+		{"x.Gone", "", methods("internal/x", "Gone")},
+		{"y.T", "", methods("internal/y", "T")},
 	}
 	got := Measure(p)
-	if got["fields/x.T"] != 2 || got["fields/x.Gone"] != 0 {
+	if got["x.T"] != 1 || got["x.Gone"] != 0 {
 		t.Fatalf("Measure = %v", got)
 	}
 	want := map[string][]string{
-		"fields/x.Gone":  {"internal/x.Gone"},
-		"methods/x.Gone": {"internal/x.Gone"},
-		"fields/y.T":     {"internal/y.T"},
+		"x.Gone": {"internal/x.Gone"},
+		"y.T":    {"internal/y.T"},
 	}
 	lost := p.Lost()
 	if len(lost) != len(want) {

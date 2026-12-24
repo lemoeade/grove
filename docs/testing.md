@@ -9,7 +9,7 @@ Run the standard verification commands from the repo root (full build, live-relo
 GOTOOLCHAIN=auto go vet ./...
 GOTOOLCHAIN=auto go test -count=1 ./...               # ~2–3 min on an idle machine
 GOTOOLCHAIN=auto go test -race -timeout 30m ./...     # ~10–15 min (mostly internal/ui; raises default 10m cap)
-tools/test.sh [-race]                                 # the same tests, internal/ui and internal/app split over processes
+tools/test.sh [ui|app|rest|all] [-race]               # the same tests, internal/ui and internal/app split over processes
 GOTOOLCHAIN=auto go test -run TestCatalog ./internal/i18n/      # after UI copy edits: lists what en.json is missing or has extra
 GOTOOLCHAIN=auto go test -run TestShortcutDoc ./internal/app/   # run with -update after shortcut edits
 ```
@@ -171,8 +171,8 @@ fails, rerun it on its own first, and if it then passes, look for one of the cau
 ### Running at the same time
 
 - **`internal/ui` and `internal/app` can't use `t.Parallel()`.** mygo keeps one signal graph per process, so two tests at
-  once either panic ("Testers of two tests ran at once") or race. They are split over processes instead: `tools/test.sh`
-  locally, `.github/scripts/test-shard.sh` on CI.
+  once either panic ("Testers of two tests ran at once") or race. `tools/test.sh` splits them over processes
+  instead, locally and on CI.
 - **`internal/git` does use it.** Nearly all of its time is spent waiting for git. Start a new test there with
   `t.Parallel()` unless it changes the environment (`t.Setenv`, `testutil.HoldGit`) or a package variable, or checks how
   long something takes. A test without it runs alone, before the parallel ones continue.

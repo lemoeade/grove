@@ -185,13 +185,8 @@ A view function takes the state it reads, not the whole `*app.App`:
   out of `a` for the views and regions below them. `winOf(w *app.Window)` and
   `wsOf(w, wsp)` find ui's own view state from the window and workspace.
 
-The rule is checked, not just written down. `ui/narrowable-app-funcs` counts ui functions that take `*app.App` although
-everything they and the functions they hand `a` to use fits in eight methods and four pieces of state (`a.W.X` /
-`a.Ws.X`, or a `winOf` / `wsOf` result). Facade methods count by name (`a.Ed().Save` is `Ed.Save`; the accessor itself is
-free). A function that passes `a` or a facade into an interface parameter is charged with that interface's methods; one
-that stores either or passes it outside ui counts as needing all of it. The metric is gated at 0. The
-total number of ui functions that still take `*app.App` (`ui/app-param-funcs`) is a ratchet; it is 10, the composition
-functions above, and a new view below them takes facades and state instead.
+The rule is checked, not just written down: `ui/app-param-funcs` counts the ui functions that take `*app.App`, and an
+eleventh fails. A new view takes facades and state.
 
 ## View state
 

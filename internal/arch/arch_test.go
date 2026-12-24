@@ -18,7 +18,6 @@ const baselineFile = "baseline.json"
 // TestRatchet 是重构的棘轮：Metrics 里的每个指标都不许比 baseline.json 里的大。
 // 指标变小了就跑 -update 把基线收紧，免得以后又悄悄涨回去；-update 不会把任何指标调高。
 // 真要调高（极少数情况），手改 baseline.json，并在 PR 里写明原因。
-// Sizes 里的只写进报告，不比。
 func TestRatchet(t *testing.T) {
 	if testing.Short() {
 		t.Skip("要 go list -export 编整个 module，-short 下跳过")
@@ -81,12 +80,6 @@ func TestRatchet(t *testing.T) {
 	for name := range base {
 		if !ratcheted[name] {
 			t.Errorf("%s 里的 %s 不是拦着的指标了：从基线里删掉", baselineFile, name)
-		}
-	}
-	report.WriteString("  只报告，不拦：\n")
-	for _, m := range Sizes {
-		if !lost(m) {
-			fmt.Fprintf(&report, "         %-26s %6d\n", m.Name, got[m.Name])
 		}
 	}
 	for _, v := range LayerViolations(p) {

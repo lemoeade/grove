@@ -99,13 +99,13 @@ once.
 | problems | `Probs()` `problems.Mod` | the package `internal/app/problems`, see [Modules as subpackages](#modules-as-subpackages) | `problems.State` (`Workspace.Probs`) |
 | langclient | `LSP()` `langclient.Mod` | the package `internal/app/langclient`, see [Modules as subpackages](#modules-as-subpackages) | `langclient.State` (`Workspace.lsps`: registered documents, hover cache, workspace symbol index, completion words, snippets) |
 
-What stays on `App` (69 methods: the 16 accessors and 53 more, in core files `app.go`, `feedback.go`, `menu.go`, `frame.go`,
+What stays on `App` (the module accessors and the methods in the core files `app.go`, `feedback.go`, `menu.go`, `frame.go`,
 `commands.go`, `bind.go`, `datadrop.go`, `splittree.go`, `process.go`, `procstate.go`, `paletteitem.go`, `rowcache.go`,
 `debounce.go`, `memtrim.go`, `probhost.go`, `langhost.go`, `probcommands.go`, `lspcommands.go`, `filelog.go`,
 `windowstate.go`) is the composition core:
 the command table and `Exec`, talking to the user (`Ask`, `AskDanger`, `Fail`, the `Say` methods),
 the frame phases (`BeginFrame`, `EndFrame`, `AfterFrame`), `MarkDirty`, the menu bar, the binding accessors and the dialog
-openers that span several modules. `TestRatchet` reports that number (`methods/app.App`) without holding it. Reads that only look at
+openers that span several modules. Reads that only look at
 workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `TotalChanges`, and the read accessors
 `HistState()`, `SearchView()` …), so a view handed `wsp *app.Workspace` can ask them without the whole `App`.
 

@@ -100,7 +100,7 @@ GOTOOLCHAIN=auto go vet ./...
 GOTOOLCHAIN=auto go test ./...
 GOTOOLCHAIN=auto go test -race -timeout 30m ./...                      # 10–15 minutes, nearly all internal/ui; without -timeout it
                                                                    # hits go test's default 10-minute limit per package and fails
-tools/test.sh [-race]                                              # every test once, ui and app split over processes (JOBS, default 4): faster locally
+tools/test.sh [ui|app|rest|all] [-race]                            # every test once, ui and app split over processes (JOBS, default 4): faster; CI runs it too
 WORKBENCH_TEST_WS=<.code-workspace or directory> GOTOOLCHAIN=auto go test ./...   # also runs the read-only tests against a real workspace
 mkdir -p <dir> && WORKBENCH_SHOT=<dir> GOTOOLCHAIN=auto go test -run 'TestScreenshot|TestAboutView' -v ./internal/ui/
 GOTOOLCHAIN=auto go test -run '^$' -bench . -benchtime 20x ./internal/search/ ./internal/fuzzy/   # search / fuzzy-match speed
@@ -293,7 +293,7 @@ later request replaces an earlier one. Whatever removes or swaps an element that
 (see "Keyboard and shortcuts" in [docs/pitfalls.md](docs/pitfalls.md#keyboard-and-shortcuts)).
 
 **Per-tab state.** State a module keeps per tab hangs on the tab as an attachment, not as a `docs.Doc` field (a `Doc`
-field is shared by every module; `TestRatchet` reports `fields/docs.Doc` but doesn't hold it): declare a key function
+field is shared by every module): declare a key function
 `func xxxExtKey() docs.ExtKey[XxxState] { return docs.ExtKey[XxxState]{Name: "app.xxx"} }` and read it with `docs.Ext(d,
 xxxExtKey())` (created on first use) or `docs.ExtIf` (nil if never created). Set `Path: true` when the state depends on
 the file's path, so a rename rebuilds it. ui's view state for a tab is the `tabView` attachment.
@@ -306,8 +306,7 @@ another beat. What a module must do after a repository has been read goes into `
 order given there.
 
 **A new `app` method.** It goes on the facade of the module whose state it reads or writes (`func (em EdMod) Xxx()` in
-an editors file; callers write `a.Ed().Xxx()`), not on `App` (`TestRatchet` reports `methods/app.App` but doesn't hold
-it). A module calls another module's facade methods directly (`em.a.Term().Xxx()` inside a facade method,
+an editors file; callers write `a.Ed().Xxx()`), not on `App`. A module calls another module's facade methods directly (`em.a.Term().Xxx()` inside a facade method,
 `a.Term().Xxx()` in free functions and command closures) and reads its own workspace state through its `st()` accessor
 (`em.st().Docs`, not `em.a.Ws.Editor.Docs`). What it may not do is reach into another module's data: fields of its state
 structs (`modules/cross-refs`), or methods and fields of any type declared in another module's files
@@ -331,7 +330,7 @@ no ui function takes more than 8 parameters (`ui/wide-param-funcs` = 0). A view 
 rebuild a small block with `remake`, and wrap callbacks for pointer moves, scrolling, drag and drop and timers in `act`
 (`ui/live.go`). Wider views also take `win *app.Window` / `wsp *app.Workspace` for window and workspace state. Only the
 ten composition functions (`View`, `root`, `center`, `sidebar`, `rightBar`, `bottomBar`, `titleBar`, `statusBar`,
-`dialogs`, `SettingsView`) take `*app.App` (`ui/app-param-funcs` = 10, `ui/narrowable-app-funcs` = 0). View-only state
+`dialogs`, `SettingsView`) take `*app.App` (`ui/app-param-funcs` = 10). View-only state
 is a signal or variable in the function that builds the element (hover, a half-done press), or, when it must outlive the
 element (scroll positions), goes into `winState` / `wsView` in `ui/winstate.go`; never into `app`. See
 [docs/architecture/ui.md](docs/architecture/ui.md). A new region, overlay or window also needs a step in
