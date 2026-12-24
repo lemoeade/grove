@@ -327,6 +327,7 @@ type lineKey struct{ side, line int }
 func NewDiff() *Diff {
 	d := &Diff{}
 	d.coll.open, d.hover, d.nav.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.search.cur, d.typed = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1, -1
+	d.nav.want = -1
 	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.search.d, d.occ.d, d.mm.d, d.sticky.d, d.guide.d, d.menu.d, d.split.d, d.dwell.d, d.nav.d, d.coll.d = d, d, d, d, d, d, d, d, d, d, d, d, d, d
 	return d
 }

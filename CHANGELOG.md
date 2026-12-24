@@ -79,6 +79,15 @@ What changed in each version, newest first.
   - What you are looking at stays where it is. Staging a hunk, typing next to unchanged lines that are folded, staging
     something in a terminal or another program changing the file used to move the text, sometimes by dozens of lines. The
     change you are at is still the same one afterwards, and unchanged lines you expanded stay expanded.
+  - A Diff opens on its first change, also when that is far from the top, so `J` goes to the second one. The change you are
+    at has dark line numbers, in read-only Diffs as well.
+  - At the last change, `J` or the arrow button goes on to the first change of the next file, and `K` at the first change
+    back to the last one of the file before. The keyboard goes along, and Diffs of images and binary files are passed
+    through the same way.
+  - `⌘F8` and `⇧⌘F8` do the same as `J` and `K` in a Diff; with a caret they count from its line. They used to start over at
+    the first change.
+  - A change far to the right in a long line is scrolled into view sideways too.
+  - Going to another file with `⌥J` or `⌥K` scrolls the list so you see its row, and in the history it selects the file.
 - The bars above the text and the card of a change say what their buttons do.
   - The conflict bar writes out Accept Ours, Accept Theirs and Accept Both, with a dot in the color of the side, and the two
     that take a whole file. They were icons that had to be learned. "Mark as Resolved" is the main button once nothing is left.

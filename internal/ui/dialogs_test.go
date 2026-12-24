@@ -248,20 +248,18 @@ func TestGoToHunk(t *testing.T) {
 		tt.Frame()
 		mustText(t, tt, want)
 	}
-	at(i18n.Tf("%d 处改动", 3)) // 光标在第一处之前
+	at(i18n.Tf("第 %d / %d 处改动", 1, 3)) // 打开就停在第一处
 	at("+3")
 	at("−3")
-	if app.CanGoToHunk(d, -1) || !app.CanGoToHunk(d, 1) {
-		t.Fatal("在第一处之前：上一处该灰、下一处该能点")
+	if a.Ops().CanGoToHunk(d, -1) || !a.Ops().CanGoToHunk(d, 1) {
+		t.Fatal("在第一处：上一处该灰、下一处该能点")
 	}
-	mustClick(t, tt, next)
-	at(i18n.Tf("第 %d / %d 处改动", 1, 3))
 	mustClick(t, tt, prev) // 第一处里面：没有上一处了
 	at(i18n.Tf("第 %d / %d 处改动", 1, 3))
 	mustClick(t, tt, next)
 	mustClick(t, tt, next)
 	at(i18n.Tf("第 %d / %d 处改动", 3, 3))
-	if app.CanGoToHunk(d, 1) {
+	if a.Ops().CanGoToHunk(d, 1) {
 		t.Error("最后一处：下一处该灰")
 	}
 	mustClick(t, tt, next)

@@ -79,12 +79,19 @@ just those lines (`diff.stageLines` / `diff.unstageLines` / `diff.discardLines`,
 
 ### Previous / next change, previous / next file
 
-- `J` / `K` (`diff.nextHunk` / `diff.prevHunk`, `app/diffnav.go`) call `DiffModel.CurrentHunk` / `GoToHunk` (delegated
-  to `ged.HunkNav` once drawn).
+- `J` / `K` (`diff.nextHunk` / `diff.prevHunk`, `app/diffnav.go`) ask `DiffModel.NextHunk` where to go and call `GoToHunk`
+  (both delegated to `ged.HunkNav` once drawn). `⌘F8` / `⇧⌘F8` are editor commands, which `ged` hands back in a Diff
+  (`Style.Fallback`), and the arrow buttons take the same path.
+- Past the last change, `GoToHunk` goes to the next file (`stepFile` with `walk`): the new tab stops at its first change, or
+  at its last one when coming from below (`Doc.HunkEnd`), and asks for the keyboard (`FocusEditor`). Diffs without changes to
+  go through (images, binary files, submodules) take `J` / `K` on the group's card. Compares and previews have no next
+  file, so there it ends. `CanGoToHunk` grays the buttons and only looks at the ends of the lists, because it runs on
+  every beat.
 - `⌥J` / `⌥K` (`diff.nextFile` / `diff.prevFile` → `StepFile`, `app/hunks.go`) step across files as preview tabs:
   uncommitted changes follow Git panel order across all repositories, while commit / compare / worktree-review diffs
   walk `commitDiffFiles` (cached on the tab as `stepList` by `openInList`, or loaded lazily in the background by
-  `readStepList` for session-restored or blame-opened commit diffs).
+  `readStepList` for session-restored or blame-opened commit diffs). The list scrolls to the file (`GitMod.revealSel`); in
+  the history, `HistMod.followStep` moves the selection there when the file before was selected.
 
 ### Editing in a Diff (`app/diffedit.go`, `app/held.go`)
 
@@ -120,7 +127,8 @@ clipboard compares, deleted files, submodules and symlinks stay read-only (`Styl
 - **Soft wrap** (`⌥Z`, `WrapOf`) and **Ignore Leading/Trailing Whitespace** (`Window.Lay.DiffTrim`, `diff.ignoreTrim`,
   forwarded to both `ged.SetIgnoreTrim` and `DiffModel.Attach` so hunks and patches match what is shown).
 - **Initial hunk focus** (`Doc.ToHunk` → `Doc.TakeHunkFocus` → `edView.focusHunk`): scrolls to a target new-side line
-  (positive + 1) or the current / first hunk (`-1`) after loading or toggling Full-File Diff.
+  (positive + 1) or the current / first hunk (`-1`) after the first load or toggling Full-File Diff. Reading the content again
+  doesn't scroll (see [Holding the view of a Diff](ged.md#holding-the-view-of-a-diff)).
 - **Go to Line** (`⌃G`): uses `DiffModel.View.LineCount()` and `GoToLine` (new side, or old side if new is empty),
   expanding folds as needed.
 - Bottom bar label (`comparedOf` / `compareLabel`) displays `"Staged changes"` / `"Unstaged changes"` with the exact

@@ -314,6 +314,7 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 	if i < 0 {
 		return
 	}
+	d.nav.pick(i) // 光标走进另一处改动、打出一处来：当前的就是它
 	l := d.cache.line(1, c.line, s)
 	g.content = float32(d.wrap.top(d.nrows())) * g.lh
 	y := float32(d.wrap.top(i)+l.caretRow(c.off)) * g.lh

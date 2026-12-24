@@ -92,6 +92,8 @@ type Doc struct {
 	Rebase *RebasePlan
 	// HunkLine 是从编辑器的改动卡“在 Diff 中打开”进来时要滚到的那块：新文件第 HunkLine-1 行所在（或它后面）的那块，0 是不指定
 	HunkLine int
+	// HunkEnd 是从别的文件的 Diff 一处处走过来的（app.OpsMod.GoToHunk）：1 停在第一处，-1 停在最后一处，0 不是。
+	HunkEnd int
 	// Snapshot 是本地历史的标签：Compare 的左边、File 的 Abs 是那一条的内容文件（Compare 的右边是工作区的文件），
 	// 值是条目的 T（unix 毫秒）；0 为不是。File 的只读，不记进会话、最近打开和 ⇧⌘T
 	Snapshot int64
@@ -122,7 +124,7 @@ type Doc struct {
 	Change    git.Change
 	DiffModel *DiffModel
 	Raw       [2][]byte // 比较的两边原样的内容（旧、新）：模型的缓冲区把 CRLF 换成了 \n，块级操作的补丁要用原样的
-	ToHunk    bool      // 全文 diff 刚读出来、或刚切了局部 / 全文：界面下一帧把光标所在（还没动过就是第一处）那块改动滚进视图，并清掉
+	ToHunk    bool      // Diff 刚读出来、或刚切了局部 / 全文：界面下一帧把光标所在（还没动过就是第一处）那块改动滚进视图，并清掉
 	// EditDoc 是 Diff 新的一边在磁盘上的文件（app/diffedit.go），开着标签的就是那个标签，没开着只有 Diff 拿着：新一边就是它的缓冲区，
 	// 改动、保存、撤销都是它的；nil 为只看。不记进会话
 	EditDoc *Doc
@@ -374,9 +376,9 @@ func (d *Doc) SetReplacePreview(old, nw []byte, ver int, repl string) {
 	d.setDiffBytes(d.Rel, old, nw)
 }
 
-// TakeHunkFocus 用掉“把一处改动滚进视图”的请求（全文 diff 刚读出来、刚切了局部 / 全文）：ok 为假是没有请求。
+// TakeHunkFocus 用掉“把一处改动滚进视图”的请求（Diff 刚读出来、刚切了局部 / 全文）：ok 为假是没有请求。
 // line 是新文件里要滚到的行（从 1 起）：替换预览从一处进来的是那一处，从编辑器的改动卡进来的是 HunkLine；
-// 都没有是 -1，光标所在那处（还没动过就是第一处）。
+// 从别的文件走过来的是第一处或最后一处（HunkEnd）；都没有是 -1，当前那处（还没动过就是第一处）。
 func (d *Doc) TakeHunkFocus() (line int, ok bool) {
 	if !d.ToHunk {
 		return 0, false
@@ -386,12 +388,17 @@ func (d *Doc) TakeHunkFocus() (line int, ok bool) {
 	if d.DiffModel != nil {
 		if hs := d.DiffModel.Hunks(); d.Replace.Hunk > 0 && d.Replace.Hunk <= len(hs) {
 			line = hs[d.Replace.Hunk-1].NewStart + 1
+		} else if n := len(hs); n > 0 && d.HunkEnd != 0 {
+			line = hs[0].NewStart + 1
+			if d.HunkEnd < 0 {
+				line = hs[n-1].NewStart + 1
+			}
 		}
 	}
 	if d.HunkLine > 0 {
 		line = d.HunkLine
 	}
-	d.Replace.Hunk, d.HunkLine = 0, 0
+	d.Replace.Hunk, d.HunkLine, d.HunkEnd = 0, 0, 0
 	return line, true
 }
 

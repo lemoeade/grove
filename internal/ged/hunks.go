@@ -11,6 +11,8 @@ type HunkNav struct {
 	end  []int // 每处改动最后一行的下一行在 rows 里是第几行
 	of   []int // rows 的每一行是第几处改动的，-1 不是
 	cur  int   // 上次跳到、点过的那处改动，-1 没有
+	away bool  // 光标从那以后挪到了改动外面的一行上：下一处、上一处从光标那行算（Next）
+	want int   // 下一帧把这处改动里第一个改了的词横着滚进视图（Viewport.apply 竖着滚好以后），-1 没有
 }
 
 // HunkNav 是改动和在它们之间跳。
@@ -65,40 +67,122 @@ func (hn *HunkNav) pick(i int) int {
 	if h >= 0 {
 		hn.cur = h
 	}
+	hn.away = h < 0
 	return h
 }
 
-// GoTo 把第 i 处改动滚到离顶上三行的地方，记成当前的那处（Current）。
-func (hn *HunkNav) GoTo(i int) {
-	if i >= 0 && i < len(hn.list) {
-		hn.cur = i
-		hn.d.vp.goTo(hn.row[i], 0) // 从删掉的看起
+// Next 是往下（dir > 0）/ 往上的那处改动，到头了是 -1。光标在改动外面、还看得见时从光标那行算（点了别处再按下一处，
+// 去的是光标后面那处），不然从当前的那处算；视图停在两处之间时，往上是前面那处。
+func (hn *HunkNav) Next(dir int) int {
+	d, n := hn.d, len(hn.list)
+	if n == 0 {
+		return -1
 	}
+	if hn.away && d.buf != nil && d.sel.side == 1 {
+		line := d.sel.b.line
+		if row, top, bottom := d.rowShown(1, line), hn.first(), hn.last(); row >= top && row <= bottom {
+			at := func(k int) int { return d.clampPos(pos{line: hn.list[k].NewStart}).line } // 删掉的在文件末尾时夹到最后一行
+			if dir < 0 {
+				return sort.Search(n, func(k int) bool { return at(k) >= line }) - 1
+			}
+			if i := sort.Search(n, func(k int) bool { return at(k) > line }); i < n {
+				return i
+			}
+			return -1
+		}
+	}
+	cur, inside := hn.Current()
+	switch {
+	case dir > 0 && cur+1 < n:
+		return cur + 1
+	case dir < 0 && inside:
+		return cur - 1
+	case dir < 0:
+		return cur
+	}
+	return -1
 }
 
-// Jump 是 GoTo，正在就地编辑、有光标时光标也跟过去（改动的第一行行首）。
+// first、last 是视图最上面、最下面露着的是第几行。
+func (hn *HunkNav) first() int { return hn.d.wrap.rowIndex(int(hn.d.ScrollY / hn.d.lh)) }
+func (hn *HunkNav) last() int  { return hn.d.wrap.rowIndex(int((hn.d.ScrollY + hn.d.h) / hn.d.lh)) }
+
+// GoTo 把第 i 处改动滚到离顶上三行的地方，记成当前的那处（Current）。
+func (hn *HunkNav) GoTo(i int) {
+	if i < 0 || i >= len(hn.list) {
+		return
+	}
+	hn.cur, hn.want, hn.away = i, i, false
+	row := hn.row[i] // 从删掉的看起
+	if row == Context+1 && hn.d.row(0).Kind == Fold {
+		row = 0 // 上面只有折叠条和三行：和刚打开时一样停在最上面，不为它一条滚掉一行
+	}
+	hn.d.vp.goTo(row, 0)
+}
+
+// Jump 是 GoTo，正在就地编辑、有光标时光标也跟过去：改动第一行里第一个改了的词前面，整行都是新的就在行首。
 func (hn *HunkNav) Jump(i int) {
 	if i < 0 || i >= len(hn.list) {
 		return
 	}
 	if d := hn.d; d.buf != nil && d.sel.side == 1 {
-		d.PlaceCaret(hn.list[i].NewStart, 0)
+		off := 0
+		if side, _, sp := hn.word(i); side == 1 {
+			off = sp.Start
+		}
+		d.PlaceCaret(hn.list[i].NewStart, off)
 	}
 	hn.GoTo(i)
 }
 
-// step 从新的一边第 line 行往下（dir > 0）/ 往上跳到下一处改动，到头绕回去（和编辑器的一样）。
-func (hn *HunkNav) step(line, dir int) {
-	n := len(hn.list)
-	if n == 0 {
+// word 是第 i 处改动第一行里第一个改了的词：在哪边、第几行、从哪到哪。新的一边有就用它的，没有（那行只删了字）用旧的；
+// 那行整行是新的、删掉的，没有标出来的词，side 是 -1。
+func (hn *HunkNav) word(i int) (side, line int, sp Span) {
+	d := hn.d
+	row := d.row(hn.row[i])
+	words := d.rowWords(row)
+	for _, side := range []int{1, 0} {
+		l := lineOf(row, side)
+		if d.unified && l < 0 && row.Kind != Same { // 一栏时改了的一对分成两行，这一行只有旧的
+			if other, ok := d.pairOf(1-side, lineOf(row, 1-side)); ok {
+				l = other
+			}
+		}
+		if l >= 0 && len(words[side]) > 0 {
+			return side, l, words[side][0]
+		}
+	}
+	return -1, -1, Span{}
+}
+
+// scroll 把刚跳到的那处改动里第一个改了的词横着滚进视图；它本来就露着、折行时不动，回到行首就露得出来时回到行首。
+func (hn *HunkNav) scroll(g geom, s *Style) {
+	d, i := hn.d, hn.want
+	if i < 0 || g.lh <= 0 || d.h <= 0 {
 		return
 	}
-	at := func(i int) int { return hn.d.clampPos(pos{line: hn.list[i].NewStart}).line } // 删掉的在文件末尾时夹到最后一行
-	i := sort.Search(n, func(k int) bool { return at(k) > line })
-	if dir < 0 {
-		i = sort.Search(n, func(k int) bool { return at(k) >= line }) - 1
+	hn.want = -1
+	if i >= len(hn.list) || d.wrap.on {
+		return
 	}
-	hn.Jump((i + n) % n)
+	var x0, x1 float32
+	side, line, sp := hn.word(i)
+	if side >= 0 {
+		l := d.cache.line(side, line, s)
+		x0, x1 = l.l.Caret(l.runeAt(sp.Start)).X, l.l.Caret(l.runeAt(sp.End)).X
+	} else {
+		side = 1
+	}
+	room := g.hroom(side)
+	x1 = min(x1, x0+room/2) // 很长的一段：露出开头就行
+	if at := d.scrollX[side]; side >= 0 && x0 >= at && x1 <= at+room {
+		return
+	}
+	x := max(0, x0-room/3)
+	if x1 <= room {
+		x = 0
+	}
+	d.scrollX = [2]float32{x, x} // 两边横着一起滚
 }
 
 // Refocus 把当前的那处改动滚回视图（折起、展开之后）；还没有当前的那处时返回 false。
@@ -137,26 +221,39 @@ func (hn *HunkNav) curRow() int {
 }
 
 // Current 是标签条的上 / 下一处、底栏的“第 i / n 处改动”按的那处：刚跳到、点过的那处还在视图里就是它（inside）；
-// 不然按视口，顶上往下三行以前开始的最后一处（inside 是它还看得见），一处都没有是 -1。
+// 不然按视口，顶上往下三行以前开始的最后一处（inside 是它还看得见）；一处都没有时是第一处，它要看得见（刚打开），不然是 -1。
 func (hn *HunkNav) Current() (cur int, inside bool) {
 	d := hn.d
 	if len(hn.list) == 0 {
 		return -1, false
 	}
-	if d.lh <= 0 || d.h <= 0 {
-		return hn.cur, hn.cur >= 0
+	if d.lh <= 0 || d.h <= 0 { // 还没画过
+		return max(hn.cur, 0), true
 	}
-	top := d.wrap.rowIndex(int(d.ScrollY / d.lh))
-	bottom := d.wrap.rowIndex(int((d.ScrollY + d.h) / d.lh))
+	top, bottom := hn.first(), hn.last()
 	seen := func(i int) bool { return hn.end[i] > top && hn.row[i] < bottom }
 	if hn.cur >= 0 && hn.cur < len(hn.list) && seen(hn.cur) {
 		return hn.cur, true
 	}
 	cur = sort.Search(len(hn.row), func(i int) bool { return hn.row[i] > top+Context }) - 1
+	if cur < 0 && seen(0) {
+		return 0, true
+	}
 	return cur, cur >= 0 && seen(cur)
 }
 
-// bar 是哪处改动上放那排按钮：指针下的那处；指针不在改动上时是刚跳到、点过的那处（还看得见的话）。
+// marked 是行号画深的那处改动：当前的那处，看不见时没有（-1）。整个文件就是一处的（新文件、删掉的文件）不标。
+func (hn *HunkNav) marked() int {
+	if len(hn.list) == 1 && hn.row[0] == 0 && hn.end[0] >= hn.d.nrows() {
+		return -1
+	}
+	if cur, inside := hn.Current(); inside {
+		return cur
+	}
+	return -1
+}
+
+// bar 是哪处改动上放那排按钮：指针下的那处；指针不在改动上时是当前的那处（还看得见的话）。
 func (hn *HunkNav) bar() int {
 	d := hn.d
 	if d.lh <= 0 {
@@ -167,7 +264,7 @@ func (hn *HunkNav) bar() int {
 			return h
 		}
 	}
-	if cur, inside := hn.Current(); inside && cur == hn.cur {
+	if cur, inside := hn.Current(); inside {
 		return cur
 	}
 	return -1

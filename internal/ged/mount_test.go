@@ -312,10 +312,10 @@ func TestMountHunkBar(t *testing.T) {
 				}}
 		}, 600, 400)
 		tt.Frame()
-		if _, ok := tt.Find("按钮"); ok {
-			t.Fatal("指针不在改动上就有按钮")
-		}
 		y := d.nav.top(0) + d.lh/2
+		if r, ok := tt.Find("按钮"); !ok || center(r).Y < y-2 || center(r).Y > y+2 {
+			t.Fatalf("unified=%v：刚打开，第一处就是当前的，按钮该在它上面：%+v %v", unified, r, ok)
+		}
 		tt.MoveTo(wui.Point{X: 500, Y: y})
 		r, ok := tt.Find("按钮")
 		if !ok {

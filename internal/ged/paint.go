@@ -25,6 +25,7 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 		}
 		gaps[side] = gap{}
 	}
+	cur := d.nav.marked()
 	for i := d.wrap.rowIndex(max(0, int((top-r.Y+d.ScrollY)/g.lh))); i < d.nrows(); i++ {
 		y := r.Y + float32(d.wrap.top(i))*g.lh - d.ScrollY // 排了上一行才知道这一行从哪开始（折行时）
 		if y >= bottom {
@@ -55,7 +56,7 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 				continue
 			}
 			flush(side)
-			c := cell{d: d, p: p, view: r, g: g, s: s, row: row, side: side, line: line,
+			c := cell{d: d, p: p, view: r, g: g, s: s, row: row, side: side, line: line, current: cur >= 0 && d.nav.at(i) == cur,
 				box: wui.Rect{X: r.X + g.paneX[side], Y: y, W: g.paneW[side], H: h}}
 			c.paint(words[side])
 		}
@@ -132,6 +133,8 @@ type cell struct {
 	line int // 那边第几行
 	l    *lineLayout
 	sx   float32 // 字从哪开始画（横着滚了就在格子左边外面）
+
+	current bool // 是当前那处改动的行（HunkNav.marked）：行号画深
 }
 
 func (c *cell) changed() bool { return c.row.Kind != Same }
@@ -193,7 +196,7 @@ func (c *cell) paintGutter() {
 	switch {
 	case c.changed() && !s.PlainNumbers:
 		nc = mark
-	case c.peeked() || c.hasCaret():
+	case c.peeked() || c.hasCaret() || c.current:
 		nc = s.Code.ActiveLineNumber
 	}
 	base := g.baseline(c.box.Y)

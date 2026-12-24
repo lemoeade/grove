@@ -127,7 +127,7 @@ func (ld *docLoad) compare() {
 	read := compareReader(ld.d, ld.abs)
 	core.Spawn(func() {
 		dc, err := read()
-		ld.hand(func() { ld.d.ApplyDiff(ld.gen, dc, err, ld.em.a.W.Lay.FullDiff) })
+		ld.hand(func() { ld.d.ApplyDiff(ld.gen, dc, err) })
 	})
 }
 
@@ -154,7 +154,7 @@ func (ld *docLoad) diff() {
 				em.setGone(d)
 				return
 			}
-			if d.ApplyDiff(ld.gen, dc, err, em.a.W.Lay.FullDiff) {
+			if d.ApplyDiff(ld.gen, dc, err) {
 				d.Gone = gone != ""
 			}
 		})

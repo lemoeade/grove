@@ -248,7 +248,7 @@ func TestDiffDecodes(t *testing.T) {
 	old, nw := gb(t, "第一行\n第二行\n"), gb(t, "第一行\n改过的第二行\n")
 	d := NewDiff(t.TempDir(), git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"})
 	dc := git.DiffContent{OldName: "a.txt", NewName: "a.txt", Old: old, New: nw}
-	d.ApplyDiff(d.Start(), dc, nil, false)
+	d.ApplyDiff(d.Start(), dc, nil)
 	if d.DiffModel == nil {
 		t.Fatalf("没有 diff：%q", d.Info)
 	}
@@ -262,14 +262,14 @@ func TestDiffDecodes(t *testing.T) {
 		t.Errorf("统计 +%d −%d，要 +1 −1", add, del)
 	}
 	same := d.DiffModel
-	d.ApplyDiff(d.Start(), dc, nil, false)
+	d.ApplyDiff(d.Start(), dc, nil)
 	if d.DiffModel != same {
 		t.Error("内容没变再读一遍换了模型（滚动位置、展开状态会丢）")
 	}
 
 	bom := append([]byte{0xEF, 0xBB, 0xBF}, "a\nb\n"...)
 	d = NewDiff(t.TempDir(), git.Change{Kind: git.Unstaged, Code: 'M', Path: "b.txt"})
-	d.ApplyDiff(d.Start(), git.DiffContent{OldName: "b.txt", NewName: "b.txt", Old: bom, New: append(bom, "c\n"...)}, nil, false)
+	d.ApplyDiff(d.Start(), git.DiffContent{OldName: "b.txt", NewName: "b.txt", Old: bom, New: append(bom, "c\n"...)}, nil)
 	if d.DiffModel == nil || d.DiffModel.Old.String() != "a\nb\n" || d.DiffModel.New.String() != "a\nb\nc\n" {
 		t.Errorf("带 BOM 的 diff：%+v", d.DiffModel)
 	}
@@ -277,16 +277,16 @@ func TestDiffDecodes(t *testing.T) {
 	// M48：CRLF 的文件缓冲区里是 \n，解出来的字还带 \r：再读一遍也要认出没变，不换模型（选中的行不丢）
 	d = NewDiff(t.TempDir(), git.Change{Kind: git.Unstaged, Code: 'M', Path: "c.txt"})
 	crlf := git.DiffContent{OldName: "c.txt", NewName: "c.txt", Old: []byte("a\r\nb\r\n"), New: []byte("a\r\nc\r\n")}
-	d.ApplyDiff(d.Start(), crlf, nil, false)
+	d.ApplyDiff(d.Start(), crlf, nil)
 	if d.DiffModel == nil {
 		t.Fatalf("没有 diff：%q", d.Info)
 	}
 	same = d.DiffModel
-	d.ApplyDiff(d.Start(), crlf, nil, false)
+	d.ApplyDiff(d.Start(), crlf, nil)
 	if d.DiffModel != same {
 		t.Error("CRLF 的文件内容没变再读一遍换了模型")
 	}
-	d.ApplyDiff(d.Start(), git.DiffContent{OldName: "c.txt", NewName: "c.txt", Old: crlf.Old, New: []byte("a\r\nd\r\n")}, nil, false)
+	d.ApplyDiff(d.Start(), git.DiffContent{OldName: "c.txt", NewName: "c.txt", Old: crlf.Old, New: []byte("a\r\nd\r\n")}, nil)
 	if d.DiffModel == same || !strings.Contains(d.DiffModel.New.String(), "d") {
 		t.Error("CRLF 的文件内容变了要换模型")
 	}

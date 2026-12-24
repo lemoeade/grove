@@ -163,21 +163,19 @@ func TestGedHunks(t *testing.T) {
 	a.Exec("view.git")
 	tt.Frame()
 	n := len(g.Hunks())
-	if cur, total, _ := app.HunkPos(d); total != n || n < 3 || cur != -1 {
+	if cur, total, _ := app.HunkPos(d); total != n || n < 3 || cur != 0 {
 		t.Fatalf("HunkPos = %d / %d，ged 有 %d 处", cur, total, n)
 	}
-	if app.CanGoToHunk(d, -1) || !app.CanGoToHunk(d, 1) {
-		t.Error("在第一处之前：上一处该灰、下一处能点")
+	if a.Ops().CanGoToHunk(d, -1) || !a.Ops().CanGoToHunk(d, 1) {
+		t.Error("在第一处：上一处该灰、下一处能点")
 	}
-	if shows(tt, "暂存这一块") {
-		t.Error("还没跳到哪处、指针也不在改动上，不该有按钮")
+	if !shows(tt, "暂存这一块") {
+		t.Error("打开就停在第一处，它上面该有按钮")
 	}
-	a.Ops().GoToHunk(d, 1)
-	tt.Frame()
 	a.Ops().GoToHunk(d, 1)
 	tt.Frame()
 	if cur, _, inside := app.HunkPos(d); cur != 1 || !inside {
-		t.Fatalf("跳两次下一处后该在第 2 处：%d %v", cur, inside)
+		t.Fatalf("跳到下一处后该在第 2 处：%d %v", cur, inside)
 	}
 	if !tt.HasText(i18n.Tf("第 %d / %d 处改动", 2, n)) {
 		t.Errorf("状态栏没写第 2 / %d 处", n)
@@ -423,8 +421,8 @@ func TestGedUnified(t *testing.T) {
 	}
 	a.Ops().GoToHunk(d, 1)
 	tt.Frame()
-	if cur, _, inside := app.HunkPos(d); cur != 0 || !inside {
-		t.Fatalf("下一处后该在第 1 处：%d %v", cur, inside)
+	if cur, _, inside := app.HunkPos(d); cur != 1 || !inside {
+		t.Fatalf("下一处后该在第 2 处：%d %v", cur, inside)
 	}
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
 		tt.SetScale(2)

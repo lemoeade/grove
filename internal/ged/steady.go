@@ -122,7 +122,7 @@ func (st *steadied) back() {
 	d.refold()
 	if st.at >= 0 {
 		at, _ := st.moved[1].to(st.at)
-		d.nav.cur = d.nav.AtLine(1, at)
+		d.nav.cur, d.nav.away = d.nav.AtLine(1, at), false
 	}
 	if st.put != nil {
 		st.put(st.moved)

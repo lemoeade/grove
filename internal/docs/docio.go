@@ -325,8 +325,8 @@ func (d *Doc) ApplyVersion(gen int, l Loaded) bool {
 	return true
 }
 
-// ApplyDiff 把 git.LoadDiffContent 的结果放进 diff 视图；expand 为显示全文（界面下一帧把第一处改动滚进视图）。
-func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error, expand bool) bool {
+// ApplyDiff 把 git.LoadDiffContent 的结果放进 diff 视图；头一次读出来时界面下一帧停在第一处改动（ToHunk）。
+func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error) bool {
 	if !d.Gen.Is(gen) {
 		return false
 	}
@@ -370,7 +370,8 @@ func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error, expand bool) boo
 			d.DiffModel.Editable = true
 			break
 		}
-		d.DiffModel, d.ToHunk = newDiffModel(old, nw, d.DiffModel), expand
+		d.ToHunk = d.ToHunk || d.DiffModel == nil // 重读的不滚：看着哪还在哪；读之前就说好去哪的（ToHunk）照去
+		d.DiffModel = newDiffModel(old, nw, d.DiffModel)
 	}
 	return true
 }

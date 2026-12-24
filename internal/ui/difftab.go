@@ -34,8 +34,8 @@ func diffViewOf(d *docs.Doc) docView {
 	return viewNone
 }
 
-// diffContent 是 Diff 标签的内容。
-func (m *area) diffContent(k contentKey) {
+// diffContent 是 Diff 标签的内容。focused 同 content。
+func (m *area) diffContent(k contentKey, focused func() bool) {
 	d := k.d
 	switch k.view {
 	case viewLoading:
@@ -50,7 +50,8 @@ func (m *area) diffContent(k contentKey) {
 		imageDiff(m.md, d)
 	case viewDiff:
 		m.diffConflict(d)
-		m.gedDiff(d, func() bool { stage, unstage, discard := app.HunkOps(d); return stage || unstage || discard })
+		el := m.gedDiff(d, func() bool { stage, unstage, discard := app.HunkOps(d); return stage || unstage || discard })
+		takeFocus(el, func() bool { return focused() && m.focus.TakeFocus(app.FocusEditor) }) // 走到这个文件的 J / K 接着用
 		linesBar(m.ops, d)
 	default:
 		wui.Spacer()
@@ -94,7 +95,7 @@ func (m *area) diffTools(d *docs.Doc, in func(func()) func(), pencil bool) {
 	sep := func() {
 		wui.Box().Style(style.Width(1), style.Height(16), style.Background(border), style.NoShrink(true), style.Margin(0, 4))
 	}
-	stuck := func(dir int) func() bool { return func() bool { return !app.CanGoToHunk(d, dir) } }
+	stuck := func(dir int) func() bool { return func() bool { return !m.ops.CanGoToHunk(d, dir) } }
 	toolButton(iconChevronUp, app.Tip(i18n.T("上一处改动"), "diff.prevHunk"), stuck(-1), in(func() { m.ops.GoToHunk(d, -1) }))
 	toolButton(iconChevron, app.Tip(i18n.T("下一处改动"), "diff.nextHunk"), stuck(1), in(func() { m.ops.GoToHunk(d, 1) }))
 	sep()

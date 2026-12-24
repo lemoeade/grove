@@ -164,31 +164,34 @@ func TestVersionAndDiff(t *testing.T) {
 	}
 	gen = d.Start()
 	dc, err := git.LoadDiffContent(context.Background(), root, ch, git.MaxDiffBytes)
-	d.ApplyDiff(gen, dc, err, false)
+	d.ApplyDiff(gen, dc, err)
 	if d.DiffModel == nil || d.Info != "" {
 		t.Fatalf("diff info=%q", d.Info)
 	}
 	if add, del := d.DiffModel.Stats(); add != 1 || del != 1 {
 		t.Errorf("diff 统计 +%d −%d", add, del)
 	}
+	if line, ok := d.TakeHunkFocus(); !ok || line != -1 {
+		t.Errorf("头一次读出来该停在第一处改动：%d %v", line, ok)
+	}
 	same := d.DiffModel
 	gen = d.Start()
-	d.ApplyDiff(gen, dc, nil, true)
+	d.ApplyDiff(gen, dc, nil)
 	if d.DiffModel != same {
 		t.Error("内容没变不该换 Diff 模型")
 	}
 	// 新增的文件：旧的一边 git 给 nil，模型里是空缓冲区，也算没变
 	gen = d.Start()
 	added := git.DiffContent{OldName: "n.txt", NewName: "n.txt", New: []byte("新文件\n")}
-	d.ApplyDiff(gen, added, nil, false)
+	d.ApplyDiff(gen, added, nil)
 	same = d.DiffModel
 	gen = d.Start()
-	d.ApplyDiff(gen, added, nil, true)
+	d.ApplyDiff(gen, added, nil)
 	if d.DiffModel != same || d.ToHunk {
 		t.Error("新增文件的 diff 内容没变不该换模型")
 	}
 	gen = d.Start()
-	d.ApplyDiff(gen, git.DiffContent{Binary: true}, nil, false)
+	d.ApplyDiff(gen, git.DiffContent{Binary: true}, nil)
 	if d.DiffModel != nil || !strings.Contains(d.Info, "二进制") {
 		t.Errorf("二进制 diff info=%q", d.Info)
 	}

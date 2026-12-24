@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -195,4 +196,91 @@ func TestHunkMenuAfterReload(t *testing.T) {
 		t.Errorf("暂存了别的行：\n%s", cached)
 	}
 	mustText(t, tt, "这一块已经和磁盘上的对不上了，等 diff 重读后再试")
+}
+
+// J / K 一处处走过几个文件：最后一处再往下是下一个文件的第一处，键盘跟过去接着按；图片、二进制的 Diff 没有一处处改动，
+// J / K 照样换文件；K 走回来停在前一个文件的最后一处；列表滚到、选中走到的那个文件。⌘F8 走的是同一条路，有没有光标都一样。
+func TestHunkWalkKeys(t *testing.T) {
+	repo := testutil.NewRepo(t, "walk")
+	lines := testutil.DemoLines()
+	repo.Write("a.txt", strings.Join(lines, "\n")+"\n")
+	repo.Write("b.bin", "a\x00b")
+	repo.Write("c.txt", strings.Join(lines, "\n")+"\n")
+	for i := range 40 {
+		repo.Write(fmt.Sprintf("m%02d.txt", i), "m\n")
+	}
+	repo.Commit("初始提交")
+	lines[2], lines[29] = "第 3 行（改过）", "第 30 行（改过）"
+	repo.Write("a.txt", strings.Join(lines, "\n")+"\n")
+	repo.Write("b.bin", "a\x00c")
+	repo.Write("c.txt", strings.Join(lines, "\n")+"\n")
+	for i := range 40 {
+		repo.Write(fmt.Sprintf("m%02d.txt", i), "改过\n")
+	}
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	r := uitest.Repos(a)[0]
+	a.Exec("view.git")
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "a.txt"}, false)
+	wait("a.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
+	d := diffDoc(a, "")
+	focusNewSide(t, tt, d)
+	tt.Key(0, wui.KeyEscape)
+	edViewOf(d).diff.HunkNav().GoTo(0)
+
+	at := func(what, path string, hunk int) {
+		t.Helper()
+		wait(what, func() bool {
+			d := a.Ed().CurrentDoc()
+			return d != nil && uitest.Rel(d) == path && !uitest.Loading(d)
+		})
+		tt.Frame()
+		tt.Frame()
+		if hunk < 0 {
+			return
+		}
+		if i, in := edViewOf(a.Ed().CurrentDoc()).diff.HunkNav().Current(); i != hunk || !in {
+			t.Fatalf("%s：在第 %d 处 %v，要 %d", what, i, in, hunk)
+		}
+	}
+	tt.Key(0, wui.KeyJ)
+	at("J：第二处", "a.txt", 1)
+	tt.Key(0, wui.KeyJ)
+	at("J：到二进制文件", "b.bin", -1)
+	tt.Key(0, wui.KeyJ)
+	at("J：到 c.txt 的第一处", "c.txt", 0)
+	tt.Key(0, wui.KeyJ)
+	at("J：c.txt 的第二处", "c.txt", 1)
+	tt.Key(0, wui.KeyK)
+	at("K：c.txt 的第一处", "c.txt", 0)
+	tt.Key(0, wui.KeyK)
+	at("K：回到二进制文件", "b.bin", -1)
+	tt.Key(0, wui.KeyK)
+	at("K：a.txt 的最后一处", "a.txt", 1)
+	tt.Key(wui.Cmd, wui.KeyF8)
+	at("⌘F8：到二进制文件", "b.bin", -1)
+	a.Exec("diff.nextHunk")
+	at("命令：到 c.txt 的第一处", "c.txt", 0)
+	focusNewSide(t, tt, a.Ed().CurrentDoc()) // 放上光标，在第一处上面
+	tt.Key(wui.Cmd, wui.KeyF8)
+	at("有光标时 ⌘F8：从光标算", "c.txt", 0)
+	tt.Key(wui.Cmd, wui.KeyF8)
+	at("有光标时 ⌘F8", "c.txt", 1)
+	tt.Key(wui.Cmd|wui.Shift, wui.KeyF8)
+	at("有光标时 ⇧⌘F8", "c.txt", 0)
+	if got := uitest.DiffNew(a.Ed().CurrentDoc()).String(); strings.ContainsAny(got, "jk") {
+		t.Error("J / K 打进文件里了")
+	}
+
+	// 一路走到列表下面看不见的文件：列表跟着滚，那一行露着
+	for range 41 {
+		a.Exec("diff.nextFile")
+		tt.Frame()
+	}
+	at("⌥J 到最后一个文件", "m39.txt", 0)
+	tt.Frame()
+	if _, ok := showsIn(tt, "m39.txt", 0, 300); !ok {
+		t.Errorf("列表没滚到 m39.txt：%q", tt.Texts())
+	}
 }

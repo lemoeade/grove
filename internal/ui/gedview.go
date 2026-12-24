@@ -88,6 +88,7 @@ func sameSlice[T any](a, b []T) bool {
 
 // 当前那处、跳到哪处在 ged 的 HunkNav 上。
 func (v *gedDiffView) Current() (cur int, inside bool) { return v.HunkNav().Current() }
+func (v *gedDiffView) NextHunk(dir int) int            { return v.HunkNav().Next(dir) }
 func (v *gedDiffView) GoToHunk(i int)                  { v.HunkNav().Jump(i); v.Refresh() }
 func (v *gedDiffView) GoToLine(line int)               { v.Diff.GoToLine(line); v.Refresh() }
 
@@ -250,7 +251,15 @@ func diffBaseStyle(win *app.Window, actOps app.OpsMod, d *docs.Doc, font wui.Fon
 	}
 	s.Copy, s.Paste = win.Proc.CopyText, win.Proc.ReadClipboard
 	s.Bindings = win.Proc.Keys().DiffEditBindings() // 和文件标签的编辑器一张键位表（改过的键一起变）
-	s.Fallback = func(cmd text.Command) bool {      // ged 自己不做的：只有丢弃光标所在的那一块
+	s.Fallback = func(cmd text.Command) bool {      // ged 自己不做的：跳改动（要会换文件）、丢弃光标所在的那一块
+		switch cmd {
+		case text.NextHunk:
+			actOps.GoToHunk(d, 1)
+			return true
+		case text.PreviousHunk:
+			actOps.GoToHunk(d, -1)
+			return true
+		}
 		line, _, ok := g.Caret()
 		return cmd == text.RevertHunk && ok && actOps.RevertDiffHunk(d, line)
 	}
@@ -274,7 +283,7 @@ func diffLiveStyle(s *ged.Style, st diffState) {
 	if st.editing { // 新的一边就是磁盘上那个文件的缓冲区（BindDiffEdit 接的），打字、撤销都在它上面
 		s.Buf, s.Indent, s.Tab, s.Denied = st.model.New, st.indent, st.tab, nil
 	} else {
-		s.Paste, s.Bindings, s.Fallback = nil, nil, nil
+		s.Paste = nil // Bindings、Fallback 留着：没有光标也能用 ⌘F8 跳改动
 	}
 	if !st.sticky {
 		s.Sticky = nil
@@ -339,8 +348,8 @@ func (c *ctxMenus) gedMenu(m menu, d *docs.Doc) {
 		g.Search().Open()
 		g.Refresh()
 	})
-	key(m.Item(i18n.T("下一处改动")), "diff.nextHunk").Disabled(!app.CanGoToHunk(d, 1)).Do(func() { c.ops.GoToHunk(d, 1) })
-	key(m.Item(i18n.T("上一处改动")), "diff.prevHunk").Disabled(!app.CanGoToHunk(d, -1)).Do(func() { c.ops.GoToHunk(d, -1) })
+	key(m.Item(i18n.T("下一处改动")), "diff.nextHunk").Disabled(!c.ops.CanGoToHunk(d, 1)).Do(func() { c.ops.GoToHunk(d, 1) })
+	key(m.Item(i18n.T("上一处改动")), "diff.prevHunk").Disabled(!c.ops.CanGoToHunk(d, -1)).Do(func() { c.ops.GoToHunk(d, -1) })
 	if r := c.ed.RepoOf(d); r != nil && d.OpensInWorkTree() {
 		m.Item(i18n.T("在编辑器中打开这一行")).Do(func() { c.ed.OpenAt(r, d.Rel, docs.Jump{Line: sp.New}, true) })
 	}
@@ -487,16 +496,22 @@ func gedKeys(goToHunk func(d *docs.Doc, dir int), d *docs.Doc, ev ged.InputEvent
 		g.Search().Close()
 		return true
 	}
-	for _, k := range []struct {
-		id  string
-		dir int
-	}{{"diff.nextHunk", 1}, {"diff.prevHunk", -1}} {
-		if m, key, ok := app.KeyOf(k.id); ok && key == ev.Key && m == mods {
-			goToHunk(d, k.dir)
-			return true
+	dir := hunkKey(ev.Key, mods)
+	if dir != 0 {
+		goToHunk(d, dir)
+	}
+	return dir != 0
+}
+
+// hunkKey 是按下的键跳哪边的改动：1 是下一处（J），-1 是上一处（K），0 都不是。
+func hunkKey(key wui.Key, mods wui.Modifiers) int {
+	mods &= wui.Shift | wui.Ctrl | wui.Alt | wui.Super
+	for id, dir := range map[string]int{"diff.nextHunk": 1, "diff.prevHunk": -1} {
+		if m, k, ok := app.KeyOf(id); ok && k == key && m == mods {
+			return dir
 		}
 	}
-	return false
+	return 0
 }
 
 // gedStyle 是 ged 的 Diff 按 Grove 的主题的样子。

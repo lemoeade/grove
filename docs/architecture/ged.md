@@ -89,7 +89,7 @@ accessors where exported):
 | Component (file) | Layer | Responsibility |
 |---|---|---|
 | `Collapse` (`collapse.go`) | diff | Diff context folding (`SetFull`, `Expand`, `ExpandMore`, `Dirs`, per-run `Reveal` state) |
-| `HunkNav` (`hunks.go`) | diff | Hunk list, row-to-hunk index, `GoTo`, `Current`, `Refocus`, `AtLine`, hunk-bar placement |
+| `HunkNav` (`hunks.go`) | diff | Hunk list, row-to-hunk index, `GoTo`, `Next`, `Current`, `Refocus`, `AtLine`, hunk-bar placement |
 | `folder` (`fold.go`) | diff | Single-pane code folding (brackets / indentation, fold gutter, clickable `⋯`, `FoldImports`) |
 | `layoutCache` (`layout.go`) | view | Shaped `lineLayout` per `(side, line)` (capped at 600, or 4,000 when wrapped) and `widest` line |
 | `Viewport` (`viewport.go`, `glide.go`) | view | Vertical scrolling, 150 ms mouse-wheel glide, vertical & horizontal scrollbars, `VisibleLines` / `TopLine` / `LineTop` / `RowOf` / `LineAtRow` / `ScrollToLine` |
@@ -153,6 +153,18 @@ there. Lines nobody touched go before replaced ones, because a replaced block ch
 - While you type, the line of the caret never folds away and doesn't move for the margin around the caret (`typed`), also when
   an undo makes it the same as the old side.
 - The single-pane editor doesn't need this: its rows are its lines.
+
+### The current change
+
+`HunkNav` (`hunks.go`) keeps one change as the current one; the status bar's "Change 2 of 6", the arrow buttons, the hunk bar
+and the dark line numbers (`marked`) all follow it.
+
+- It is the change last jumped to, clicked or typed in while that is in view, else the last one that starts above the third
+  visible row. Before anything is drawn it is the first change.
+- `Next` counts from the caret instead when the caret was put on a line outside any change and is still in view (`away`).
+- `GoTo` leaves three lines above the change, or stays at the very top when only a fold row and those lines are above it.
+  Once the row is laid out, `scroll` brings the first changed word into view sideways (`want`), and back to the line's start
+  when it shows from there.
 
 ### Syncing with `docs.Doc`'s edit model
 

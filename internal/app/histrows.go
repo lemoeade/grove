@@ -380,6 +380,28 @@ func (hm HistMod) moveSel(r *Repo, to HistKey, gone func(k HistKey) bool) {
 	}
 }
 
+// followStep 在换到同一个提交（比较的两个提交）的另一个文件以后跟上：历史里选着 r 的 from 那一行时改选 to 的，滚出来。
+func (hm HistMod) followStep(r *Repo, from, to git.Change) {
+	l := ListHistory
+	if hm.All() {
+		l = ListAllHist
+	}
+	sel := hm.selRef(l, r)
+	if sel.Repo != r || sel.Path != from.Path {
+		return
+	}
+	if ch, ok := hm.RowChange(*sel); !ok || ch.Commit != from.Commit || ch.Parent != from.Parent { // 选着的是别处的同名文件
+		return
+	}
+	sel.Path = to.Path
+	k := *sel
+	rows := func() []HistKey { return HistRows(r) }
+	if l == ListAllHist {
+		rows = hm.AllHistRows
+	}
+	hm.a.Win().ListDoAt(l, ScrollIntoView, func() int { return slices.Index(rows(), k) })
+}
+
 // dropRepo 在仓库 r 移出工作区时放掉选着的它的行。
 func (hm HistMod) dropRepo(r *Repo) {
 	if st := hm.st(); st.AllSel.Repo == r {

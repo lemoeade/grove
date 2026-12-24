@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	wui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 // 这个文件负责 ged 视图的指针、滚轮与基础键盘输入分发，以及指针坐标到文本位置、双击选词的换算。
@@ -125,6 +126,8 @@ func (e received) key() bool {
 		if e.Mods&(wui.Super|wui.Ctrl) == 0 && e.Key != wui.KeyEscape {
 			return false
 		}
+	} else if cmd := d.keys.lookup(e.InputEvent, s, d.plain); !d.plain && (cmd == editor.NextHunk || cmd == editor.PreviousHunk) { // 只看的也能用编辑器那组键跳改动
+		return s.Fallback != nil && s.Fallback(cmd)
 	}
 	if !d.plain && s.Keys != nil && s.Keys(e.InputEvent) {
 		return true
@@ -194,7 +197,9 @@ func (e received) press() bool {
 		d.hoverZ = 0
 		return true
 	}
-	d.nav.pick(i)
+	if i >= 0 {
+		d.nav.pick(i)
+	}
 	side := g.paneAt(e.X)
 	if d.unified && i >= 0 {
 		side = rowSide(d.row(i))

@@ -739,6 +739,9 @@ func (gm GitMod) showChange(cr ChangeRow, pin bool) {
 	}
 }
 
+// revealSel 让 Git 栏把选中的那行滚出来（⌥J、J 换了文件，选中跟着走到了看不见的地方）；它所在的分组收着就不滚。
+func (gm GitMod) revealSel() { gm.a.Win().ListDoAt(ListChanges, ScrollIntoView, gm.GitSelRow) }
+
 // docChangeRow 是 syncChangeSel 要选中的行（见它的说明），没有为 -1。
 func (gm GitMod) docChangeRow(rows []ChangeRow) int {
 	g, d := gm.st(), gm.a.Ed().CurrentDoc()

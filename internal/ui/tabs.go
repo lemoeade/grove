@@ -94,6 +94,18 @@ func (m *area) groupCard(g *app.Group) {
 			})
 		})
 	}, style.Grow(1), style.MinHeight(0), style.MinWidth(0)).TabStop(false).Label(i18n.T("编辑器"))
+	box.OnKey(func(k wui.KeyEvent) bool { // 图片、子模块这些没有文字可看的 Diff：键盘在卡片上，J / K 一样走去别的文件
+		d := m.current(g)
+		if d == nil || !d.IsChangeDiff() || !box.Focused() {
+			return false
+		}
+		dir := hunkKey(k.Key, k.Mods)
+		if dir != 0 {
+			m.ops.GoToHunk(d, dir)
+			h.changed()
+		}
+		return dir != 0
+	})
 	m.dropRows(g, box, rows)
 	wui.Watch(box.Size().Get, func(v, _ wui.Size) {
 		if v.Width > 0 {
@@ -112,7 +124,7 @@ func (m *area) groupCard(g *app.Group) {
 			h.changed()
 		}
 	})
-	// 要把键盘给这组的当前标签：内容里的编辑器、终端、图片先拿；Diff、预览、打不开的不要，就给这张卡片。这样分屏时键盘离开了
+	// 要把键盘给这组的当前标签：内容里的编辑器、终端、图片先拿；Diff 里先拿的是有文字的；预览、打不开的不要，就给这张卡片。这样分屏时键盘离开了
 	// 原来那组，回去点它才算进去；⌃Tab 从这里再切回文件时键盘还在这组里，编辑器接得上（keepKeyboard）
 	onBeat(func() {
 		d := m.current(g)
@@ -273,7 +285,7 @@ func (m *area) content(g *app.Group, focused func() bool, swapping func()) {
 			markdownPreview(m.win, m.app, m.ed, m.md, m.prefs, m.focus, d, focused)
 		default:
 			if d.IsChangeDiff() {
-				m.diffContent(k)
+				m.diffContent(k, focused)
 				return
 			}
 			m.fileContent(k, focused)

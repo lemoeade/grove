@@ -204,8 +204,8 @@ func (om OpsMod) commitDiffFiles(r *Repo, d *docs.Doc) []git.Change {
 	return nil
 }
 
-// readStepList 在后台读提交里的 Diff d 所在的那串文件（会话里恢复的、blame 打开的：没有哪个列表里有它），读完往 dir 走一个。
-func (om OpsMod) readStepList(r *Repo, d *docs.Doc, dir int) {
+// readStepList 在后台读提交里的 Diff d 所在的那串文件（会话里恢复的、blame 打开的：没有哪个列表里有它），读完往 dir 走一个（walk 见 stepFile）。
+func (om OpsMod) readStepList(r *Repo, d *docs.Doc, dir int, walk bool) {
 	l := docs.Ext(d, stepListExtKey())
 	if l.asked {
 		return
@@ -229,7 +229,7 @@ func (om OpsMod) readStepList(r *Repo, d *docs.Doc, dir int) {
 		}
 		l.files = fs
 		if len(fs) > 0 && om.a.Ed().CurrentDoc() == d {
-			om.StepFile(dir)
+			om.stepFile(dir, walk)
 		}
 	})
 }
@@ -251,30 +251,88 @@ func (om OpsMod) diffFiles(d *docs.Doc) (r []*Repo, chs []git.Change, at int) {
 		}
 		return r, chs, at
 	}
-	add := func(x *Repo, ch git.Change) {
-		if x.Root == d.Root && ch.Kind == d.Change.Kind && ch.Path == d.Change.Path {
-			at = len(chs)
-		}
-		r, chs = append(r, x), append(chs, ch)
-	}
 	for _, x := range om.a.Ws.Repos {
 		for _, ch := range x.Status.Changes {
-			fs, ok := x.Status.DirFiles[ch.Path]
-			if !ch.Dir || !ok {
-				add(x, ch)
-				continue
-			}
-			for _, p := range fs { // 未跟踪目录走里面列出来的文件
-				add(x, git.Change{Kind: git.Untracked, Path: p, Code: '?'})
+			for _, ch := range stepChanges(x, ch) {
+				if shows(d, x, ch) {
+					at = len(chs)
+				}
+				r, chs = append(r, x), append(chs, ch)
 			}
 		}
 	}
 	return r, chs, at
 }
 
+// stepChanges 是 x 的一项未提交改动在那串文件里是哪几个：未跟踪目录是里面列出来的文件，别的是它自己。
+func stepChanges(x *Repo, ch git.Change) []git.Change {
+	fs, ok := x.Status.DirFiles[ch.Path]
+	if !ch.Dir || !ok {
+		return []git.Change{ch}
+	}
+	out := make([]git.Change, len(fs))
+	for i, p := range fs {
+		out[i] = git.Change{Kind: git.Untracked, Path: p, Code: '?'}
+	}
+	return out
+}
+
+// shows 是 Diff 标签 d 正是仓库 x 的未提交改动 ch。
+func shows(d *docs.Doc, x *Repo, ch git.Change) bool {
+	return x.Root == d.Root && ch.Kind == d.Change.Kind && ch.Path == d.Change.Path
+}
+
+// canStepFile 是 StepFile(dir) 从 d 走得动：那串文件里还有下一个（上一个）。提交的文件还没读过时当还有。每拍都问（标签条的按钮），
+// 所以只看那一头是不是 d，不把整串列出来。
+func (om OpsMod) canStepFile(d *docs.Doc, dir int) bool {
+	if d == nil || !d.IsChangeDiff() {
+		return false
+	}
+	if d.Change.Kind == git.InCommit {
+		x := om.a.RepoFor(d.Root)
+		if x == nil {
+			return false
+		}
+		fs := om.commitDiffFiles(x, d)
+		if len(fs) == 0 {
+			l := docs.ExtIf(d, stepListExtKey())
+			return l == nil || !l.asked
+		}
+		return end(fs, dir).Path != d.Change.Path
+	}
+	for i := range om.a.Ws.Repos {
+		x := om.a.Ws.Repos[i]
+		if dir > 0 {
+			x = om.a.Ws.Repos[len(om.a.Ws.Repos)-1-i]
+		}
+		for chs := x.Status.Changes; len(chs) > 0; {
+			if fs := stepChanges(x, end(chs, dir)); len(fs) > 0 {
+				return !shows(d, x, end(fs, dir))
+			}
+			if dir > 0 {
+				chs = chs[:len(chs)-1]
+			} else {
+				chs = chs[1:]
+			}
+		}
+	}
+	return false
+}
+
+// end 是 s 往 dir 那头的最后一个。
+func end[T any](s []T, dir int) T {
+	if dir > 0 {
+		return s[len(s)-1]
+	}
+	return s[0]
+}
+
 // StepFile 打开那串文件里的下一个（dir 1）或上一个（-1）的 Diff，到头了就停在原处；
 // 当前文件已经不在那串里（刚提交了）时从头 / 从尾开始。返回有没有换（那串文件还要在后台读的，读完再换，先返回假）。
-func (om OpsMod) StepFile(dir int) bool {
+func (om OpsMod) StepFile(dir int) bool { return om.stepFile(dir, false) }
+
+// stepFile 是 StepFile；walk 是一处处改动走过来的（GoToHunk）：往下走停在新文件的第一处，往上走停在最后一处。
+func (om OpsMod) stepFile(dir int, walk bool) bool {
 	d := om.a.Ed().CurrentDoc()
 	if d == nil || !d.IsChangeDiff() { // 比较、替换预览没有"下一个文件"
 		return false
@@ -282,7 +340,7 @@ func (om OpsMod) StepFile(dir int) bool {
 	rs, chs, at := om.diffFiles(d)
 	if len(chs) == 0 {
 		if x := om.a.RepoFor(d.Root); x != nil && d.Change.Kind == git.InCommit {
-			om.readStepList(x, d, dir)
+			om.readStepList(x, d, dir, walk)
 		}
 		return false
 	}
@@ -294,18 +352,29 @@ func (om OpsMod) StepFile(dir int) bool {
 		}
 	}
 	if next < 0 || next >= len(chs) {
-		om.a.SayNot(i18n.T("已经是最后一个文件"))
-		if dir < 0 {
-			om.a.SayNot(i18n.T("已经是第一个文件"))
-		}
+		om.sayNoFile(dir)
 		return false
 	}
 	om.a.UseRepo(rs[next])
 	// 和单击一样是预览标签：一路按下去不会堆一排标签
+	to := om.a.Ed().OpenDiff(rs[next], chs[next], false)
 	if d.Change.Kind == git.InCommit {
-		om.openInList(rs[next], chs[next], chs, false)
-	} else {
-		om.a.Ed().OpenDiff(rs[next], chs[next], false)
+		docs.Ext(to, stepListExtKey()).files = chs
 	}
+	if walk {
+		to.ToHunk, to.HunkEnd = true, dir
+		om.a.Win().RequestFocus(FocusEditor) // 接着按 J / K
+	}
+	om.a.Git().revealSel()
+	om.a.Hist().followStep(rs[next], d.Change, chs[next])
 	return true
+}
+
+// sayNoFile 说一声往 dir 那头没有文件了。
+func (om OpsMod) sayNoFile(dir int) {
+	if dir < 0 {
+		om.a.SayNot(i18n.T("已经是第一个文件"))
+	} else {
+		om.a.SayNot(i18n.T("已经是最后一个文件"))
+	}
 }

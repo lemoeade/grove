@@ -1063,9 +1063,8 @@ func (r command) sel() bool {
 	case editor.FindInSelection:
 		d.search.toggleScope()
 	case editor.NextHunk, editor.PreviousHunk:
-		if !d.plain { // Diff 里跳的就是它自己的改动
-			d.nav.step(d.sel.b.line, map[bool]int{true: 1, false: -1}[cmd == editor.NextHunk])
-			return true
+		if !d.plain { // Diff 里跳的是它自己的改动，走到头去哪由外面定（Fallback）
+			return false
 		}
 		l, ok := nextChange(s.Changes, d.sel.b.line, map[bool]int{true: 1, false: -1}[cmd == editor.NextHunk])
 		if !ok {

@@ -16,6 +16,7 @@ type DiffView interface {
 	Peeker
 	Hunks() []text.DiffHunk
 	Current() (cur int, inside bool)
+	NextHunk(dir int) int // 往下（dir > 0）/ 往上的那处，到头了是 -1
 	GoToHunk(i int)
 	GoToLine(line int) // 把新的一边第 line 行（从 0 起）滚进视图、放上光标
 	LineCount() int    // 新的一边有几行
@@ -37,7 +38,7 @@ type DiffModel struct {
 
 	sel    text.DiffLineRange
 	hasSel bool
-	cur    int // 没画过时 GoToHunk 去过的那处，-1 是还没去过
+	cur    int // 没画过时 GoToHunk 去过的那处，还没去过是第一处
 	key    diffKey
 	hunks  []text.DiffHunk
 }
@@ -51,7 +52,7 @@ type diffKey struct {
 
 // newDiffModel 是比 old、nw 的模型；prev 是这个标签上一份的（重读），空白、画它的部件留着。
 func newDiffModel(old, nw *text.Buffer, prev *DiffModel) *DiffModel {
-	m := &DiffModel{Old: old, New: nw, cur: -1}
+	m := &DiffModel{Old: old, New: nw}
 	if prev != nil {
 		m.Trim, m.View = prev.Trim, prev.View
 	}
@@ -112,20 +113,34 @@ func (m *DiffModel) Stats() (added, deleted int) {
 	return added, deleted
 }
 
-// CurrentHunk 是光标所在（inside）或光标之前的那处改动，在第一处之前是 -1。没画过时光标在开头，或者在 GoToHunk
-// 去过的那处的开头。
+// CurrentHunk 是当前的那处改动（刚打开是第一处）；inside 是它在视图里，不在时是视图顶上之前的那处。没有改动是 -1。没画过时
+// 是 GoToHunk 去过的那处。
 func (m *DiffModel) CurrentHunk() (cur int, inside bool) {
 	if m.View != nil {
 		return m.View.Current()
 	}
-	hs := m.own()
-	switch {
-	case m.cur >= 0 && m.cur < len(hs):
-		return m.cur, true
-	case len(hs) > 0 && hs[0].NewStart == 0: // 光标在开头，第一处就从第一行起
-		return 0, true
+	n := len(m.own())
+	if n == 0 {
+		return -1, false
 	}
-	return -1, false
+	return min(m.cur, n-1), true
+}
+
+// NextHunk 是从当前的那处往下（dir > 0）/ 往上的那处改动，到头了、没有改动是 -1。
+func (m *DiffModel) NextHunk(dir int) int {
+	if m.View != nil {
+		return m.View.NextHunk(dir)
+	}
+	cur, _ := m.CurrentHunk()
+	switch {
+	case cur < 0:
+		return -1
+	case dir < 0:
+		return cur - 1
+	case cur+1 < len(m.own()):
+		return cur + 1
+	}
+	return -1
 }
 
 // GoToHunk 把光标挪到第 i 处改动的开头（画着时滚到视图中间）。

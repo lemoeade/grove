@@ -450,6 +450,9 @@ func TestRowOfAndHunkNav(t *testing.T) {
 					}
 					wantCur = i
 				}
+				if wantCur < 0 && d.nav.row[0] < bottom { // 前面一处都没有，第一处看得见：就是它
+					wantCur = 0
+				}
 				wantIn := wantCur >= 0 && d.nav.end[wantCur] > top && d.nav.row[wantCur] < bottom
 				if gotCur != wantCur || gotIn != wantIn {
 					t.Fatalf("unified=%v full=%v row=%d Current()=(%d,%v)，要 (%d,%v)", unified, full, row, gotCur, gotIn, wantCur, wantIn)

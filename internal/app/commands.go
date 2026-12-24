@@ -598,9 +598,9 @@ func buildCommands() []*Command {
 			Enabled: func(a *App) bool { _, _, d := LinesOps(a.Ed().CurrentDoc()); return d }, Run: func(a *App) { a.Ops().DiscardLines(a.Ed().CurrentDoc()) }},
 		// J / K 由 mygo 的 Diff 自己接（ui/tabs.go hunkKeys；ged 的并排 Diff 是 ui/gedview.go gedKeys），Run 给命令面板和标签条上的按钮
 		&Command{ID: "diff.nextHunk", Title: "下一处改动", Key: ui.KeyJ, Context: DiffTab, Local: true,
-			Enabled: func(a *App) bool { return CanGoToHunk(a.Ed().CurrentDoc(), 1) }, Run: func(a *App) { a.Ops().GoToHunk(a.Ed().CurrentDoc(), 1) }},
+			Enabled: func(a *App) bool { return a.Ops().CanGoToHunk(a.Ed().CurrentDoc(), 1) }, Run: func(a *App) { a.Ops().GoToHunk(a.Ed().CurrentDoc(), 1) }},
 		&Command{ID: "diff.prevHunk", Title: "上一处改动", Key: ui.KeyK, Context: DiffTab, Local: true,
-			Enabled: func(a *App) bool { return CanGoToHunk(a.Ed().CurrentDoc(), -1) }, Run: func(a *App) { a.Ops().GoToHunk(a.Ed().CurrentDoc(), -1) }},
+			Enabled: func(a *App) bool { return a.Ops().CanGoToHunk(a.Ed().CurrentDoc(), -1) }, Run: func(a *App) { a.Ops().GoToHunk(a.Ed().CurrentDoc(), -1) }},
 		// 编辑器装订线上的改动块（peek.go）：不配默认键，光标在块里时可用；点改动条是同一件事
 		&Command{ID: "diff.peekHunk", Title: "就地看这处改动", Context: Editor,
 			Enabled: func(a *App) bool {
