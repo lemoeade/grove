@@ -770,7 +770,7 @@ func (tm TermMod) termKey(r *Repo, p *TermPane, mods ui.Modifiers, key ui.Key) b
 		return true
 	}
 	// 窗口的快捷键（⌃⇧`、⌃- 这些不带 ⌘ 的）也先于 shell：有菜单栏时菜单先接，没有时有焦点的终端先拿到键
-	return slices.Contains(WindowKeys(), keys.Combo{Mods: mods, Key: key}) && tm.a.RunKey(mods, key)
+	return slices.Contains(WindowKeys(), keys.Combo{Mods: mods, Key: key}) && tm.a.PressKey(mods, key)
 }
 
 // termZoomKeyFor 是终端里按到的界面缩放键要跑的；不是为 nil。

@@ -103,13 +103,13 @@ func setupWindow(settings func() *workspace.Settings, zoom func() float32) {
 }
 
 func root(a *app.App) {
-	for _, k := range app.WindowKeys() { // 窗口快捷键（没菜单栏时的那套，app/commands.go）
-		wui.Shortcut(k.Mods, k.Key, func() { a.RunKey(k.Mods, k.Key) })
+	for _, k := range app.WindowKeys() { // 窗口快捷键（菜单里现在没写着的键、没菜单栏时的全部，app/commands.go）
+		wui.Shortcut(k.Mods, k.Key, func() { a.PressKey(k.Mods, k.Key) })
 	}
 	// 焦点在能打字的地方（编辑器、Diff）时 mygo 把 ⌥ 加字母留给打字（∆、Ω），不问上面的 Shortcut：它们没接的在这里补
 	// （⌥J 下一个文件、⌥Z 软换行）
 	altKeys := func(k wui.KeyEvent) bool {
-		return k.Mods&wui.Alt != 0 && k.Mods&(wui.Super|wui.Ctrl) == 0 && a.RunKey(k.Mods, k.Key)
+		return k.Mods&wui.Alt != 0 && k.Mods&(wui.Super|wui.Ctrl) == 0 && a.PressKey(k.Mods, k.Key)
 	}
 	keyboardBack(a.W, a.Ed(), a.Win())
 	mn := &ctxMenus{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), hist: a.Hist(), md: a.MD(), ops: a.Ops(), palette: a.Palette(),

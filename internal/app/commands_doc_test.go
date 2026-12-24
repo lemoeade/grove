@@ -21,11 +21,11 @@ func ShortcutDoc() string {
 		"`go test ./internal/app -run TestShortcutDoc -update`. Do not edit it by hand.\n\n")
 	b.WriteString("⌘P (Quick Open) and ⇧⌘P (Command Palette) are the same overlay: a name finds files, commands and repositories, " +
 		"input starting with `>` lists commands only, " +
-		"`>git ` runs a git command in the current repository (File › Run Git Command… opens the palette with it already typed), `:line` jumps to a line in the current file, and `name:line` opens a file " +
+		"`>git ` runs a git command in the current repository (Git › Run Git Command… opens the palette with it already typed), `:line` jumps to a line in the current file, and `name:line` opens a file " +
 		"at that line; ⌥↩ on a file item opens it to the side. Esc closes dialogs and panels.\n\n" +
 		"The same key can mean different commands in different contexts, dispatched by the current tab: ⌥⌘F is the full-file " +
 		"diff in a Diff tab and Replace in a file tab. The editor's built-in ⇧⌘G (Find Previous) shares its key with the Git " +
-		"sidebar: when there is a menu bar the menu gets it first, so it opens the Git sidebar; use ⇧↩ in the find bar for " +
+		"sidebar: it opens the Git sidebar; use ⇧↩ in the find bar for " +
 		"Find Previous. The editor's built-in ⇧⌘H (Replace) likewise yields to the sidebar's search and replace (all " +
 		"repositories); to replace only in the current file use ⌥⌘F.\n\n" +
 		"⌘-click in the terminal: a file path (`path:line[:col]`, relative to the shell's current directory; `~/` and `file://` " +
@@ -35,6 +35,8 @@ func ShortcutDoc() string {
 		"and editor commands on the same key: ⌘W closes the focused pane (with a single pane it closes the tab, asking first if " +
 		"a command is running), ⌘K clears the screen, and ⌘F / ⌘G / ⇧⌘G " +
 		"search the terminal's scrollback. ⌃⇧` (new terminal tab) works wherever the keyboard is.\n\n" +
+		"A menu bar item that cannot run right now is gray and shows no key (macOS would swallow it); pressing the key says why, " +
+		"when there is a reason to give.\n\n" +
 		"⌘= / ⌘- / ⌘0 zoom the interface (View menu; applies to all windows, and the status bar shows the zoom when it is not " +
 		"100%). This also holds in the terminal: its own font-size keys (⌘= ⇧⌘= ⌘- ⌘0) are given up for interface zoom; change " +
 		"the terminal font size on the Terminal page of Settings. In the Settings window ⌘F focuses the search field, and Esc " +
@@ -46,6 +48,9 @@ func ShortcutDoc() string {
 				title := en(c.Title)
 				if n, ok := strings.CutPrefix(c.ID, "repo."); ok && len(n) == 1 && n[0] >= '1' && n[0] <= '9' {
 					title = fmt.Sprintf(en("跳到第 %d 个仓库"), int(n[0]-'0'))
+				}
+				if c.Sub != "" {
+					title = c.Sub + " › " + title
 				}
 				if c.Group != "" {
 					title = en(c.Group) + " › " + title
@@ -67,7 +72,7 @@ func ShortcutDoc() string {
 	fmt.Fprintf(&b, "\n## Built into the editor (default keys)\n\n"+
 		"The editor's built-in commands (following mygo's default key table) are all in the ⇧⌘P Command Palette, searchable by their display name or their "+
 		"English id (such as `foldAll`), grouped like \"Editor · Folding\". While the editor has focus you can also press the "+
-		"keys in the table below (the editor handles them itself; they are not in the menu bar). Rows marked \"—\" are default "+
+		"keys in the table below (the editor handles them itself). Rows marked \"—\" are default "+
 		"keys whose first stroke is taken by the menu bar, so they can only be run from the Command Palette: ⇧⌘U (redo after undoing a selection change) is Pull, ⌥⌘L (find in selection) is "+
 		"the unified diff, and ⇧⌘G (Find Previous) is the Git sidebar.\n\n"+
 		"Two-stroke keys (chords) start with ⌘K: press ⌘K, then the second key within 5 seconds (the status bar says it is waiting). "+

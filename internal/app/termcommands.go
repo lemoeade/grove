@@ -6,14 +6,10 @@ import "github.com/egoist/mygo/ui"
 
 // termKeyCommands 是只有键的：键盘在终端里时归终端（RunKey 先看终端的，⌘F / ⌘G / ⇧⌘G 就盖过同键的全局和编辑器命令；⌘K 窗口不登记，
 // 由终端视图的 OnKey 交过来，terminals.go）。⇧⌘[ / ⇧⌘]、⌥⌘← / ⌥⌘→ 窗口上登记的是切编辑器标签（view.prevTab 等），键盘在终端里时
-// 终端的先。编辑器区的终端里它们还是切编辑器标签（StepTermTab）。查找和清屏命令面板里也有（Palette）。
+// 终端的先。编辑器区的终端里它们还是切编辑器标签（StepTermTab）。查找和清屏在终端菜单里（termMenuCommands）。
 func termKeyCommands() []*Command {
 	cmd, shift, alt := ui.Cmd, ui.Shift, ui.Alt
 	return []*Command{
-		{ID: "term.find", Title: "在终端里查找…", Mods: cmd, Key: ui.KeyF, Context: Terminal, Palette: true, Enabled: hasTermOutput,
-			Run: func(a *App) { a.Term().FindInTerm() }},
-		{ID: "term.clear", Title: "清屏", Writes: true, Mods: cmd, Key: ui.KeyK, Context: Terminal, Palette: true, Enabled: hasTermOutput,
-			Run: func(a *App) { a.Term().ClearTerm() }},
 		{ID: "term.findNext", Title: "查找下一个", Mods: cmd, Key: ui.KeyG, Context: Terminal, Run: func(a *App) { a.Term().StepTermFind(1) }},
 		{ID: "term.findPrev", Title: "查找上一个", Mods: shift | cmd, Key: ui.KeyG, Context: Terminal, Run: func(a *App) { a.Term().StepTermFind(-1) }},
 		{ID: "term.prevTab", Title: "上一个终端标签", Mods: shift | cmd, Key: ui.KeyBracketLeft, Context: Terminal, Run: func(a *App) { a.Term().StepTermTab(-1) }},
@@ -46,7 +42,11 @@ func termMenuCommands() []*Command {
 		{ID: "term.restart", Title: "重新启动终端", Writes: true, Group: "终端", Enabled: hasTermTab, Run: func(a *App) { a.Term().RestartActive() }},
 		{ID: "term.closeTab", Title: "关闭终端标签", Writes: true, Group: "终端", Enabled: hasTermTab,
 			Run: func(a *App) { a.Term().CloseActiveTab() }},
-		{ID: "term.openText", Title: "把终端内容开成标签", Group: "终端", Sep: true, Mods: shift | cmd, Key: ui.KeyC, Context: Terminal, Enabled: hasTermOutput,
+		{ID: "term.find", Title: "在终端里查找…", Group: "终端", Sep: true, Mods: cmd, Key: ui.KeyF, Context: Terminal, Enabled: hasTermOutput,
+			Run: func(a *App) { a.Term().FindInTerm() }},
+		{ID: "term.clear", Title: "清屏", Writes: true, Group: "终端", Mods: cmd, Key: ui.KeyK, Context: Terminal, Enabled: hasTermOutput,
+			Run: func(a *App) { a.Term().ClearTerm() }},
+		{ID: "term.openText", Title: "把终端内容开成标签", Group: "终端", Mods: shift | cmd, Key: ui.KeyC, Context: Terminal, Enabled: hasTermOutput,
 			Run: func(a *App) { a.Term().OpenTermText() }},
 		{ID: "term.copyAll", Title: "复制全部输出", Group: "终端", Enabled: hasTermOutput, Run: func(a *App) { a.Term().CopyAllOutput() }},
 		{ID: "term.daemonStop", Title: "停止终端后台进程…", Writes: true, Group: "终端", Sep: true, Enabled: termdRunning, Run: func(a *App) { a.Term().StopTermDaemon() }},

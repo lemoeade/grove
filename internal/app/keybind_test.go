@@ -401,8 +401,21 @@ func TestEditorBindingsOverride(t *testing.T) {
 	tc, sn := mustFind(t, "editor.toggleComment"), mustFind(t, "editor.selectNext")
 	has := func(bs []text.Binding, b text.Binding) bool { return slices.Contains(bs, b) }
 
-	if tc.Key != 0 || tc.Hint != "⌘/" || ShownKeys(tc) != "⌘/" || len(keymap().EditorBindings()) != 0 {
-		t.Fatalf("默认：key %v hint %q，EditorBindings %v", tc.Key, tc.Hint, keymap().EditorBindings())
+	// 没改过键：只把归菜单栏的那几个让出来（菜单项灰着时不写键，按键先到编辑器），没有别的
+	defaults := keymap().EditorBindings()
+	if tc.Key != 0 || tc.Hint != "⌘/" || ShownKeys(tc) != "⌘/" || len(defaults) == 0 {
+		t.Fatalf("默认：key %v hint %q，EditorBindings %v", tc.Key, tc.Hint, defaults)
+	}
+	taken := menuTaken(Commands)
+	for _, b := range defaults {
+		if b.Command != text.NoCommand || b.ThenKey != 0 || !taken(b.Mods, b.Key) {
+			t.Errorf("默认的 EditorBindings 里多了 %v", b)
+		}
+	}
+	for _, b := range text.DefaultBindings() {
+		if taken(b.Mods, b.Key) && !has(defaults, text.Binding{Mods: b.Mods, Key: b.Key}) {
+			t.Errorf("归菜单栏的 %v 还在编辑器手里", b)
+		}
 	}
 	if m, k, ok := strokeOf(tc); !ok || m != ui.Super || k != ui.KeySlash {
 		t.Errorf("编辑器命令占着它显示的默认键：%v %v %v", m, k, ok)
@@ -427,7 +440,7 @@ func TestEditorBindingsOverride(t *testing.T) {
 	}
 	// 改回默认键：删掉那条
 	a.Prefs().SetKeybinding(tc, ui.Super, ui.KeySlash)
-	if tc.Custom || tc.Hint != "⌘/" || len(keymap().file) != 0 || len(keymap().EditorBindings()) != 0 {
+	if tc.Custom || tc.Hint != "⌘/" || len(keymap().file) != 0 || !slices.Equal(keymap().EditorBindings(), defaults) {
 		t.Errorf("改回 ⌘/：custom=%v hint %q file %v", tc.Custom, tc.Hint, keymap().file)
 	}
 

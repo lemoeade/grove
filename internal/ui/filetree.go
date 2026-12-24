@@ -231,7 +231,7 @@ func (t *fileTree) keys() {
 	on("tree.trash", t.tree.TrashChosen)
 	on("tree.openSide", t.tree.OpenSideChosen)
 	on("tree.quickLook", t.tree.QuickLookChosen)
-	on("tree.duplicate", t.tree.DuplicateChosen) // 有菜单栏时 ⌘D 先是终端分屏，RunKey 分派到 tree.duplicate
+	on("tree.duplicate", t.tree.DuplicateChosen) // ⌘D：菜单里只有键盘在终端里时才写着它
 	edit := map[string]func(){"tree.copy": t.tree.CopyChosen, "tree.paste": t.tree.PasteChosen, "tree.undoKey": func() { t.tree.UndoFile() }}
 	for id, fn := range edit {
 		on(id, fn)

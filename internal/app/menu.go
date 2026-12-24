@@ -10,8 +10,9 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// 这个文件把命令注册表变成菜单栏。菜单项一律不置灰（原生菜单的可用状态要每帧同步，
-// 不值得）：点了不能用的命令什么都不做。勾选状态和仓库名变了才重建整个菜单（SyncMenu 每帧比对），终端的几个键跟着键盘在不在终端里（menuAccel）。
+// 这个文件把命令注册表变成菜单栏。勾选状态和仓库名变了才重建整个菜单（SyncMenu 每帧比对）；能不能做、写不写键随时在变，
+// 只改那几项（syncItems）。现在做不了的灰着，灰着的不写键：AppKit 里灰着的菜单项照样吞掉它的键，什么也不做，焦点里的元素和
+// 窗口就都收不到了。没写键的由窗口根接（PressKey），按了照样说为什么。
 // 菜单栏是整个应用的：几个窗口时只有前台的那个同步它（换到前台时 Windows.Focus 让它重建），
 // 点了交给 Click 带来的那个窗口（target），不是建菜单的那个。
 
@@ -54,10 +55,16 @@ func (a *App) menuSignature() string {
 	return b.String()
 }
 
-// menuBar 是菜单栏现在照什么建的（SyncMenu）。
+// menuBar 是菜单栏现在的样子（SyncMenu）。
 type menuBar struct {
-	sig  string // menuSignature；空的下一跳重建
-	term bool   // 写着终端的键（menuAccel）
+	sig   string // menuSignature；空的下一跳重建
+	items map[string]itemState
+}
+
+// itemState 是菜单项里随时在变的：灰不灰、写着什么键。
+type itemState struct {
+	gray  bool
+	accel string
 }
 
 // SyncMenu 在菜单需要变的时候重建它；每帧在 View 里调。没有菜单栏（测试）或不是前台窗口时什么都不做。
@@ -66,12 +73,12 @@ func (a *App) SyncMenu() {
 		return
 	}
 	if sig := a.menuSignature(); sig != a.Ws.menu.sig { // Windows.Focus / Show 置空：切回前台时重建
-		a.Ws.menu.sig = sig
+		a.Ws.menu = menuBar{sig: sig, items: map[string]itemState{}}
 		mygo.App.SetMenu(a.BuildMenu())
 		mygo.App.Dock.SetMenu(a.DockMenu())
-		a.Ws.menu.term = a.Term().TermHasFocus()
+		return
 	}
-	a.syncTermKeys()
+	a.syncItems()
 }
 
 // ownsMenu 是菜单栏归这个窗口管：有菜单栏（测试里没有），它是前台窗口。
@@ -79,86 +86,140 @@ func (a *App) ownsMenu() bool {
 	return a.W.HasMenu && (a.W.Windows == nil || a.W.Windows.Focused() == a)
 }
 
-// syncTermKeys 让菜单里终端的几个键跟着键盘在不在终端里（menuAccel）：只换这几项，不重建整个菜单。画完一跳也调（EndFrame）：
-// 键盘离开终端不一定还有下一跳，等到下次按 ⌘D 就晚了，菜单已经接走了。
-func (a *App) syncTermKeys() {
-	on := a.Term().TermHasFocus()
-	if !a.ownsMenu() || a.Ws.menu.term == on {
+// syncItems 让菜单项的灰和键跟上现在：只改变了的几项，不重建整个菜单。画完一跳也调（EndFrame）：键盘离开终端不一定还有下一跳，
+// 等到下次按 ⌘D 就晚了，菜单已经接走了。
+func (a *App) syncItems() {
+	if !a.ownsMenu() || a.Ws.menu.items == nil {
 		return
 	}
-	a.Ws.menu.term = on
+	var bar *mygo.Menu
 	for _, c := range Commands {
-		if c.Context == Terminal && c.Group != "" {
-			if it := mygo.App.Menu().ItemByID(c.ID); it != nil {
-				it.SetAccelerator(a.menuAccel(c))
-			}
+		was, ok := a.Ws.menu.items[c.ID]
+		if !ok {
+			continue
+		}
+		now := a.itemState(c)
+		if now == was {
+			continue
+		}
+		if bar == nil {
+			bar = mygo.App.Menu()
+		}
+		a.Ws.menu.items[c.ID] = now
+		it := bar.ItemByID(c.ID)
+		if it == nil {
+			continue
+		}
+		if now.accel != was.accel {
+			it.SetAccelerator(now.accel)
+		}
+		if now.gray != was.gray {
+			it.SetEnabled(!now.gray)
 		}
 	}
 }
 
-// menuAccel 是命令 c 在菜单里写着的键。菜单先于焦点里的元素接到按键，所以终端的键只在键盘在终端里时写：⌘D 在编辑器里是
-// 选中下一处、在文件树里是创建副本，菜单占着它们就收不到了。和别的菜单项同键的（⌘W 是文件菜单的“关闭标签”）不写，一个键不写两处；
-// 按了照样先归终端（RunKey）。正在录键时都不写。
-func (a *App) menuAccel(c *Command) string {
-	if a.W.Proc.Keys().recording || !a.keyInMenu(c) {
-		return ""
+// itemState 是命令 c 的菜单项现在的样子。做不了、但点了会说清楚缺什么的语言功能（Tells）不灰。
+func (a *App) itemState(c *Command) itemState {
+	st := itemState{gray: !a.CanRun(c) && !(c.Tells && a.WhyNot(c) != "")}
+	if !a.W.Proc.Keys().recording && a.keyInMenu(c) { // 正在录键时都不写
+		st.accel = c.Accel()
 	}
-	return c.Accel()
+	return st
 }
 
+// keyInMenu 是命令 c 的键现在写在菜单里。菜单先于焦点里的元素接到按键，所以只写在现在按了就是它的那一条上（keyOwner）：
+// 做不了的、同一个键现在归别的命令的都不写。⌘W 键盘在终端里时写在“关闭终端”那条上，别处写在“关闭标签”上；⌘D 在编辑器里是选中
+// 下一处、在文件树里是创建副本，只有键盘在终端里时才写着。用户在设置窗口那边时不写编辑器的：⌘F 是在设置里查找。
 func (a *App) keyInMenu(c *Command) bool {
-	return c.Key != 0 && (c.Context != Terminal || a.Term().TermHasFocus() && !menuTaken(Commands)(c.Mods, c.Key))
+	return c.Key != 0 && a.keyOwner(c.Mods, c.Key) == c && (c.Context != Editor || !a.W.settings.front)
 }
 
-// BuildMenu 是整个菜单栏。
+// BuildMenu 是整个菜单栏。编辑和帮助是系统认得的两个：编辑里系统的撤销、剪切那些在前面，帮助最前面系统自己放一个搜索框，
+// 能按名字找到每一条菜单。
 func (a *App) BuildMenu() *mygo.Menu {
 	top := []*mygo.MenuItem{a.appMenu()}
 	for _, group := range Menus {
-		var items []*mygo.MenuItem
-		for _, c := range Commands {
-			if c.Group != group {
-				continue
-			}
-			if c.ID == "file.clearRecent" { // 在"最近的工作区"子菜单里
-				continue
-			}
-			if c.ID == "term.newProfile" { // 换成子菜单：默认 + 每个配置；没有配置不放
-				if m := a.profileMenu(); m != nil {
-					items = append(items, m)
-				}
-				continue
-			}
-			if c.Sep && len(items) > 0 {
-				items = append(items, mygo.Separator())
-			}
-			if c.ID == "repo.showHidden" { // 有移除过的时换成子菜单：放回哪一个
-				if m := a.hiddenMenu(); m != nil {
-					items = append(items, m)
-					continue
-				}
-			}
-			if item := a.menuItem(c); item != nil {
-				items = append(items, item)
-			}
-			if c.ID == "file.openWsFile" {
-				items = append(items, a.recentMenu())
-			}
-			if c.ID == "repo.9" { // 第 10 个起的仓库没有快捷键
-				for i := 9; i < len(a.Ws.Repos); i++ {
-					items = append(items, &mygo.MenuItem{Label: a.Ws.Repos[i].Name, ToolTip: a.Ws.Repos[i].Root,
-						Click: func(_ *mygo.MenuItem, win *mygo.Window) {
-							t := a.Space().target(win)
-							t.W.Update(func() { t.JumpRepo(i) })
-						}})
-				}
-			}
-		}
-		top = append(top, &mygo.MenuItem{Label: i18n.T(group), Submenu: items})
-		if group == "文件" {
-			top = append(top, &mygo.MenuItem{Role: mygo.RoleEditMenu})
+		items := a.groupItems(group)
+		switch group {
+		case editMenu:
+			top = append(top, &mygo.MenuItem{Role: mygo.RoleEditMenu, Submenu: editItems(items)})
+		case helpMenu:
+			top = append(top, &mygo.MenuItem{Role: mygo.RoleWindowMenu}, &mygo.MenuItem{Role: mygo.RoleHelp, Submenu: items})
+		default:
+			top = append(top, &mygo.MenuItem{Label: i18n.T(group), Submenu: items})
 		}
 	}
-	return mygo.NewMenu(append(top, &mygo.MenuItem{Role: mygo.RoleWindowMenu}))
+	return mygo.NewMenu(top)
+}
+
+// editItems 是编辑菜单：系统给的那些（mygo 默认的编辑菜单），中间是我们的 ours（查找、替换…），语音还在最后。
+func editItems(ours []*mygo.MenuItem) []*mygo.MenuItem {
+	role := func(r mygo.MenuRole) *mygo.MenuItem { return &mygo.MenuItem{Role: r} }
+	items := []*mygo.MenuItem{role(mygo.RoleUndo), role(mygo.RoleRedo), mygo.Separator(),
+		role(mygo.RoleCut), role(mygo.RoleCopy), role(mygo.RolePaste), role(mygo.RolePasteAndMatchStyle), role(mygo.RoleDelete), role(mygo.RoleSelectAll),
+		mygo.Separator()}
+	items = append(items, ours...)
+	return append(items, mygo.Separator(), &mygo.MenuItem{Label: i18n.T("语音"), Submenu: []*mygo.MenuItem{role(mygo.RoleStartSpeaking), role(mygo.RoleStopSpeaking)}})
+}
+
+// groupItems 是菜单 group 里的命令，按命令表的次序；Sub 相同、挨着的几条收进一个子菜单。
+func (a *App) groupItems(group string) []*mygo.MenuItem {
+	var items []*mygo.MenuItem
+	var sub *mygo.MenuItem // 正在往里放的子菜单
+	inSub := ""            // 它是哪个（Command.Sub）
+	for _, c := range Commands {
+		if c.Group != group || c.ID == "file.clearRecent" { // 清除最近工作区在"最近的工作区"子菜单里
+			continue
+		}
+		if c.Sub != "" {
+			if c.Sub != inSub {
+				if c.Sep && len(items) > 0 {
+					items = append(items, mygo.Separator())
+				}
+				sub = &mygo.MenuItem{Label: i18n.T(c.Sub)}
+				inSub, items = c.Sub, append(items, sub)
+			} else if c.Sep {
+				sub.Submenu = append(sub.Submenu, mygo.Separator())
+			}
+			item := a.menuItem(c)
+			item.Label = MenuLabel(c.ID)
+			sub.Submenu = append(sub.Submenu, item)
+			continue
+		}
+		inSub = ""
+		if c.ID == "term.newProfile" { // 换成子菜单：默认 + 每个配置；没有配置不放
+			if m := a.profileMenu(); m != nil {
+				items = append(items, m)
+			}
+			continue
+		}
+		if c.Sep && len(items) > 0 {
+			items = append(items, mygo.Separator())
+		}
+		if c.ID == "repo.showHidden" { // 有移除过的时换成子菜单：放回哪一个
+			if m := a.hiddenMenu(); m != nil {
+				items = append(items, m)
+				continue
+			}
+		}
+		if item := a.menuItem(c); item != nil {
+			items = append(items, item)
+		}
+		if c.ID == "file.openWsFile" {
+			items = append(items, a.recentMenu())
+		}
+		if c.ID == "repo.9" { // 第 10 个起的仓库没有快捷键
+			for i := 9; i < len(a.Ws.Repos); i++ {
+				items = append(items, &mygo.MenuItem{Label: a.Ws.Repos[i].Name, ToolTip: a.Ws.Repos[i].Root,
+					Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+						t := a.Space().target(win)
+						t.W.Update(func() { t.JumpRepo(i) })
+					}})
+			}
+		}
+	}
+	return items
 }
 
 // recentItem 是菜单栏、程序坞菜单里的一个最近的工作区，点了跑 open；磁盘上找不到它的灰着，悬停说为什么。
@@ -275,10 +336,11 @@ func (a *App) appMenu() *mygo.MenuItem {
 }
 
 func (a *App) menuItem(c *Command) *mygo.MenuItem {
-	item := &mygo.MenuItem{ID: c.ID, Label: c.Label(), Accelerator: a.menuAccel(c),
-		Click: func(_ *mygo.MenuItem, win *mygo.Window) {
-			t := a.Space().target(win)
-			t.W.Update(func() { t.menuRun(c) })
+	st := a.itemState(c)
+	item := &mygo.MenuItem{ID: c.ID, Label: c.Label(), Accelerator: st.accel, Disabled: st.gray,
+		Click: func(it *mygo.MenuItem, win *mygo.Window) {
+			t, keyed := a.Space().target(win), it.Accelerator != ""
+			t.W.Update(func() { t.menuRun(c, keyed) })
 		}}
 	if c.Checked != nil {
 		item.Type, item.Checked = mygo.MenuItemCheckbox, c.Checked(a)
@@ -290,13 +352,16 @@ func (a *App) menuItem(c *Command) *mygo.MenuItem {
 		}
 		item.Label, item.ToolTip = a.Ws.Repos[i].Name, a.Ws.Repos[i].Root
 	}
+	if a.Ws.menu.items != nil {
+		a.Ws.menu.items[c.ID] = st
+	}
 	return item
 }
 
-// menuRun 执行菜单项：有快捷键的按键分派（菜单的快捷键先于焦点里的编辑器接到按键，
-// ⌥⌘F 在文件标签里要落到编辑器的替换上）。菜单里没写键的只能是点的，直接做：键盘在文件树里点“左右分屏”不能变成创建副本。
-func (a *App) menuRun(c *Command) {
-	if !a.keyInMenu(c) || !a.RunKey(c.Mods, c.Key) {
+// menuRun 执行菜单项。写着键的（keyed）可能是按键来的，按键分派（RunKey）：菜单先接到按键，焦点可能刚换过，和弦的第二下也走这里。
+// 没写键的只能是点的，直接做。
+func (a *App) menuRun(c *Command, keyed bool) {
+	if !keyed || !a.RunKey(c.Mods, c.Key) {
 		a.run(c)
 	}
 }

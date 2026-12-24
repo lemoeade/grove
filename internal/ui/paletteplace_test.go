@@ -119,9 +119,9 @@ func TestPaletteLines(t *testing.T) {
 
 	end := func(name string) float32 { rs := ink(name, 6); return float32(rs[len(rs)-1].x1) / scale }
 	open(">")
-	long := end("命令 快速打开…")
-	open(">快速打开")
-	if short := end("命令 快速打开…"); short != long || len(uitest.PaletteItems(a)) > paletteRows {
+	long := end("命令 新建文件…")
+	open(">新建文件")
+	if short := end("命令 新建文件…"); short != long || len(uitest.PaletteItems(a)) > paletteRows {
 		t.Errorf("快捷键在长列表里到 %v，短列表里到 %v", long, short)
 	}
 

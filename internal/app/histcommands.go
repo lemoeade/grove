@@ -11,17 +11,17 @@ func histKeyCommands() []*Command {
 	}
 }
 
-// histMenuCommands 是菜单栏“视图”里右栏下面的那一项。
+// histMenuCommands 是菜单栏“前往”里的在历史里搜索。
 func histMenuCommands() []*Command {
 	return []*Command{
-		{ID: "history.search", Title: "在历史里搜索", Group: "视图", Enabled: hasRepo, Run: func(a *App) { a.Hist().OpenHistSearch() }},
+		{ID: "history.search", Title: "在历史里搜索", Group: "前往", Enabled: hasRepo, Run: func(a *App) { a.Hist().OpenHistSearch() }},
 	}
 }
 
 // localHistCommands 是菜单栏“文件”里的历史：当前标签的文件历史、本地历史，从本地历史恢复。
 func localHistCommands() []*Command {
 	return []*Command{
-		{ID: "file.history", Title: "查看文件历史", Group: "文件", Sep: true, Enabled: func(a *App) bool { return a.Hist().CanShowDocHistory(a.Ed().CurrentDoc()) },
+		{ID: "file.history", Title: "查看文件历史", Group: "文件", Enabled: func(a *App) bool { return a.Hist().CanShowDocHistory(a.Ed().CurrentDoc()) },
 			Run: func(a *App) { a.Hist().ShowDocHistory(a.Ed().CurrentDoc()) }},
 		{ID: "file.localHistory", Title: "查看本地历史", Group: "文件", Enabled: func(a *App) bool { return a.Hist().CanShowLocalHistory() },
 			Run: func(a *App) { a.Hist().ShowLocalHistory(a.Ed().CurrentDoc().Abs) }},

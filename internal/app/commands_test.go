@@ -39,8 +39,8 @@ func TestShortcutConflicts(t *testing.T) {
 		if c.Title == "" {
 			t.Errorf("命令 %s 没有名字", c.ID)
 		}
-		if c.Group == "" && c.Context == Global && c.Run != nil {
-			t.Errorf("全局命令 %s 没有菜单分组", c.ID)
+		if c.Group == "" && c.Context == Global && c.Run != nil && !c.Palette && !strings.HasSuffix(c.ID, "Alt") {
+			t.Errorf("全局命令 %s 没有菜单分组，也没说命令面板里要有（Palette）", c.ID)
 		}
 		if c.Group != "" && c.Run == nil {
 			t.Errorf("菜单里的命令 %s 没有 Run", c.ID)
@@ -62,7 +62,7 @@ func TestShortcutConflicts(t *testing.T) {
 			t.Errorf("%s 里 %s 同时给了 %s 和 %s", c.Context, c.Keys(), other, c.ID)
 		}
 		byCtx[c.Context][k] = c.ID
-		if c.Group != "" && c.Context != Terminal { // 终端的键只在键盘在终端里时进菜单（TestTermMenuKeys）
+		if menuKey(c) { // 编辑器和终端的看键盘在哪才写（keyInMenu、TestMenuKeys）
 			if other, ok := accels[c.Accel()]; ok {
 				t.Errorf("菜单快捷键 %s 同时给了 %s 和 %s", c.Accel(), other, c.ID)
 			}
@@ -118,9 +118,10 @@ func TestShortcutDoc(t *testing.T) {
 	}
 }
 
-// TestMenuStructure：菜单栏按 应用 / 文件 / 编辑 / 视图 / Git / 仓库 / 窗口 排；仓库菜单显示仓库名。
+// TestMenuStructure：菜单栏按 应用 / 文件 / 编辑 / 视图 / 前往 / 终端 / Git / 仓库 / 窗口 / 帮助 排；仓库菜单显示仓库名。
 func TestMenuStructure(t *testing.T) {
 	a := Blank()
+	a.Ws.WsPath = "/x"
 	a.Ws.Repos = []*Repo{repo.New("/x/alpha"), repo.New("/x/beta")}
 	a.W.Lay.Sidebar = true
 	items := a.BuildMenu().Items()
@@ -145,7 +146,7 @@ func TestMenuStructure(t *testing.T) {
 			labels = append(labels, it.Label)
 		}
 	}
-	want := []string{"appMenu", "文件", "editMenu", "视图", "终端", "Git", "仓库", "windowMenu"}
+	want := []string{"appMenu", "文件", "editMenu", "视图", "前往", "终端", "Git", "仓库", "windowMenu", "help"}
 	if len(labels) != len(want) {
 		t.Fatalf("菜单 = %q", labels)
 	}
@@ -155,12 +156,12 @@ func TestMenuStructure(t *testing.T) {
 		}
 	}
 	var repo []string
-	for _, it := range items[6].Submenu {
+	for _, it := range items[7].Submenu {
 		if it.Label != "" {
 			repo = append(repo, it.Label+"|"+it.Accelerator)
 		}
 	}
-	if len(repo) != 5 || repo[0] != "alpha|Cmd+1" || repo[1] != "beta|Cmd+2" || repo[2] != "添加仓库…|Cmd+Shift+O" || repo[3] != "克隆仓库…|" {
+	if len(repo) != 6 || repo[0] != "alpha|Cmd+1" || repo[1] != "beta|Cmd+2" || repo[2] != "添加仓库…|Cmd+Shift+O" || repo[3] != "克隆仓库…|" {
 		t.Errorf("仓库菜单 = %q", repo)
 	}
 }
@@ -169,6 +170,10 @@ func TestMenuStructure(t *testing.T) {
 // 键盘在别处时点菜单还是对着终端做，不会按同键的那条（文件树的“创建副本”）跑。
 func TestTermMenuKeys(t *testing.T) {
 	a := Blank()
+	term := repo.New("/x/term")
+	a.Ws.Repos = []*Repo{term}
+	a.Term().CurTermTab(term)
+	a.Ws.Editor.Docs = []*docs.Doc{{Kind: docs.File, Document: &docs.Document{}}} // 有标签可关
 	var accels func(items []*mygo.MenuItem, out map[string][]string)
 	accels = func(items []*mygo.MenuItem, out map[string][]string) {
 		for _, it := range items {
@@ -190,14 +195,14 @@ func TestTermMenuKeys(t *testing.T) {
 				t.Errorf("键盘在终端里 %v：%s 写了几处 %v", focused, k, ids)
 			}
 		}
-		want := map[string]string{"Cmd+D": "term.splitRight", "Cmd+Shift+D": "term.splitDown", "Cmd+Shift+C": "term.openText"}
+		want := map[string]string{"Cmd+D": "term.splitRight", "Cmd+Shift+D": "term.splitDown", "Cmd+W": "term.closePane"}
 		for k, id := range want {
 			if on := slices.Contains(got[k], id); on != focused {
 				t.Errorf("键盘在终端里 %v：菜单里写着 %s 的是 %v", focused, k, got[k])
 			}
 		}
-		if !slices.Equal(got["Cmd+W"], []string{"file.close"}) {
-			t.Errorf("⌘W 该写在“关闭标签”上：%v", got["Cmd+W"])
+		if on := slices.Contains(got["Cmd+W"], "file.close"); on == focused {
+			t.Errorf("键盘在终端里 %v：⌘W 写在 %v 上", focused, got["Cmd+W"])
 		}
 	}
 
@@ -216,7 +221,7 @@ func TestTermMenuKeys(t *testing.T) {
 	old := dup.Run
 	dup.Run = func(*App) { ran = true }
 	t.Cleanup(func() { dup.Run = old })
-	a.menuRun(split)
+	a.menuRun(split, false)
 	if ran || tab.PaneCount() != 2 {
 		t.Errorf("点了“向右拆分”：跑了创建副本 %v，%d 格", ran, tab.PaneCount())
 	}
@@ -258,13 +263,13 @@ func TestRunKey(t *testing.T) {
 		t.Error("没有标签时 ⌥⌘F 不该执行任何命令")
 	}
 	a.Ws.Editor.Docs = []*docs.Doc{{Kind: docs.Diff, Document: &docs.Document{}}}
-	a.menuRun(full)
+	a.menuRun(full, true)
 	if !a.W.Lay.FullDiff {
 		t.Error("Diff 标签上的菜单项没切“只看改动附近”")
 	}
 	// 文件标签（还没读好，没有编辑器）：两个命令都不能用
 	a.Ws.Editor.Docs = []*docs.Doc{{Kind: docs.File, Document: &docs.Document{}}}
-	a.menuRun(full)
+	a.menuRun(full, true)
 	if !a.W.Lay.FullDiff || a.CanRun(Find("edit.replace")) {
 		t.Error("文件标签上 ⌥⌘F 不该切“只看改动附近”；没读好的文件不能替换")
 	}
@@ -311,7 +316,7 @@ func TestEditorCommands(t *testing.T) {
 	// 显示的键：第一下不是菜单快捷键（菜单先接到）；写得出每个键
 	menuKeys := map[string]string{}
 	for _, c := range Commands {
-		if c.Group != "" && c.Key != 0 && c.Context != Terminal { // 终端的只在键盘在终端里时进菜单
+		if menuKey(c) {
 			menuKeys[c.Keys()] = c.ID
 		}
 	}

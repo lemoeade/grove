@@ -272,11 +272,17 @@ func (km *Keymap) apply(list []Keybinding) []string {
 	return errs
 }
 
-// menuTaken 是菜单栏一直占着的键（编辑器先收不到它们）。终端的不算：键盘在终端里时菜单里才有（menuAccel）。
+// menuKey 是命令 c 的键归菜单栏，编辑器和 shell 不接。终端的不算：键盘在终端里才归它们；查找、替换这些编辑器自己也会做的不算，
+// 提交框的 ⌘↩ 也不算。
+func menuKey(c *Command) bool {
+	return c.Group != "" && c.Key != 0 && (c.Context == Global || c.Context == DiffTab)
+}
+
+// menuTaken 是归菜单栏的键（menuKey）。
 func menuTaken(cs []*Command) func(ui.Modifiers, ui.Key) bool {
 	taken := map[keys.Combo]bool{}
 	for _, c := range cs {
-		if c.Group != "" && c.Key != 0 && c.Context != Terminal {
+		if menuKey(c) {
 			taken[keys.Combo{Mods: c.Mods, Key: c.Key}] = true
 		}
 	}
@@ -379,6 +385,12 @@ func editorBindings(defs []text.Binding) []text.Binding {
 	// 用户给窗口上的命令的键，编辑器默认要接的（单键或和弦的第一下）：让给窗口
 	for _, c := range Commands {
 		if c.Custom && c.Key != 0 && !editorOwn(c) && (c.Context == Global || c.Context == Editor) && bindsFirst(defs, c) {
+			out.add(text.Binding{Mods: c.Mods, Key: c.Key})
+		}
+	}
+	// 菜单栏的键也让给窗口：菜单项灰着时不写键（menu.go），按键会先到编辑器（⇧⌘U 没有可拉取的，编辑器拿它是重做光标）
+	for _, c := range Commands {
+		if menuKey(c) && bindsFirst(defs, c) {
 			out.add(text.Binding{Mods: c.Mods, Key: c.Key})
 		}
 	}

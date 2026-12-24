@@ -46,7 +46,7 @@ func TestPaletteEnglishCommand(t *testing.T) {
 	a, _ := newTestApp(t, ws)
 	p := &a.Ws.Palette
 	a.Palette().OpenPalette(">")
-	for q, want := range map[string]string{"commit": "git.commitPush", "pull": "git.pull", "push": "git.push", "推送": "git.push", "switch to repository two": "repo.2"} {
+	for q, want := range map[string]string{"commit": "commit", "pull": "git.pull", "push": "git.push", "推送": "git.push", "switch to repository two": "repo.2"} {
 		p.Text = ">" + q
 		a.Palette().UpdatePalette()
 		if len(p.Items) == 0 || p.Items[0].cmd == nil || !strings.HasPrefix(p.Items[0].cmd.ID, want) {

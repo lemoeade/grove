@@ -2,13 +2,15 @@
 
 This file is generated from the command registry (`internal/app/commands.go`) by `go test ./internal/app -run TestShortcutDoc -update`. Do not edit it by hand.
 
-⌘P (Quick Open) and ⇧⌘P (Command Palette) are the same overlay: a name finds files, commands and repositories, input starting with `>` lists commands only, `>git ` runs a git command in the current repository (File › Run Git Command… opens the palette with it already typed), `:line` jumps to a line in the current file, and `name:line` opens a file at that line; ⌥↩ on a file item opens it to the side. Esc closes dialogs and panels.
+⌘P (Quick Open) and ⇧⌘P (Command Palette) are the same overlay: a name finds files, commands and repositories, input starting with `>` lists commands only, `>git ` runs a git command in the current repository (Git › Run Git Command… opens the palette with it already typed), `:line` jumps to a line in the current file, and `name:line` opens a file at that line; ⌥↩ on a file item opens it to the side. Esc closes dialogs and panels.
 
-The same key can mean different commands in different contexts, dispatched by the current tab: ⌥⌘F is the full-file diff in a Diff tab and Replace in a file tab. The editor's built-in ⇧⌘G (Find Previous) shares its key with the Git sidebar: when there is a menu bar the menu gets it first, so it opens the Git sidebar; use ⇧↩ in the find bar for Find Previous. The editor's built-in ⇧⌘H (Replace) likewise yields to the sidebar's search and replace (all repositories); to replace only in the current file use ⌥⌘F.
+The same key can mean different commands in different contexts, dispatched by the current tab: ⌥⌘F is the full-file diff in a Diff tab and Replace in a file tab. The editor's built-in ⇧⌘G (Find Previous) shares its key with the Git sidebar: it opens the Git sidebar; use ⇧↩ in the find bar for Find Previous. The editor's built-in ⇧⌘H (Replace) likewise yields to the sidebar's search and replace (all repositories); to replace only in the current file use ⌥⌘F.
 
 ⌘-click in the terminal: a file path (`path:line[:col]`, relative to the shell's current directory; `~/` and `file://` also work) opens pinned in the editor at that line, a directory inside a repository is revealed in the file tree, and a URL opens in the system browser.
 
 While the keyboard is in a terminal, the keys in the Terminal section below belong to the terminal and override global and editor commands on the same key: ⌘W closes the focused pane (with a single pane it closes the tab, asking first if a command is running), ⌘K clears the screen, and ⌘F / ⌘G / ⇧⌘G search the terminal's scrollback. ⌃⇧` (new terminal tab) works wherever the keyboard is.
+
+A menu bar item that cannot run right now is gray and shows no key (macOS would swallow it); pressing the key says why, when there is a reason to give.
 
 ⌘= / ⌘- / ⌘0 zoom the interface (View menu; applies to all windows, and the status bar shows the zoom when it is not 100%). This also holds in the terminal: its own font-size keys (⌘= ⇧⌘= ⌘- ⌘0) are given up for interface zoom; change the terminal font size on the Terminal page of Settings. In the Settings window ⌘F focuses the search field, and Esc clears it when it has text.
 
@@ -21,48 +23,48 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 | ⌘O | File › Open Folder… |
 | ⌥⌘N | File › New Window |
 | ⌥⌘O | File › Open Folder in New Window… |
-| ⌘P | File › Quick Open… |
-| ⇧⌘P | File › Command Palette… |
-| ⌘T | File › Go to Symbol in Workspace… |
 | ⌘S | File › Save |
 | ⌥⌘S | File › Save All |
 | ⌘W | File › Close Tab |
 | ⇧⌘W | File › Close All Tabs |
 | ⌥⌘W | File › Close Saved Tabs |
 | ⇧⌘T | File › Reopen Closed Tab |
-| ⌘R | File › Refresh All Repositories |
 | ⌘B | View › Sidebar |
 | ⌘J | View › Bottom Panel |
 | ⇧⌘J | View › Maximize Bottom Panel |
-| ⇧⌘M | View › Problems Panel |
 | ⌥⌘B | View › Right Panel (History) |
 | ⌃⌘Z | View › Zen Mode |
 | ⌘= | View › Zoom In |
 | ⌘- | View › Zoom Out |
 | ⌘0 | View › Actual Size |
 | ⇧⌘E | View › File |
-| ⌥⇧⌘E | View › Reveal Current File in File Tree |
 | ⇧⌘F | View › Search |
-| ⇧⌘H | View › Search and Replace |
 | ⇧⌘G | View › Git |
-| ⌃- | View › Back |
-| ⌃⇧- | View › Forward |
-| ⇧⌘[ | View › Previous Tab |
-| ⇧⌘] | View › Next Tab |
-| ⌃⇥ | View › Previously Used Tab |
-| ⌃⇧⇥ | View › Least Recently Used Tab |
+| ⇧⌘M | View › Problems Panel |
 | ⌘\ | View › Split Editor Right |
 | ⌥⌘\ | View › Split Editor Down |
 | ⇧⌘\ | View › Open Another Copy in the Other Group |
+| ⇧⌘V | View › Markdown › Markdown / SVG Preview |
+| ⌥⇧⌘V | View › Markdown › Preview Markdown to the Side |
 | ⌥Z | View › Soft Wrap |
-| ⇧⌘V | View › Markdown / SVG Preview |
-| ⌥⇧⌘V | View › Preview Markdown to the Side |
 | ⌃⌘B | View › Show Blame Gutter |
+| ⇧⌘H | Edit › Search and Replace |
+| ⌃- | Go › Back |
+| ⌃⇧- | Go › Forward |
+| ⌘P | Go › Quick Open… |
+| ⇧⌘P | Go › Command Palette… |
+| ⌘T | Go › Go to Symbol in Workspace… |
+| ⇧⌘[ | Go › Previous Tab |
+| ⇧⌘] | Go › Next Tab |
+| ⌃⇥ | Go › Previously Used Tab |
+| ⌃⇧⇥ | Go › Least Recently Used Tab |
+| ⌥⇧⌘E | Go › Reveal Current File in File Tree |
 | ⌃⇧` | Terminal › New Terminal |
 | ⌃⇧⌘` | Terminal › New Terminal in Editor Area |
 | ⇧⌘B | Terminal › Run Task… |
 | ⇧⌘U | Git › Pull |
 | ⌥⌘P | Git › Push |
+| ⌘R | Git › Refresh All Repositories |
 | ⇧⌘R | Git › Fetch All |
 | ⌥⇧⌘U | Git › Pull All |
 | ⌥⇧⌘B | Git › New Branch… |
@@ -82,12 +84,12 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 
 | Shortcut | Command |
 | --- | --- |
+| ⌘F | Edit › Find… |
+| ⌥⌘F | Edit › Replace… |
+| ⌘G | Edit › Find Next |
+| ⌃G | Go › Go to Line… |
 | ⌥⌘← | Previous Tab (Alternate Keys) |
 | ⌥⌘→ | Next Tab (Alternate Keys) |
-| ⌘F | Find… |
-| ⌥⌘F | Replace… |
-| ⌘G | Find Next |
-| ⌃G | Go to Line… |
 | ⌃⇧O | Go to Symbol… |
 | ⌘F12 | Go to Implementation |
 | ⇧F12 | Find References |
@@ -111,10 +113,10 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 
 | Shortcut | Command |
 | --- | --- |
-| ⌥⌘L | View › Unified Diff |
-| ⌥⌘F | View › Show Only Lines Around Changes |
-| ⌥J | View › Next File |
-| ⌥K | View › Previous File |
+| ⌥⌘L | View › Diff › Unified Diff |
+| ⌥⌘F | View › Diff › Show Only Lines Around Changes |
+| ⌥J | Go › Next File |
+| ⌥K | Go › Previous File |
 | ⌘K ⌥⌘S | Stage Current Change or Selected Lines |
 | ⌘K ⌘N | Unstage Current Change or Selected Lines |
 | ⌘K ⌘R | Discard Current Change or Selected Lines |
@@ -144,9 +146,9 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 | ⌘D | Terminal › Split Terminal Right |
 | ⇧⌘D | Terminal › Split Terminal Down |
 | ⌘W | Terminal › Close This Pane |
+| ⌘F | Terminal › Find in Terminal… |
+| ⌘K | Terminal › Clear |
 | ⇧⌘C | Terminal › Open Terminal Output in a Tab |
-| ⌘F | Find in Terminal… |
-| ⌘K | Clear |
 | ⌘G | Find Next |
 | ⇧⌘G | Find Previous |
 | ⇧⌘[ | Previous Terminal Tab |
@@ -158,7 +160,7 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 
 | Shortcut | Command |
 | --- | --- |
-| ⌘↩ | Commit |
+| ⌘↩ | Git › Commit |
 
 ## Search Results
 
@@ -184,7 +186,7 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 
 ## Built into the editor (default keys)
 
-The editor's built-in commands (following mygo's default key table) are all in the ⇧⌘P Command Palette, searchable by their display name or their English id (such as `foldAll`), grouped like "Editor · Folding". While the editor has focus you can also press the keys in the table below (the editor handles them itself; they are not in the menu bar). Rows marked "—" are default keys whose first stroke is taken by the menu bar, so they can only be run from the Command Palette: ⇧⌘U (redo after undoing a selection change) is Pull, ⌥⌘L (find in selection) is the unified diff, and ⇧⌘G (Find Previous) is the Git sidebar.
+The editor's built-in commands (following mygo's default key table) are all in the ⇧⌘P Command Palette, searchable by their display name or their English id (such as `foldAll`), grouped like "Editor · Folding". While the editor has focus you can also press the keys in the table below (the editor handles them itself). Rows marked "—" are default keys whose first stroke is taken by the menu bar, so they can only be run from the Command Palette: ⇧⌘U (redo after undoing a selection change) is Pull, ⌥⌘L (find in selection) is the unified diff, and ⇧⌘G (Find Previous) is the Git sidebar.
 
 Two-stroke keys (chords) start with ⌘K: press ⌘K, then the second key within 5 seconds (the status bar says it is waiting). The second key goes to the editor even when the menu bar uses it (⌘K ⌘0 folds everything, ⌘0 alone is Actual Size). A second key with ⌘ or ⌃ that completes no chord keeps its own meaning (⌘K ⌘S saves). A Diff has three of its own (stage, unstage, discard); they work anywhere in its tab, images and submodules included.
 
