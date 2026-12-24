@@ -54,7 +54,7 @@ type Change struct {
 	Kind           Kind
 	Path           string // 相对仓库根；重命名时是新路径
 	Orig           string // 重命名/复制时的原路径
-	Sub            string // 子模块：git status 里那三位（C 检出的提交变了、M 里面有改动、U 有未跟踪的，没有的是 .）；不是子模块为空
+	Sub            string // 子模块：git status 里那三位（C 检出的提交变了、M 里面有改动、U 有未跟踪的，没有的是 .；提交里的总是 ...）；不是子模块为空
 	Commit, Parent string // InCommit：哪次提交、和哪个父提交比（根提交为空）
 	// Add / Del 是加了、删了几行（diff-tree --numstat，只有 InCommit 有）；Binary 是二进制，没有行数。
 	Add, Del int
@@ -280,7 +280,7 @@ func LoadDiffContent(ctx context.Context, root string, ch Change, limit int) (Di
 		d.OldName = ch.Orig
 	}
 	var err error
-	if ch.Sub != "" {
+	if ch.Sub != "" && ch.Kind != InCommit { // 提交里的走下面的 sub
 		d.Note, d.Submodule = subDiffNote(ctx, root, ch)
 		return d, nil
 	}

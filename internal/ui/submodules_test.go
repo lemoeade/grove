@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 
+	wui "github.com/egoist/mygo/ui"
+
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -174,5 +176,26 @@ func TestSubmoduleChangeRowActions(t *testing.T) {
 	}
 	if !menuDisabled(t, tt, "打开") {
 		t.Error("子模块那一项右键的\"打开\"该灰着")
+	}
+	tt.Key(0, wui.KeyEscape)
+
+	// 它的 Diff 标签右端也没有；提交里加子模块的那一项一样认得出来
+	h := m.Git("rev-parse", "HEAD")
+	files, err := git.DiffFiles(t.Context(), m.Root, m.Git("rev-parse", "HEAD~1"), h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(files, func(f git.Change) bool { return f.Path == "vendor/lib" })
+	if i < 0 || files[i].Sub == "" {
+		t.Fatalf("提交里的子模块没认出来：%+v", files)
+	}
+	for _, ch := range []git.Change{uitest.Status(r).Changes[0], files[i]} {
+		a.Ed().OpenDiff(r, ch, true)
+		wait("子模块的 Diff", func() bool { tt.Frame(); return tt.HasText("添加为仓库…") })
+		for _, tip := range []string{"在编辑器中打开", "在编辑器里查看此版本"} {
+			if _, ok := tt.Find(tip); ok {
+				t.Errorf("%c 子模块的 Diff 不该有%q", ch.Code, tip)
+			}
+		}
 	}
 }

@@ -78,11 +78,14 @@ func codeLetter(code byte, on func() bool) {
 
 // changeLabel 是一项变更的文件图标（和文件树同一个，一样大）、文件名和目录（或重命名前的路径）。它撑满这一行：
 // 接着画的东西靠右。状态字母 codeLetter 在行尾，由调用的人画，变更行悬停时让给按钮。name 是文件名另外的样子（没提交的改动是 changeName）。
-// 整个未跟踪的目录是一个文件夹图标，和它的字母（?）同色。
+// 整个未跟踪的目录是一个文件夹图标，和它的字母（?）同色；子模块的图标和文件树里的一样。
 func changeLabel(set *workspace.Settings, ch git.Change, on func() bool, size float32, name ...s.Attr) {
-	if ch.Dir {
+	switch {
+	case ch.Dir:
 		wui.Icon(iconFolder).Style(s.FontSize(iconTool), s.NoShrink(true), onAccentText(on, codeColor(theme(), ch.Code)))
-	} else {
+	case ch.Sub != "":
+		wui.Icon(iconSubmodule).Style(s.FontSize(iconTool), s.NoShrink(true), onAccentText(on, theme().TextMuted))
+	default:
 		fileGlyphSize(set, ch.Path, on, false, iconTool).Style(s.NoShrink(true))
 	}
 	pathLabel(ch, on, size, name...)

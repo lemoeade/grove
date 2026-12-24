@@ -180,7 +180,7 @@ func subDiffNote(ctx context.Context, root string, ch Change) (note string, ok b
 	}
 	isLink := func(commit string) bool { // 子模块记的提交不在父仓库里，cat-file 看不了，看树里的模式
 		out, err := RunCtx(ctx, root, "ls-tree", "-z", "--end-of-options", commit, "--", ch.Path)
-		return err == nil && bytes.HasPrefix(out, []byte("160000 "))
+		return err == nil && bytes.HasPrefix(out, []byte(linkMode+" "))
 	}
 	var from, to string
 	old := cmp.Or(ch.Orig, ch.Path) // 改名的（git mv）：旧的一边在原来的路径上

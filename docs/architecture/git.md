@@ -797,7 +797,8 @@ already-opened-as-a-repository worktrees aren't watched); a change refreshes onl
 ## Submodules
 
 `git.ReadSubmodules` reads `.gitmodules` (`git config -f .gitmodules`) and `submodule status --cached`, at most 200.
-porcelain v2's `S<c><m><u>` is recorded in `Change.Sub`.
+porcelain v2's `S<c><m><u>` is recorded in `Change.Sub`; a submodule in a commit has `...` there (`parseDiffTree` knows it
+by its mode, 160000). A change with `Sub` has the submodule icon in every list and nothing that opens it as a file.
 
 - A submodule is a single row in the file tree (it doesn't expand); its Diff in the Git panel is a note (`subDiffNote`:
   which commit the pointer moved from and to, and whether there are changes inside).

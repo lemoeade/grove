@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -455,6 +456,11 @@ func TestGedFileMarks(t *testing.T) {
 	}
 	if !tt.HasText(i18n.Tf("第 %d / %d 处改动", 1, 1)) {
 		t.Errorf("卡没画出来：%q", tt.Texts())
+	}
+	// 原来的那一行也在，和 Diff 一样标出改了的字（怎么标见 ged 的 TestOldLines）
+	old := uitest.Base(d).Line(4)
+	if want := strings.ReplaceAll(old, "\t", "    "); !slices.Contains(tt.Texts(), want) {
+		t.Errorf("卡里没有原来的那一行 %q：%q", want, tt.Texts())
 	}
 	tt.ClickAt(box.X+6, box.Y+4.5*lh-g.ScrollY)
 	tt.Frame()

@@ -218,18 +218,30 @@ type colorRun struct {
 	bold, italic bool
 }
 
-// colorRuns 按语法高亮和括号的层把第 line 行（字是 src）分成一段段；这一帧还没分词分到这一行时整行一段，ok 为 false。
+// colorRuns 把第 line 行（字是 src）按颜色分成一段段（colorFrom）；这一帧还没分词分到这一行时整行一段，ok 为 false。
 func (d *diffLayer) colorRuns(side, line int, src string, s *Style) (runs []colorRun, ok bool) {
-	plain := colorRun{col: s.Code.Text}
 	st, depth, ok := d.stateNow(side, line)
-	if !ok || d.lang == nil || d.lang.Tokenizer == nil || src == "" {
-		plain.end = len(src)
-		return []colorRun{plain}, ok
+	if !ok {
+		return []colorRun{{end: len(src), col: s.Code.Text}}, false
 	}
-	d.toks, _ = d.lang.Tokenizer.Tokenize(src, st, d.toks[:0])
-	var brackets []colorRun // 括号按层上色，每个单独一段
+	runs, _, _ = d.colorFrom(src, st, depth, s)
+	return runs, true
+}
+
+// colorFrom 按语法高亮和括号的层把一行 src 分成一段段；开头的分词状态、括号层数是 st、depth，返回下一行开头的。
+func (d *diffLayer) colorFrom(src string, st uint64, depth int, s *Style) ([]colorRun, uint64, int) {
+	plain := colorRun{col: s.Code.Text}
+	if d.lang == nil || d.lang.Tokenizer == nil {
+		plain.end = len(src)
+		return []colorRun{plain}, st, depth
+	}
+	d.toks, st = d.lang.Tokenizer.Tokenize(src, st, d.toks[:0])
+	if src == "" {
+		return []colorRun{plain}, st, depth
+	}
+	var runs, brackets []colorRun // 括号按层上色，每个单独一段
 	if len(s.Brackets) > 0 {
-		d.walkBrackets(src, d.toks, depth, func(off, level int) {
+		depth = d.walkBrackets(src, d.toks, depth, func(off, level int) {
 			brackets = append(brackets, colorRun{end: off + 1, col: s.Brackets[level%len(s.Brackets)]})
 		})
 	}
@@ -259,7 +271,7 @@ func (d *diffLayer) colorRuns(side, line int, src string, s *Style) (runs []colo
 		}
 	}
 	fill(len(src), plain) // 词后面没分到词的
-	return runs, true
+	return runs, st, depth
 }
 
 // shapeLine 把 src 按 runs 排成一行，width 不是 0 时按它折行。

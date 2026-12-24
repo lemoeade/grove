@@ -72,6 +72,9 @@ func diffTreeFiles(ctx context.Context, root, from, to string) ([]Change, error)
 	return parseDiffTree(out, from, to), nil
 }
 
+// linkMode 是子模块那一项的模式：树里记的是另一个仓库的一次提交。
+const linkMode = "160000"
+
 // parseDiffTree 解析 diff-tree -z --raw --numstat 的输出：先是每个文件一条状态，再是每个文件一条行数。
 func parseDiffTree(out []byte, from, to string) []Change {
 	recs := bytes.Split(out, []byte{0})
@@ -93,6 +96,13 @@ func parseDiffTree(out []byte, from, to string) []Change {
 			ch := Change{Kind: InCommit, Code: f[4][0], Path: next(), Commit: to, Parent: from}
 			if ch.Code == 'R' || ch.Code == 'C' {
 				ch.Orig, ch.Path = ch.Path, next()
+			}
+			mode := f[1]
+			if ch.Code == 'D' { // 删掉的看原来是什么
+				mode = f[0][1:]
+			}
+			if mode == linkMode {
+				ch.Sub = "..."
 			}
 			at[ch.Path] = len(files)
 			files = append(files, ch)

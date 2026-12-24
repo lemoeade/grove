@@ -101,6 +101,9 @@ What changed in each version, newest first.
     755 · Content unchanged"), line endings, the encoding, and a newline added or removed at the end. Such a Diff used to
     show two identical sides. When only leading or trailing whitespace differs and it is ignored, the bar has "Show
     Whitespace Changes".
+  - The status bar calls the Diff of a deleted file "Deleted file", as it calls that of a new one "New file".
+  - Submodules have their own icon in the lists of changed files, those of a commit included, and their Diff no longer
+    offers to open them as a file, which only led to an error.
   - An empty file says so instead of showing an empty line 1, and `+1 −1` in the status bar always match the file list.
   - Two different things have their names above their sides: the paths of two files you compare, the branches of a
     conflict, and the names and titles of two commits. The Diff of a commit has the commit's title in the status bar.
@@ -121,7 +124,8 @@ What changed in each version, newest first.
   - Refresh, Search Again, Copy All and the like are words too, and "Replace in This File" is the main button of a
     replacement's preview.
   - The card that opens from a changed line says which change it is, then +12 −3 like every other count, and the keyboard
-    stays in the editor when you press one of its buttons.
+    stays in the editor when you press one of its buttons. The old lines in it are colored like in the Diff, with what
+    changed in them marked.
 - Find in a file (`⌘F`, `⌥⌘F`) works like Search in the sidebar:
   - Match case, whole word and regular expression are inside the box, and a replacement can use `$1`. A mistake in
     a regular expression is said next to the box.

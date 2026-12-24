@@ -182,6 +182,13 @@ func compareLabel(ch git.Change) (string, string) {
 	case git.Staged:
 		return i18n.T("已暂存的改动"), i18n.T("HEAD ↔ 索引")
 	case git.Unstaged:
+		only := i18n.T("未暂存的改动：索引 ↔ 工作区")
+		switch ch.Code { // 只有一边有内容的和没跟踪的一样，说这个文件怎么了
+		case 'D':
+			return i18n.T("删掉的文件"), only
+		case 'A': // git add -N
+			return i18n.T("新文件"), only
+		}
 		return i18n.T("未暂存的改动"), i18n.T("索引 ↔ 工作区")
 	case git.InCommit:
 		if ch.Work != "" { // 审查工作树：右边是它磁盘上的文件

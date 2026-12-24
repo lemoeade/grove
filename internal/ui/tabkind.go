@@ -168,7 +168,7 @@ type barKey struct {
 	preview, side bool // 就地预览着、旁边开着预览
 	dirty         bool // 有没保存的改动
 	changed       bool // 文件有没提交的改动
-	deleted       bool // Diff 里删掉的文件：没东西可开
+	noFile        bool // Diff 里删掉的文件、子模块：没有文件可开
 	lines         bool // diff 是一行行的：有上 / 下一处改动、并排 / 统一（图片、子模块、空文件、出错的没有）
 }
 
@@ -176,7 +176,7 @@ type barKey struct {
 func (k barKey) canOpen() bool {
 	switch k.kind {
 	case docs.Diff:
-		return k.r != nil && !k.deleted
+		return k.r != nil && !k.noFile
 	case docs.ReplacePreview:
 		return k.r != nil
 	}
@@ -190,7 +190,7 @@ func (m *area) barOf(d *docs.Doc) barKey {
 	r := m.ed.RepoOf(d)
 	return barKey{d: d, kind: d.Kind, r: r, canPreview: d.CanPreview(), preview: d.Preview, side: m.ed.SidePreviewOf(d) != nil,
 		dirty: d.Modified() || app.DiffDirty(d), changed: d.IsFile() && r != nil && app.ChangedIn(r, d.Rel) != 0,
-		deleted: d.Change.Code == 'D', lines: d.DiffModel != nil && !d.DiffEmpty() || d.IsDiffView() && d.Loading && !docs.IsImage(d.Name())}
+		noFile: d.Change.Code == 'D' || d.Change.Sub != "", lines: d.DiffModel != nil && !d.DiffEmpty() || d.IsDiffView() && d.Loading && !docs.IsImage(d.Name())}
 }
 
 // barTools 是标签条右端当前标签的动作：预览、保存、这种标签自己的（终端的分屏、Diff 的 diffTools），最后是看 diff、在编辑器打开。
@@ -238,11 +238,11 @@ func (m *area) openTools(k barKey, in func(func()) func()) {
 	switch {
 	case k.changed:
 		iconButton(iconDiff, i18n.T("查看它的 diff"), in(func() { m.ed.ShowDiffFor(r, d.Rel) }))
-	case diff && d.Change.Work != "" && !k.deleted: // 审查工作树时没提交的：开它磁盘上的那个文件
+	case diff && d.Change.Work != "" && !k.noFile: // 审查工作树时没提交的：开它磁盘上的那个文件
 		iconButton(iconFile, here, in(func() { m.ed.OpenPath(workPath(d.Change)) }))
-	case diff && r != nil && d.Change.Kind == git.InCommit && !k.deleted:
+	case diff && r != nil && d.Change.Kind == git.InCommit && !k.noFile:
 		iconButton(iconFile, i18n.T("在编辑器里查看此版本"), in(func() { m.ed.OpenVersion(r, d.Change) }))
-	case diff && r != nil && !k.deleted, k.kind == docs.ReplacePreview && r != nil:
+	case diff && r != nil && !k.noFile, k.kind == docs.ReplacePreview && r != nil:
 		iconButton(iconFile, here, in(func() { m.ed.OpenFile(r, d.Rel, true) }))
 	case k.kind == docs.Compare && d.Snapshot != 0: // 本地历史 ↔ 工作区
 		iconButton(iconUndo, i18n.T("恢复到这一份"), in(func() { m.hist.RestoreSnapshot(d) }))

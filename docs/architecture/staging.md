@@ -164,15 +164,18 @@ clipboard compares, deleted files, submodules and symlinks stay read-only (`Styl
 - **Go to Line** (`⌃G`): uses `DiffModel.View.LineCount()` and `GoToLine` (new side, or old side if new is empty),
   expanding folds as needed.
 - Bottom bar label (`comparedOf` / `compareLabel`) displays `"Staged changes"` / `"Unstaged changes"` with the exact
-  comparison (`HEAD ↔ index`) in its tooltip.
+  comparison (`HEAD ↔ index`) in its tooltip. A file with content on one side only is a `"New file"` or a `"Deleted file"`
+  there (not once staged: then that it is staged matters more).
 
 ## Editor change bar and peek card (`app/peek.go`, `ui/peek.go`)
 
-Clicking the change bar or a changed line number in a file tab (`Style.GutterClick`), or running `diff.peekHunk`, opens a
-peek card (`buildPeek`, part of `edPopups` placed via `CharBox`) showing up to `peekMaxLines` (300) lines of the
-original hunk. Its header says which change it is and how large (`plusMinus`), then previous / next and the actions as words
-(`linkAction`). The card is `KeepFocus`, so pressing a button leaves the keyboard in the editor; Tab reaches the buttons, and
-a card that goes away while it holds the keyboard hands it back to the editor.
+Clicking the change bar or a changed line number in a file tab (`Style.GutterClick`), or running `diff.peekHunk`, opens
+a peek card (`buildPeek`, part of `edPopups` placed via `CharBox`) showing up to `peekMaxLines` (300) lines of the
+original hunk. They look like the deleted lines of a Diff: `ged.OldLines` (`oldlines.go`) colors them, starting from
+the tokenizer state of the editor's line where the hunk begins, and marks the words that differ from the lines there
+now (`linediff.PairRows` / `Words`). Its header says which change it is and how large (`plusMinus`), then previous /
+next and the actions as words (`linkAction`). The card is `KeepFocus`, so pressing a button leaves the keyboard in the
+editor; Tab reaches the buttons, and a card that goes away while it holds the keyboard hands it back to the editor.
 
 - **Revert** (`PeekRevert`): applies `docs.RevertHunkEdit` straight to the buffer (undoable via `⌘Z`, no confirmation).
 - **Stage** (`PeekStage`): requires the file to be saved (and unchanged on disk since the tab read it), then builds a

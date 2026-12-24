@@ -834,10 +834,10 @@ func (c *ctxMenus) changeMenu(m menu, r *app.Repo, ch git.Change) {
 			c.ed.OpenPath(full)
 		})
 	} else if ch.Kind == git.InCommit {
-		m.Item(i18n.T("查看此版本")).Disabled(ch.Code == 'D').Do(func() {
+		m.Item(i18n.T("查看此版本")).Disabled(ch.Code == 'D' || ch.Sub != "").Do(func() {
 			c.ed.OpenVersion(r, ch)
 		})
-		m.Item(i18n.T("打开当前文件")).Do(func() {
+		m.Item(i18n.T("打开当前文件")).Disabled(ch.Sub != "").Do(func() {
 			c.ed.OpenFile(r, ch.Path, true)
 		})
 	} else if ch.Kind == git.Conflict {
