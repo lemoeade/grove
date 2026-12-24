@@ -390,7 +390,7 @@ func TestMultiCursor1000(t *testing.T) {
 	d.setCursors(sels, n-1)
 	g := geom{h: 600, lh: 20}
 
-	start := time.Now()
+	start := testutil.CPUTime(t)
 	// 1) 打字
 	d.editInput(InputEvent{Kind: InputText, Text: "_ok"}, g, s)
 	// 2) 退格
@@ -400,7 +400,7 @@ func TestMultiCursor1000(t *testing.T) {
 	d.editInput(InputEvent{Kind: InputCommand, Text: "paste"}, g, s)
 	// 4) 换行
 	d.exec(editor.Newline, d.sel.b, g, s)
-	elapsed := time.Since(start)
+	elapsed := testutil.CPUTime(t) - start
 
 	if len(d.lines[1]) != 2*n {
 		t.Fatalf("换行后行数 = %d，要 %d", len(d.lines[1]), 2*n)
@@ -422,7 +422,7 @@ func TestMultiCursor1000(t *testing.T) {
 		}
 	}
 	if !testutil.Race && elapsed > testutil.Budget(500*time.Millisecond) {
-		t.Errorf("1000 个光标改 4 次用了 %v", elapsed)
+		t.Errorf("1000 个光标改 4 次用了 %v CPU", elapsed)
 	}
 
 	// 单步撤销撤回最后一次批量换行

@@ -297,10 +297,10 @@ func TestComputeTotalMatchBudget(t *testing.T) {
 	}
 	sh := ParseSheet(css.String())
 	calls := 0
-	start := time.Now()
+	start := testutil.CPUTime(t)
 	_ = Compute(sh, countEl{leaf, &calls}, "", nil, nil, 16)
-	if took := time.Since(start); took > testutil.Budget(200*time.Millisecond) {
-		t.Fatalf("Compute 40 条病态规则花了 %v", took)
+	if took := testutil.CPUTime(t) - start; took > testutil.Budget(200*time.Millisecond) {
+		t.Fatalf("Compute 40 条病态规则花了 %v CPU", took)
 	}
 	if calls > 2*matchBudget {
 		t.Errorf("总步数 %d 超过单次 Compute 预算 %d", calls, matchBudget)

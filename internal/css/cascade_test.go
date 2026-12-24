@@ -546,12 +546,12 @@ func TestVarConcatBombAndQuotedStrings(t *testing.T) {
 		t.Fatalf("PoC 长度 %d", len(bomb))
 	}
 	sh := ParseSheet(bomb)
-	start := time.Now()
+	start := testutil.CPUTime(t)
 	p := el("p", "")
 	el("html", "", p)
 	st := styleOf(sh, p, "")
-	if took := time.Since(start); took > testutil.Budget(50*time.Millisecond) {
-		t.Fatalf("var() 拼接炸弹花了 %v", took)
+	if took := testutil.CPUTime(t) - start; took > testutil.Budget(50*time.Millisecond) {
+		t.Fatalf("var() 拼接炸弹花了 %v CPU", took)
 	}
 	if got := st.Get("content"); got != "var(--x)var(--x)var(--x)var(--x)" {
 		t.Errorf("不该二次替换 var(--x)：得到 %q", got)
@@ -598,12 +598,12 @@ func TestVarConcatBombAndQuotedStrings(t *testing.T) {
 	}
 	many.WriteString("}")
 	msh := ParseSheet(many.String())
-	start = time.Now()
+	start = testutil.CPUTime(t)
 	mp := el("p", "")
 	el("html", "", mp)
 	_ = styleOf(msh, mp, "")
-	if took := time.Since(start); took > testutil.Budget(100*time.Millisecond) {
-		t.Fatalf("大量 var() 替换花了 %v", took)
+	if took := testutil.CPUTime(t) - start; took > testutil.Budget(100*time.Millisecond) {
+		t.Fatalf("大量 var() 替换花了 %v CPU", took)
 	}
 }
 
@@ -710,10 +710,10 @@ func TestManyClasses(t *testing.T) {
 	}
 	cls.WriteString("b")
 	n.attrs["class"] = cls.String()
-	start := time.Now()
+	start := testutil.CPUTime(t)
 	st := styleOf(sh, n, "")
-	if d := time.Since(start); d > testutil.Budget(200*time.Millisecond) {
-		t.Errorf("六万个类名算了 %v", d)
+	if d := testutil.CPUTime(t) - start; d > testutil.Budget(200*time.Millisecond) {
+		t.Errorf("六万个类名算了 %v CPU", d)
 	}
 	if st.Get("color") != "red" || st.Get("margin-top") != "3px" {
 		t.Errorf("color=%q margin-top=%q", st.Get("color"), st.Get("margin-top"))

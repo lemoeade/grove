@@ -66,7 +66,9 @@ so fix it instead of retrying. The causes found so far:
 - **Fixed time budgets.** Write timing assertions as `testutil.Budget(…)` (relaxed under `-race`), and make waits
   generous: a wait only costs time when it fails. When the budget is about how much work the code does, compare
   `testutil.CPUTime(t)` before and after instead of the clock: time spent waiting for a core on a busy machine isn't
-  counted (`TestHistogramScatteredBalanced` took 1.9 s by the clock at a load of about 50, and 0.2 s otherwise).
+  counted (`TestHistogramScatteredBalanced` took 1.9 s by the clock at a load of about 50, and 0.2 s otherwise;
+  `TestInlineHTMLTagsLinear`, 10 ms of work, took 306 ms on the CI runner). The clock is for what waits: a process, a
+  timeout, a reply.
 - **The test's own setup inside the timed span.** `TestSlowLoadAfterDelay` allows the main thread 540 ms to come back
   from opening a file whose read is held, and once took 894 ms. The clock started before the arguments of the call were
   evaluated, and one of them ran `git rev-parse` in a subprocess: 250–385 ms at a load of 16, while the open itself took

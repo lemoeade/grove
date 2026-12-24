@@ -657,11 +657,11 @@ func TestFoldRangesAndManualFolds(t *testing.T) {
 	}
 	d := NewEditor()
 	d.setLines(lines, lines, d.lang)
-	start := time.Now()
+	start := testutil.CPUTime(t)
 	rs := d.fold.ranges()
-	elapsed := time.Since(start)
+	elapsed := testutil.CPUTime(t) - start
 	if !testutil.Race && elapsed > testutil.Budget(250*time.Millisecond) {
-		t.Errorf("10000 行缩进折叠 ranges() 耗时 %v", elapsed)
+		t.Errorf("10000 行缩进折叠 ranges() 耗时 %v CPU", elapsed)
 	}
 	if len(rs) == 0 {
 		t.Fatal("ranges() 为空")

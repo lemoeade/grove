@@ -94,20 +94,20 @@ func TestUnmatchedDelimiters(t *testing.T) {
 	}
 	ticks.WriteString(" :tada:")
 	in := ticks.String()
-	start := time.Now()
+	start := testutil.CPUTime(t)
 	got := Replace(in)
-	if took := time.Since(start); took > testutil.Budget(50*time.Millisecond) {
-		t.Fatalf("300 组不同长度未闭合反引号花了 %v", took)
+	if took := testutil.CPUTime(t) - start; took > testutil.Budget(50*time.Millisecond) {
+		t.Fatalf("300 组不同长度未闭合反引号花了 %v CPU", took)
 	}
 	if !strings.HasSuffix(got, " 🎉") {
 		t.Error("未闭合反引号末尾的 :tada: 应正常替换")
 	}
 
 	unclosed := strings.Repeat("<a ", 5000) + strings.Repeat("$a ", 5000) + strings.Repeat("<!-- ", 20000) + ":fire:"
-	start = time.Now()
+	start = testutil.CPUTime(t)
 	got2 := Replace(unclosed)
-	if took := time.Since(start); took > testutil.Budget(50*time.Millisecond) {
-		t.Fatalf("大量未闭合 <a / $a / <!-- 花了 %v", took)
+	if took := testutil.CPUTime(t) - start; took > testutil.Budget(50*time.Millisecond) {
+		t.Fatalf("大量未闭合 <a / $a / <!-- 花了 %v CPU", took)
 	}
 	if !strings.HasSuffix(got2, "🔥") {
 		t.Error("末尾 :fire: 应正常替换")

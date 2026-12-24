@@ -47,7 +47,7 @@ func TestMdLineAtLinear(t *testing.T) {
 		v.blocks = append(v.blocks, mdBlock{line: i, next: i + 1, r: wui.Rect{Y: float32(i) * 20, H: 16}})
 	}
 	y := float32(n)*20 + 100 // 过了最后一块：每一块都要看
-	start := time.Now()
+	start := testutil.CPUTime(t)
 	for range 3 {
 		if got, ok := v.lineAt(y); !ok || got != n-1 {
 			t.Fatalf("lineAt(%v) = %v %v，要 %d", y, got, ok, n-1)
@@ -56,8 +56,8 @@ func TestMdLineAtLinear(t *testing.T) {
 	if got, ok := v.lineAt(float32(n-1)*20 + 8); !ok || got != n-1+0.5 {
 		t.Errorf("最后一块里：lineAt = %v %v", got, ok)
 	}
-	if took, budget := time.Since(start), testutil.Budget(30*time.Millisecond); took > budget {
-		t.Errorf("%d 块的 lineAt 调 3 次用了 %v（预算 %v）：像是每块都把所有块扫一遍", n, took, budget)
+	if took, budget := testutil.CPUTime(t)-start, testutil.Budget(30*time.Millisecond); took > budget {
+		t.Errorf("%d 块的 lineAt 调 3 次用了 %v CPU（预算 %v）：像是每块都把所有块扫一遍", n, took, budget)
 	}
 }
 

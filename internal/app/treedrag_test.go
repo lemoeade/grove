@@ -402,10 +402,10 @@ func TestTreeDragManyChosen(t *testing.T) {
 		t.Fatalf("全选拖起来带着 %d 项，要 %d 项（最外面的）：%v", len(d.Paths), len(want), d.Paths[:min(5, len(d.Paths))])
 	}
 
-	start := time.Now()
+	start := testutil.CPUTime(t)
 	a.Tree().TreeDragOf(row)
-	if took := time.Since(start); took > testutil.Budget(50*time.Millisecond) {
-		t.Errorf("算拖的东西花了 %v", took)
+	if took := testutil.CPUTime(t) - start; took > testutil.Budget(50*time.Millisecond) {
+		t.Errorf("算拖的东西花了 %v CPU", took)
 	}
 
 	_, d0 := treeRow(t, a, "d00")

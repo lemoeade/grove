@@ -1002,13 +1002,13 @@ func TestSelectorNesting(t *testing.T) {
 		t.Errorf("套 %d 层、最里面是 :nth-child(…) 该读得出", maxNest-1)
 	}
 	deep := nest(30000) // 约 200 KB
-	start := time.Now()
+	start := testutil.CPUTime(t)
 	if _, ok := parseSelector(deep); ok {
 		t.Error("套三万层该读不出")
 	}
 	sheet := ParseSheet(deep + "{color:red} p{color:blue}")
-	if d := time.Since(start); d > testutil.Budget(100*time.Millisecond) {
-		t.Errorf("读套三万层的选择器用了 %v", d)
+	if d := testutil.CPUTime(t) - start; d > testutil.Budget(100*time.Millisecond) {
+		t.Errorf("读套三万层的选择器用了 %v CPU", d)
 	}
 	if len(sheet.rules) != 1 {
 		t.Errorf("读不出的规则该丢，后面的留着：%d 条", len(sheet.rules))

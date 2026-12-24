@@ -236,10 +236,10 @@ func TestContainersOnePass(t *testing.T) {
 		b.WriteString("<div>\n\n正文 <p class=x>\n\n")
 	}
 	b.WriteString("<details>\n\n尾\n\n</details>\n")
-	start := time.Now()
+	start := testutil.CPUTime(t)
 	d = prepare(b.String())
-	if el := time.Since(start); el > testutil.Budget(500*time.Millisecond) {
-		t.Fatalf("20000 unclosed tags took %v", el)
+	if el := testutil.CPUTime(t) - start; el > testutil.Budget(500*time.Millisecond) {
+		t.Fatalf("20000 unclosed tags took %v CPU", el)
 	}
 	if len(d.Regions) != 1 || d.Regions[0].Tag != "details" {
 		t.Fatalf("regions = %d", len(d.Regions))
@@ -360,10 +360,10 @@ func TestFenceCommentInsideHTMLBlock(t *testing.T) {
 
 	// 每个围栏前面都紧挨着一行字：只往上看到上一个围栏为止（10 ms）。每次都看到开头是 29 秒
 	src := strings.Repeat("字\n```\n```\n", 20000)
-	start := time.Now()
+	start := testutil.CPUTime(t)
 	prepare(src)
-	if el := time.Since(start); el > testutil.Budget(time.Second) {
-		t.Errorf("两万个紧跟在段落下面的围栏花了 %v", el)
+	if el := testutil.CPUTime(t) - start; el > testutil.Budget(time.Second) {
+		t.Errorf("两万个紧跟在段落下面的围栏花了 %v CPU", el)
 	}
 }
 
@@ -547,10 +547,10 @@ func TestIndentedCommentsAndInterleavedPerf(t *testing.T) {
 		b.WriteString("<div>\n")
 	}
 	b.WriteString("\n正文\n")
-	start := time.Now()
+	start := testutil.CPUTime(t)
 	prepare(b.String())
-	if took := time.Since(start); took > testutil.Budget(250*time.Millisecond) {
-		t.Fatalf("交错开闭标签块花了 %v", took)
+	if took := testutil.CPUTime(t) - start; took > testutil.Budget(250*time.Millisecond) {
+		t.Fatalf("交错开闭标签块花了 %v CPU", took)
 	}
 }
 

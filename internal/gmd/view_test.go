@@ -662,10 +662,10 @@ func TestInlineHTMLTagsLinear(t *testing.T) {
 	check("<b><b>a</b>b</b>c</b></i>d\n", want{"a", strong, false}, want{"b", strong, false}, want{"c", 0, false}, want{"d", 0, false})
 
 	const n = 20000
-	start := time.Now()
+	start := testutil.CPUTime(t)
 	spans := build("a" + strings.Repeat("<b>", n) + strings.Repeat("</i>", n) + strings.Repeat("<i>x", n) + "\n")
-	if d := time.Since(start); d > testutil.Budget(300*time.Millisecond) {
-		t.Errorf("%d 个没收尾的 <b>、</i>、<i> 算了 %v", n, d)
+	if d := testutil.CPUTime(t) - start; d > testutil.Budget(300*time.Millisecond) {
+		t.Errorf("%d 个没收尾的 <b>、</i>、<i> 算了 %v CPU", n, d)
 	}
 	if last := spans[len(spans)-1]; len(spans) != n+1 || last.weight != strong || !last.italic {
 		t.Errorf("%d 截字，最后一截 %+v", len(spans), last)
