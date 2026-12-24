@@ -95,14 +95,10 @@ func (d *Doc) SetReadOnly(on bool) { d.readOnly = on }
 // Diagnostics 是编辑器上标着的诊断（检查、语言服务器的），挪到缓冲区现在的样子。
 func (d *Doc) Diagnostics() []text.Diagnostic { return d.diagnostics() }
 
-// SetDiagnostics 换掉诊断：rev 是它们对着的那一版文字（之后的改动会挪动它们的位置）。
-// ds 从此归文档：缓冲区变了以后会原地挪到新版，调用方别再拿它当 rev 那一版的用。
-func (d *Doc) SetDiagnostics(rev Revision, ds []text.Diagnostic) {
-	m := &d.model
-	m.diags, m.diagRev, m.diagBuf, m.diagVer = ds, rev, nil, 0
-	if sn, ok := rev.(text.Snapshot); ok && d.Buf != nil {
-		m.diagBuf, m.diagVer = d.Buf, sn.Version()
-	}
+// SetDiagnostics 换掉诊断：at 是它们对着的那一版文字（之后的改动会挪动它们的位置）。
+// ds 从此归文档：缓冲区变了以后会原地挪到新版，调用方别再拿它当 at 那一版的用。
+func (d *Doc) SetDiagnostics(at text.Snapshot, ds []text.Diagnostic) {
+	d.model.diags, d.model.diagAt = ds, at
 }
 
 // DiffBase 是装订线对比的底（HEAD 的那份；没有为 nil）。

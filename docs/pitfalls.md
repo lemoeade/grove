@@ -202,7 +202,10 @@ traps:
 - `Buffer.Modified()` compares whole ropes whenever edited and undone back to identical; always ask `Doc.Modified`
   (cached by buffer pointer, version and save count). Neither `Buffer.MarkSaved()` nor `SetLineEnding()` bumps
   `Version()` — always go through `Doc.markSaved` / `Doc.SetEOL`.
-- `docs.MoveDiagnostics` drops diagnostics that lie inside the span edited since they were computed; when none of a
+- To carry a position from one version of a buffer to a later one, keep the `text.Snapshot` it belongs to and ask
+  `now.Since(then)` (`text/since.go`); don't compare the two texts yourself. A comparison only finds the one span between the
+  first and the last difference, so trimming trailing spaces in two places moved everything between them.
+- `docs.MoveDiagnostics` drops diagnostics that lie inside a piece replaced since they were computed; when none of a
   source's are left, `SyncProblems` recomputes their positions against the current text.
 - `editor.NewBuffer` is safe on background goroutines, whereas `Buffer.Reset` leaves the whole text of every version in
   the buffer's 256-entry change log (retaining multiple copies of multi-MB files). Big-file reloads build a fresh buffer

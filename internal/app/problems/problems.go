@@ -130,26 +130,26 @@ type lintJob struct {
 
 // lintSnap 是要检查那一刻的标签：存过的文字（磁盘上的就是它），回来时按它算位置，之后的编辑由编辑模型挪。
 type lintSnap struct {
-	d    *docs.Doc
-	buf  *text.Buffer
-	text string // 改了没存时为空：磁盘上的不是这份，回来时按那时的文字算
+	d   *docs.Doc
+	buf *text.Buffer
+	at  text.Snapshot // 改了没存时是零值：磁盘上的不是这份，回来时按那时的文字算
 }
 
 func snapOf(d *docs.Doc) lintSnap {
 	s := lintSnap{d: d, buf: d.Buf}
 	if !d.Modified() {
-		s.text = d.Buf.String()
+		s.at = d.Buf.Snapshot()
 	}
 	return s
 }
 
 // lintAnchor 是一个来源（lintSet.lang：一种检查命令、一个语言服务器）在一个文件里的问题按哪一版文字算的：ds[i] 是 ps[i]
-// 在 rev 里的位置，交给编辑器时沿之后的编辑挪过来。每个来源各记各的：一个来源换了问题，别的来源的不能按它那一版重新解释
+// 在 at 里的位置，交给编辑器时沿之后的编辑挪过来。每个来源各记各的：一个来源换了问题，别的来源的不能按它那一版重新解释
 // （检查命令的行号按语言服务器的文字算就错位了）。ps 和现在存的不一样了就不算数（按现在的文字重算）。
 type lintAnchor struct {
-	rev docs.Revision
-	ps  []Problem
-	ds  []text.Diagnostic
+	at text.Snapshot
+	ps []Problem
+	ds []text.Diagnostic
 }
 
 // State 是问题面板的全部（挂在工作区上：Workspace.Probs）：按 仓库 + 语言、再按文件存，Ver 每变一次加一。
@@ -692,9 +692,9 @@ func (m Mod) setProblems(k lintKey, ps []Problem, sn lintSnap) {
 	m.touchProblems(touched)
 	// 照着跑的那个标签：这次的问题按跑那一刻的文字算位置，交给编辑器从那一版挪过来（跑的时候又打了字也对得上）；
 	// 别的来源（语言服务器）的不动
-	if d := sn.d; sn.text != "" && d.Buf == sn.buf && touched[d.Abs] {
+	if d := sn.d; !sn.at.Zero() && d.Buf == sn.buf && touched[d.Abs] {
 		qs := p.fileProblems(d.Abs)[set.lang]
-		p.anchor(sn.buf, set.lang, lintAnchor{docs.StringRev(sn.text), qs, diagnosticsIn(sn.text, qs)})
+		p.anchor(sn.buf, set.lang, lintAnchor{sn.at, qs, diagnosticsAt(sn.at, qs)})
 	}
 }
 
@@ -950,7 +950,7 @@ func (m Mod) SyncProblems(d *docs.Doc) {
 		if ok = ok && slices.Equal(an.ps, qs); ok {
 			// 记下的那一版挪过来；挪丢了（缓冲区不是那段历史）按现在的文字重算
 			sub := shown(lang, an)
-			moved = docs.MoveDiagnostics(d.Buf, an.rev, sub)
+			moved = docs.MoveDiagnostics(slices.Clone(sub), cur.Since(an.at))
 			ok = len(moved) > 0 || len(sub) == 0
 		}
 		if !ok {
@@ -958,7 +958,7 @@ func (m Mod) SyncProblems(d *docs.Doc) {
 			moved = shown(lang, an)
 		}
 		p.anchor(d.Buf, lang, an)
-		ds = append(ds, moved...) // 拷一份：交出去的归文档（它原地挪），an.ds 得留着对着 an.rev
+		ds = append(ds, moved...) // 拷一份：交出去的归文档（它原地挪），an.ds 得留着对着 an.at
 	}
 	slices.SortStableFunc(ds, func(x, y text.Diagnostic) int {
 		return cmp.Or(cmp.Compare(x.Start, y.Start), cmp.Compare(x.End, y.End), cmp.Compare(x.Source, y.Source), cmp.Compare(x.Message, y.Message))
@@ -966,13 +966,8 @@ func (m Mod) SyncProblems(d *docs.Doc) {
 	d.SetDiagnostics(cur, ds)
 }
 
-// diagnosticsIn 把 ps 换成文字 text 里的诊断：行列（从 1 起，列按字节）换成偏移，超出的夹到行尾；End 是从 Start 起的
+// diagnosticsAt 把 ps 换成文字 t 里的诊断：行列（从 1 起，列按字节）换成偏移，超出的夹到行尾；End 是从 Start 起的
 // 标识符尾（字母数字下划线），至少一个字；问题带了范围（EndLine，语言服务器的）时按范围。
-func diagnosticsIn(txt string, ps []Problem) []text.Diagnostic {
-	return diagnosticsAt(lsp.TextOf(txt), ps)
-}
-
-// diagnosticsAt 同 diagnosticsIn，文字是 t（缓冲区的快照直接用，不用先拷成字符串）。
 func diagnosticsAt(t lsp.Text, ps []Problem) []text.Diagnostic {
 	n, lines := t.Len(), t.LineCount()
 	at := func(line, col int) (off, lineEnd int) {

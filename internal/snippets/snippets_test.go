@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // texts 是一个跳位每处的文字。
@@ -79,20 +80,18 @@ func TestExpand(t *testing.T) {
 	}
 }
 
-// buf 是测试里的缓冲区：一串文字和版本，edit 在几处同时换（像多光标打字）。
-type buf struct {
-	s   string
-	ver uint64
-}
+// buf 是测试里的缓冲区，edit 在几处同时换（像多光标打字）。
+type buf struct{ *text.Buffer }
 
-func (b *buf) edit(rs [][2]int, text string) {
-	for i := len(rs) - 1; i >= 0; i-- {
-		b.s = b.s[:rs[i][0]] + text + b.s[rs[i][1]:]
+func newBuf(s string) buf { return buf{text.NewBuffer(s)} }
+
+func (b buf) edit(rs [][2]int, s string) {
+	es := make([]text.Edit, len(rs))
+	for i, r := range rs {
+		es[i] = text.Edit{Start: r[0], End: r[1], Text: s}
 	}
-	b.ver++
+	b.Edit(es...)
 }
-
-func (b *buf) slice(x, y int) string { return b.s[x:y] }
 
 // 一层套一层、都没有收尾的 }：照原样，时间跟长度走（每套一层就把后面的重拆一遍的话，几十层就拆不完了）。
 func TestExpandUnclosed(t *testing.T) {
@@ -142,33 +141,31 @@ func TestExpandDoubling(t *testing.T) {
 // 别处改了对不上就结束；挨着的空跳位，打的字在前一个里。
 func TestSession(t *testing.T) {
 	e := Expand("for ${1:i} := 0; $1 < ${2:n}; $1++ {\n\t$0\n}", "", "\t")
-	b := &buf{s: "// head\n"}
-	at := len(b.s)
-	b.s += e.Text + "\n// tail\n"
-	b.ver = 1
-	s := NewSession(at, e, len(b.s), b.ver)
+	at := len("// head\n")
+	b := newBuf("// head\n" + e.Text + "\n// tail\n")
+	s := NewSession(at, e, b.Snapshot())
 	if s == nil || s.Count() != 2 || s.Current() != 1 {
 		t.Fatalf("会话：%+v", s)
 	}
 	b.edit(s.Ranges(), "idx")
-	if !s.Sync(b.ver, len(b.s), b.slice) {
+	if !s.Sync(b.Snapshot()) {
 		t.Fatal("在 $1 里打字不该结束")
 	}
-	if got := b.s[s.Start:s.End]; got != "for idx := 0; idx < n; idx++ {\n\t\n}" {
+	if got := b.Slice(s.Start, s.End); got != "for idx := 0; idx < n; idx++ {\n\t\n}" {
 		t.Fatalf("片段：%q", got)
 	}
 	if last := s.Move(1); last {
 		t.Fatal("$2 不是最后")
 	}
-	if r := s.Ranges()[0]; b.s[r[0]:r[1]] != "n" || s.Current() != 2 {
-		t.Fatalf("$2 在 %v（%q）", r, b.s[r[0]:r[1]])
+	if r := s.Ranges()[0]; b.Slice(r[0], r[1]) != "n" || s.Current() != 2 {
+		t.Fatalf("$2 在 %v（%q）", r, b.Slice(r[0], r[1]))
 	}
 	b.edit(s.Ranges(), "len(xs)")
-	if !s.Sync(b.ver, len(b.s), b.slice) {
+	if !s.Sync(b.Snapshot()) {
 		t.Fatal("在 $2 里打字不该结束")
 	}
 	s.Move(-1)
-	if got := texts(b.s, s.Stops[0]); !slices.Equal(got, []string{"idx", "idx", "idx"}) {
+	if got := texts(b.String(), s.Stops[0]); !slices.Equal(got, []string{"idx", "idx", "idx"}) {
 		t.Errorf("⇧Tab 回 $1：%q", got)
 	}
 	s.Move(-1)
@@ -176,37 +173,57 @@ func TestSession(t *testing.T) {
 		t.Error("第一个往前不动")
 	}
 	s.Move(1)
-	if !s.Move(1) || !strings.HasSuffix(b.s[:s.Ranges()[0][0]], "len(xs); idx++ {\n\t") {
+	if !s.Move(1) || !strings.HasSuffix(b.Slice(0, s.Ranges()[0][0]), "len(xs); idx++ {\n\t") {
 		t.Fatalf("到 $0：%v", s.Ranges())
 	}
 
-	// 别处改了：对不上，会话结束（片段前面、片段里跳位外、片段后面）
+	// 片段里跳位外面改了：会话结束；片段外面改的（补上的 import）跟着挪，几处还是原来的字；几处改得不一样也结束
 	for _, ed := range []struct {
 		what string
-		at   func(n int) [2]int
+		at   int
 		text string
+		ok   bool
 	}{
-		{"片段前面", func(int) [2]int { return [2]int{0, 0} }, "x"},
-		{"跳位外的 for", func(int) [2]int { return [2]int{at, at + 3} }, "FOR"},
-		{"片段后面", func(n int) [2]int { return [2]int{n - 1, n - 1} }, "x"},
+		{"片段前面", 0, "import x\n", true},
+		{"片段后面", at + len(e.Text) + 1, "x", true},
+		{"跳位外的 for", at + 1, "F", false},
+		{"紧挨着片段前面", at, "x", false},
+		{"只改一处 $1", at + len("for "), "x", false},
 	} {
-		b := &buf{s: "// head\n" + e.Text + "\n// tail\n", ver: 1}
-		s := NewSession(at, e, len(b.s), b.ver)
-		b.edit([][2]int{ed.at(len(b.s))}, ed.text)
-		if s.Sync(b.ver, len(b.s), b.slice) {
-			t.Errorf("%s改了还接着", ed.what)
+		b := newBuf("// head\n" + e.Text + "\n// tail\n")
+		s := NewSession(at, e, b.Snapshot())
+		b.edit([][2]int{{ed.at, ed.at}}, ed.text)
+		if got := s.Sync(b.Snapshot()); got != ed.ok {
+			t.Errorf("改%s：接着 %v，要 %v", ed.what, got, ed.ok)
+		} else if got && (b.Slice(s.Start, s.End) != e.Text || !slices.Equal(texts(b.String(), s.Stops[0]), []string{"i", "i", "i"})) {
+			t.Errorf("改%s：片段成了 %q，$1 是 %q", ed.what, b.Slice(s.Start, s.End), texts(b.String(), s.Stops[0]))
 		}
+	}
+
+	// 两次 Sync 之间改了好几步（连打、退格、撤销）
+	b = newBuf("// head\n" + e.Text + "\n// tail\n")
+	s = NewSession(at, e, b.Snapshot())
+	for _, typed := range []string{"a", "ab", "", "xyz"} {
+		b.edit(s.Ranges(), typed)
+		if !s.Sync(b.Snapshot()) {
+			t.Fatalf("打 %q 不该结束", typed)
+		}
+	}
+	b.Undo()
+	b.Undo()
+	if !s.Sync(b.Snapshot()) || !slices.Equal(texts(b.String(), s.Stops[0]), []string{"ab", "ab", "ab"}) {
+		t.Errorf("撤销两步：%q", texts(b.String(), s.Stops[0]))
 	}
 
 	// 挨着的空跳位：打的字在 $1 里，$2 挪到后面
 	e = Expand("${1}${2}x$0", "", "\t")
-	b = &buf{s: e.Text, ver: 1}
-	s = NewSession(0, e, len(b.s), b.ver)
+	b = newBuf(e.Text)
+	s = NewSession(0, e, b.Snapshot())
 	b.edit(s.Ranges(), "ab")
-	if !s.Sync(b.ver, len(b.s), b.slice) || s.Stops[0].Ranges[0] != [2]int{0, 2} || s.Stops[1].Ranges[0] != [2]int{2, 2} || s.End != 3 {
+	if !s.Sync(b.Snapshot()) || s.Stops[0].Ranges[0] != [2]int{0, 2} || s.Stops[1].Ranges[0] != [2]int{2, 2} || s.End != 3 {
 		t.Fatalf("空跳位：%+v", s)
 	}
-	if NewSession(0, Expand("x$0", "", "\t"), 1, 1) != nil {
+	if NewSession(0, Expand("x$0", "", "\t"), newBuf("x").Snapshot()) != nil {
 		t.Error("只有 $0 的不该有会话")
 	}
 }
@@ -310,25 +327,23 @@ func TestSessionNestedSameNumber(t *testing.T) {
 			t.Errorf("%q 的 $1：%+v", body, e.Stops)
 			continue
 		}
-		b := &buf{s: e.Text, ver: 1}
-		s := NewSession(0, e, len(b.s), b.ver)
-		if s == nil {
-			t.Fatalf("%q 没有会话", body)
-		}
 		for _, typed := range []string{"q", "qq"} {
-			b := &buf{s: b.s, ver: b.ver}
-			s := NewSession(0, e, len(b.s), b.ver)
+			b := newBuf(e.Text)
+			s := NewSession(0, e, b.Snapshot())
+			if s == nil {
+				t.Fatalf("%q 没有会话", body)
+			}
 			b.edit(s.Ranges(), typed)
-			if !s.Sync(b.ver, len(b.s), b.slice) {
+			if !s.Sync(b.Snapshot()) {
 				t.Errorf("%q 打 %q 就结束了", body, typed)
 			}
 		}
 	}
-	s := &Session{Start: 0, End: 3, Len: 3, Ver: 1, Text: "abc",
+	b := newBuf("abc")
+	s := &Session{Start: 0, End: 3, at: b.Snapshot(),
 		Stops: []Stop{{N: 1, Ranges: [][2]int{{0, 2}, {1, 2}}}, {N: 0, Ranges: [][2]int{{3, 3}}}}}
-	b := &buf{s: "abc", ver: 1}
 	b.edit([][2]int{{0, 2}}, "xyzw")
-	if s.Sync(b.ver, len(b.s), b.slice) {
+	if s.Sync(b.Snapshot()) {
 		t.Error("重叠的几处不该接着")
 	}
 }

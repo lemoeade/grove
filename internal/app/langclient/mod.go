@@ -104,7 +104,7 @@ type Palette interface {
 
 // Problems 是问题模块（internal/app/problems）里放服务器报的问题的那几个方法。
 type Problems interface {
-	LSPAnchor(b *text.Buffer, server, root, rel string, rev docs.Revision, ds []text.Diagnostic)
+	LSPAnchor(b *text.Buffer, server, root, rel string, at text.Snapshot, ds []text.Diagnostic)
 	LSPDrop(server, root string, all bool)
 	LSPDropCoveredLint(d *docs.Doc)
 	LSPReplace(server, abs, root, rel string, ps []problems.Problem) bool

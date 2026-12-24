@@ -186,8 +186,8 @@ if the same word, tab version and card are still active.
 problems under their process root so nested worktrees clear cleanly when stopped or removed.
 
 - **Background conversion & anchors**: `problems.FromLSP` converts positions off the main thread against the diagnosed
-  snapshot; open buffers track one revision anchor per source (`LSPAnchor`) so edits move each source's squiggles
-  independently (`docs.MoveDiagnostics`). Unchanged republishes skip panel re-sorting.
+  snapshot; open buffers keep one anchor per source (`LSPAnchor`: the snapshot and the positions in it) so edits move each
+  source's squiggles independently (`docs.MoveDiagnostics` with `Snapshot.Since`). Unchanged republishes skip panel re-sorting.
 - **Merging & default linter skip**: `saidBy` suppresses duplicate check-command rows matching a server diagnostic on the
   same line. While `ruff` is active on a Python file, the built-in default `ruff check` linter is skipped
   (`LintByLSP`, dropping prior default rows via `LSPDropCoveredLint`), while user-configured linters still run.

@@ -9,10 +9,18 @@ import (
 // Buffer 是一份可以改、能撤销的文字（换行一律存成 \n，写出时按原来的换行写回）。
 // 现在底下是 mygo 的 editor.Buffer：Buffer 只包一层指针，方法一一转过去，不另存、不复制正文；
 // 换成 Grove 自己的缓冲区时只改这个文件。nil 的 *Buffer 读起来是空文字。
-type Buffer struct{ b *editor.Buffer }
+type Buffer struct {
+	b   *editor.Buffer
+	log journal // 最近改了哪几处（Snapshot.Since）
+}
 
 // NewBuffer 建一个内容是 s 的缓冲区（s 就是“存过的”那份）。
-func NewBuffer(s string) *Buffer { return &Buffer{editor.NewBuffer(s)} }
+func NewBuffer(s string) *Buffer {
+	b := &Buffer{b: editor.NewBuffer(s)}
+	b.log.from = b.b.Version()
+	b.b.OnEdit(b.log.note)
+	return b
+}
 
 // none 是 nil 的 *Buffer 读起来的那份空文字。
 var none = editor.NewBuffer("")
@@ -32,7 +40,7 @@ func (b *Buffer) LineEnding() string { return b.eb().LineEnding() }
 func (b *Buffer) SetLineEnding(ending string) { b.b.SetLineEnding(ending) }
 
 // Snapshot 是现在这一版文字，之后缓冲区再改它也不变，哪个 goroutine 都能读。
-func (b *Buffer) Snapshot() Snapshot { return Snapshot{b.eb().Snapshot()} }
+func (b *Buffer) Snapshot() Snapshot { return Snapshot{b.eb().Snapshot(), b} }
 
 // String 是全文。
 func (b *Buffer) String() string { return b.eb().String() }
@@ -99,7 +107,13 @@ func (b *Buffer) Undo() bool { return b.b.Undo() }
 func (b *Buffer) Redo() bool { return b.b.Redo() }
 
 // Snapshot 是缓冲区某一版的文字，不会再变；哪个 goroutine 都能读。零值是空文字。
-type Snapshot struct{ s editor.Snapshot }
+type Snapshot struct {
+	s editor.Snapshot
+	b *Buffer // 哪个缓冲区的
+}
+
+// Zero 是这份快照是零值，不是哪个缓冲区的。
+func (s Snapshot) Zero() bool { return s.b == nil }
 
 // Version 是这份快照对着的缓冲区版本。
 func (s Snapshot) Version() uint64 { return s.s.Version() }

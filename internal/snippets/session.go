@@ -2,7 +2,8 @@ package snippets
 
 import (
 	"slices"
-	"strings"
+
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // Offer 是给编辑器的一批补全里的片段（mygo 的补全不告诉选了哪一项，事后认）：Start 是被换掉的那个词从哪开始，
@@ -14,22 +15,20 @@ type Offer struct {
 }
 
 // Session 是插进去的片段在跳位之间走（Tab / ⇧Tab）：Start、End 是它在缓冲区里的范围，Stops 的范围是缓冲区里的
-// 偏移（最后一个是 $0），Idx 是现在在第几个。Len、Text 是上次对过时缓冲区的长度和 [Start, End) 的文字，Sync 拿它们认改动在哪。
+// 偏移（最后一个是 $0），都按 at 那一版文字算；Idx 是现在在第几个。
 type Session struct {
 	Start, End int
 	Stops      []Stop
 	Idx        int
-	Ver        uint64
-	Len        int
-	Text       string
+	at         text.Snapshot
 }
 
-// NewSession 是在 at 插进了 e.Text 之后的会话（n、ver 是插完的缓冲区长度和版本）；除了 $0 没有跳位的为 nil。
-func NewSession(at int, e Expansion, n int, ver uint64) *Session {
+// NewSession 是在 at 插进了 e.Text 之后的会话（now 是插完的那一版）；除了 $0 没有跳位的为 nil。
+func NewSession(at int, e Expansion, now text.Snapshot) *Session {
 	if len(e.Stops) < 2 {
 		return nil
 	}
-	s := &Session{Start: at, End: at + len(e.Text), Ver: ver, Len: n, Text: e.Text}
+	s := &Session{Start: at, End: at + len(e.Text), at: now}
 	for _, st := range e.Stops {
 		rs := make([][2]int, len(st.Ranges))
 		for i, r := range st.Ranges {
@@ -62,68 +61,81 @@ func (s *Session) Move(dir int) (last bool) {
 	return false
 }
 
-// Sync 跟上缓冲区（版本 ver、长度 n、slice 取文字）。只认改在现在这个跳位里的、几处一样的改法：后面的跳位和 End 跟着挪，
-// 套在这个跳位里的跳位丢掉。别处改了（对不上）返回 false，会话该结束了。
-func (s *Session) Sync(ver uint64, n int, slice func(a, b int) string) bool {
-	if ver == s.Ver {
-		return true
-	}
-	cur := s.Stops[s.Idx].Ranges
-	diff := n - s.Len
-	k := len(cur)
-	if k == 0 || diff%k != 0 || cur[0][0] < s.Start || cur[k-1][1] > s.End {
+// Sync 跟上缓冲区到 now 这一版。片段外面改的（接补全晚到的 import）跟着挪；片段里面只认改在现在这个跳位里的、
+// 几处改成一样的：后面的跳位和 End 跟着挪，套在这个跳位里的跳位丢掉。片段里别处改了、几处不一样了返回 false，会话该结束了。
+func (s *Session) Sync(now text.Snapshot) bool {
+	es := now.Since(s.at)
+	if len(es) > 0 && !s.follow(es) {
 		return false
 	}
-	// 几处必须从左到右互不重叠：下面按这个顺序切 s.Text，重叠的会切反
-	for i, r := range cur {
-		if r[0] > r[1] || i > 0 && r[0] < cur[i-1][1] {
+	s.at = now
+	cur := s.Ranges()
+	for _, r := range cur {
+		if now.Slice(r[0], r[1]) != now.Slice(cur[0][0], cur[0][1]) {
 			return false
 		}
 	}
-	delta := diff / k
-	// 一个不属于现在这个跳位的位置挪多少：它前面（含碰着的）有几处，起点碰着空的一处时算在后面
-	move := func(p int, isEnd bool) int {
-		c := 0
-		for _, r := range cur {
-			if r[1] < p || r[1] == p && (!isEnd || r[0] < r[1]) {
-				c++
+	return true
+}
+
+// follow 跟着改动 es 挪；有改在片段里、又不在现在这个跳位里的返回 false。
+func (s *Session) follow(es text.Edits) bool {
+	cur := s.Ranges()
+	type group struct{ from, to, grow int } // 挨着的几处 cur[from:to] 一共长了多少：改在交界上的分不清是哪一处的
+	var groups []group
+	for i, r := range cur {
+		switch {
+		case r[0] > r[1] || i > 0 && r[0] < cur[i-1][1]:
+			return false // 几处得从左到右互不重叠
+		case i > 0 && r[0] == cur[i-1][1]:
+			groups[len(groups)-1].to++
+		default:
+			groups = append(groups, group{from: i, to: i + 1})
+		}
+	}
+	shift := 0 // 片段前面的改动让它挪了多少
+	for _, c := range es {
+		d := c.NewEnd - c.NewStart - (c.OldEnd - c.OldStart)
+		i := slices.IndexFunc(groups, func(g group) bool { return cur[g.from][0] <= c.OldStart && c.OldEnd <= cur[g.to-1][1] })
+		switch {
+		case i >= 0:
+			groups[i].grow += d
+		case c.OldEnd < s.Start:
+			shift += d
+		case c.OldStart <= s.End:
+			return false
+		}
+	}
+	grow := make([]int, len(cur)) // 几处各长了多少
+	for _, g := range groups {
+		n := g.to - g.from
+		if g.grow%n != 0 {
+			return false
+		}
+		for i := g.from; i < g.to; i++ {
+			if grow[i] = g.grow / n; cur[i][1]-cur[i][0]+grow[i] < 0 {
+				return false
 			}
 		}
-		return p + c*delta
 	}
-	start, end := s.Start, s.End+diff // 现在这个跳位的几处都在片段里面
-	if end > n || start > end {
-		return false
-	}
-	newCur := make([][2]int, k)
-	for i, r := range cur {
-		newCur[i] = [2]int{r[0] + i*delta, r[1] + (i+1)*delta}
-		if newCur[i][0] < start || newCur[i][1] > end || newCur[i][0] > newCur[i][1] {
-			return false
+	// 一个不属于现在这个跳位的位置挪到哪：它前面（含碰着的）的几处长了多少，起点碰着空的一处时算在后面
+	move := func(p int, isEnd bool) int {
+		to := p + shift
+		for i, r := range cur {
+			if r[1] < p || r[1] == p && (!isEnd || r[0] < r[1]) {
+				to += grow[i]
+			}
 		}
+		return to
 	}
-	text := slice(start, end)
-	if len(text) != end-start {
-		return false
-	}
-	typed := text[newCur[0][0]-start : newCur[0][1]-start]
-	var want strings.Builder
-	at := s.Start
+	next := make([][2]int, len(cur))
+	all := shift
 	for i, r := range cur {
-		want.WriteString(s.Text[at-s.Start : r[0]-s.Start])
-		if got := text[newCur[i][0]-start : newCur[i][1]-start]; got != typed {
-			return false
-		}
-		want.WriteString(typed)
-		at = r[1]
-	}
-	want.WriteString(s.Text[at-s.Start:])
-	if want.String() != text {
-		return false
+		next[i] = [2]int{r[0] + all, r[1] + all + grow[i]}
+		all += grow[i]
 	}
 	for j := range s.Stops {
 		if j == s.Idx {
-			s.Stops[j].Ranges = newCur
 			continue
 		}
 		rs := s.Stops[j].Ranges[:0:0]
@@ -140,6 +152,7 @@ func (s *Session) Sync(ver uint64, n int, slice func(a, b int) string) bool {
 		}
 		s.Stops[j].Ranges = rs
 	}
-	s.Start, s.End, s.Len, s.Ver, s.Text = start, end, n, ver, text
+	s.Stops[s.Idx].Ranges = next
+	s.Start, s.End = s.Start+shift, s.End+all
 	return true
 }

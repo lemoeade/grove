@@ -1,46 +1,10 @@
 package docs
 
 import (
-	"math/rand/v2"
-	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/lemoeade/grove/internal/text"
 )
-
-// diffRevs 和逐字节比的结果一样（随机改一段，块边界两边都试）。
-func TestDiffRevs(t *testing.T) {
-	r := rand.New(rand.NewPCG(1, 2))
-	naive := func(a, b string) rebase {
-		pre := 0
-		for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
-			pre++
-		}
-		suf := 0
-		for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
-			suf++
-		}
-		return rebase{pre: pre, oldEnd: len(a) - suf, newEnd: len(b) - suf}
-	}
-	for i := range 300 {
-		n := r.IntN(200)
-		if i%10 == 0 {
-			n = 64<<10 + r.IntN(70<<10)
-		}
-		var b strings.Builder
-		for range n {
-			b.WriteByte("ab\n"[r.IntN(3)])
-		}
-		old := b.String()
-		s := r.IntN(len(old) + 1)
-		e := s + r.IntN(len(old)-s+1)
-		now := old[:s] + strings.Repeat("ba", r.IntN(3)) + old[e:]
-		if got, want := diffRevs(StringRev(old), StringRev(now)), naive(old, now); got != want {
-			t.Fatalf("#%d：得到 %+v，应为 %+v", i, got, want)
-		}
-	}
-}
 
 // 缓冲区被别处改了（格式化、撤销、语言服务器）：前面的光标不动，后面的跟着挪，被改掉的那段里的夹进改了的那段。
 func TestModelFollowsEdits(t *testing.T) {
@@ -100,8 +64,9 @@ func TestModelInsert(t *testing.T) {
 func TestModelDiagnostics(t *testing.T) {
 	src := "aa bb cc"
 	d := &Doc{Document: &Document{Buf: text.NewBuffer(src)}}
+	at := d.Buf.Snapshot()
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "x"}) // 检查跑的时候又打了字
-	d.SetDiagnostics(StringRev(src), []text.Diagnostic{{Start: 0, End: 2, Message: "a"}, {Start: 3, End: 5, Message: "b"}, {Start: 6, End: 8, Message: "c"}})
+	d.SetDiagnostics(at, []text.Diagnostic{{Start: 0, End: 2, Message: "a"}, {Start: 3, End: 5, Message: "b"}, {Start: 6, End: 8, Message: "c"}})
 	ds := d.Diagnostics()
 	if len(ds) != 3 || d.Buf.Slice(ds[0].Start, ds[0].End) != "aa" || d.Buf.Slice(ds[2].Start, ds[2].End) != "cc" {
 		t.Fatalf("按跑那一刻的文字算：%+v", ds)
@@ -117,124 +82,20 @@ func TestModelDiagnostics(t *testing.T) {
 	}
 }
 
-// TestDiffRevsUTF8AndBoundaries：多字节 UTF-8、跨叶的绳子，快照和整份字符串比出来的一样，都不切开字符。
-func TestDiffRevsUTF8AndBoundaries(t *testing.T) {
-	cases := []struct {
-		name     string
-		old, now string
-	}{
-		{"空对空", "", ""},
-		{"空对非空", "", "中文😀"},
-		{"非空对空", "中文😀", ""},
-		{"完全相同", "hello 中😀文 world", "hello 中😀文 world"},
-		{"同首字节三字节字", "a中b", "a人b"},
-		{"同尾字节两字节字", "aéx", "a©x"},
-		{"首尾字节全同三字节字", "a一b", "a什b"},
-		{"前三字节全同四字节表情", "x😀y", "x😁y"},
-		{"前插多字节", "中文", "前面中文"},
-		{"后插多字节", "中文", "中文后面"},
-		{"中间删多字节", "a中😀b", "ab"},
-		{"跨64KB边界同首字节", strings.Repeat("a", 64<<10-1) + "中" + strings.Repeat("b", 64<<10-1),
-			strings.Repeat("a", 64<<10-1) + "人" + strings.Repeat("b", 64<<10-1)},
-		{"跨64KB边界四字节表情", strings.Repeat("x", 64<<10-2) + "😀" + strings.Repeat("y", 64<<10+17),
-			strings.Repeat("x", 64<<10-2) + "😁" + strings.Repeat("y", 64<<10+17)},
+// 一次改了好几处（保存时去行尾空白、格式化），两处中间的光标和诊断停在原来的字上，不跟着头一处少的字数漂。
+func TestModelManyPlaces(t *testing.T) {
+	src := "aa   \nbb\ncaret\ncc\ndd   \n"
+	d := &Doc{Document: &Document{Buf: text.NewBuffer(src)}}
+	d.Select(12, 12)
+	d.SetDiagnostics(d.Buf.Snapshot(), []text.Diagnostic{{Start: 9, End: 14, Message: "m"}})
+	d.Buf.Edit(text.Edit{Start: 2, End: 5}, text.Edit{Start: 20, End: 23})
+	if got := d.Buf.String(); got != "aa\nbb\ncaret\ncc\ndd\n" {
+		t.Fatalf("去掉行尾空白：%q", got)
 	}
-	checkUTF8Bounds := func(t *testing.T, name, old, now string, r rebase) {
-		t.Helper()
-		if r.pre < 0 || r.pre > len(old) || r.pre > len(now) {
-			t.Fatalf("%s: pre 越界 %+v", name, r)
-		}
-		if r.oldEnd < r.pre || r.oldEnd > len(old) || r.newEnd < r.pre || r.newEnd > len(now) {
-			t.Fatalf("%s: end 越界 %+v", name, r)
-		}
-		if old[:r.pre] != now[:r.pre] {
-			t.Fatalf("%s: 前缀不相等 %+v", name, r)
-		}
-		if old[r.oldEnd:] != now[r.newEnd:] {
-			t.Fatalf("%s: 后缀不相等 %+v", name, r)
-		}
-		if r.pre < len(old) && !utf8.RuneStart(old[r.pre]) {
-			t.Fatalf("%s: pre 劈在 old 字符中间 %+v", name, r)
-		}
-		if r.pre < len(now) && !utf8.RuneStart(now[r.pre]) {
-			t.Fatalf("%s: pre 劈在 now 字符中间 %+v", name, r)
-		}
-		if r.oldEnd < len(old) && !utf8.RuneStart(old[r.oldEnd]) {
-			t.Fatalf("%s: oldEnd 劈在 old 字符中间 %+v", name, r)
-		}
-		if r.newEnd < len(now) && !utf8.RuneStart(now[r.newEnd]) {
-			t.Fatalf("%s: newEnd 劈在 now 字符中间 %+v", name, r)
-		}
+	if got := d.Caret(); got != 9 {
+		t.Errorf("光标在 %d，要 9（caret 的 r 后面）", got)
 	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			want := diffRevs(StringRev(tc.old), StringRev(tc.now))
-			checkUTF8Bounds(t, tc.name, tc.old, tc.now, want)
-
-			// Snapshot vs Snapshot
-			bo, bn := text.NewBuffer(tc.old), text.NewBuffer(tc.now)
-			if got := diffRevs(bo.Snapshot(), bn.Snapshot()); got != want {
-				t.Fatalf("Snapshot = %+v, want %+v", got, want)
-			}
-			// StringRev vs Snapshot
-			if got := diffRevs(StringRev(tc.old), bn.Snapshot()); got != want {
-				t.Fatalf("StringRev->Snapshot = %+v, want %+v", got, want)
-			}
-		})
-	}
-
-	// 随机含多字节 UTF-8 的编辑，验证多叶绳子 + MoveDiagnostics
-	r := rand.New(rand.NewPCG(19, 23))
-	pieces := []string{"a", "中", "人", "一", "什", "é", "©", "😀", "😁", "\n"}
-	for iter := range 200 {
-		var sb strings.Builder
-		for range 1 + r.IntN(80) {
-			sb.WriteString(pieces[r.IntN(len(pieces))])
-		}
-		oldStr := sb.String()
-		buf := text.NewBuffer(oldStr)
-		// 拆出若干绳块
-		oldSnap := buf.Snapshot()
-		// 在合法字符边界做 1-3 次随机编辑
-		for range 1 + r.IntN(3) {
-			s := buf.String()
-			var offs []int
-			for i := range s {
-				offs = append(offs, i)
-			}
-			offs = append(offs, len(s))
-			a := offs[r.IntN(len(offs))]
-			b := offs[r.IntN(len(offs))]
-			if a > b {
-				a, b = b, a
-			}
-			buf.Edit(text.Edit{Start: a, End: b, Text: pieces[r.IntN(len(pieces))]})
-		}
-		nowSnap := buf.Snapshot()
-		nowStr := nowSnap.String()
-		got := diffRevs(oldSnap, nowSnap)
-		want := diffRevs(StringRev(oldStr), StringRev(nowStr))
-		if got != want {
-			t.Fatalf("#%d: diffRevs(snap) = %+v, want %+v", iter, got, want)
-		}
-		checkUTF8Bounds(t, "rand", oldStr, nowStr, got)
-		ds := MoveDiagnostics(buf, oldSnap, []text.Diagnostic{{Start: 0, End: len(oldStr), Message: "m"}})
-		for _, g := range ds {
-			if g.Start < 0 || g.End > len(nowStr) || g.Start > g.End {
-				t.Fatalf("#%d: MoveDiagnostics 越界 %+v", iter, g)
-			}
-		}
-	}
-
-	// 大快照中间改一个字
-	big := strings.Repeat("func foo(x int) int { return x + 1 }\n", 5000)
-	buf := text.NewBuffer(big)
-	oldSnap := buf.Snapshot()
-	mid := len(big) / 2
-	buf.Edit(text.Edit{Start: mid, End: mid + 1, Text: "Z"})
-	nowSnap := buf.Snapshot()
-	if got := diffRevs(oldSnap, nowSnap); got.pre != mid || got.oldEnd != mid+1 || got.newEnd != mid+1 {
-		t.Fatalf("大快照 diffRevs = %+v", got)
+	if ds := d.Diagnostics(); len(ds) != 1 || d.Buf.Slice(ds[0].Start, ds[0].End) != "caret" {
+		t.Errorf("诊断是 %+v，要盖住 caret", ds)
 	}
 }

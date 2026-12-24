@@ -57,9 +57,8 @@ type lspCompl struct {
 	items      map[complKey]*lspComplEntry // complKey → 服务器的那项
 	shown      []text.Completion           // 合并好给出去的（测试看）
 	incomplete bool
-	resCur     int // 那次请求时的光标和长度（服务器的偏移按那份文本算）
-	resN       int
-	resPre     string // 那次请求时起点到光标的字（之后只打了字的话现在起点到光标以它开头）
+	at         text.Snapshot // 那次请求时的文字（服务器的偏移按它算）和光标
+	cur0       int
 }
 
 // lspComplEntry 是列表里服务器给的一项。
@@ -162,8 +161,7 @@ func (lm Mod) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Complet
 	doc := lm.lspDoc(d, reg)
 	c.reqVer = doc.Version
 	srv := reg.srv
-	buf, dgen, start, n0 := d.Buf, d.Gen.Count(), c.start, d.Buf.Len()
-	pre := d.Buf.Slice(min(start, off), off)
+	buf, dgen, start, at := d.Buf, d.Gen.Count(), c.start, d.Buf.Snapshot()
 	indent, unit := lm.snipIndent(d, start)
 	timeout := LSPCompleteTimeout
 	type complGot struct {
@@ -193,7 +191,7 @@ func (lm Mod) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Complet
 			// 快速连打时后台请求可能晚于新版 Change / DocumentSymbols 进入服务器导致 ErrEditVersion；
 			// 若仍处于同一词输入且列表未关闭，按最新快照重发一次，避免补全悄无声息丢失
 			if errors.Is(err, lsp.ErrEditVersion) && d.Buf.Version() > doc.Version &&
-				lspComplFresh(d, start, off, n0, pre) && !complListGone(d, start, shown) {
+				lspComplFresh(d, start, at, off) && !complListGone(d, start, shown) {
 				if reg, _ := lm.lspComplReady(d); reg != nil {
 					cur := d.Caret()
 					nextTr := tr
@@ -206,10 +204,10 @@ func (lm Mod) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Complet
 			}
 			return // 出错、超时：片段和词已经在列表里了
 		}
-		if !lspComplFresh(d, start, off, n0, pre) || complListGone(d, start, shown) {
+		if !lspComplFresh(d, start, at, off) || complListGone(d, start, shown) {
 			return
 		}
-		lm.lspShowCompletions(d, res, ents, off, n0, pre)
+		lm.lspShowCompletions(d, res, ents, at, off)
 	})
 }
 
@@ -219,21 +217,21 @@ func complListGone(d *docs.Doc, start int, shown bool) bool {
 	return cl == nil && shown || cl != nil && cl.Start != start
 }
 
-// lspComplFresh 是发请求以后只打了字：一个光标，在起点之后、同一行，长度和光标挪得一样多（改动都在光标处），
-// 起点到光标还是一个词、以发请求时的那几个字（pre）开头。别处改的、打字以外的改动 LSPTick 那边作废（lspComplTick）。
-func lspComplFresh(d *docs.Doc, start, cur0, n0 int, pre string) bool {
+// lspComplFresh 是发请求（那时文字是 at、光标在 cur0）以后只打了字：一个光标，在起点之后、同一行，就在请求时的光标
+// 跟着改动挪到的地方，起点到光标还是一个词、以发请求时的那几个字开头。别处改的、打字以外的改动 LSPTick 那边作废（lspComplTick）。
+func lspComplFresh(d *docs.Doc, start int, at text.Snapshot, cur0 int) bool {
 	if len(d.Selections()) != 1 {
 		return false
 	}
-	cur, n := d.Caret(), d.Buf.Len()
-	if cur < start || start > n || n-n0 != cur-cur0 {
+	cur := d.Caret()
+	if cur < start || d.Buf.Snapshot().Since(at).At(cur0) != cur {
 		return false
 	}
 	if d.Buf.Pos(cur).Line != d.Buf.Pos(start).Line {
 		return false
 	}
 	word := d.Buf.Slice(start, cur)
-	return isIdentText(word) && strings.HasPrefix(word, pre)
+	return isIdentText(word) && strings.HasPrefix(word, at.Slice(min(start, cur0), cur0))
 }
 
 // lspComplEntries 把服务器的项按 sortText（一样的按名字）排好，留前 lspComplMax 项、展开片段（后台）。
@@ -339,10 +337,10 @@ func mergeCompletions(ents []*lspComplEntry, snips, words []text.Completion) ([]
 }
 
 // lspShowCompletions 把服务器的结果合并进列表（主线程，已经认过新鲜）。
-func (lm Mod) lspShowCompletions(d *docs.Doc, res lsp.Completion, ents []*lspComplEntry, cur0, n0 int, pre string) {
+func (lm Mod) lspShowCompletions(d *docs.Doc, res lsp.Completion, ents []*lspComplEntry, at text.Snapshot, cur0 int) {
 	c := &lm.st().compl
 	items, byKey := mergeCompletions(ents, c.local[:c.nsnip], c.local[c.nsnip:])
-	c.items, c.shown, c.incomplete, c.resCur, c.resN, c.resPre = byKey, items, res.Incomplete, cur0, n0, pre
+	c.items, c.shown, c.incomplete, c.at, c.cur0 = byKey, items, res.Incomplete, at, cur0
 	if len(items) == 0 {
 		return
 	}
@@ -366,35 +364,30 @@ func (lm Mod) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bool 
 	if e == nil || c.d != d || c.buf != d.Buf || !snipEditable(d) || len(d.Selections()) != 1 {
 		return false
 	}
-	cur, n := d.Caret(), d.Buf.Len()
-	if cur < start || n-c.resN != cur-c.resCur {
+	cur, es := d.Caret(), d.Buf.Snapshot().Since(c.at)
+	if cur < start || es.At(c.cur0) != cur {
 		return false
 	}
-	st, en := start, cur
+	st := start
 	if e.it.Start >= 0 && e.it.Start <= cur && e.it.Start <= start {
 		st = e.it.Start
 	}
-	en0 := max(c.resCur, max(e.it.End, e.it.ReplaceEnd))
-	// 光标后面要换掉的（服务器按请求那份文本算的）：InsertReplaceEdit 按替换范围（ReplaceEnd），在词中间接受不留旧后缀
-	if en0 > c.resCur {
-		en = cur + en0 - c.resCur
-	}
-	en = min(en, n)
-	edits, shift := lspExtraEdits(e.it.AdditionalEdits, st, c.resCur, en0, cur, n)
-	edits = append(edits, text.Edit{Start: st, End: en, Text: e.text})
+	// 光标后面也可能要换掉（服务器按请求那份文本算的）：InsertReplaceEdit 按替换范围（ReplaceEnd），在词中间接受不留旧后缀
+	en0 := min(max(c.cur0, e.it.End, e.it.ReplaceEnd), c.at.Len())
+	edits, shift := lspExtraEdits(e.it.AdditionalEdits, st, en0, c.at.Len(), es)
+	edits = append(edits, text.Edit{Start: st, End: es.At(en0), Text: e.text})
 	slices.SortFunc(edits, func(a, b text.Edit) int {
 		return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End))
 	})
 	if len(e.it.AdditionalEdits) == 0 {
 		lm.ResolveCompletion(d, it) // 选中了马上就接的，还没问过
 	}
-	cur0 := c.resCur
 	lm.lspCancelCompl()
 	SnippetsOf(d).Offer, lm.st().words.offer = nil, nil
 	d.Buf.Edit(edits...)
 	at := st + shift
 	if e.resolving && len(e.it.AdditionalEdits) == 0 {
-		e.late = lm.lateEdits(d, e, at, cur0)
+		e.late = lm.lateEdits(d, e, at)
 	}
 	if e.it.Snippet && len(e.ex.Stops) > 0 {
 		lm.startSnippet(d, at, e.ex)
@@ -404,10 +397,10 @@ func (lm Mod) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bool 
 	return true
 }
 
-// lateEdits 是刚把 e 接在 at 处（请求时光标在 cur0）之后，给 resolve 回来时调的：把它给的 additionalTextEdits 补上：
+// lateEdits 是刚把 e 接在 at 处之后，给 resolve 回来时调的：把它给的 additionalTextEdits 补上：
 // 接完还没再改过字的和接补全是一步撤销，不然单独一步。只认全在 at 前面的（加 import 都是），而且从文件开头到接的那个名字（片段到第一个跳位）要还是接完时的样子：
 // 撤销了、在前面改过的不补。名字后面接着打字不影响。
-func (lm Mod) lateEdits(d *docs.Doc, e *lspComplEntry, at, cur0 int) func([]lsp.Edit) {
+func (lm Mod) lateEdits(d *docs.Doc, e *lspComplEntry, at int) func([]lsp.Edit) {
 	name := len(e.text)
 	if e.it.Snippet {
 		for _, st := range e.ex.Stops {
@@ -422,7 +415,7 @@ func (lm Mod) lateEdits(d *docs.Doc, e *lspComplEntry, at, cur0 int) func([]lsp.
 		if d.Buf != buf || !lm.h.HasTab(d) || !snipEditable(d) || buf.Slice(0, min(len(head), buf.Len())) != head {
 			return
 		}
-		if edits, _ := lspExtraEdits(extra, at, cur0, math.MaxInt, cur0, len(head)); len(edits) > 0 {
+		if edits, _ := lspExtraEdits(extra, at, math.MaxInt, math.MaxInt, nil); len(edits) > 0 {
 			if buf.Version() == ver {
 				buf.EditJoined(edits...)
 			} else {
@@ -433,35 +426,23 @@ func (lm Mod) lateEdits(d *docs.Doc, e *lspComplEntry, at, cur0 int) func([]lsp.
 	}
 }
 
-// lspExtraEdits 把 additionalTextEdits（请求那份文本里的偏移，cur0 是那时的光标，en0 是主改动在请求文本里的右端）
-// 换到现在（光标在 cur、当前缓冲区长 maxLen，之间只在光标处打了字）：
-// 在主改动起点 st 之前的不动，在 en0 之后的挪 cur-cur0；校验范围并排序，越界、与主改动重叠或彼此重叠时整批拒绝。
+// lspExtraEdits 把 additionalTextEdits（请求那份文本里的偏移，它长 n0；主改动在里面换掉 [st, en0)）换到现在，es 是请求以后
+// 打的字，都在 st 和 en0 之间：在 st 之前的不动，在 en0 之后的跟着挪；校验范围并排序，越界、与主改动重叠或彼此重叠时整批拒绝。
 // shift 是 st 之前的改动让 st 挪了多少。
-func lspExtraEdits(extra []lsp.Edit, st, cur0, en0, cur, maxLen int) (edits []text.Edit, shift int) {
+func lspExtraEdits(extra []lsp.Edit, st, en0, n0 int, es text.Edits) (edits []text.Edit, shift int) {
 	if len(extra) == 0 {
 		return nil, 0
 	}
-	if en0 < cur0 {
-		en0 = cur0
-	}
-	delta := cur - cur0
 	out := make([]text.Edit, 0, len(extra))
 	for _, x := range extra {
-		if x.Start < 0 || x.End < x.Start {
+		if x.Start < 0 || x.End < x.Start || x.End > n0 {
 			return nil, 0
 		}
 		switch {
-		case x.End <= st && x.End <= min(cur0, cur):
-			if x.End > maxLen {
-				return nil, 0
-			}
+		case x.End <= st:
 			out = append(out, text.Edit{Start: x.Start, End: x.End, Text: x.NewText})
 		case x.Start >= en0:
-			s, e := x.Start+delta, x.End+delta
-			if s < 0 || e < s || e > maxLen {
-				return nil, 0
-			}
-			out = append(out, text.Edit{Start: s, End: e, Text: x.NewText})
+			out = append(out, text.Edit{Start: es.At(x.Start), End: es.At(x.End), Text: x.NewText})
 		default:
 			return nil, 0
 		}
@@ -589,7 +570,7 @@ func (lm Mod) lspComplTick(d *docs.Doc, changed, typing bool, typed string) {
 		return
 	}
 	if cur := d.Caret(); c.d == d && c.items != nil && c.incomplete && c.reqVer != d.Buf.Version() && cur >= c.start && isIdentText(typed) && typed != "" {
-		if !lspComplFresh(d, c.start, c.resCur, c.resN, c.resPre) || complListGone(d, c.start, true) {
+		if !lspComplFresh(d, c.start, c.at, c.cur0) || complListGone(d, c.start, true) {
 			return
 		}
 		if reg, _ := lm.lspComplReady(d); reg != nil {

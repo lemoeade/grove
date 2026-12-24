@@ -94,7 +94,7 @@ func TestSnippetCompletion(t *testing.T) {
 		t.Error("没有会话时 Tab 该照编辑器的")
 	}
 
-	// 结束会话的几种：改在片段外、光标跑出片段
+	// 结束会话的几种：改在片段里跳位外面、光标跑出片段；片段外面别处改的（补上的 import）跟着挪，不结束
 	fn := func() { // 在第一行末尾插 func，会话停在 $1
 		a.LSP().InsertSnippet(d, snipNamed(t, a, "go", "func"))
 		if langclient.SnippetsOf(d).Active == nil {
@@ -104,8 +104,13 @@ func TestSnippetCompletion(t *testing.T) {
 	d.Select(0, 0)
 	fn()
 	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "// x\n"})
+	if a.LSP().SnipTick(d); langclient.SnippetsOf(d).Active == nil {
+		t.Error("片段外面改了，会话没了")
+	}
+	at := langclient.SnippetsOf(d).Active.Start
+	d.Buf.Edit(text.Edit{Start: at + 1, End: at + 1, Text: "x"})
 	if a.LSP().SnipTick(d); langclient.SnippetsOf(d).Active != nil {
-		t.Error("片段外改了会话还在")
+		t.Error("片段里跳位外面改了，会话还在")
 	}
 	d.Select(0, 0)
 	fn()
@@ -121,7 +126,7 @@ func TestSnippetCompletion(t *testing.T) {
 	}
 
 	// 补全给了没接：光标去了别的行，那批作废；敲字不到一个、不是 ⌃Space 不给；⌃Space 空着给全部
-	at := d.Buf.Len()
+	at = d.Buf.Len()
 	d.Buf.Edit(text.Edit{Start: at, End: at, Text: "ma"})
 	d.Select(at+2, at+2)
 	a.LSP().SnippetCompletions(d, text.CompletionRequest{Offset: at + 2, Prefix: "ma", Version: d.Buf.Version()})

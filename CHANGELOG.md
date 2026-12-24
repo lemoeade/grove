@@ -762,6 +762,11 @@ What changed in each version, newest first.
   changes, as Move to Trash does.
 - An import that a language server sends only after you accepted a completion (TypeScript does) is undone together with the
   completion. It used to take a second `⌘Z`, unless you had typed on in the meantime, where it still does.
+- When several places of a file change at once (trailing spaces trimmed on save, Format Document, a rename), the caret and the
+  squiggles between them stay on their text. They used to jump to the edge of everything that changed, and squiggles in
+  between disappeared until the next check.
+- After you accept a completion with placeholders, `⇥` still goes to the next placeholder when the import for it arrives a moment
+  later. The import used to end the placeholders.
 - Opening a small file no longer leaves the editor empty for a moment now and then. A file read before Grove had started
   waiting for it was shown only after the full 40 ms wait.
 

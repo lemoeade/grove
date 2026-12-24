@@ -376,8 +376,9 @@ func (lm Mod) lspDiagnostics(ev lsp.Diagnostics, ps []problems.Problem, ds []tex
 	if !lm.h.Problems().LSPReplace(ev.Server, abs, root, rel, ps) {
 		return // 本来就没有
 	}
-	if b, ok := ev.Holder.(*text.Buffer); ok && ev.Text != nil && len(ds) == len(ps) && lm.st().docs[b] != nil {
-		lm.h.Problems().LSPAnchor(b, ev.Server, root, rel, ev.Text, ds)
+	b, _ := ev.Holder.(*text.Buffer)
+	if at, ok := ev.Text.(text.Snapshot); ok && len(ds) == len(ps) && lm.st().docs[b] != nil {
+		lm.h.Problems().LSPAnchor(b, ev.Server, root, rel, at, ds)
 	}
 }
 

@@ -141,7 +141,7 @@ a card that goes away while it holds the keyboard hands it back to the editor.
   containing that new-side line (`HunkNav().AtLine`).
 - **Incremental hunks (`docs.HunkTracker`)**: compares `d.Base` (HEAD, or parent commit for history versions) with
   `d.Buf`, caching the most recent `peekCacheMax` (4) trackers for all windows. On edits, it narrows to the changed
-  stretch plus `hunkPad` (3) lines and intersecting hunks, falling back to a full diff only on base change, buffer swap,
+  stretch (`Snapshot.Since`) plus `hunkPad` (3) lines and intersecting hunks, falling back to a full diff only on base change, buffer swap,
   empty side or regions over 20,000 lines. The hunks kept from before an edit and the ones just diffed are each right,
   but in a run of identical lines (blank lines) they are not always the smallest diff, and together they can amount to
   no change at all (three lines added here, the same three removed further down). So when the buffer has the base's

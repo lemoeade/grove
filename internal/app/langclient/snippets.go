@@ -178,7 +178,7 @@ func (lm Mod) SnipTick(d *docs.Doc) {
 	}
 	if s := st.Active; s != nil {
 		cur := d.Selection()
-		if !s.Sync(d.Buf.Version(), d.Buf.Len(), d.Buf.Slice) || cur.Start() < s.Start || cur.End() > s.End {
+		if !s.Sync(d.Buf.Snapshot()) || cur.Start() < s.Start || cur.End() > s.End {
 			st.Active = nil
 		}
 	}
@@ -187,7 +187,7 @@ func (lm Mod) SnipTick(d *docs.Doc) {
 // startSnippet 是在 at 插好了 e.Text 之后：有跳位的开会话、选中 $1 的几处（多光标）；只有 $0 的光标放到 $0（有默认值的选中它）。
 func (lm Mod) startSnippet(d *docs.Doc, at int, e snippets.Expansion) {
 	st := SnippetsOf(d)
-	st.Active = snippets.NewSession(at, e, d.Buf.Len(), d.Buf.Version())
+	st.Active = snippets.NewSession(at, e, d.Buf.Snapshot())
 	if st.Active != nil {
 		selectRanges(d, st.Active.Ranges())
 		return

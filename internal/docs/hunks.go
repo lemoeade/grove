@@ -8,8 +8,8 @@ import (
 )
 
 // 改动块的增量：文件标签和 HEAD 比的改动（编辑器装订线上的改动条、就地卡）每帧都要，大文件每敲一个键整篇重比
-// 会掉帧。HunkTracker 记着上次比的那一版新文字和块；新文字改了，拿两版比出改了哪几行（diffRevs：前后相同的部分
-// 之外），只把那几行连同前后几行没改的、碰到的块重比一遍（和 mygo 原来的 diffModel 同一个办法）。旧文字改了、
+// 会掉帧。HunkTracker 记着上次比的那一版新文字和块；新文字改了，问出改了的是哪几行（text.Snapshot.Since），
+// 只把那几行连同前后几行没改的、碰到的块重比一遍（和 mygo 原来的 diffModel 同一个办法）。旧文字改了、
 // 换了缓冲区、有一边是空的才整篇重比。
 //
 // 行按 git 的分法：空文字没有行；以换行结尾的文字后面多一行空的（编辑器里能把光标放上去的那行）。
@@ -47,14 +47,11 @@ func (t *HunkTracker) Hunks(old, nw *text.Buffer) []text.DiffHunk {
 	}
 	prev := t.prev
 	t.prev = now
-	r := diffRevs(prev, now)
-	if r.pre == r.oldEnd && r.pre == r.newEnd {
-		return t.hunks // 撤销又重做回同样的字
-	}
+	r := now.Since(prev).Hull()
 	// 改动替换了上一版的 lo..hi 行，成了这一版的 from..to 行（都含两头）；后面的块跟着挪 delta 行。
 	// 挨着改动的块也算碰到：在删掉的地方又打回那几行，可能就是原来那几行，一起重比。
-	lo, hi := prev.LineOf(r.pre), prev.LineOf(r.oldEnd)
-	from, to := now.LineOf(r.pre), now.LineOf(r.newEnd)
+	lo, hi := prev.LineOf(r.OldStart), prev.LineOf(r.OldEnd)
+	from, to := now.LineOf(r.NewStart), now.LineOf(r.NewEnd)
 	delta := (to - from) - (hi - lo)
 	t.redo(old.Snapshot(), now, lo, hi, from, to, delta)
 	if len(t.hunks) > 0 && backToOld(old.Snapshot(), now, t.hunks) {

@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/text"
 )
@@ -30,17 +29,17 @@ func (m Mod) LSPReplace(server, abs, root, rel string, ps []Problem) bool {
 	return changed
 }
 
-// LSPAnchor 给缓冲区 b 记下服务器 server 刚在文件（仓库 root 里的 rel）报的问题的锚点：rev 是服务器算诊断时的那一版，
+// LSPAnchor 给缓冲区 b 记下服务器 server 刚在文件（仓库 root 里的 rel）报的问题的锚点：at 是服务器算诊断时的那一版，
 // ds 是 FromLSP 在后台按它算好的位置，编辑器沿之后的编辑挪过来。只记这个服务器的，别的来源的锚点不动；
 // 主线程上不拷缓冲区、不扫文字。
-func (m Mod) LSPAnchor(b *text.Buffer, server, root, rel string, rev docs.Revision, ds []text.Diagnostic) {
+func (m Mod) LSPAnchor(b *text.Buffer, server, root, rel string, at text.Snapshot, ds []text.Diagnostic) {
 	lang := "lsp:" + server
 	p := m.h.ProblemState()
 	qs := p.byFile[lintSet{root, lang}][rel]
 	if len(qs) != len(ds) {
 		return // 超过上限截掉了一部分：SyncProblems 按现在的文字算
 	}
-	p.anchor(b, lang, lintAnchor{rev, qs, ds})
+	p.anchor(b, lang, lintAnchor{at, qs, ds})
 }
 
 // LSPDrop 拿掉服务器 server 报的问题：all 为 true 时全部，否则只拿仓库 root 的（"" 是不在仓库里的文件）。

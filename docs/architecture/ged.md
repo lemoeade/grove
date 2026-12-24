@@ -18,6 +18,13 @@ mygo's editor data types directly).
 - `text.Buffer` / `text.Snapshot` (`buffer.go`): wrap mygo's `editor.Buffer` / `Snapshot` with every method forwarded
   and no extra copies; a nil `*Buffer` reads as empty. Language helpers (`Buffer.LanguageName`, `text.LanguageName`,
   `text.LanguageIndent`) avoid reading mygo `Language` fields directly.
+- What changed between two versions (`since.go`): `now.Since(then)` is an `Edits`, the places that changed, in order, with
+  their offsets before and after. The buffer notes every step as it is made (`Buffer.OnEdit`; the last 256 steps), and
+  `Since` joins the steps in between and trims what is the same at both ends of a place. For another buffer (reopened with
+  another encoding) or a step too long ago, it compares the two texts and answers with one place. `Edits.At` carries an
+  offset over, `Move` a range (not one that lies inside a replaced piece), `Hull` is the one span that covers them all. Everything
+  that follows the text goes through it: selections and squiggles (`docs/model.go`), diagnostics (`app/problems`), hunks
+  (`docs.HunkTracker`), completion and its late edits (`app/langclient`), placeholders (`internal/snippets`).
 - Value types (`types.go`: `Pos`, `Selection`, `Edit`, `DiffHunk`, `DiffLineRange`, `Diagnostic`, `CompletionRequest`,
   `Completion`, `HoverRequest`, `Inlay`, `Binding`): declared with the exact same layout as mygo's; a compile-time
   conversion check pins the layouts so single values and `[]Edit` slices convert without copying. `text.DefaultBindings()`
