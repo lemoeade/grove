@@ -175,7 +175,7 @@ func TestRebaseOnto(t *testing.T) {
 
 	a.Ops().RebaseOnto(r, branchNamed(t, r, "main"))
 	c := confirm(t, a, wait, "把 topic 变基到 main？")
-	for _, s := range []string{"当前分支的 2 个提交会重写。", "其中 1 个已经推送过", "--autostash"} {
+	for _, s := range []string{"当前分支的 2 个提交会重写。", "其中 1 个推送过，做完要强制推送。", "没提交的改动先自动贮藏"} {
 		if !strings.Contains(c.Message, s) {
 			t.Errorf("问话里没有 %q：%s", s, c.Message)
 		}

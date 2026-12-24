@@ -83,11 +83,11 @@ func (om OpsMod) RebaseOnto(r *Repo, b git.Branch) {
 		} else {
 			msg = i18n.Tn("当前分支的 %d 个提交会重写。", n)
 			if pushed > 0 { // 改写推送过的提交：红的确认
-				msg += i18n.Tn("其中 %d 个已经推送过，做完要强制推送（Git 菜单 → 强制推送）。", pushed)
+				msg = i18n.Sentences(msg, PushedNote(pushed))
 				ask = om.a.AskDanger
 			}
 		}
-		msg += i18n.T("有未提交的改动会先自动贮藏、做完再放回（--autostash）。")
+		msg = i18n.Sentences(msg, StashNote(r))
 		label := i18n.Tf("变基到 %s", b.Name)
 		ask(om.a.inRepo(r, i18n.Tf("把 %s 变基到 %s？", cur.Name, b.Name)), msg, i18n.T("开始变基"), func() {
 			om.stopOp(r, label, keepsIgnored("HEAD..."+onto), "rebase", "--autostash", "--end-of-options", onto)
@@ -189,16 +189,16 @@ func resetLoses(r *Repo, cm git.Commit, mode ResetMode, c revCounts) string {
 		msg = i18n.Tn("HEAD 会退到 %s，中间的 %d 个提交只能从 reflog 找回。", cm.Short, c.n)
 	}
 	if c.pushed > 0 {
-		msg += i18n.Tn("其中 %d 个已经推送过，做完要强制推送（Git 菜单 → 强制推送）。", c.pushed)
+		msg = i18n.Sentences(msg, PushedNote(c.pushed))
 	}
 	if mode != ResetHard {
 		return msg
 	}
 	if k := r.Status.Count - r.Status.Untracked; k > 0 {
-		msg += i18n.Tn("工作区里 %d 处未提交的改动也会丢，不能撤销。", k)
+		msg = i18n.Sentences(msg, i18n.Tn("工作区里 %d 处未提交的改动也会丢，不能撤销。", k))
 	}
 	if k := len(c.over); k > 0 {
-		msg += i18n.Tn("还会盖掉 %d 个没跟踪的文件（%s），不能撤销。", k, firstFew(c.over))
+		msg = i18n.Sentences(msg, i18n.Tn("还会盖掉 %d 个没跟踪的文件（%s），不能撤销。", k, firstFew(c.over)))
 	}
 	return msg
 }
@@ -326,7 +326,7 @@ func (om OpsMod) PushForce(r *Repo) {
 	}
 	msg := i18n.T("用 --force-with-lease：远程分支自从上次抓取后被别人改过就会被拒绝。")
 	if to == upstream { // 领先落后是和上游比的
-		msg += i18n.Tf("本地领先 %d、落后 %d。", r.Status.Ahead, r.Status.Behind)
+		msg = i18n.Sentences(msg, i18n.Tf("本地领先 %d、落后 %d。", r.Status.Ahead, r.Status.Behind))
 	}
 	om.a.AskDanger(om.a.inRepo(r, i18n.Tf("强制推送 %s → %s？", b.Name, to)), msg, i18n.T("强制推送"),
 		func() { om.runChecked(r, i18n.T("强制推送"), check, nil, args...) })

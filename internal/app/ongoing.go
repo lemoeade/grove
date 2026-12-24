@@ -271,6 +271,7 @@ func (om OpsMod) runStep(r *Repo, label string, check func(ctx context.Context, 
 			return om.halted(r, o, true)
 		}
 		if err == nil {
+			om.rebaseFinished(r)
 			return Ending{}
 		}
 		return Ending{Err: skipHint(args, err)}

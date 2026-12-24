@@ -2,14 +2,17 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"github.com/lemoeade/grove/internal/repo"
 	"os"
+	"slices"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 )
 
 // 这个文件是交互式变基向导：右栏历史里右键一个提交"从这里开始交互式变基…"，从 HEAD 到它的提交开成一个标签，
@@ -45,7 +48,7 @@ func (om OpsMod) OpenRebase(r *Repo, cm git.Commit) {
 	}
 	d := docs.NewRebase(r.Root, RebaseTitle(r, len(commits)), plan)
 	if old := om.a.Ed().reuse(d.Key(), true); old != nil {
-		if p := old.Rebase; p.Running || p.Stopped && !p.Ended {
+		if p := old.Rebase; p.Running || p.Stopped {
 			om.a.SayNot(i18n.T("这个仓库的变基还没结束"))
 			om.a.Win().RequestFocus(FocusEditor)
 			return
@@ -275,10 +278,9 @@ func removeFiles(files []string) {
 	}
 }
 
-// rebaseClosed 是标签 d 关了：变基标签的变基没在跑、没停着（或已经结束）的，删掉计划写过的临时文件；
-// 还停着的留到结束（后面的 exec 还要读）。
+// rebaseClosed 是标签 d 关了：变基标签的变基没在跑、没停着的，删掉计划写过的临时文件；还停着的留到结束（后面的 exec 还要读）。
 func (om OpsMod) rebaseClosed(d *docs.Doc) {
-	if p := d.Rebase; p != nil && !p.Running && (!p.Stopped || p.Ended) {
+	if p := d.Rebase; p != nil && !p.Running && !p.Stopped {
 		om.dropRebaseFiles(p)
 	}
 }
@@ -297,44 +299,65 @@ func (om OpsMod) dropRebaseFiles(p *docs.RebasePlan) {
 	p.Files = nil
 }
 
-// StartRebase 是向导上的"开始变基"：先问一次（历史会重写、推送过的要强制推送、停下时交给横幅），确认后跑。
+// StartWhy 是变基标签 d 现在不能开始的原因，能开始是空的：先看仓库（有冲突、有进行中的操作、还有命令没跑完、HEAD 挪了），
+// 再看计划自己（RebaseProblem）。标签底下那一栏写着它，"开始变基"跟着灰。
+func (om OpsMod) StartWhy(d *docs.Doc) string {
+	r, p := om.a.RepoFor(d.Root), d.Rebase
+	if r == nil || p == nil {
+		return ""
+	}
+	switch {
+	case p.Running || p.Stopped:
+	case r.Status.Conflicts > 0: // 应用贮藏留下的冲突没有进行中的操作，git 一样不肯
+		return i18n.T("有没解决的冲突，现在不能变基")
+	case r.Extra.Ongoing != git.NoOp:
+		return i18n.Tf("先处理进行中的%s", r.Extra.Ongoing.String())
+	case r.Ops.Pending(): // 排着的命令（提交、拉取……）会挪 HEAD，计划就对不上了：等它们跑完
+		return i18n.T("等仓库里的 git 命令跑完再变基")
+	case r.Extra.Head != p.Head:
+		return i18n.T("仓库的 HEAD 变了，从历史里重新开一次向导")
+	}
+	return RebaseProblem(p)
+}
+
+// PushedNote 是改写 n 个推送过的提交以后要做什么（变基标签的底栏和几个确认框）。
+func PushedNote(n int) string { return i18n.Tn("其中 %d 个推送过，做完要强制推送", n) }
+
+// StashNote 是变基（--autostash）会先拿没提交的改动怎么办；仓库里没有改动是空的。
+func StashNote(r *Repo) string {
+	if r.Status.Staged+r.Status.Unstaged == 0 {
+		return ""
+	}
+	return i18n.T("没提交的改动先自动贮藏，做完再放回")
+}
+
+// StartRebase 是向导上的"开始变基"：先问一次（历史会重写、推送过的要强制推送、停下时能怎么办），确认后跑。
 func (om OpsMod) StartRebase(d *docs.Doc) {
 	r, p := om.a.RepoFor(d.Root), d.Rebase
 	if r == nil || p == nil {
 		return
 	}
 	p.Defaults()
-	if why := RebaseProblem(p); why != "" {
+	if why := om.StartWhy(d); why != "" {
 		om.a.SayNot(why)
-		return
-	}
-	switch {
-	case r.Extra.Ongoing != git.NoOp:
-		om.a.SayNot(i18n.T("有进行中的操作"))
-		return
-	case r.Ops.Pending(): // 排着的命令（提交、拉取……）会挪 HEAD，计划就对不上了：等它们跑完
-		om.a.SayNot(i18n.T("等仓库里的 git 命令跑完再变基"))
-		return
-	case r.Extra.Head != p.Head:
-		om.a.SayNot(i18n.T("仓库的 HEAD 变了，从历史里重新开一次向导"))
 		return
 	}
 	n := len(p.Steps)
 	msg := i18n.Tn("这 %d 个提交会换成新的 %d 个（新的哈希）。", n, RebaseResult(p))
 	ask := om.a.Ask
 	if k := RebasePushed(p); k > 0 { // 改写推送过的提交：红的确认（和修改、撤销推送过的提交一样）
-		msg += i18n.Tn("其中 %d 个已经推送过，做完要强制推送（Git 菜单 → 强制推送）。", k)
+		msg = i18n.Sentences(msg, PushedNote(k))
 		ask = om.a.AskDanger
 	}
-	if r.Status.Staged+r.Status.Unstaged > 0 {
-		msg += i18n.T("没提交的改动先自动贮藏，做完再恢复。")
-	}
-	msg += i18n.T("有冲突或停在 edit 时会停下来，可以继续、跳过或中止。")
+	msg = i18n.Sentences(msg, StashNote(r), i18n.T("有冲突或停在 edit 时会停下来，可以继续、跳过或中止"))
 	ask(om.a.inRepo(r, i18n.Tn("改写 %d 个提交？", n)), msg, i18n.T("开始变基"), func() { om.runRebase(r, d) })
 }
 
-// repoRebase 是交互式变基在仓库上记的（挂件，rebaseOf 取）：正在跑或停着的那次变基的计划，nil 为没有。
-type repoRebase struct{ plan *docs.RebasePlan }
+// repoRebase 是交互式变基在仓库上记的（挂件，rebaseOf 取）。
+type repoRebase struct {
+	plan     *docs.RebasePlan // 正在跑或停着的那次变基的计划，nil 为没有
+	finished bool             // 停下以后是这里的"继续"或"跳过"把它做完的
+}
 
 func rebaseExtKey() repo.ExtKey[repoRebase] { return repo.ExtKey[repoRebase]{Name: "app.rebase"} }
 
@@ -358,8 +381,8 @@ func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 	label := i18n.T("交互式变基")
 	o := &Op{Label: label, Cmd: i18n.Tn("$ git rebase -i %s（%d 个提交：%s）", from, n, RebaseCounts(p)), Args: args, Halts: true,
 		Env: []string{"GIT_SEQUENCE_EDITOR=cp " + shellQuote(todo)}, Check: rebaseCheck(p.Head)}
-	p.Files, p.Running, p.Stopped, p.Ended = files, true, false, false
-	rebaseOf(r).plan = p
+	p.Files, p.Running, p.Stopped = files, true, false
+	*rebaseOf(r) = repoRebase{plan: p}
 	o.End = func(out string, err error) Ending {
 		p.Running = false
 		if h := o.Halted; h != nil && h.Ongoing == git.Rebasing { // 冲突、edit、exec 失败：横幅和标签上的条接手，临时文件留到变基结束（后面的 exec 还要读）
@@ -370,11 +393,7 @@ func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 		om.dropRebaseFiles(p)
 		return Ending{Done: i18n.Tn("变基完成：%d 个提交 → %d 个", n, m)}
 	}
-	o.Then = func(string) {
-		if om.a.Ed().GroupOf(d) != nil {
-			om.a.Ed().RemoveDoc(d)
-		}
-	}
+	o.Then = func(string) { om.closePlan(p) }
 	om.enqueue(r, o)
 }
 
@@ -393,19 +412,68 @@ func rebaseCheck(head string) func(ctx context.Context, root string) error {
 	}
 }
 
-// followRebase 在状态重读后跟上仓库：停下的变基在横幅里继续完了或中止了（不再是变基中），向导标成结束、删临时文件
-// （向导关了也一样，计划记在 rebaseOf(r) 上）。
+// followRebase 在状态重读后跟上仓库：停下的变基不再进行了（在标签、横幅或终端里继续完了，或者中止了），删掉临时文件。
+// 做完的把标签关掉；HEAD 回到了开始之前的是中止了，标签变回能改的计划，改一改再来。向导早关了也一样，计划记在 rebaseOf(r) 上。
 func (om OpsMod) followRebase(r *Repo) {
-	p := rebaseOf(r).plan
+	st := rebaseOf(r)
+	p := st.plan
 	if p == nil || p.Running || r.Extra.Ongoing == git.Rebasing {
 		return
 	}
 	if dir := r.Extra.GitDir; dir == "" || git.ReadOngoing(dir) == git.Rebasing { // 读之前就开始的那次重读可能是旧的：再看一眼
 		return
 	}
-	rebaseOf(r).plan = nil
-	p.Ended = true
+	finished := st.finished
+	*st = repoRebase{}
 	om.dropRebaseFiles(p)
+	if finished { // 停在 edit、什么都没改就继续完的，HEAD 也还是原来的
+		om.closePlan(p)
+		return
+	}
+	core.Go(repoScope(om.a, r), func(ctx context.Context) (bool, error) { // 刚才那次重读里的 HEAD 可能是停着时读的
+		err := verifyHead(ctx, r.Root, p.Head, "")
+		return err == nil || errors.Is(err, git.ErrCanceled), nil
+	}, func(back bool, _ error) {
+		if p.Stopped = false; !back {
+			om.closePlan(p)
+		}
+	})
+}
+
+// rebaseFinished 记下停着的变基是这里的继续、跳过做完的，followRebase 要看。
+func (om OpsMod) rebaseFinished(r *Repo) {
+	if st := rebaseOf(r); st.plan != nil {
+		st.finished = true
+	}
+}
+
+// closePlan 关掉计划 p 的标签（还开着的话）：它做完了，HEAD 已经是新的，留着什么也做不了。
+func (om OpsMod) closePlan(p *docs.RebasePlan) {
+	p.Stopped = false
+	for _, g := range om.a.Ed().Groups() {
+		ds, _ := om.a.Ed().GroupDocs(g)
+		if i := slices.IndexFunc(ds, func(d *docs.Doc) bool { return d.Rebase == p }); i >= 0 {
+			om.a.Ed().RemoveDoc(ds[i])
+			return
+		}
+	}
+}
+
+// RebaseAt 是停着的变基停在计划的第几步（从 0 起），没停着或对不上是 -1。
+func RebaseAt(r *Repo, p *docs.RebasePlan) int {
+	at := r.Extra.Progress
+	if !p.Stopped || r.Extra.Ongoing != git.Rebasing {
+		return -1
+	}
+	if at.Stop != "exec" { // 停在改信息的那一行时 git 记的不是哪个提交
+		if i := slices.IndexFunc(p.Steps, func(s docs.RebaseStep) bool { return s.Commit.Hash == at.Head }); i >= 0 {
+			return i
+		}
+	}
+	if at.Step < 1 || at.Step > len(p.Steps) {
+		return -1
+	}
+	return at.Step - 1 // 计划的一步在 todo 里正好是一个提交（RebaseTodo），改信息的 exec 不算
 }
 
 // planFront 是仓库 r 在跑或停着的那次变基的标签就在眼前。

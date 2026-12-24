@@ -852,7 +852,16 @@ arrow buttons, and edit messages directly.
   comes `rebaseCheck` makes sure HEAD hasn't moved since the wizard opened; otherwise the old todo would silently drop
   the new commits.
 - When it stops, the bar above the commits says at which step and why, with the banner's buttons, so the whole rebase can be
-  done from its tab. `followRebase` follows the progress, also when it goes on from the banner or a terminal.
+  done from its tab. The commits already replayed have a check mark, the one it stopped at says "Stopped here" (`RebaseAt`, by the
+  hash git wrote down, so edited steps and `exec` lines can't put it off).
+- The line under the commits holds the count, one note and the buttons. When Start Rebase is disabled the note is the reason
+  (`StartWhy`, asked again when it is clicked: conflicts, another operation in progress, HEAD moved, or what is wrong with the
+  plan); otherwise it says how many of the commits were pushed and that uncommitted changes are stashed, the latter only when
+  there are any (`StashNote`). The question before the rebase uses the same sentences.
+- `followRebase` follows what happens after a stop, also when it goes on from the banner or a terminal. Finished: the tab closes
+  and the message files are deleted. Aborted, that is, HEAD is back at the commit the plan was made on: the tab stays and the plan
+  can be edited and started again. A rebase finished from Grove is remembered (`rebaseFinished`), because one that stopped at an
+  `edit` and changed nothing leaves HEAD where it was too.
 
 ## Clone
 

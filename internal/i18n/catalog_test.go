@@ -413,3 +413,21 @@ func TestGap(t *testing.T) {
 		t.Errorf("英文不加空格：%q", got)
 	}
 }
+
+// 几句话接成一段：空的跳过，没句号的补上，英文两句之间空一格。
+func TestSentences(t *testing.T) {
+	defer Set(Lang())
+	for _, c := range []struct {
+		lang string
+		in   []string
+		want string
+	}{
+		{"zh", []string{"会重写。", "", "其中 2 个推送过，做完要强制推送"}, "会重写。其中 2 个推送过，做完要强制推送。"},
+		{"en", []string{"2 commits will be rewritten.", "", " 1 has been pushed"}, "2 commits will be rewritten. 1 has been pushed."},
+		{"en", []string{"", ""}, ""},
+	} {
+		if Set(c.lang); Sentences(c.in...) != c.want {
+			t.Errorf("%s：%q，要 %q", c.lang, Sentences(c.in...), c.want)
+		}
+	}
+}

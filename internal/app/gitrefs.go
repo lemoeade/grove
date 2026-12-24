@@ -193,7 +193,7 @@ func (om OpsMod) DeleteBranch(r *Repo, b git.Branch) {
 			msg = i18n.Tn("%s 上有 %d 个提交不在当前分支里，其中 %d 个没推送过，删掉后只能从 reflog 找回。", b.Name, n, local)
 		}
 		if b.Upstream != "" {
-			msg += i18n.Tf("远程上的 %s 不会删。", b.Upstream)
+			msg = i18n.Sentences(msg, i18n.Tf("远程上的 %s 不会删。", b.Upstream))
 		}
 		om.a.AskDanger(om.a.inRepo(r, i18n.Tf("删除分支 %s？", b.Name)), msg, i18n.T("删除分支"), func() { om.a.Wt().deleteBranch(r, b.Name, false) })
 	})
@@ -219,10 +219,10 @@ func (om OpsMod) DeleteRemoteBranch(r *Repo, b git.Branch) {
 		}
 		msg := i18n.Tf("会在 %s 上删掉分支 %s，别人抓取后也就没了。", remote, branch)
 		if n > 0 {
-			msg += i18n.Tn("上面有 %d 个提交不在当前分支里。", n)
+			msg = i18n.Sentences(msg, i18n.Tn("上面有 %d 个提交不在当前分支里。", n))
 		}
 		if i := slices.IndexFunc(r.Branches, func(x git.Branch) bool { return !x.Remote && x.Upstream == b.Name }); i >= 0 {
-			msg += i18n.Tf("本地分支 %s 留着，只是没了上游。", r.Branches[i].Name)
+			msg = i18n.Sentences(msg, i18n.Tf("本地分支 %s 留着，只是没了上游。", r.Branches[i].Name))
 		}
 		om.a.AskDanger(om.a.inRepo(r, i18n.Tf("删除远程分支 %s？", b.Name)), msg, i18n.T("删除远程分支"), func() {
 			om.RunOp(r, i18n.Tf("删除远程分支 %s", b.Name), "push", "--delete",
@@ -319,7 +319,7 @@ func (om OpsMod) DeleteRemote(r *Repo, name string) {
 	msg := i18n.Tn("远程仓库本身不受影响；本地的 %d 个远程分支引用（%s/…）会一起删。", RemoteRefs(r, name), name)
 	if up := Upstream(r); up != "" {
 		if rm, _ := splitRemote(r, up); rm == name {
-			msg += i18n.Tf("当前分支的上游 %s 也会没有。", up)
+			msg = i18n.Sentences(msg, i18n.Tf("当前分支的上游 %s 也会没有。", up))
 		}
 	}
 	om.a.AskDanger(om.a.inRepo(r, i18n.Tf("删除远程 %s？", name)), msg, i18n.T("删除远程"), func() {

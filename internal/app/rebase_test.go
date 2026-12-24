@@ -280,7 +280,7 @@ func TestRebaseRun(t *testing.T) {
 	}
 }
 
-// 停在 edit：不弹失败，标签和横幅写停下的原因、临时文件留着（后面 reword 的 exec 还要读），横幅继续完以后向导标成结束、删临时文件。
+// 停在 edit：不弹失败，标签和横幅写停下的原因、临时文件留着（后面 reword 的 exec 还要读），继续完以后标签自己关掉、删临时文件。
 func TestRebaseEditStops(t *testing.T) {
 	repo := linearRepo(t, "edit", 3)
 	a, r, wait := rebaseApp(t, repo)
@@ -293,7 +293,10 @@ func TestRebaseEditStops(t *testing.T) {
 	a.Ops().StartRebase(d)
 	a.Win().Accept()
 	wait("停在 edit", func() bool { return idle(r)() && !p.Running && r.Extra.Ongoing == git.Rebasing })
-	if !p.Stopped || p.Ended || OngoingNote(r) != "停在 edit 这一步，改完再继续" || a.Win().Alerting() != nil {
+	if at := RebaseAt(r, p); at != 1 {
+		t.Errorf("停在计划的第 %d 步，要 1（从 0 起）", at)
+	}
+	if !p.Stopped || OngoingNote(r) != "停在 edit 这一步，改完再继续" || a.Win().Alerting() != nil {
 		t.Fatalf("停下：stopped %v note %q alert %v", p.Stopped, OngoingNote(r), a.Win().Alerting() != nil)
 	}
 	if a.Ws.saying.Text != "" { // 标签就在眼前，上面写着
@@ -313,8 +316,8 @@ func TestRebaseEditStops(t *testing.T) {
 	files := p.Files
 	a.Ops().ContinueOngoing(r)
 	wait("继续变基", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
-	if !p.Ended || rebaseOf(r).plan != nil || len(p.Files) != 0 {
-		t.Errorf("继续完：ended %v，%d 个文件", p.Ended, len(p.Files))
+	if a.Ed().GroupOf(d) != nil || rebaseOf(r).plan != nil || len(p.Files) != 0 {
+		t.Errorf("继续完：标签还开着 %v，%d 个文件", a.Ed().GroupOf(d) != nil, len(p.Files))
 	}
 	for _, f := range files {
 		if _, err := os.Stat(f); !os.IsNotExist(err) {
@@ -326,7 +329,7 @@ func TestRebaseEditStops(t *testing.T) {
 	}
 }
 
-// 换顺序造出冲突：停下、写着几个文件有冲突；向导关了临时文件也留着，横幅里放弃以后才删，HEAD 回到原来的。
+// 换顺序造出冲突：停下、写着几个文件有冲突；向导关了临时文件也留着，横幅里中止以后才删，HEAD 回到原来的。
 func TestRebaseConflictStops(t *testing.T) {
 	repo := testutil.NewRepo(t, "conflict")
 	repo.Write("f.txt", "1\n2\n3\n")
@@ -357,15 +360,93 @@ func TestRebaseConflictStops(t *testing.T) {
 	}
 	a.Ops().AbortOngoing(r)
 	a.Win().Accept()
-	wait("放弃变基", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
-	if !p.Ended || rebaseOf(r).plan != nil {
-		t.Errorf("放弃以后 ended %v", p.Ended)
+	wait("中止变基", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp && !p.Stopped })
+	if rebaseOf(r).plan != nil {
+		t.Error("中止以后计划还挂在仓库上")
 	}
 	if _, err := os.Stat(files[0]); !os.IsNotExist(err) {
-		t.Errorf("放弃以后临时文件还在：%v", err)
+		t.Errorf("中止以后临时文件还在：%v", err)
 	}
 	if got := repo.Git("rev-parse", "HEAD"); got != head {
-		t.Errorf("放弃以后 HEAD %s，要 %s", got, head)
+		t.Errorf("中止以后 HEAD %s，要 %s", got, head)
+	}
+}
+
+// 停下的变基中止了（在这里或终端里都一样）：标签留着，又是能改、能开始的计划；终端里继续完的，标签自己关掉。
+func TestRebaseAfterStop(t *testing.T) {
+	repo := linearRepo(t, "after", 3)
+	a, r, wait := rebaseApp(t, repo)
+	a.Ops().OpenRebase(r, HistOf(r).Commits[2])
+	d := a.Ed().CurrentDoc()
+	p := d.Rebase
+	start := func() {
+		t.Helper()
+		if why := a.Ops().StartWhy(d); why != "" {
+			t.Fatalf("不能开始：%q", why)
+		}
+		a.Ops().StartRebase(d)
+		a.Win().Accept()
+		wait("停在 edit", func() bool { return idle(r)() && p.Stopped && RebaseAt(r, p) == 1 })
+	}
+	back := func(how string) {
+		t.Helper()
+		wait(how+"以后又能改了", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp && !p.Stopped })
+		if a.Ed().GroupOf(d) == nil || p.Steps[1].Action != docs.RebaseEdit || len(p.Files) != 0 || RebaseAt(r, p) != -1 {
+			t.Fatalf("%s以后：标签开着 %v，第 2 步 %v，%d 个文件", how, a.Ed().GroupOf(d) != nil, p.Steps[1].Action, len(p.Files))
+		}
+	}
+	a.Ops().SetRebaseAction(p, 1, docs.RebaseEdit)
+	start()
+	if a.Ops().ResetRebase(p); !p.Changed() {
+		t.Error("停着的时候重置了计划")
+	}
+	a.Ops().AbortOngoing(r)
+	a.Win().Accept()
+	back("中止")
+	start()
+	repo.Git("rebase", "--abort")
+	a.Repos().RefreshRepo(r, WhyManual)
+	back("终端里中止")
+	start()
+	repo.Write("2.txt", "改过\n")
+	repo.Git("commit", "-q", "-a", "--amend", "--no-edit")
+	repo.Git("rebase", "--continue")
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("终端里继续完，标签关掉", func() bool { return a.Ed().GroupOf(d) == nil })
+	if len(p.Files) != 0 || rebaseOf(r).plan != nil {
+		t.Errorf("还剩 %d 个临时文件", len(p.Files))
+	}
+}
+
+// 贮藏放回留下的冲突没有进行中的操作，变基一样开始不了；原因和按钮上说的是同一句。
+func TestRebaseStartWhy(t *testing.T) {
+	repo := linearRepo(t, "why", 3)
+	repo.Write("3.txt", "贮藏的\n")
+	repo.Git("stash")
+	repo.Write("3.txt", "提交的\n")
+	repo.Commit("c4")
+	a, r, wait := rebaseApp(t, repo)
+	a.Ops().OpenRebase(r, HistOf(r).Commits[2])
+	d := a.Ed().CurrentDoc()
+	if why := a.Ops().StartWhy(d); why != "还没改什么" {
+		t.Errorf("没改过的计划：%q", why)
+	}
+	a.Ops().SetRebaseAction(d.Rebase, 1, docs.RebaseDrop)
+	if why := a.Ops().StartWhy(d); why != "" {
+		t.Errorf("改过了还说 %q", why)
+	}
+	if s := StashNote(r); s != "" {
+		t.Errorf("没有改动还说 %q", s)
+	}
+	repo.GitFails("stash", "apply")
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("冲突", func() bool { return idle(r)() && r.Status.Conflicts == 1 })
+	if r.Extra.Ongoing != git.NoOp {
+		t.Fatalf("进行中的操作 %v", r.Extra.Ongoing)
+	}
+	a.Ops().StartRebase(d)
+	if why := a.Ops().StartWhy(d); why != "有没解决的冲突，现在不能变基" || a.Ws.saying.Text != why || a.Win().Confirming() != nil {
+		t.Errorf("有冲突：%q，提示 %q", why, a.Ws.saying.Text)
 	}
 }
 

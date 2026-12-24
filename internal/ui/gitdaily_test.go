@@ -145,7 +145,7 @@ func TestGitDailyMenus(t *testing.T) {
 	mustRightClickRow(t, tt, "main three", "重置到这个提交", "硬（丢掉改动）…")
 	wait("重置的问话", func() bool { return a.Win().Confirming() != nil })
 	msg := uitest.ConfirmMsg(a)
-	for _, want := range []string{"中间的 2 个提交只能从 reflog 找回", "其中 2 个已经推送过", "工作区里 1 处未提交的改动也会丢"} {
+	for _, want := range []string{"中间的 2 个提交只能从 reflog 找回", "其中 2 个推送过，做完要强制推送。", "工作区里 1 处未提交的改动也会丢"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("硬重置的问话没有 %q: %q", want, msg)
 		}

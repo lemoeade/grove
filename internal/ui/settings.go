@@ -209,7 +209,7 @@ func SettingsView(a *app.App) func() {
 				keys.recorder()
 				settingsDialogs(a.Win(), say)
 			})
-			sayings(h, setPageX, a.TakeSaidAtSettings)
+			sayings(h, func() float32 { return setPageX }, a.TakeSaidAtSettings)
 			onBeat(func() { sf.lsp.flushCmds(a.LSP().LSPSetCommand) })
 		})
 	}

@@ -10,10 +10,11 @@ import (
 )
 
 // sayings 弹这个窗口该说的提示（app/feedback.go 的 Say、SayNot、SayFailed；take 是 TakeSaid 或 TakeSaidAtSettings）：底部居中，
-// 离窗口底边 bottom（工作台窗口让出状态栏）；一条的样子是 sayBox。
-func sayings(h *winHook, bottom float32, take func() app.Saying) {
+// 离窗口底边 bottom（工作台窗口让出状态栏和贴着它的一栏按钮，看 rebaseShown）；一条的样子是 sayBox。
+func sayings(h *winHook, bottom func() float32, take func() app.Saying) {
+	up := read(bottom)
 	wui.ToastViewportBase(func(v wui.Element) {
-		v.Style(s.AlignSelf(s.Center), s.Margin(s.AutoMargin, 16, bottom, 16), s.Gap(8), s.Align(s.Center))
+		v.Style(s.AlignSelf(s.Center), s.Gap(8), s.Align(s.Center), s.Dynamic(func() s.Attr { return s.Margin(s.AutoMargin, 16, up.Get(), 16) }))
 	}, sayBox)
 	var going app.Saying // 正在做的那件事（“正在替换…”），它一直留着
 	onBeat(func() {

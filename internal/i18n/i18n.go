@@ -128,6 +128,25 @@ func Question() string {
 	return "？"
 }
 
+// Sentences 把几句话接成一段（确认框里一句一句凑的话）：空的跳过，没写句号的补上；英文两句之间空一格，中文不空。
+func Sentences(ss ...string) string {
+	stop, gap := "。", ""
+	if Lang() == "en" {
+		stop, gap = ".", " "
+	}
+	var out []string
+	for _, s := range ss {
+		if s = strings.TrimSpace(s); s == "" {
+			continue
+		}
+		if !strings.ContainsAny(s[len(s)-1:], ".?!") && !strings.HasSuffix(s, "。") && !strings.HasSuffix(s, "？") && !strings.HasSuffix(s, "！") {
+			s += stop
+		}
+		out = append(out, s)
+	}
+	return strings.Join(out, gap)
+}
+
 // ListSep 是列举的分隔（List 用的）：中文 "、"，英文 ", "。
 func ListSep() string {
 	if Lang() == "en" {

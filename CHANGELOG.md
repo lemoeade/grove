@@ -35,6 +35,11 @@ What changed in each version, newest first.
   - Right-click a conflicted file to take one side's version of the whole file. If you have edited it, it asks first.
   - A cherry-pick or revert whose changes are all there already says so and offers Skip. Continue used to fail with Git's
     error.
+  - While an interactive rebase is stopped, its tab shows where: a check mark on the commits that are done, "Stopped here" on
+    the current one. When it finishes the tab closes; when you abort it, the plan is still there to change and start again.
+  - Start Rebase and Reset in that tab are words. When Start Rebase can't be used, the reason is next to it. The author and
+    the time of the commits give way to their titles when the tab is narrow, and messages no longer cover the buttons.
+  - Questions mention that uncommitted changes are stashed only when there are any.
 - Grove has one look. The second style (rounded cards on a window backdrop) is gone, and with it the Style, Window backdrop
   and Material settings; if you had picked it, Grove now opens in the look everyone else had. Python docstrings are always
   colored as strings.

@@ -62,7 +62,7 @@ func TestRebaseTab(t *testing.T) {
 	}
 	mustText(t, tt, "交互式变基 · rebase · 3 个提交")
 	mustText(t, tt, "3 个提交 → 3 个")
-	mustText(t, tt, "2 个已推送，完成后要强制推送（Git 菜单 → 强制推送）")
+	mustText(t, tt, "还没改什么") // 开始变基灰着的原因，改了以后换成要强制推送的那句
 	if n := strings.Count(strings.Join(tt.Texts(), "\n"), "已推送\n"); n < 2 || !uitest.StepPushed(p, 0) || uitest.StepPushed(p, 2) {
 		t.Errorf("推送过的胶囊 %d 个，steps %v %v", n, uitest.StepPushed(p, 0), uitest.StepPushed(p, 2))
 	}
@@ -136,8 +136,9 @@ func TestRebaseTab(t *testing.T) {
 	tt.Type("二！")
 	accessCheck(t, tt, "交互式变基向导")
 
+	mustText(t, tt, "其中 2 个推送过，做完要强制推送")
 	mustClick(t, tt, "开始变基")
-	if a.Win().Confirming() == nil || uitest.ConfirmTitle(a) != "改写 3 个提交？" || !strings.Contains(uitest.ConfirmMsg(a), "其中 2 个已经推送过") {
+	if a.Win().Confirming() == nil || uitest.ConfirmTitle(a) != "改写 3 个提交？" || !strings.Contains(uitest.ConfirmMsg(a), "其中 2 个推送过，做完要强制推送。") {
 		t.Fatalf("先问：%+v", a.Win().Confirming())
 	}
 	a.Win().Accept()
@@ -174,18 +175,29 @@ func TestRebaseTab(t *testing.T) {
 			t.Errorf("停下的那一栏没有“%s”：%q", b, tt.Texts())
 		}
 	}
-	if shows(tt, "开始变基") || shows(tt, "重置") || !shows(tt, "关闭") {
-		t.Error("停下以后应只剩关闭")
+	if shows(tt, "开始变基") || shows(tt, "重置") {
+		t.Error("停下以后底栏上还有开始变基、重置")
+	}
+	mustText(t, tt, "停在这里")
+	if shows(tt, "会停在这里等你改") {
+		t.Error("停在 edit 的那行还写着会停在这里")
 	}
 	accessCheck(t, tt, "停下的交互式变基向导")
 	a.Ops().AbortOngoing(r)
 	a.Win().Accept()
 	a.Win().Cancel()
-	wait("放弃", func() bool { return uitest.Idle(r)() && uitest.Extra(r).Ongoing == git.NoOp && uitest.RebaseEnded(p) })
+	wait("中止", func() bool {
+		return uitest.Idle(r)() && uitest.Extra(r).Ongoing == git.NoOp && !uitest.RebaseStopped(p)
+	})
 	tt.Frame()
-	mustText(t, tt, "这次变基已经结束了，可以关掉这个标签")
-	mustClick(t, tt, "关闭")
-	if a.Ed().GroupOf(d) != nil {
-		t.Error("关闭没关掉向导")
+	if shows(tt, "停在这里") || uitest.StepAction(p, 0) != docs.RebaseEdit || uitest.RebaseSel(p) != 0 {
+		t.Errorf("中止以后又是能改的计划：第 1 步 %v，选中第 %d 行", uitest.StepAction(p, 0), uitest.RebaseSel(p))
+	}
+	mustClick(t, tt, "重置")
+	tt.Frame()
+	mustText(t, tt, "还没改什么") // 开始变基灰着，原因就写在旁边
+	mustClick(t, tt, "开始变基")
+	if a.Win().Confirming() != nil {
+		t.Error("没改过也问了")
 	}
 }

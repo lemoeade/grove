@@ -53,7 +53,12 @@ func View(a *app.App) func() {
 			c := wui.Current() // 窗口底：标题栏、侧栏、状态栏直接画在上面
 			wui.Watch(c.Theme, func(t, _ *wui.Theme) { c.Root().Style(s.Background(sideBg(t))) })
 			wui.DynamicOn(read(func() rootKey { return rootKeyOf(a.W.Settings(), a.Ws) }).Get, func(rootKey) { root(a) })
-			sayings(h, statusHeight+8, a.TakeSaid)
+			sayings(h, func() float32 {
+				if rebaseShown(a.Ed()) { // 提示不盖住它底下那一栏的按钮
+					return statusHeight + barHeight + 8
+				}
+				return statusHeight + 8
+			}, a.TakeSaid)
 		})
 	}
 }

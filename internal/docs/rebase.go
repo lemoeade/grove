@@ -73,8 +73,7 @@ type RebasePlan struct {
 	Sel   int
 
 	Running bool     // 点了开始、还在跑
-	Stopped bool     // git 停下了（冲突、edit、exec 失败），横幅接手；向导只剩"关闭"
-	Ended   bool     // 停下以后继续完了或中止了
+	Stopped bool     // git 停下了（冲突、edit、exec 失败），等着继续、跳过或中止；中止了就又能改了
 	Files   []string // 这次写的临时文件（todo、信息），变基结束后删
 }
 
