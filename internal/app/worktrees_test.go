@@ -115,9 +115,7 @@ func TestRepoWorktrees(t *testing.T) {
 		t.Fatalf("工作树历史：%q %+v", h.At.Name, h.Commits)
 	}
 	rows = a.Git().GitRows()
-	pickGit(a, slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowChange && cr.Repo == mr }))
-	a.Ws.Git.hover = -1
-	a.Git().OnChangeSelected(false)
+	pickGit(a, slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowChange && cr.Repo == mr }), PickKeys)
 	wait("回到自己的历史", func() bool { return HistOf(mr).Loaded && !HistOf(mr).Loading })
 	if h.At.Path != "" || len(h.Commits) != 1 || h.Commits[0].Subject != "初始" {
 		t.Errorf("点别处之后：%q %+v", h.At.Path, h.Commits)

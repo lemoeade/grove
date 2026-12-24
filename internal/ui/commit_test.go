@@ -406,7 +406,7 @@ func TestCommitBoxTakesLetters(t *testing.T) {
 	a.Repos().RefreshRepo(beta, app.WhyManual)
 	wait("状态", func() bool { return uitest.Idle(beta)() && uitest.Status(beta).Count == 2 })
 	sel := func() string {
-		if i := *a.ListSel(app.ListChanges, nil); i >= 0 {
+		if i := a.Git().GitSelRow(); i >= 0 {
 			return gitRowLabel(a.Git().GitRows()[i])
 		}
 		return ""

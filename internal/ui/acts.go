@@ -46,7 +46,6 @@ type fileTreeActs interface {
 
 type gitPanelActs interface {
 	Exec(id string)
-	ListSel(l app.ListID, r *app.Repo) *int
 	UseRepo(r *app.Repo)
 }
 

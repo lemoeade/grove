@@ -241,8 +241,8 @@ func TestConflictKey(t *testing.T) {
 	a.UseRepo(r)
 	a.Ed().SelectDoc(slices.Index(a.Ws.Editor.Docs, s))
 	a.Git().syncChangeSel()
-	if a.Ws.Git.Sel < 0 || a.Git().GitRows()[a.Ws.Git.Sel].Change.Path != "c.txt" {
-		t.Errorf("两边的 diff 也该选中 Git 栏的冲突行: %d", a.Ws.Git.Sel)
+	if a.Git().GitSelRow() < 0 || a.Git().GitRows()[a.Git().GitSelRow()].Change.Path != "c.txt" {
+		t.Errorf("两边的 diff 也该选中 Git 栏的冲突行: %d", a.Git().GitSelRow())
 	}
 }
 

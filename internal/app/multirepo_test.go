@@ -89,22 +89,18 @@ func TestGitRowsAllRepos(t *testing.T) {
 
 	// 键盘从 notes.md 往下：跳过段头、提交框、分组标题，落到 beta.go，当前仓库切到 beta
 	notes := rowIndex(t, rows, "notes.md")
-	pickGit(a, notes)
-	a.Ws.Git.prev, a.Ws.Git.hover = notes, -1
-	a.Git().OnChangeSelected(false)
-	pickGit(a, notes+1) // beta 的段头
-	a.Git().OnChangeSelected(false)
-	if b := rowIndex(t, rows, "beta.go"); a.Ws.Git.Sel != b {
-		t.Fatalf("往下应跳到 beta.go（%d），停在 %d", b, a.Ws.Git.Sel)
+	pickGit(a, notes, PickKeys)
+	pickGit(a, notes+1, PickKeys) // beta 的段头
+	if b := rowIndex(t, rows, "beta.go"); a.Git().GitSelRow() != b {
+		t.Fatalf("往下应跳到 beta.go（%d），停在 %d", b, a.Git().GitSelRow())
 	}
 	if a.Ws.Current() != beta || a.Ed().CurrentDoc() == nil || a.Ed().CurrentDoc().Root != beta.Root {
 		t.Errorf("选 beta.go 后当前仓库 %s", a.Ws.Current().Name)
 	}
 	// 往上：跳回 notes.md，当前仓库回到 alpha
-	pickGit(a, a.Ws.Git.Sel-1) // beta 的分组标题
-	a.Git().OnChangeSelected(false)
-	if a.Ws.Git.Sel != notes || a.Ws.Current() != alpha {
-		t.Errorf("往上应回到 notes.md（%d）: sel=%d 当前 %s", notes, a.Ws.Git.Sel, a.Ws.Current().Name)
+	pickGit(a, a.Git().GitSelRow()-1, PickKeys) // beta 的分组标题
+	if a.Git().GitSelRow() != notes || a.Ws.Current() != alpha {
+		t.Errorf("往上应回到 notes.md（%d）: sel=%d 当前 %s", notes, a.Git().GitSelRow(), a.Ws.Current().Name)
 	}
 	// 鼠标点在分组标题上：选中退回原来那行，什么都不开
 	docs := len(a.Ws.Editor.Docs)
@@ -112,11 +108,9 @@ func TestGitRowsAllRepos(t *testing.T) {
 	if rows[g].Kind != RowGroup {
 		t.Fatalf("alpha.txt 上面应是分组标题: %s", rowsSummary(rows))
 	}
-	pickGit(a, g)
-	a.Ws.Git.hover = g
-	a.Git().OnChangeSelected(false)
-	if a.Ws.Git.Sel != notes || len(a.Ws.Editor.Docs) != docs {
-		t.Errorf("点分组标题后 sel=%d（应退回 %d）", a.Ws.Git.Sel, notes)
+	pickGit(a, g, PickClick)
+	if a.Git().GitSelRow() != notes || len(a.Ws.Editor.Docs) != docs {
+		t.Errorf("点分组标题后 sel=%d（应退回 %d）", a.Git().GitSelRow(), notes)
 	}
 }
 

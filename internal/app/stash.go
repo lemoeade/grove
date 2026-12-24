@@ -118,7 +118,7 @@ func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 // ToggleStash 展开 / 收起 Git 栏里的一条贮藏（点它、回车、点箭头、右键）：展开时在后台读它改了哪些文件（只读，读过的不再读），
 // 下面一行一个；一个仓库可以同时展开好几条。Git 栏的选中停到这条贮藏上（点它的时候列表也在选它，别抢回去）。
 func (gm GitMod) ToggleStash(r *Repo, s git.Stash) {
-	gm.st().wt, gm.st().stash, gm.st().stashDoc = "", s.Hash, gm.a.Ed().CurrentDoc()
+	gm.hold(ChangeRow{Kind: RowStash, Repo: r, Stash: s}.Key())
 	p := PanelOf(r)
 	if p.StashOpen[s.Hash] {
 		delete(p.StashOpen, s.Hash)

@@ -15,8 +15,6 @@ func (a *App) ListSel(l ListID, r *Repo) *int {
 	switch l {
 	case ListFiles:
 		return a.Ws.Tree.selRef()
-	case ListChanges:
-		return a.Ws.Git.selRef()
 	case ListProblems:
 		return a.Ws.Probs.SelRef()
 	case ListPalette:

@@ -66,9 +66,9 @@ func TestGitBarGroupsSetting(t *testing.T) {
 		t.Errorf("打开后领先的工作树该是可合并：%v", s)
 	}
 	a.Git().ExpandWorktree(r, wtAt(t, r, feat))
-	a.Ws.Git.Sel = slices.IndexFunc(a.Git().GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowWorktree && !cr.Wt.Main })
-	if !a.Git().WtExpanded(r, wtAt(t, r, feat)) || a.Ws.Git.Sel < 0 {
-		t.Fatalf("打开后该能展开、选中：exp=%v sel=%d", a.Ws.Git.WtExp, a.Ws.Git.Sel)
+	a.Ws.Git.Sel = rowKey(a.Git().GitRows(), gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowWorktree && !cr.Wt.Main }))
+	if !a.Git().WtExpanded(r, wtAt(t, r, feat)) || a.Git().GitSelRow() < 0 {
+		t.Fatalf("打开后该能展开、选中：exp=%v sel=%d", a.Ws.Git.WtExp, a.Git().GitSelRow())
 	}
 
 	// 关掉：收起展开着的工作树、停掉监听、扔掉状态；WtOpen 不清
@@ -87,8 +87,8 @@ func TestGitBarGroupsSetting(t *testing.T) {
 		t.Error("关掉不该清会话里的 WtOpen")
 	case hasRow(rows, r, RowWorktrees) || !hasRow(rows, r, RowStashes):
 		t.Errorf("关掉工作树后只剩贮藏组：%+v", rows)
-	case a.Ws.Git.Sel >= 0 && a.Ws.Git.Sel < len(rows) && rows[a.Ws.Git.Sel].Kind == RowWorktree:
-		t.Errorf("选中还落在工作树行上：%d", a.Ws.Git.Sel)
+	case a.Git().GitSelRow() >= 0 && a.Git().GitSelRow() < len(rows) && rows[a.Git().GitSelRow()].Kind == RowWorktree:
+		t.Errorf("选中还落在工作树行上：%d", a.Git().GitSelRow())
 	}
 }
 

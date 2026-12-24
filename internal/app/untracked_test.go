@@ -42,28 +42,24 @@ func TestUntrackedDirExpand(t *testing.T) {
 	}
 	pick := func(p string) {
 		t.Helper()
-		i := rowOf(p)
-		a.Ws.Git.Sel = i
-		a.Git().chooseGit(a.Git().GitRows(), i)
+		pickGit(a, rowOf(p), PickKeys)
 	}
 	if got := shown(); !slices.Equal(got, []string{"|c.md", "|harness/"}) || r.Status.Untracked != 2 {
 		t.Fatalf("收着的目录：%q（未跟踪 %d）", got, r.Status.Untracked)
 	}
 
-	a.Ws.Git.hover = -1
 	pick("harness/")
-	a.Git().OnChangeSelected(false)
 	if len(a.Ws.Editor.Docs) != 0 || PanelOf(r).DirOpen["harness/"] {
 		t.Fatalf("选中目录行不开 Diff、不展开：%d 个标签，展开 %v", len(a.Ws.Editor.Docs), PanelOf(r).DirOpen)
 	}
-	a.Git().EnterGitRow()
+	a.Git().PickGitRow(a.Git().GitSel(), PickEnter)
 	want := []string{"|c.md", "|harness/", "harness/|harness/a.md", "harness/|harness/sub/b.md"}
-	if got := shown(); !slices.Equal(got, want) || a.Ws.Git.Sel != rowOf("harness/") {
-		t.Fatalf("回车展开：%q，选中 %d", got, a.Ws.Git.Sel)
+	if got := shown(); !slices.Equal(got, want) || a.Git().GitSelRow() != rowOf("harness/") {
+		t.Fatalf("回车展开：%q，选中 %d", got, a.Git().GitSelRow())
 	}
 	a.Git().FoldGitDir(false)
-	if got := shown(); len(got) != 2 || a.Ws.Git.Sel != rowOf("harness/") {
-		t.Fatalf("← 收起：%q，选中 %d", got, a.Ws.Git.Sel)
+	if got := shown(); len(got) != 2 || a.Git().GitSelRow() != rowOf("harness/") {
+		t.Fatalf("← 收起：%q，选中 %d", got, a.Git().GitSelRow())
 	}
 	a.Git().FoldGitDir(true)
 	if got := shown(); !slices.Equal(got, want) {
@@ -71,7 +67,6 @@ func TestUntrackedDirExpand(t *testing.T) {
 	}
 
 	pick("harness/sub/b.md")
-	a.Git().OnChangeSelected(false)
 	d := a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.Diff || d.Change.Kind != git.Untracked || d.Change.Path != "harness/sub/b.md" {
 		t.Fatalf("点子行开的标签：%+v", d)
@@ -85,12 +80,12 @@ func TestUntrackedDirExpand(t *testing.T) {
 	if d.Info == GoneNote || d.DiffModel == nil {
 		t.Errorf("重读后目录里的文件的 Diff 不该算没了：%q", d.Info)
 	}
-	if a.Ws.Git.Sel != rowOf("harness/sub/b.md") {
-		t.Errorf("重读后选中该跟着标签：%d", a.Ws.Git.Sel)
+	if a.Git().GitSelRow() != rowOf("harness/sub/b.md") {
+		t.Errorf("重读后选中该跟着标签：%d", a.Git().GitSelRow())
 	}
 	a.Git().FoldGitDir(false) // 子行上 ← 回到目录行，不收起
-	if a.Ws.Git.Sel != rowOf("harness/") || !PanelOf(r).DirOpen["harness/"] {
-		t.Errorf("子行上 ←：选中 %d，展开 %v", a.Ws.Git.Sel, PanelOf(r).DirOpen)
+	if a.Git().GitSelRow() != rowOf("harness/") || !PanelOf(r).DirOpen["harness/"] {
+		t.Errorf("子行上 ←：选中 %d，展开 %v", a.Git().GitSelRow(), PanelOf(r).DirOpen)
 	}
 	if !a.Ops().StepFile(-1) || a.Ed().CurrentDoc().Change.Path != "harness/a.md" {
 		t.Errorf("‹ 走到目录里的上一个文件：%+v", a.Ed().CurrentDoc().Change)

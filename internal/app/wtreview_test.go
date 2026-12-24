@@ -96,7 +96,7 @@ func TestReviewWorktreeUncommitted(t *testing.T) {
 	if cur() != "f2.txt" || a.Ed().CurrentDoc().Change.Work != "" {
 		t.Fatalf("下一个是 %q（%+v）", cur(), a.Ed().CurrentDoc().Change)
 	}
-	if i := a.Ws.Git.Sel; i < 0 || a.Git().GitRows()[i].Kind != RowWtFile || a.Git().GitRows()[i].Change.Path != "f2.txt" {
+	if i := a.Git().GitSelRow(); i < 0 || a.Git().GitRows()[i].Kind != RowWtFile || a.Git().GitRows()[i].Change.Path != "f2.txt" {
 		t.Errorf("Git 栏的选中没跟过来：%d", i)
 	}
 

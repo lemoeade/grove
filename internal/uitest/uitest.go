@@ -326,10 +326,10 @@ func TreeEdit(a *app.App) *app.TreeEdit { return a.Ws.Tree.Edit }
 func TreeFilter(a *app.App) string { return a.Ws.Tree.Filter }
 
 // GitSel 是 Git 栏里选中的行，-1 为无。
-func GitSel(a *app.App) int { return a.Ws.Git.Sel }
+func GitSel(a *app.App) int { return a.Git().GitSelRow() }
 
 // SetGitSel 把 Git 栏的选中放到第 i 行。
-func SetGitSel(a *app.App, i int) { a.Ws.Git.Sel = i }
+func SetGitSel(a *app.App, i int) { a.Ws.Git.Sel = a.Git().GitRows()[i].Key() }
 
 // GitChosen 是 Git 栏里选中的多行。
 func GitChosen(a *app.App) *wui.Set[app.ChangeKey] { return a.Ws.Git.Chosen }

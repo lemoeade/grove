@@ -33,11 +33,13 @@ func keyRow(rows []ChangeRow, k ChangeKey) int {
 	return slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Key() == k })
 }
 
-// chooseGit 把选中换成第 i 行（应用自己选的：跟着当前标签、键盘跳过分组标题之后）；-1 清掉。
-func (gm GitMod) chooseGit(rows []ChangeRow, i int) {
-	gm.st().Chosen.Clear()
-	if i >= 0 && i < len(rows) {
-		gm.st().Chosen.Add(rows[i].Key())
+// selectGit 把选中换成 rows 的第 i 行，只选它（应用自己选的：跟着当前标签、键盘跳过分组标题之后）；-1 是不选。
+func (gm GitMod) selectGit(rows []ChangeRow, i int) {
+	g := gm.st()
+	g.Sel = rowKey(rows, i)
+	g.Chosen.Clear()
+	if i >= 0 {
+		g.Chosen.Add(g.Sel)
 	}
 }
 
@@ -101,7 +103,7 @@ func (gm GitMod) OpenDiffs(rows []ChangeRow) {
 			for _, k := range keys {
 				gm.st().Chosen.Add(k)
 			}
-			gm.st().Sel, gm.st().prev = cur, cur
+			gm.st().Sel = cur
 			gm.st().multi, gm.st().multiDoc = true, gm.a.Ed().CurrentDoc()
 		}
 	}
@@ -180,8 +182,8 @@ type gitAfter struct {
 // markGitAfter 在改动 r 里的 paths 之前记下 gitAfter；选中的行不是其中之一时不记。
 func (gm GitMod) markGitAfter(r *Repo, paths []string) {
 	rows := gm.GitRows()
-	sel := gm.st().Sel
-	if sel < 0 || sel >= len(rows) || rows[sel].Kind != RowChange || rows[sel].Repo != r || !slices.Contains(paths, rows[sel].Change.Path) {
+	sel := gm.GitSelRow()
+	if sel < 0 || rows[sel].Kind != RowChange || rows[sel].Repo != r || !slices.Contains(paths, rows[sel].Change.Path) {
 		return
 	}
 	at := rows[sel]
@@ -216,13 +218,7 @@ func showsChange(d *docs.Doc, cr ChangeRow) bool {
 
 // pick 是状态重读后选中落到的行，没有为 -1。
 func (g gitAfter) pick(rows []ChangeRow) int {
-	find := func(k ChangeKey) int {
-		if k == (ChangeKey{}) {
-			return -1
-		}
-		return slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Key() == k })
-	}
-	if i := find(g.like); i >= 0 {
+	if i := keyRow(rows, g.like); i >= 0 {
 		return i
 	}
 	if i := slices.IndexFunc(rows, func(cr ChangeRow) bool {
@@ -231,7 +227,7 @@ func (g gitAfter) pick(rows []ChangeRow) int {
 		return i
 	}
 	for _, k := range []ChangeKey{g.next, g.prev} {
-		if i := find(k); i >= 0 {
+		if i := keyRow(rows, k); i >= 0 {
 			return i
 		}
 	}
@@ -255,8 +251,8 @@ func (gm GitMod) KeyChanges() []ChangeRow {
 		return rows
 	}
 	rows := gm.GitRows()
-	if gm.st().Sel >= 0 && gm.st().Sel < len(rows) && rows[gm.st().Sel].Kind == RowChange {
-		return rows[gm.st().Sel : gm.st().Sel+1 : gm.st().Sel+1]
+	if i := gm.GitSelRow(); i >= 0 && rows[i].Kind == RowChange {
+		return rows[i : i+1 : i+1]
 	}
 	return nil
 }

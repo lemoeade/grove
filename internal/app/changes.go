@@ -29,17 +29,11 @@ func (gm GitMod) st() *GitPanel { return &gm.a.Ws.Git }
 // GitPanel 是 Git 栏（Workspace 那一份）的状态：选中的行和多选、停在工作树 / 贮藏 / 未跟踪目录上的选中、
 // 展开着的工作树、操作之后选中落到哪、上次套上的显示开关。只有 Git 栏的文件碰它的字段。
 type GitPanel struct {
-	at          *Repo     // Git 命令管的仓库，见 GitRepo
-	atDoc       *docs.Doc // at 对过的当前标签：换了标签才跟过去（followDoc）
-	Sel         int       // Git 栏里选中的行，-1 为无
-	prev        int       // 上一次选中的行，用来判断键盘是往上还是往下走
-	wt          string    // Git 栏的选中停在这个工作树上（路径），空为没有
-	wtDoc       *docs.Doc // 停上去时的当前标签：换了标签选中就跟着标签走
-	stash       string    // Git 栏的选中停在这条贮藏上（Stash.Hash），空为没有；和 wt 一样跟着 stashDoc
-	stashDoc    *docs.Doc
-	dir         ChangeKey // Git 栏的选中停在这个未跟踪目录上（它那行的 Key），空为没有；和 stash 一样跟着 dirDoc
-	dirDoc      *docs.Doc
-	hover       int                // 这一帧指针所在的行，用来区分点击和键盘移动
+	at          *Repo              // Git 命令管的仓库，见 GitRepo
+	atDoc       *docs.Doc          // at 对过的当前标签：换了标签才跟过去（followDoc）
+	Sel         ChangeKey          // Git 栏里选中的行，零值为没有。行不见了（组收起来、状态重读）时它就哪一行也不是
+	held        ChangeKey          // 选中停在这个没有标签的行上（工作树、贮藏、未跟踪目录），零值为没有
+	heldDoc     *docs.Doc          // 停上去时的当前标签：换了标签选中就跟着标签走
 	WtExp       *WtExpand          // Git 栏里展开着的工作树（wtstate.go），nil 为没有
 	Chosen      *ui.Set[ChangeKey] // Git 栏里选中的行（⌘点、⇧点、⌘A 多选），见 ChosenChanges；单选时就是 Sel 那行
 	multi       bool               // 选着好几行（点击不预览），只要当前标签还是 multiDoc 就留着，见 syncChangeSel
@@ -155,11 +149,8 @@ func (p *RepoPanel) restore(s *workspace.Session, root string) {
 }
 
 func (g *GitPanel) init(showWt, showStash bool) {
-	g.Sel, g.prev, g.hover = -1, -1, -1
 	g.wtShowOn, g.stashShowOn = showWt, showStash
 }
-
-func (g *GitPanel) selRef() *int { return &g.Sel }
 
 // clearChosen 清掉 Git 栏的多选（仓库删了，键可能指着它）。
 func (gm GitMod) clearChosen() { gm.st().Chosen.Clear() }
@@ -169,18 +160,20 @@ func (gm GitMod) leaveWorktree(wt string) bool { return gm.st().leaveWorktree(wt
 
 // leaveWorktree 是工作树 wt 的历史不看了：选中停在它上面的话放开，回 true（调的人重新对一下选中）。
 func (g *GitPanel) leaveWorktree(wt string) bool {
-	if g.wt != wt {
+	if g.held.kind != RowWorktree || g.held.path != wt {
 		return false
 	}
-	g.wt = ""
+	g.held = ChangeKey{}
 	return true
+}
+
+// hold 让选中停在没有标签的那一行 k 上：当前标签还是现在这个、那一行还在，就不跟着标签走（docChangeRow）。
+func (gm GitMod) hold(k ChangeKey) {
+	gm.st().held, gm.st().heldDoc = k, gm.a.Ed().CurrentDoc()
 }
 
 // ChangeSelection 是 Git 栏里选中的多行。
 func (gm GitMod) ChangeSelection() *ui.Set[ChangeKey] { return gm.st().Chosen }
-
-// HoverGitRow 报刚用指针选中的那一行（-1 是键盘选的）。
-func (gm GitMod) HoverGitRow(i int) { gm.st().hover = i }
 
 // 这个文件是侧栏 Git 模式的变更列表：工作区里所有仓库同时列出，一个仓库一段（段头贴在顶上），
 // 段头下面是横幅、"工作树"块头（设置里开了"在 Git 栏显示工作树"才有，默认收着），接着是这个仓库的提交框，再按冲突 / 已暂存 / 改动分组（未跟踪的文件
@@ -403,14 +396,9 @@ func (gm GitMod) rowsDeps() []any {
 
 // GitRows 是 Git 栏现在的行：每个仓库一段，按列表里仓库的顺序。没变时给的是同一片，调用的人不能改它：
 // 一次跳里要看好几遍，几千个改动时每次重建要一毫秒左右，界面也靠它在不在原处认出没变（ui 的 gitItems）。
-//
-// 选中按行号记，行变了就跟着原来那一行走：加、移除、挪动仓库，显示 / 不显示工作树都会让后面的行号变，而暂存、丢弃的键
-// 作用于选中的那一行。那一行没有了就不选。
 func (gm GitMod) GitRows() []ChangeRow {
 	g := gm.st()
 	return g.rowsCache.get(gm.rowsDeps(), func() (rows []ChangeRow) {
-		was, prev := rowKey(g.rowsCache.rows, g.Sel), rowKey(g.rowsCache.rows, g.prev)
-		defer func() { g.Sel, g.prev = keyRow(rows, was), keyRow(rows, prev) }()
 		one := gm.a.Ws.OneRepo() != nil // 整栏就是它：没有段头，栏顶那一行管它
 		for _, r := range gm.a.Ws.Repos {
 			if !one {
@@ -550,24 +538,35 @@ func groupCount(st git.Status, k git.Kind) int {
 	return st.Unstaged + st.Untracked
 }
 
-// OnChangeSelected 处理 Git 栏里的点击 / 方向键：选中落在一项变更、一个工作树、一条贮藏或贮藏里的文件上。
+// GitSel 是 Git 栏里选中的那一行的键（没有是零值）；它现在在第几行见 GitSelRow。
+func (gm GitMod) GitSel() ChangeKey { return gm.st().Sel }
+
+// GitSelRow 是选中的那一行在 GitRows 里的行号，没有、收起来了为 -1。
+func (gm GitMod) GitSelRow() int { return keyRow(gm.GitRows(), gm.st().Sel) }
+
+// GitPick 是选中怎么挪过去的。
+type GitPick int
+
+const (
+	PickKeys  GitPick = iota // 方向键
+	PickClick                // 点了一下
+	PickPin                  // 双击
+	PickEnter                // 回车
+)
+
+// PickGitRow 处理 Git 栏里的点击 / 方向键 / 双击 / 回车：选中挪到 k 那一行，落在一项变更、一个工作树、一条贮藏或贮藏里的文件上。
 // 键盘走到段头、分组标题、说明或提交框时按方向跳到下一个能停的行（那边没有了就留在原处）；点在它们上面不算选中。
-// 选中一项变更（或贮藏里的文件）就把当前仓库切到它的仓库，在预览 Diff 标签里显示；pin（双击、回车）时固定这个标签。
+// 选中一项变更（或贮藏里的文件）就把当前仓库切到它的仓库，在预览 Diff 标签里显示；双击、回车时固定这个标签。
 // 选中一个工作树是展开它、右栏看它的分支历史，开着的 Diff 不动；回车展开 / 收起它（双击在工作区中打开由那一行管）。
-// 选中一条贮藏只是停在上面（点它展开 / 收起由那一行自己管），回车展开 / 收起。
+// 选中一条贮藏、一个未跟踪目录只是停在上面（点它展开 / 收起由那一行自己管），回车展开 / 收起。
 // 选了好几行（⌘点、⇧点、⌘A，见 gitchosen.go）时点击不预览，回车把选中的改动都开成固定的 Diff。
-// pin 是双击（那一行自己报的）；回车走 EnterGitRow。
-func (gm GitMod) OnChangeSelected(pin bool) { gm.onSelected(pin, false) }
-
-// EnterGitRow 是 Git 栏列表上按了回车：同双击，另外工作树、贮藏、未跟踪目录展开 / 收起。
-// 和鼠标分开报：指针停在选中的那一行上时回车也得算回车（单击、双击展开 / 收起由那一行自己管）。
-func (gm GitMod) EnterGitRow() { gm.onSelected(true, true) }
-
-func (gm GitMod) onSelected(pin, enter bool) {
+func (gm GitMod) PickGitRow(k ChangeKey, how GitPick) {
 	g := gm.st()
-	rows := gm.GitRows()
+	pin, enter := how >= PickPin, how == PickEnter
+	was := g.Sel
+	g.Sel = k
 	switch n := g.Chosen.Len(); {
-	case n > 1, n == 1 && !g.Chosen.Has(rowKey(rows, g.Sel)):
+	case n > 1, n == 1 && !g.Chosen.Has(k):
 		// 选了好几行，或 ⌘点把光标那行取消了（光标还在它上面）
 		g.multi, g.multiDoc = true, gm.a.Ed().CurrentDoc()
 		if pin {
@@ -579,42 +578,40 @@ func (gm GitMod) onSelected(pin, enter bool) {
 	}
 	g.multi = false
 	g.after = gitAfter{} // 用户自己挪了选中
-	sel := g.Sel
-	if sel >= 0 && sel < len(rows) && !canStop(rows[sel].Kind) {
-		if g.hover == sel {
+	rows := gm.GitRows()
+	sel := keyRow(rows, k)
+	if sel >= 0 && !canStop(rows[sel].Kind) {
+		if how != PickKeys {
 			gm.syncChangeSel()
 			return
 		}
-		d := 1
-		if sel < g.prev {
+		from, d := keyRow(rows, was), 1
+		if sel < from {
 			d = -1
 		}
-		sel = nextStop(rows, sel, d)
-		if sel < 0 && g.prev >= 0 && g.prev < len(rows) && canStop(rows[g.prev].Kind) {
-			sel = g.prev
+		if sel = nextStop(rows, sel, d); sel < 0 && from >= 0 && canStop(rows[from].Kind) {
+			sel = from
 		}
 	}
-	g.Sel, g.prev = sel, sel
-	gm.chooseGit(rows, sel)
-	g.stash, g.dir = "", ChangeKey{}
-	if sel < 0 || sel >= len(rows) {
-		g.wt = ""
+	gm.selectGit(rows, sel)
+	g.held = ChangeKey{}
+	if sel < 0 {
 		return
 	}
 	cr := rows[sel]
-	if cr.Kind == RowWorktree {
-		gm.onWorktreeSelected(cr, pin, enter)
+	switch cr.Kind {
+	case RowWorktree:
+		gm.hold(cr.Key())
+		gm.pickWorktree(cr, pin, enter)
 		return
-	}
-	g.wt = ""
-	if cr.Kind == RowWtFile { // main...分支 的一个文件：开它的 Diff，选中跟着那个 Diff 标签（docChangeRow）
+	case RowWtFile: // main...分支 的一个文件：开它的 Diff，选中跟着那个 Diff 标签（docChangeRow）
 		gm.a.Ops().openInList(cr.Repo, cr.Change, g.WtExp.Files, pin)
 		return
 	}
 	gm.a.Hist().clearRefHistories(nil) // "点别处"：右栏不再看工作树的历史
 	if cr.Kind == RowStash {
 		gm.a.UseRepo(cr.Repo)
-		g.stash, g.stashDoc = cr.Stash.Hash, gm.a.Ed().CurrentDoc()
+		gm.hold(cr.Key())
 		if enter { // 鼠标的单击、双击是那一行自己的
 			gm.ToggleStash(cr.Repo, cr.Stash)
 		}
@@ -626,11 +623,8 @@ func (gm GitMod) onSelected(pin, enter bool) {
 	}
 }
 
-// onWorktreeSelected：选中工作树那一行就展开它（同时只展开一个）；回车展开 / 收起，双击在工作区中打开（那一行自己管）。
-func (gm GitMod) onWorktreeSelected(cr ChangeRow, pin, enter bool) {
-	g := gm.st()
-	sel := g.Sel
-	g.wt, g.wtDoc = cr.Wt.Path, gm.a.Ed().CurrentDoc()
+// pickWorktree：选中工作树那一行就展开它（同时只展开一个）；回车展开 / 收起，双击在工作区中打开（那一行自己管）。
+func (gm GitMod) pickWorktree(cr ChangeRow, pin, enter bool) {
 	if pin {
 		if enter {
 			gm.ToggleWorktree(cr.Repo, cr.Wt)
@@ -638,12 +632,6 @@ func (gm GitMod) onWorktreeSelected(cr ChangeRow, pin, enter bool) {
 		return
 	}
 	gm.ExpandWorktree(cr.Repo, cr.Wt)
-	// 上面展开着的那个收起来了，行号会变：选中跟着这个工作树走
-	rows := gm.GitRows()
-	if i := slices.IndexFunc(rows, func(r ChangeRow) bool { return r.Kind == RowWorktree && r.Key() == cr.Key() }); i >= 0 && i != sel {
-		g.Sel, g.prev = i, i
-		gm.chooseGit(rows, i)
-	}
 	gm.a.Hist().clearRefHistories(cr.Repo)
 	gm.a.Hist().viewWorktree(cr.Repo, cr.Wt)
 }
@@ -731,20 +719,19 @@ func (gm GitMod) syncChangeSel() {
 	} else {
 		after = gitAfter{}
 	}
-	gm.st().Sel, gm.st().prev = sel, sel
-	gm.chooseGit(rows, sel)
+	gm.selectGit(rows, sel)
 	if sel >= 0 && rows[sel].Kind == RowChange && after.doc != nil && after.doc == gm.a.Ed().CurrentDoc() {
 		gm.showChange(rows[sel], false) // 主区正显示着刚暂存的那个：跟到选中的下一个
 	}
 }
 
 // showChange 让主区显示选中的变更行 cr：在 Diff 标签里（pin 为固定的），冲突开成编辑器，未跟踪目录只是停在上面
-// （点它展开 / 收起由那一行自己管，回车见 onSelected）。当前仓库切到它的仓库。
+// （点它展开 / 收起由那一行自己管，回车见 PickGitRow）。当前仓库切到它的仓库。
 func (gm GitMod) showChange(cr ChangeRow, pin bool) {
 	gm.a.UseRepo(cr.Repo)
 	switch {
 	case cr.Change.Dir:
-		gm.st().dir, gm.st().dirDoc = cr.Key(), gm.a.Ed().CurrentDoc()
+		gm.hold(cr.Key())
 	case cr.Change.Kind == git.Conflict: // 冲突在编辑器里解决；HEAD ↔ 工作区的 Diff 在右键里
 		gm.a.Ops().OpenConflict(cr.Repo, cr.Change, pin)
 	default:
@@ -755,30 +742,11 @@ func (gm GitMod) showChange(cr ChangeRow, pin bool) {
 // docChangeRow 是 syncChangeSel 要选中的行（见它的说明），没有为 -1。
 func (gm GitMod) docChangeRow(rows []ChangeRow) int {
 	g, d := gm.st(), gm.a.Ed().CurrentDoc()
-	// 停在工作树、贮藏、未跟踪目录上的：当前标签还是停下时那个 at、那一行还在，就不跟着标签走
-	held := func(at *docs.Doc, is func(ChangeRow) bool) int {
-		if d != at {
-			return -1
-		}
-		return slices.IndexFunc(rows, is)
-	}
-	if g.wt != "" {
-		if i := held(g.wtDoc, func(cr ChangeRow) bool { return cr.Kind == RowWorktree && cr.Wt.Path == g.wt }); i >= 0 {
+	if g.held != (ChangeKey{}) { // 停在工作树、贮藏、未跟踪目录上：标签没换、那一行还在，就不跟着标签走
+		if i := keyRow(rows, g.held); i >= 0 && d == g.heldDoc {
 			return i
 		}
-		g.wt = ""
-	}
-	if g.stash != "" {
-		if i := held(g.stashDoc, func(cr ChangeRow) bool { return cr.Kind == RowStash && cr.Stash.Hash == g.stash }); i >= 0 {
-			return i
-		}
-		g.stash = ""
-	}
-	if g.dir != (ChangeKey{}) {
-		if i := held(g.dirDoc, func(cr ChangeRow) bool { return cr.Key() == g.dir }); i >= 0 {
-			return i
-		}
-		g.dir = ChangeKey{}
+		g.held = ChangeKey{}
 	}
 	switch {
 	case d == nil:

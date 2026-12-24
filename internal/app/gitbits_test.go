@@ -13,10 +13,12 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// pickGit 像列表那样把 Git 栏的选中换成第 i 行（单击、方向键）：光标和选中都是它。
-func pickGit(a *App, i int) {
-	a.Ws.Git.Sel = i
-	a.Git().chooseGit(a.Git().GitRows(), i)
+// pickGit 像列表那样把 Git 栏的选中换成第 i 行（单击、方向键）。
+func pickGit(a *App, i int, how GitPick) {
+	k := rowKey(a.Git().GitRows(), i)
+	a.Ws.Git.Chosen.Clear()
+	a.Ws.Git.Chosen.Add(k)
+	a.Git().PickGitRow(k, how)
 }
 
 // gitRow 是 Git 栏里第一个 match 的行，没有为 -1。
@@ -57,18 +59,16 @@ func TestStashExpand(t *testing.T) {
 	}
 
 	// 键盘走上来：只停住、不展开
-	pickGit(a, i)
-	a.Ws.Git.hover = -1
-	a.Git().OnChangeSelected(false)
-	if len(PanelOf(r).StashOpen) != 0 || a.Ws.Git.Sel != i {
-		t.Fatalf("键盘走到贮藏上不该展开: open %v sel %d", PanelOf(r).StashOpen, a.Ws.Git.Sel)
+	pickGit(a, i, PickKeys)
+	if len(PanelOf(r).StashOpen) != 0 || a.Git().GitSelRow() != i {
+		t.Fatalf("键盘走到贮藏上不该展开: open %v sel %d", PanelOf(r).StashOpen, a.Git().GitSelRow())
 	}
 	a.Git().syncChangeSel()
-	if a.Ws.Git.Sel != i {
-		t.Errorf("选中应停在贮藏上: %d", a.Ws.Git.Sel)
+	if a.Git().GitSelRow() != i {
+		t.Errorf("选中应停在贮藏上: %d", a.Git().GitSelRow())
 	}
 	// 回车展开：先是"读取中…"
-	a.Git().EnterGitRow()
+	a.Git().PickGitRow(a.Git().GitSel(), PickEnter)
 	if !PanelOf(r).StashOpen[two.Hash] || !stashLoading(r, two.Hash) {
 		t.Fatalf("回车应展开: %v", PanelOf(r).StashOpen)
 	}
@@ -87,30 +87,26 @@ func TestStashExpand(t *testing.T) {
 	if !slices.Equal(paths, []string{"a.txt", "new.txt"}) {
 		t.Fatalf("贮藏下面的文件: %q", paths)
 	}
-	if a.Ws.Git.Sel != i {
-		t.Errorf("展开后选中还应在贮藏上: %d", a.Ws.Git.Sel)
+	if a.Git().GitSelRow() != i {
+		t.Errorf("展开后选中还应在贮藏上: %d", a.Git().GitSelRow())
 	}
-	// 指针停在选中的贮藏上回车：照样收起 / 展开（不当成鼠标）
-	a.Ws.Git.hover = i
-	a.Git().EnterGitRow()
+	// 再回车：收起 / 展开
+	a.Git().PickGitRow(a.Git().GitSel(), PickEnter)
 	if PanelOf(r).StashOpen[two.Hash] {
-		t.Fatal("指针在选中的贮藏上，回车没收起")
+		t.Fatal("展开着的贮藏上，回车没收起")
 	}
-	a.Git().EnterGitRow()
+	a.Git().PickGitRow(a.Git().GitSel(), PickEnter)
 	wait("再展开", stashRead(r, two.Hash))
-	a.Ws.Git.hover = -1
 
 	// 单击贮藏里的文件：预览 Diff（InCommit，和贮藏时的 HEAD 比），选中跟着它
-	pickGit(a, i+2)
-	a.Ws.Git.hover = i + 2
-	a.Git().OnChangeSelected(false)
+	pickGit(a, i+2, PickClick)
 	d := a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.Diff || d.Change.Kind != git.InCommit || d.Change.Path != "new.txt" || d.Pinned {
 		t.Fatalf("应在预览里看 new.txt: %+v", d)
 	}
 	a.Git().syncChangeSel()
-	if a.Ws.Git.Sel != i+2 {
-		t.Errorf("选中应跟着贮藏里的文件: %d", a.Ws.Git.Sel)
+	if a.Git().GitSelRow() != i+2 {
+		t.Errorf("选中应跟着贮藏里的文件: %d", a.Git().GitSelRow())
 	}
 
 	// 空的贮藏：再展开另一条（先开的那条还开着），写一句
@@ -293,7 +289,7 @@ func chooseGitRows(t *testing.T, a *App, paths ...string) {
 	for _, p := range paths {
 		i := rowIndex(t, rows, p)
 		a.Ws.Git.Chosen.Add(rows[i].Key())
-		a.Ws.Git.Sel = i
+		a.Ws.Git.Sel = rows[i].Key()
 	}
 }
 
@@ -311,10 +307,7 @@ func TestChosenChanges(t *testing.T) {
 	a, wait, alpha, beta, _, _ := threeApp(t)
 	rows := a.Git().GitRows()
 	note := rowIndex(t, rows, "notes.md")
-	a.Git().OnChangeSelected(false) // 先单击 notes.md：预览，选中就是它
-	a.Ws.Git.Sel = note
-	a.Git().chooseGit(rows, note)
-	a.Git().OnChangeSelected(false)
+	pickGit(a, note, PickClick) // 先单击 notes.md：预览，选中就是它
 	if len(a.Ws.Editor.Docs) != 1 || a.Ws.Git.Chosen.Len() != 1 || !a.Ws.Git.Chosen.Has(rows[note].Key()) {
 		t.Fatalf("单击后 docs %d chosen %d", len(a.Ws.Editor.Docs), a.Ws.Git.Chosen.Len())
 	}
@@ -323,7 +316,7 @@ func TestChosenChanges(t *testing.T) {
 	chooseGitRows(t, a, "beta.go", "alpha.txt", "notes.md")
 	group := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowGroup })
 	a.Ws.Git.Chosen.Add(rows[group].Key()) // ⇧点一段会把分组标题也选上
-	a.Git().OnChangeSelected(false)
+	a.Git().PickGitRow(a.Git().GitSel(), PickClick)
 	if len(a.Ws.Editor.Docs) != 1 || a.Ed().CurrentDoc() != preview {
 		t.Fatalf("多选时点击预览了: %d 个标签", len(a.Ws.Editor.Docs))
 	}
@@ -340,14 +333,13 @@ func TestChosenChanges(t *testing.T) {
 		t.Fatalf("重读状态后多选只剩 %d", a.Ws.Git.Chosen.Len())
 	}
 	a.Git().ClearGitChosen()
-	if a.Ws.Git.Chosen.Len() != 1 || !a.Ws.Git.Chosen.Has(rows[note].Key()) || a.Ws.Git.Sel != note {
-		t.Fatalf("Esc 后 chosen %d sel %d（应回到 %d）", a.Ws.Git.Chosen.Len(), a.Ws.Git.Sel, note)
+	if a.Ws.Git.Chosen.Len() != 1 || !a.Ws.Git.Chosen.Has(rows[note].Key()) || a.Git().GitSelRow() != note {
+		t.Fatalf("Esc 后 chosen %d sel %d（应回到 %d）", a.Ws.Git.Chosen.Len(), a.Git().GitSelRow(), note)
 	}
 
 	// ⌘点把光标那行取消了：不预览
 	chooseGitRows(t, a, "alpha.txt")
-	a.Ws.Git.Sel = rowIndex(t, rows, "beta.go")
-	a.Git().OnChangeSelected(false)
+	a.Git().PickGitRow(rows[rowIndex(t, rows, "beta.go")].Key(), PickClick)
 	if a.Ed().CurrentDoc() != preview || !a.Ws.Git.multi {
 		t.Errorf("取消光标那行后预览了")
 	}
@@ -356,20 +348,19 @@ func TestChosenChanges(t *testing.T) {
 	}
 	// 换了标签：多选收回到当前标签那一行
 	chooseGitRows(t, a, "alpha.txt", "beta.go")
-	a.Git().OnChangeSelected(false)
+	a.Git().PickGitRow(a.Git().GitSel(), PickClick)
 	a.Ed().OpenFile(alpha, "alpha.txt", true)
 	wait("文件", func() bool { return !a.Ed().CurrentDoc().Loading })
-	if a.Ws.Git.Chosen.Len() != 0 || a.Ws.Git.Sel != -1 {
-		t.Errorf("换了标签后还选着 %d 行（sel %d）", a.Ws.Git.Chosen.Len(), a.Ws.Git.Sel)
+	if a.Ws.Git.Chosen.Len() != 0 || a.Git().GitSelRow() != -1 {
+		t.Errorf("换了标签后还选着 %d 行（sel %d）", a.Ws.Git.Chosen.Len(), a.Git().GitSelRow())
 	}
 
 	// 键盘走到分组标题上跳到下一项：选中跟过去
 	g := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowGroup && cr.Repo == beta })
-	a.Ws.Git.prev, a.Ws.Git.Sel = note, g
-	a.Git().chooseGit(rows, g)
-	a.Git().OnChangeSelected(false)
-	if b := rowIndex(t, rows, "beta.go"); a.Ws.Git.Sel != b || !a.Ws.Git.Chosen.Has(rows[b].Key()) || a.Ws.Git.Chosen.Len() != 1 {
-		t.Errorf("键盘跳过分组标题后 sel %d chosen %d", a.Ws.Git.Sel, a.Ws.Git.Chosen.Len())
+	a.Ws.Git.Sel = rows[note].Key()
+	pickGit(a, g, PickKeys)
+	if b := rowIndex(t, rows, "beta.go"); a.Git().GitSelRow() != b || !a.Ws.Git.Chosen.Has(rows[b].Key()) || a.Ws.Git.Chosen.Len() != 1 {
+		t.Errorf("键盘跳过分组标题后 sel %d chosen %d", a.Git().GitSelRow(), a.Ws.Git.Chosen.Len())
 	}
 }
 
@@ -561,7 +552,7 @@ func TestDiscardNestedRepo(t *testing.T) {
 func TestOpenDiffsChosen(t *testing.T) {
 	a, wait, alpha, _, _, roots := threeApp(t)
 	chooseGitRows(t, a, "alpha.txt", "notes.md", "beta.go")
-	a.Git().EnterGitRow()
+	a.Git().PickGitRow(a.Git().GitSel(), PickEnter)
 	if len(a.Ws.Editor.Docs) != 3 || slices.ContainsFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Kind != docs.Diff || !d.Pinned }) {
 		t.Fatalf("回车后的标签 %v", titlesOf(a.Ws.Editor.Docs))
 	}
@@ -587,7 +578,7 @@ func TestOpenDiffsChosen(t *testing.T) {
 			a.Ws.Git.Chosen.Add(cr.Key())
 		}
 	}
-	a.Git().EnterGitRow()
+	a.Git().PickGitRow(a.Git().GitSel(), PickEnter)
 	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "打开 23 个 Diff？" {
 		t.Fatalf("多于 %d 个时问 %+v", OpenAsk, a.Win().Confirming())
 	}
@@ -623,9 +614,7 @@ func TestRefHistoryTag(t *testing.T) {
 		t.Fatalf("标签的历史：%+v head=%q dirty=%d", h.Commits, RefHead(r), RefDirty(r))
 	}
 
-	pickGit(a, gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowChange }))
-	a.Ws.Git.hover = -1
-	a.Git().OnChangeSelected(false)
+	pickGit(a, gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowChange }), PickKeys)
 	if h.At.Kind != RefTag {
 		t.Errorf("点一项改动不该回到自己的历史：%v", h.At.Kind)
 	}
@@ -868,4 +857,28 @@ func stashRead(r *Repo, hash string) func() bool {
 func stashLoading(r *Repo, hash string) bool {
 	_, ok := PanelOf(r).StashFiles[hash]
 	return PanelOf(r).StashOpen[hash] && !ok
+}
+
+// 选中按行的键记：上面的行多了、少了，暂存键管的还是原来那一行；它那一组收起来时谁也不是，展开又是它。
+func TestGitSelKeepsRow(t *testing.T) {
+	a, _, alpha, beta, _, _ := threeApp(t)
+	at := func(p string) int { return rowIndex(t, a.Git().GitRows(), p) }
+	pickGit(a, at("beta.go"), PickKeys)
+	was := a.Git().GitSelRow()
+	a.Git().ToggleGitRepo(alpha)
+	if now := a.Git().GitSelRow(); now >= was || now != at("beta.go") {
+		t.Fatalf("上面的仓库收起后选中在第 %d 行，beta.go 在第 %d 行", now, at("beta.go"))
+	}
+	if got := changePaths(a.Git().KeyChanges()); !slices.Equal(got, []string{"beta:beta.go"}) {
+		t.Errorf("暂存键管的是 %v", got)
+	}
+	PanelOf(beta).Fold = FoldClosed
+	PanelOf(beta).ver++
+	if i := a.Git().GitSelRow(); i != -1 || len(a.Git().KeyChanges()) != 0 {
+		t.Errorf("收起来了还选着第 %d 行", i)
+	}
+	PanelOf(beta).unfold()
+	if a.Git().GitSelRow() != at("beta.go") {
+		t.Errorf("展开后选中在第 %d 行", a.Git().GitSelRow())
+	}
 }

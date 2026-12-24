@@ -122,15 +122,8 @@ func (p *gitPanel) gitList() {
 		p.lk = lk
 		p.gitRow(row, cr)
 	})
-	chosen := p.git.ChangeSelection()     // ⌘点、⇧点、⌘A、拖着选多行
-	sel := wui.NewSignal(app.ChangeKey{}) // 应用记的是行号（wsp.Git.Sel），列表按键选
-	at := p.app.ListSel(app.ListChanges, nil)
-	chosenKey := func() app.ChangeKey {
-		if rows := p.git.GitRows(); *at >= 0 && *at < len(rows) {
-			return rows[*at].Key()
-		}
-		return app.ChangeKey{}
-	}
+	chosen := p.git.ChangeSelection() // ⌘点、⇧点、⌘A、拖着选多行
+	sel := wui.NewSignal(p.git.GitSel())
 	list.Header(func(cr app.ChangeRow) bool { return cr.Kind == app.RowRepo }).RowLabel(gitRowLabel)
 	// 右键不改选中：没选中的那行的菜单只对它（MenuChanges）
 	list.Select(sel).SelectMany(chosen).DragSelect().MenuKeepsSelection()
@@ -144,22 +137,18 @@ func (p *gitPanel) gitList() {
 	})
 	list.OnChange(act(func() { // 用户换了选中；列表按下去就换，行的点击要到松开才报
 		p.press.chose = true
-		k := sel.Peek()
-		i := slices.IndexFunc(p.git.GitRows(), func(cr app.ChangeRow) bool { return cr.Key() == k })
-		*at = i
-		hover := i
+		how := app.PickClick
 		if p.press.keys {
-			hover = -1
+			how = app.PickKeys
 		}
-		p.git.HoverGitRow(hover)
-		p.git.OnChangeSelected(false)
-		if chosenKey() != k && *at >= 0 { // 键盘走到分组标题上：应用挪到了能停的下一行
-			list.ScrollTo(*at, 0)
+		p.git.PickGitRow(sel.Peek(), how)
+		if i := p.git.GitSelRow(); i >= 0 && p.git.GitSel() != sel.Peek() { // 键盘走到分组标题上：应用挪到了能停的下一行
+			list.ScrollTo(i, 0)
 		}
 	}))
 	list.OnActivate(func(cr app.ChangeRow) {
 		if p.press.keys {
-			p.git.EnterGitRow()
+			p.git.PickGitRow(cr.Key(), app.PickEnter)
 			return
 		}
 		p.press.chose = true
@@ -167,14 +156,10 @@ func (p *gitPanel) gitList() {
 		case cr.Kind == app.RowWorktree:
 			p.wt.OpenWorktree(cr.Wt)
 		case cr.Kind == app.RowChange && !cr.Change.Dir, cr.Kind == app.RowStashFile, cr.Kind == app.RowWtFile:
-			p.git.OnChangeSelected(true)
+			p.git.PickGitRow(cr.Key(), app.PickPin)
 		}
 	})
-	onBeat(func() {
-		if k := chosenKey(); k != sel.Peek() {
-			sel.Set(k)
-		}
-	})
+	onBeat(func() { sel.Set(p.git.GitSel()) })
 	clearGrab(lk)
 	list.Style(s.Dynamic(func() s.Attr {
 		if p.one.Get() { // 提交框离页签那一行 8，和文件树的筛选框一样
