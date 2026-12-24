@@ -38,7 +38,7 @@ func TestHistNumstat(t *testing.T) {
 		return uitest.HistReady(app.HistOf(r)) && len(uitest.Commits(app.HistOf(r))) == 2
 	})
 	mustClickRow(t, tt, "改三个文件")
-	wait("展开", func() bool { return uitest.FilesFor(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
+	wait("展开", func() bool { return uitest.CommitsRead(app.HistOf(r)) })
 	tt.Frame()
 	mustText(t, tt, "3 个文件")
 	for _, s := range []string{"+5", "+2", "−1", "+3", "二进制"} {
@@ -754,7 +754,7 @@ func TestChangeLetterAtEnd(t *testing.T) {
 		return uitest.HistReady(app.HistOf(r)) && len(uitest.Commits(app.HistOf(r))) == 2
 	})
 	mustClickRow(t, tt, "加一行")
-	wait("展开", func() bool { return uitest.FilesFor(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
+	wait("展开", func() bool { return uitest.CommitsRead(app.HistOf(r)) })
 	tt.Move(0, 0)
 	tt.Frame()
 	tt.Frame()

@@ -193,7 +193,7 @@ func TestCompareCommits(t *testing.T) {
 	if h.CompareFrom == nil || h.CompareFrom.Hash != cC.Hash || !strings.Contains(a.Ws.saying.Text, cC.Short) {
 		t.Fatalf("起点 %+v toast %q", h.CompareFrom, a.Ws.saying.Text)
 	}
-	h.Sel = 1 // 选着 C
+	h.Sel = commitKey(r, 0) // 选着 C
 	a.Hist().CompareCommits(r, cC, cA)
 	if a.W.Lay.HistAll {
 		t.Error("比较时应换到当前仓库视图")
@@ -202,8 +202,8 @@ func TestCompareCommits(t *testing.T) {
 	if cp == nil || cp.From.Hash != cA.Hash || cp.To.Hash != cC.Hash || !cp.Loading || !cp.Open {
 		t.Fatalf("比较 %+v", cp)
 	}
-	if rows := HistRows(r); rows[0] != (HistRow{CompareRow, -1}) || rows[h.Sel] != (HistRow{0, -1}) {
-		t.Errorf("读的时候: 行 %v 选中 %d", rows, h.Sel)
+	if rows := HistRows(r); rows[0].Kind != HistCompare || h.Sel != commitKey(r, 0) {
+		t.Errorf("读的时候: 行 %v 选中 %v", rows, h.Sel)
 	}
 	wait("比较", func() bool { return !cp.Loading })
 	var paths []string
@@ -220,23 +220,21 @@ func TestCompareCommits(t *testing.T) {
 		t.Errorf("a.txt 的行数 +%d −%d", f.Add, f.Del)
 	}
 	rows := HistRows(r)
-	if len(rows) != 1+3+1+3 || rows[1] != (HistRow{CompareRow, 0}) || rows[5] != (HistRow{0, -1}) || rows[h.Sel] != (HistRow{0, -1}) {
-		t.Fatalf("读完: 行 %v 选中 %d", rows, h.Sel)
+	if len(rows) != 1+3+1+3 || rows[1].Kind != HistCompareFile || rows[1].Path != "a.txt" || rows[5] != commitKey(r, 0) || h.Sel != rows[5] {
+		t.Fatalf("读完: 行 %v 选中 %v", rows, h.Sel)
 	}
 
 	// 点比较里的 a.txt：预览 Diff；再展开 C 点它自己的 a.txt：是另一个标签
-	h.Sel = 1
-	a.Hist().OnHistSelected(r)
+	a.Hist().Pick(ListHistory, r, rows[1])
 	d := a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.Diff || !d.Change.Range || d.Key().Parent != cA.Hash || d.Where() != "a.txt @ "+cA.Short+" → "+cC.Short {
 		t.Fatalf("比较的 Diff %+v", d)
 	}
 	a.Ed().OpenDiff(r, cp.Files[0], true)
-	h.Sel = 5
-	a.Hist().OnHistSelected(r)
-	a.Hist().ToggleCommit(r, 0)
-	wait("C 的文件", func() bool { return h.Exp.FilesFor == cC.Hash })
-	a.Ed().OpenDiff(r, h.Exp.Files[0], true)
+	a.Hist().Pick(ListHistory, r, rows[5])
+	a.Hist().ToggleCommit(r, cC.Hash)
+	wait("C 的文件", func() bool { return len(h.Exp.files[cC.Hash]) > 0 })
+	a.Ed().OpenDiff(r, h.Exp.files[cC.Hash][0], true)
 	var keys []docs.Key
 	for _, d := range a.Ed().AllDocs() {
 		if d.Kind == docs.Diff {
@@ -248,12 +246,12 @@ func TestCompareCommits(t *testing.T) {
 	}
 
 	// 选着比较里的文件时收起：落在标题上；标题只是选中，不切
-	h.Sel = 3
+	h.Sel, a.Ws.Hist.AllSel = rows[3], commitKey(r, 1)
 	a.Hist().ToggleCompare(r)
-	if cp.Open || h.Sel != 0 {
-		t.Errorf("收起后 open %v 选中 %d", cp.Open, h.Sel)
+	if cp.Open || h.Sel != rows[0] || a.Ws.Hist.AllSel != commitKey(r, 1) {
+		t.Errorf("收起后 open %v 选中 %v、%v", cp.Open, h.Sel, a.Ws.Hist.AllSel)
 	}
-	a.Hist().OnHistSelected(r)
+	a.Hist().Pick(ListHistory, r, rows[0])
 	if cp.Open {
 		t.Error("方向键走到标题上不该展开")
 	}
@@ -264,8 +262,8 @@ func TestCompareCommits(t *testing.T) {
 	if c := h.Compare; c.From.Hash != cC.Hash || c.To.Hash != cB.Hash {
 		t.Errorf("同一时间应照点的顺序: %s → %s", c.From.Short, c.To.Short)
 	}
-	if h.Sel != 0 {
-		t.Errorf("换一次比较，选着比较段的应落在标题上: %d", h.Sel)
+	if h.Sel != HistRows(r)[0] {
+		t.Errorf("换一次比较，选着比较段的应落在标题上: %v", h.Sel)
 	}
 	wait("比较 C → B", func() bool { return !h.Compare.Loading })
 	if fs := h.Compare.Files; len(fs) != 3 || fs[0].Path != "a.txt" || fs[0].Add != 0 || fs[0].Del != 1 || fs[1].Code != 'A' {
@@ -273,10 +271,10 @@ func TestCompareCommits(t *testing.T) {
 	}
 
 	// × 清掉；起点留着
-	h.Sel = 2
+	h.Sel = HistRows(r)[2]
 	a.Hist().ClearCompare(r)
-	if h.Compare != nil || h.Sel != -1 || len(HistRows(r)) != 1+3+len(h.Exp.Files) || h.CompareFrom == nil {
-		t.Errorf("清掉后 compare %v 选中 %d 行 %v", h.Compare, h.Sel, HistRows(r))
+	if h.Compare != nil || h.Sel != (HistKey{}) || len(HistRows(r)) != 1+3+len(h.Exp.files[cC.Hash]) || h.CompareFrom == nil {
+		t.Errorf("清掉后 compare %v 选中 %v 行 %v", h.Compare, h.Sel, HistRows(r))
 	}
 
 	// 读不了：弹错、不留比较段

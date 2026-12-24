@@ -76,8 +76,8 @@ func TestHistoryRefreshKeepsPages(t *testing.T) {
 	if want := strings.Fields(repo.Git("rev-list", "--date-order", "HEAD")); !slices.EqualFunc(h.Commits, want, func(c git.Commit, hash string) bool { return c.Hash == hash }) || !h.Done || !h.HasGraph() {
 		t.Fatalf("读了 %d 个，该有 %d 个，读完 %v", len(h.Commits), len(want), h.Done)
 	}
-	setHistSel(r, git.LogPage+20, -1)
-	want := h.Commits[git.LogPage+20].Hash
+	want := commitKey(r, git.LogPage+20)
+	h.Sel = want
 
 	repo.Write("a.txt", "3\n")
 	repo.Commit("新的")
@@ -86,8 +86,8 @@ func TestHistoryRefreshKeepsPages(t *testing.T) {
 	if len(h.Commits) != git.LogPage+53 || !h.Done {
 		t.Fatalf("重读后 %d 个，读完 %v", len(h.Commits), h.Done)
 	}
-	if ci, _ := histKey(r); ci < 0 || h.Commits[ci].Hash != want {
-		t.Fatalf("选中的没跟上：%d", ci)
+	if h.Sel != want || !slices.Contains(HistRows(r), want) {
+		t.Fatalf("选中的没跟上：%v", h.Sel)
 	}
 
 	a.Ws.Hist.Query = "m"
@@ -165,8 +165,8 @@ func TestHistoryReloadOnlyWhenRefsMove(t *testing.T) {
 	a.Hist().LoadHistory(r, false)
 	wait("第二页", loaded)
 	pages := git.LogPage + 51
-	setHistSel(r, git.LogPage+20, -1)
-	want := h.Commits[git.LogPage+20].Hash
+	want := commitKey(r, git.LogPage+20)
+	h.Sel = want
 
 	// 重读了没有：看 Commits 是不是换了一份
 	refresh := func(what, why string, reread bool) {
@@ -180,8 +180,8 @@ func TestHistoryReloadOnlyWhenRefsMove(t *testing.T) {
 		if len(h.Commits) != pages || !h.Done || h.Err != nil {
 			t.Fatalf("%s：%d 个，读完 %v，%v", what, len(h.Commits), h.Done, h.Err)
 		}
-		if ci, _ := histKey(r); ci < 0 || h.Commits[ci].Hash != want {
-			t.Fatalf("%s：选中的没跟上：%d", what, ci)
+		if h.Sel != want || !slices.Contains(HistRows(r), want) {
+			t.Fatalf("%s：选中的没跟上：%v", what, h.Sel)
 		}
 	}
 	repo.Write("a.txt", "2\n")

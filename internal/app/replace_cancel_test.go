@@ -189,14 +189,14 @@ func TestSwitchDropsReplaceAndRestore(t *testing.T) {
 	if a2.Ws.WsPath != ws2 {
 		t.Fatalf("a2 未切换到新工作区：%q", a2.Ws.WsPath)
 	}
-	// 在新工作区里把 LocalPath 设成 newAbs 但留一个哨兵 LocalRows；若旧回调执行了 localChanged 会改写它
+	// 在新工作区里把 LocalPath 设成 newAbs 但留一个哨兵 Local；若旧回调执行了 localChanged 会改写它
 	a2.Ws.Hist.LocalPath = newAbs
-	a2.Ws.Hist.LocalRows = []history.Entry{{T: 999999, Why: "sentinel"}}
+	a2.Ws.Hist.Local = []history.Entry{{T: 999999, Why: "sentinel"}}
 	for _, fn := range queued2 {
 		fn()
 	}
-	if len(a2.Ws.Hist.LocalRows) != 1 || a2.Ws.Hist.LocalRows[0].Why != "sentinel" {
-		t.Fatalf("旧工作区 localMoved 回调污染了新工作区 LocalRows：%+v", a2.Ws.Hist.LocalRows)
+	if len(a2.Ws.Hist.Local) != 1 || a2.Ws.Hist.Local[0].Why != "sentinel" {
+		t.Fatalf("旧工作区 localMoved 回调污染了新工作区的 Local：%+v", a2.Ws.Hist.Local)
 	}
 
 	// 7c. 用户 CancelReplace（同一工作区内取消 rctx，wsScope 存活）仍正常清理并完成收尾

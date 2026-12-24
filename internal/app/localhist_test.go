@@ -133,22 +133,24 @@ func TestLocalHistoryRows(t *testing.T) {
 
 	a.Hist().ShowFileHistory(r, "f.txt", false)
 	wait("读文件历史", func() bool { return HistOf(r).Loaded && !HistOf(r).Loading })
-	want := []HistRow{{DayRow, ^2}, {LocalRow, 2}, {0, -1}, {LocalRow, 1}, {1, -1}, {LocalRow, 0}}
+	es := HistOf(r).Local
+	local := func(kind HistKind, i int) HistKey { return HistKey{Kind: kind, Repo: r, T: es[i].T} }
+	want := []HistKey{local(HistDay, 2), local(HistLocal, 2), commitKey(r, 0), local(HistLocal, 1), commitKey(r, 1), local(HistLocal, 0)}
 	if got := HistRows(r); !slices.Equal(got, want) || HistOf(r).localFor != abs {
 		t.Fatalf("混排 %v，要 %v（localFor %q）", got, want, HistOf(r).localFor)
 	}
-	if !LocalPass(r, want, 3) || LocalPass(r, want, 1) || LocalPass(r, want, 5) {
+	if h := HistOf(r); !h.LocalPass(es[1].Time()) || h.LocalPass(es[2].Time()) || h.LocalPass(es[0].Time()) {
 		t.Error("竖线只该穿过两个提交中间的那条")
 	}
 	HistOf(r).Done = false // 提交没读完：比最后一个读到的还早的先不列
-	if got := HistRows(r); len(got) != 5 {
+	if got := HistRows(r); !slices.Equal(got[:5], want[:5]) || len(got) != 6 || got[5].Kind != HistTail {
 		t.Errorf("没读完时 %v", got)
 	}
 	HistOf(r).Done = true
 
 	// 选中本地行：开只读比较（预览），快照是那一条
-	setHistSel(r, LocalRow, 1)
-	a.Hist().OnHistSelected(r)
+	sel := local(HistLocal, 1)
+	a.Hist().Pick(ListHistory, r, sel)
 	d := a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.Compare || d.Snapshot != HistOf(r).Local[1].T || d.Compare.Right != abs || d.Pinned {
 		t.Fatalf("比较标签 %+v", d)
@@ -159,13 +161,12 @@ func TestLocalHistoryRows(t *testing.T) {
 	}
 
 	// 保存这个文件：右栏跟着多一行，选中的那条还选着
-	sel := HistOf(r).Local[1].T
 	f := a.Ed().OpenFile(r, "f.txt", true)
 	wait("读文件", func() bool { return !f.Loading })
 	f.Buf.Set("改了\n")
 	a.Ed().WriteDoc(f, true)
-	if ci, i := histKey(r); len(HistOf(r).Local) != 5 || ci != LocalRow || HistOf(r).Local[i].T != sel {
-		t.Fatalf("保存后 %d 条，选中 %d/%d", len(HistOf(r).Local), ci, i)
+	if len(HistOf(r).Local) != 5 || HistOf(r).Sel != sel || !slices.Contains(HistRows(r), sel) {
+		t.Fatalf("保存后 %d 条，选中 %v", len(HistOf(r).Local), HistOf(r).Sel)
 	}
 
 	// 跟踪的文件走文件历史；未跟踪的、仓库外的是路径模式
@@ -178,19 +179,20 @@ func TestLocalHistoryRows(t *testing.T) {
 	u := filepath.Join(r0.Root, "u.txt")
 	s.Record(u, []byte("未跟踪\n"), history.WhyDisk)
 	a.Hist().ShowLocalHistory(u)
-	if a.Ws.Hist.LocalPath != u || len(a.Ws.Hist.LocalRows) != 1 || !a.W.Lay.RightBar {
-		t.Errorf("未跟踪的：%q %d", a.Ws.Hist.LocalPath, len(a.Ws.Hist.LocalRows))
+	if a.Ws.Hist.LocalPath != u || len(a.Ws.Hist.Local) != 1 || !a.W.Lay.RightBar {
+		t.Errorf("未跟踪的：%q %d", a.Ws.Hist.LocalPath, len(a.Ws.Hist.Local))
 	}
-	a.Ws.Hist.LocalSel = 0 // 路径模式多了一条，选着的还是原来那条
+	sel = a.Hist().LocalRows()[1] // 路径模式多了一条，选着的还是原来那条
+	a.Ws.Hist.LocalSel = sel
 	s.Record(u, []byte("未跟踪，改了\n"), history.WhySave)
 	a.Hist().localChanged(u)
-	if len(a.Ws.Hist.LocalRows) != 2 || a.Ws.Hist.LocalSel != 1 {
-		t.Errorf("多了一条后 %d 条，选中 %d", len(a.Ws.Hist.LocalRows), a.Ws.Hist.LocalSel)
+	if rows := a.Hist().LocalRows(); len(rows) != 4 || rows[2] != sel || a.Hist().Picked(ListLocal, nil) != sel {
+		t.Errorf("多了一条后 %v，选中 %v", rows, a.Ws.Hist.LocalSel)
 	}
 	out := filepath.Join(t.TempDir(), "out.txt")
 	a.Hist().ShowLocalHistory(out)
-	if a.Ws.Hist.LocalPath != out || len(a.Ws.Hist.LocalRows) != 0 {
-		t.Errorf("仓库外的：%q %d", a.Ws.Hist.LocalPath, len(a.Ws.Hist.LocalRows))
+	if a.Ws.Hist.LocalPath != out || len(a.Ws.Hist.Local) != 0 {
+		t.Errorf("仓库外的：%q %d", a.Ws.Hist.LocalPath, len(a.Ws.Hist.Local))
 	}
 
 	// 改名跟着挪（路径模式开着的也换过去）
@@ -202,8 +204,8 @@ func TestLocalHistoryRows(t *testing.T) {
 	if a.Ws.Hist.LocalPath != v {
 		t.Fatalf("路径模式没马上换过去：%q", a.Ws.Hist.LocalPath)
 	}
-	wait("挪本地历史", func() bool { return len(a.Ws.Hist.LocalRows) == 3 })
-	es := s.Load(v).Entries
+	wait("挪本地历史", func() bool { return len(a.Ws.Hist.Local) == 3 })
+	es = s.Load(v).Entries
 	if len(s.Load(u).Entries) != 0 || len(es) != 3 || es[2].Why != history.WhyRename || es[2].From != u || a.Ws.Hist.LocalPath != v {
 		t.Fatalf("改名后 %+v，路径模式 %q", es, a.Ws.Hist.LocalPath)
 	}
@@ -608,21 +610,21 @@ func TestLocalHistoryPruned(t *testing.T) {
 	tick(40 * 24 * time.Hour)
 	s.Record(abs, []byte("现在"), history.WhySave)
 	a.Hist().ShowLocalHistory(abs)
-	if len(a.Ws.Hist.LocalRows) != 2 {
-		t.Fatalf("路径模式 %d 行", len(a.Ws.Hist.LocalRows))
+	if len(a.Ws.Hist.Local) != 2 {
+		t.Fatalf("路径模式 %d 行", len(a.Ws.Hist.Local))
 	}
-	stale := a.Ws.Hist.LocalRows[0]
+	stale := a.Ws.Hist.Local[0]
 
 	a.Hist().pruneLocal(s, 30)
-	wait("清理、重读", func() bool { return len(a.Ws.Hist.LocalRows) == 1 })
+	wait("清理、重读", func() bool { return len(a.Ws.Hist.Local) == 1 })
 
-	a.Ws.Hist.LocalRows = append([]history.Entry{stale}, a.Ws.Hist.LocalRows...) // 像别的窗口那样还列着
+	a.Ws.Hist.Local = append([]history.Entry{stale}, a.Ws.Hist.Local...) // 像别的窗口那样还列着
 	n := len(a.Ed().AllDocs())
 	if d := a.Hist().OpenLocalCompare(abs, stale, true); d != nil || len(a.Ed().AllDocs()) != n {
 		t.Fatalf("清理掉的那条开了比较标签：%+v", d)
 	}
-	if a.Ws.saying.Text != "这一条本地历史已经没有了" || a.Win().AlertShown().Msg != "" || len(a.Ws.Hist.LocalRows) != 1 {
-		t.Errorf("toast %q，提示 %q，%d 行", a.Ws.saying.Text, a.Win().AlertShown().Msg, len(a.Ws.Hist.LocalRows))
+	if a.Ws.saying.Text != "这一条本地历史已经没有了" || a.Win().AlertShown().Msg != "" || len(a.Ws.Hist.Local) != 1 {
+		t.Errorf("toast %q，提示 %q，%d 行", a.Ws.saying.Text, a.Win().AlertShown().Msg, len(a.Ws.Hist.Local))
 	}
 }
 

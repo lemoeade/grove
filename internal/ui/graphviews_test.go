@@ -86,8 +86,9 @@ func nearRGBA(a, b color.RGBA) bool {
 func allCommits(a *app.App) []string {
 	var out []string
 	for _, row := range a.Hist().AllHistRows() {
-		if uitest.AllRowKind(row) == app.AllCommit {
-			out = append(out, row.Commit().Subject)
+		if row.Kind == app.HistCommit {
+			h := app.HistOf(row.Repo)
+			out = append(out, uitest.Commits(h)[h.IndexOf(row.Hash)].Subject)
 		}
 	}
 	return out

@@ -151,7 +151,7 @@ type Workspace struct {
 	// 侧栏文件树（tree.go）
 	Tree TreeState
 
-	listReqs map[ListID]ListReq // 等着界面做的列表请求（lists.go）
+	listReqs map[ListID]listReq // 等着界面做的列表请求（lists.go）
 
 	// 侧栏搜索页；快速打开和命令面板
 	Search  SearchState
@@ -291,7 +291,6 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 	a.Ws.Git.init(st.Settings.ShowWorktrees, st.Settings.ShowStashes)
 	a.Ws.Tree.init(st.Settings.Exclude)
 	a.Ws.Probs.Init()
-	a.Ws.Hist.init()
 	a.Ws.Search.init()
 	a.Ed().Editors()
 	if wsPath == "" {

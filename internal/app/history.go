@@ -5,7 +5,6 @@ import (
 	"iter"
 	"slices"
 	"time"
-	"unsafe"
 
 	"github.com/lemoeade/grove/internal/repo"
 
@@ -14,7 +13,6 @@ import (
 	"github.com/lemoeade/grove/internal/graph"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // HistMod 是历史模块：右栏的提交历史、本地历史、比较、blame。零值不能用：从 App.Hist() 拿。
@@ -39,26 +37,24 @@ type HistPanel struct {
 	focused bool     // 这一帧键盘在右栏历史里（界面每帧写），⌘F 看它
 	Agent   bool     // 只看 agent 写的提交（头部“显示”菜单里勾），见 ToggleHistAgent
 	typing  debounce // 搜索框停手之后重读
-	AllSel  int      // "所有仓库"视图里选中的行，-1 为无
+	AllSel  HistKey  // "所有仓库"视图里选中的行
 
 	LocalPath  string
-	LocalRows  []history.Entry      // LocalPath 的条目（旧的在前，界面倒着列）
-	LocalSel   int                  // 选中的行（倒序后的下标），-1 为无
-	localUsage localUsage           // 设置页那行的占用（后台算）
-	deleted    deletedList          // ">restore " 列的删掉的文件（面板这次打开后在后台读一次）
-	allCache   rowCache[AllHistRow] // AllHistRows 上次的行
-	lineBlame  lineBlameRun         // 正在为光标所在行读的 blame（blame.go）
+	Local      []history.Entry   // LocalPath 的条目，旧的在前
+	LocalSel   HistKey           // 路径模式里选中的行
+	localUsage localUsage        // 设置页那行的占用（后台算）
+	deleted    deletedList       // ">restore " 列的删掉的文件（面板这次打开后在后台读一次）
+	allCache   rowCache[HistKey] // AllHistRows 上次的行
+	localCache rowCache[HistKey] // LocalRows 上次的行
+	lineBlame  lineBlameRun      // 正在为光标所在行读的 blame（blame.go）
 }
 
-func (h *HistPanel) init()  { h.AllSel, h.LocalSel = -1, -1 }
 func (h *HistPanel) close() { h.typing.stop() }
 
 // beginFrame 在一帧开头清掉焦点（右栏在的时候再报）。
 func (h *HistPanel) beginFrame() { h.focused = false }
 
-// allSelRef、localSelRef、queryRef 是给界面绑定的（ListSel、HistQueryInput）。
-func (h *HistPanel) allSelRef() *int   { return &h.AllSel }
-func (h *HistPanel) localSelRef() *int { return &h.LocalSel }
+// queryRef 是给界面绑定的（HistQueryInput）。
 func (h *HistPanel) queryRef() *string { return &h.Query }
 
 // active 是这个仓库的历史读过或在读（刷新时要跟着重读）。
@@ -66,24 +62,14 @@ func (h *History) active() bool { return h.Loaded || h.Loading }
 
 // reset 是仓库换了（重新打开、换成普通文件夹）：清掉读好的历史和选中，留着文件历史的路径；在读的那次作废。
 func (h *History) reset() {
-	*h = History{Sel: -1, PrevSel: -1, Path: h.Path, PathDir: h.PathDir, gen: h.gen}
+	*h = History{Path: h.Path, PathDir: h.PathDir, gen: h.gen}
 	h.gen.Cancel()
 }
 
-// selRef 是历史列表选中行的绑定（ListSel）。
-func (h *History) selRef() *int { return &h.Sel }
-
 func histExtKey() repo.ExtKey[History] { return repo.ExtKey[History]{Name: "app.hist"} }
 
-// HistOf 是仓库 r 右栏的历史（仓库上的挂件；第一次要时建，选中行从"无"开始）。
-func HistOf(r *Repo) *History {
-	if h := repo.ExtIf(r, histExtKey()); h != nil {
-		return h
-	}
-	h := repo.Ext(r, histExtKey())
-	h.Sel, h.PrevSel = -1, -1
-	return h
-}
+// HistOf 是仓库 r 右栏的历史（仓库上的挂件；第一次要时建）。
+func HistOf(r *Repo) *History { return repo.Ext(r, histExtKey()) }
 
 // History 是一个仓库的提交历史。
 type History struct {
@@ -94,8 +80,8 @@ type History struct {
 	Err     error
 	gen     core.Latest // 每次重读一次，旧的结果作废
 
-	Exp          HistExpand // 展开着的提交和读过的提交文件
-	Sel, PrevSel int        // 列表里选中的行（含有改动时第一行的"未提交的改动"）
+	Exp HistExpand // 展开着的提交和读过的提交文件
+	Sel HistKey    // 列表里选中的行
 
 	Path    string // 文件历史：只看动过它的提交（仓库内路径），空为不筛
 	PathDir bool   // Path 是目录（不跟重命名）
@@ -122,7 +108,8 @@ type History struct {
 	// unpushed 是当前分支的历史读到的那些里没推送的（读了不止 git.MaxUnpushed 条时另列的，见 HistMod.Unpushed）；
 	// 没另列时为 nil
 	unpushed  map[string]bool
-	rowsCache rowCache[HistRow] // HistRows 上次的行
+	rowsCache rowCache[HistKey] // HistRows 上次的行
+	near      int               // IndexOf 上次找到的下标
 }
 
 // histNext 是读下一页时接着用的：上一页留下的先后和提交图。从第一页重读时都清掉。
@@ -146,19 +133,13 @@ func (hm HistMod) Pushed(r *Repo, hash string) bool {
 }
 
 // HistExpand 是历史里展开着的提交：点标题开、再点收（回车也一样），开别的不收这个，方向键只移选中，像 VS Code 的源代码管理图。
-// Expanded 是最近展开、还开着的那个，Files / FilesFor / FilesLoading / FilesSince 说的是它（syncCur 跟着改）；
 // 每个提交的文件在 files 里（提交不会变，读过一次就不再读）。
 type HistExpand struct {
-	Open         map[string]bool
-	Expanded     string
-	BodyOpen     string       // 卡片里正文全露出来的提交（"展开全文"）
-	Files        []git.Change // Expanded 改的文件
-	FilesFor     string
-	FilesLoading bool
-	FilesSince   time.Time
-	files        map[string][]git.Change // 读过的提交的文件
-	loading      map[string]time.Time    // 正在读文件的提交和开始读的时候
-	rev          int                     // Open 或 files 每次变化加一，供 HistRows / AllHistRows 缓存校验
+	Open     map[string]bool
+	BodyOpen string                  // 卡片里正文全露出来的提交（"展开全文"）
+	files    map[string][]git.Change // 读过的提交的文件
+	loading  map[string]time.Time    // 正在读文件的提交和开始读的时候
+	rev      int                     // Open 或 files 每次变化加一，供 HistRows / AllHistRows 缓存校验
 }
 
 // HistRef 是别处的历史：单击 Git 栏"工作树"块里的一条，是从它的分支（分离 HEAD 时是哈希）往前读；
@@ -201,173 +182,6 @@ func (h *History) HeadIndex(head string) int {
 	return slices.IndexFunc(h.Commits, func(c git.Commit) bool { return c.Hash == head })
 }
 
-// HistRow 是历史列表的一行："未提交的改动"（CI = -1）、比较段（CI = CompareRow）、日期段头（CI = DayRow）、提交、
-// 展开的提交下的一个文件，或文件历史里的一条本地历史（CI = LocalRow）。
-type HistRow struct {
-	CI   int // Commits 下标；-1 为"未提交的改动"，CompareRow 为比较段，LocalRow 为本地历史，DayRow 为日期段头
-	File int // -1 为提交行（比较段的标题），否则 Files（比较段是 Compare.Files，本地历史是 Local）下标；段头是下面第一行：提交的下标，本地历史打头时是 ^j
-}
-
-// CompareRow 是 HistRow.CI 里比较段的行；LocalRow 是本地历史的行；DayRow 是日期段头（列表的 Header，选不中，滚动时钉在顶上）。
-const (
-	CompareRow = -2
-	LocalRow   = -3
-	DayRow     = -4
-)
-
-// SameDay 是两个时刻在本地时区是同一天。
-func SameDay(x, y time.Time) bool {
-	x, y = x.Local(), y.Local()
-	return x.YearDay() == y.YearDay() && x.Year() == y.Year()
-}
-
-// Bucket 是历史里 d 落在哪个日期段（离 now 越远数越大）：0 今天、1 昨天、2 本周（从周一算）、3 上周、4 本月，
-// 再早的一个月一段（10 + 隔了几个月）。start 是这一段的开头（段头的字用）。
-func Bucket(d, now time.Time) (n int, start time.Time) {
-	bc := newBucketClock(now)
-	if n = bc.bucket(d); n < len(bc.starts) {
-		return n, bc.starts[n]
-	}
-	d = d.Local()
-	return n, time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.Local)
-}
-
-// bucketClock 是某一刻的各日期段的开头，列几万条提交时不用每条都从 now 算一遍；bucket 是 Bucket 的段号。
-type bucketClock struct {
-	now    time.Time
-	starts [5]time.Time // 今天、昨天、本周、上周、本月
-}
-
-func newBucketClock(now time.Time) bucketClock {
-	now = now.Local()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
-	week := today.AddDate(0, 0, -((int(today.Weekday()) + 6) % 7)) // 这周一
-	return bucketClock{now, [...]time.Time{
-		today, today.AddDate(0, 0, -1), week, week.AddDate(0, 0, -7),
-		time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local),
-	}}
-}
-
-func (bc bucketClock) bucket(d time.Time) int {
-	for n, start := range bc.starts {
-		if !d.Before(start) {
-			return n
-		}
-	}
-	d = d.Local()
-	return 10 + (bc.now.Year()*12 + int(bc.now.Month())) - (d.Year()*12 + int(d.Month()))
-}
-
-// dayDeps 是日期段头由哪些东西定：本地的今天和时区（过了半夜、换了时区要重排）。
-func dayDeps(now time.Time) []any {
-	_, off := now.Local().Zone()
-	return []any{now.Local().Format(time.DateOnly), off}
-}
-
-// histDeps 是仓库 r 的历史列出哪些提交、展开着哪些文件由哪些东西定。
-func histDeps(r *Repo) []any {
-	h := HistOf(r)
-	deps := []any{r, h.Loaded, h.Done, h.Err != nil, unsafe.SliceData(h.Commits), len(h.Commits), h.Exp.rev}
-	if n := len(h.Commits); n > 0 {
-		deps = append(deps, h.Commits[0].Hash, h.Commits[n-1].Hash)
-	}
-	return deps
-}
-
-// uncommittedRow 是历史列表第一行要不要"未提交的改动"。它数的是整个工作区，所以只在看整段历史时有：搜索、只看 agent、
-// 一个文件的、一个标签的历史没有；这个仓库自己的历史、工作区干净时也没有。
-func uncommittedRow(r *Repo) bool {
-	h := HistOf(r)
-	if h.src.narrowed() || h.At.Kind == RefTag {
-		return false
-	}
-	return !r.Loaded || r.Err != nil || r.Status.Count > 0 || h.At.Kind == RefWorktree
-}
-
-// keepRowSel 在第一行"未提交的改动"来了 / 走了之后（had 是之前有没有）让选中还落在原来那行；选着它的就不选了。
-func keepRowSel(r *Repo, had bool) {
-	h := HistOf(r)
-	switch now := uncommittedRow(r); {
-	case now == had || h.Sel < 0:
-	case now:
-		h.Sel++
-	default:
-		h.Sel--
-	}
-}
-
-// HistRows 是历史列表现在的行。没变时给的是同一片，调用的人不能改它。
-func HistRows(r *Repo) []HistRow {
-	h, now := HistOf(r), time.Now()
-	deps := append(dayDeps(now), uncommittedRow(r), h.Compare, unsafe.SliceData(h.Local), len(h.Local))
-	if cp := h.Compare; cp != nil {
-		deps = append(deps, cp.Open, len(cp.Files))
-	}
-	return h.rowsCache.get(append(deps, histDeps(r)...), func() []HistRow { return buildHistRows(r, now) })
-}
-
-func buildHistRows(r *Repo, now time.Time) []HistRow {
-	h := HistOf(r)
-	rows := make([]HistRow, 0, 2+len(h.Commits)+len(h.Exp.Files))
-	// 展开的几个提交的文件各自跟在它下面（File 是 FilesOf(那个提交) 的下标）
-	if uncommittedRow(r) {
-		rows = append(rows, HistRow{-1, -1})
-	}
-	if cp := h.Compare; cp != nil {
-		rows = append(rows, HistRow{CompareRow, -1})
-		if cp.Open {
-			for j := range cp.Files {
-				rows = append(rows, HistRow{CompareRow, j})
-			}
-		}
-	}
-	// 本地历史倒着（新的在前）插在比它早的提交前面；提交还没读完时比最后一个读到的提交还早的先不列（下一页可能更新）
-	lj := len(h.Local) - 1
-	bc, prev := newBucketClock(now), -1
-	day := func(t time.Time, first int) { // 换了一个日期段，先是段头
-		if b := bc.bucket(t); b != prev {
-			rows, prev = append(rows, HistRow{DayRow, first}), b
-		}
-	}
-	local := func(before time.Time) {
-		for ; lj >= 0 && (before.IsZero() || h.Local[lj].Time().After(before)); lj-- {
-			day(h.Local[lj].Time(), ^lj)
-			rows = append(rows, HistRow{LocalRow, lj})
-		}
-	}
-	for i, c := range h.Commits {
-		local(c.Date)
-		day(c.Date, i)
-		rows = append(rows, HistRow{i, -1})
-		if fs, ok := h.ShownFiles(c.Hash); ok {
-			for j := range fs {
-				rows = append(rows, HistRow{i, j})
-			}
-		}
-	}
-	if h.Done || len(h.Commits) == 0 {
-		local(time.Time{})
-	}
-	return rows
-}
-
-// LocalPass 是第 i 行（本地历史）在圆点模式下要不要一条竖线穿过去：上下挨着的两个提交连着（DotLink）。
-func LocalPass(r *Repo, rows []HistRow, i int) bool {
-	h := HistOf(r)
-	above, below := -1, -1
-	for j := i - 1; j >= 0 && above < 0; j-- {
-		if rows[j].CI >= 0 && rows[j].File < 0 {
-			above = rows[j].CI
-		}
-	}
-	for j := i + 1; j < len(rows) && below < 0; j++ {
-		if rows[j].CI >= 0 && rows[j].File < 0 {
-			below = rows[j].CI
-		}
-	}
-	return above >= 0 && below >= 0 && DotLink(h.Commits[above], h.Commits[below])
-}
-
 // EnsureHistory 读第一页历史，已经读过或正在读就什么都不做。
 func (hm HistMod) EnsureHistory(r *Repo) {
 	if !HistOf(r).Loaded && !HistOf(r).Loading {
@@ -407,82 +221,45 @@ func (h *History) ShownFiles(hash string) ([]git.Change, bool) {
 	return h.FilesOf(hash)
 }
 
-// FileAt 是第 ci 个提交下面的第 j 个文件（HistRow{ci, j}）。
-func (h *History) FileAt(ci, j int) git.Change {
-	fs, _ := h.FilesOf(h.Commits[ci].Hash)
-	return fs[j]
-}
-
 // LoadingOf 是提交 hash 的文件还在读，和从什么时候开始读的。
 func (h *History) LoadingOf(hash string) (time.Time, bool) {
 	t, ok := h.Exp.loading[hash]
 	return t, ok
 }
 
-// syncCur 让 Files / FilesFor / FilesLoading / FilesSince 跟上 Expanded。
-func (h *History) syncCur() {
-	fs, ok := h.Exp.files[h.Exp.Expanded]
-	since, ld := h.Exp.loading[h.Exp.Expanded]
-	h.Exp.Files, h.Exp.FilesFor = nil, ""
-	if h.Exp.Expanded != "" && ok {
-		h.Exp.Files, h.Exp.FilesFor = fs, h.Exp.Expanded
-	}
-	h.Exp.FilesLoading, h.Exp.FilesSince = h.Exp.Expanded != "" && ld, since
-}
-
 // filesCacheMax 是 History.files 最多记几个提交：多了把没展开的扔掉。
 const filesCacheMax = 64
 
-// ToggleCommit 展开 / 收起第 ci 个提交（点它的标题、回车）。展开别的不收这个。
-func (hm HistMod) ToggleCommit(r *Repo, ci int) {
+// ToggleCommit 展开 / 收起提交 hash（点它的标题、回车）。展开别的不收这个。
+func (hm HistMod) ToggleCommit(r *Repo, hash string) {
 	h := HistOf(r)
-	if ci < 0 || ci >= len(h.Commits) {
+	if !h.Exp.Open[hash] {
+		hm.ExpandCommit(r, hash)
 		return
 	}
-	c := h.Commits[ci]
-	sci, file := histKey(r)
-	if h.Exp.Open[c.Hash] {
-		delete(h.Exp.Open, c.Hash)
-		h.Exp.rev++
-		if h.Exp.Expanded == c.Hash {
-			h.Exp.Expanded = ""
-		}
-		h.syncCur()
-		if sci == ci { // 选着它下面的文件：选中回到它自己
-			file = -1
-		}
-		if sci >= 0 {
-			setHistSel(r, sci, file)
-		}
-		return
-	}
-	hm.ExpandCommit(r, ci)
+	delete(h.Exp.Open, hash)
+	h.Exp.rev++
+	hm.moveSel(r, HistKey{Kind: HistCommit, Repo: r, Hash: hash}, func(k HistKey) bool { return k.Kind == HistFile && k.Hash == hash })
 }
 
-// ExpandCommit 展开第 ci 个提交（开着的不动），选中的行照旧选着；ShowInHistory 也用它。
-func (hm HistMod) ExpandCommit(r *Repo, ci int) {
+// ExpandCommit 展开提交 hash（开着的不动，没读到的什么也不做）；ShowInHistory 也用它。
+func (hm HistMod) ExpandCommit(r *Repo, hash string) {
 	h := HistOf(r)
-	if ci < 0 || ci >= len(h.Commits) {
+	i := h.IndexOf(hash)
+	if i < 0 {
 		return
 	}
-	c := h.Commits[ci]
-	sci, file := histKey(r)
 	if h.Exp.Open == nil {
 		h.Exp.Open = map[string]bool{}
 	}
-	if !h.Exp.Open[c.Hash] {
+	if !h.Exp.Open[hash] {
+		h.Exp.Open[hash] = true
 		h.Exp.rev++
 	}
-	h.Exp.Open[c.Hash], h.Exp.Expanded = true, c.Hash
-	hm.loadCommitFiles(r, c)
-	h.syncCur()
-	if sci >= 0 {
-		setHistSel(r, sci, file)
-	}
+	hm.loadCommitFiles(r, h.Commits[i])
 }
 
 // loadCommitFiles 在后台读一次提交改的文件；读过的不再读（这一帧就排好，下面的行不会先跳一下再跳回来）。
-// 读好时列表变长，选中的行（histKey）照旧选着。
 func (hm HistMod) loadCommitFiles(r *Repo, c git.Commit) {
 	h := HistOf(r)
 	if _, ok := h.Exp.files[c.Hash]; ok {
@@ -501,9 +278,7 @@ func (hm HistMod) loadCommitFiles(r *Repo, c git.Commit) {
 		if r.Gone() {
 			return
 		}
-		ci, file := histKey(r)
 		delete(h.Exp.loading, c.Hash)
-		defer h.syncCur()
 		if err != nil {
 			if h.Exp.Open[c.Hash] {
 				hm.a.Fail(i18n.T("读提交的文件失败"), err)
@@ -522,80 +297,16 @@ func (hm HistMod) loadCommitFiles(r *Repo, c git.Commit) {
 		}
 		h.Exp.files[c.Hash] = fs
 		h.Exp.rev++
-		h.syncCur()
-		if ci >= 0 {
-			setHistSel(r, ci, file)
-		}
 	})
 }
 
-// histKey 是选中的行对应的 (提交下标, 文件下标)；没选或选的是"未提交的改动"为 (-1, -1)，比较段的 CI 是 CompareRow。
-func histKey(r *Repo) (ci, file int) {
-	rows := HistRows(r)
-	sel := HistOf(r).Sel
-	if sel < 0 || sel >= len(rows) {
-		return -1, -1
-	}
-	return rows[sel].CI, rows[sel].File
-}
-
-// setHistSel 让选中落在 (ci, file) 上；行号变了（展开、折叠、重读）之后用。
-// 文件行还没有（没展开或没读完）就落在它的提交行上（比较段的就落在它的标题上）。
-func setHistSel(r *Repo, ci, file int) {
+// ToggleCommitBody 展开 / 收起卡片里提交 hash 的正文。
+func (hm HistMod) ToggleCommitBody(r *Repo, hash string) {
 	h := HistOf(r)
-	h.Sel = -1
-	if ci == -1 {
-		return
+	if h.Exp.BodyOpen == hash {
+		hash = ""
 	}
-	rows := HistRows(r)
-	for i, row := range rows {
-		if row.CI == ci && row.File == file {
-			h.Sel = i
-			return
-		}
-	}
-	for i, row := range rows {
-		if row.CI == ci && row.File < 0 {
-			h.Sel = i
-			return
-		}
-	}
-}
-
-// OnHistSelected 处理历史列表里的点击 / 方向键："未提交的改动"把侧栏切到 Git 栏、滚到这个仓库那一段；
-// 点到文件就在主区的预览 Diff 标签里显示。提交和比较段的标题只是选中（点标题、回车才展开 / 收起，
-// 界面上接 ToggleCommit / ToggleCompare；方向键走过它们不动）。
-func (hm HistMod) OnHistSelected(r *Repo) {
-	h := HistOf(r)
-	rows := HistRows(r)
-	if h.Sel < 0 || h.Sel >= len(rows) {
-		return
-	}
-	row := rows[h.Sel]
-	switch {
-	case row.CI == CompareRow && row.File < 0:
-	case row.CI == CompareRow:
-		hm.a.Ed().OpenDiff(r, h.Compare.Files[row.File], false)
-	case row.CI == LocalRow:
-		hm.OpenLocalCompare(h.localFor, h.Local[row.File], false)
-	case row.CI == DayRow:
-	case row.CI < 0:
-		hm.a.Ed().ShowSidebar(workspace.ModeGit)
-		hm.a.JumpRepo(slices.Index(hm.a.Ws.Repos, r))
-	case row.File < 0:
-	default:
-		hm.a.Ed().OpenDiff(r, h.FileAt(row.CI, row.File), false)
-	}
-}
-
-// ToggleCommitBody 展开 / 收起卡片里提交 cm 的正文。
-func (hm HistMod) ToggleCommitBody(r *Repo, cm git.Commit) {
-	h := HistOf(r)
-	if h.Exp.BodyOpen == cm.Hash {
-		h.Exp.BodyOpen = ""
-		return
-	}
-	h.Exp.BodyOpen = cm.Hash
+	h.Exp.BodyOpen = hash
 }
 
 // All 是右栏看的是"所有仓库"；只有一个仓库时没有这一页，开关记着的不算。
@@ -616,106 +327,6 @@ func (hm HistMod) SetHistAll(all bool) {
 	}
 }
 
-// 右栏"所有仓库"视图的行的种类。
-const (
-	AllDirty  = iota // 一个有未提交改动的仓库
-	AllCommit        // 一个提交
-	AllFile          // 展开的提交改的一个文件
-	AllDay           // 日期段头（列表的 Header）：下面第一个提交是 HistOf(r).Commits[CI]
-)
-
-// AllHistRow 是右栏"所有仓库"视图的一行。
-type AllHistRow struct {
-	Kind int
-	Repo *Repo
-	CI   int // AllCommit / AllFile / AllDay：HistOf(r).Commits 下标
-	File int // AllFile：HistOf(r).Files 下标
-}
-
-// Commit 是这一行的提交（AllCommit / AllFile / AllDay）。
-func (row AllHistRow) Commit() git.Commit { return HistOf(row.Repo).Commits[row.CI] }
-
-// AllHistRows 是"所有仓库"视图现在的行：先是有未提交改动的仓库各一行，再是各仓库读到的提交按时间合并。
-// 没变时给的是同一片，调用的人不能改它。
-func (hm HistMod) AllHistRows() []AllHistRow {
-	now := time.Now()
-	deps := dayDeps(now)
-	for _, r := range hm.a.Ws.Repos {
-		deps = append(deps, r.Err != nil, r.Plain, allDirty(r))
-		deps = append(deps, histDeps(r)...)
-	}
-	return hm.st().allCache.get(deps, func() []AllHistRow {
-		var rows []AllHistRow
-		for _, r := range hm.a.Ws.Repos {
-			if allDirty(r) {
-				rows = append(rows, AllHistRow{Kind: AllDirty, Repo: r})
-			}
-		}
-		return hm.appendAllCommits(rows, now)
-	})
-}
-
-// allDirty 是"所有仓库"视图里有没有仓库 r 的"未提交的改动"；筛过的历史没有，同 uncommittedRow。
-func allDirty(r *Repo) bool {
-	return r.Loaded && r.Err == nil && r.Status.Count > 0 && !HistOf(r).src.narrowed()
-}
-
-// appendAllCommits 把各仓库读到的提交按时间合并加到 rows 后面（每个仓库自己的顺序不变，同一时刻的按仓库的顺序），
-// 换一个日期段（Bucket）先是一个段头。有仓库读到的那页用完了、后面还有没读的，就停在那里：再往下的提交可能比它没读的
-// 那些早，等 LoadMoreAllHistory 读了下一页再接着排，免得顺序错。
-func (hm HistMod) appendAllCommits(rows []AllHistRow, now time.Time) []AllHistRow {
-	type source struct {
-		r    *Repo
-		h    *History
-		next int // 下一个没排的提交
-	}
-	var srcs []*source
-	for r := range hm.allHistRepos() {
-		srcs = append(srcs, &source{r: r, h: HistOf(r)})
-	}
-	bc, prev := newBucketClock(now), -1
-	for {
-		var best *source
-		for _, s := range srcs {
-			switch {
-			case s.next < len(s.h.Commits):
-				if best == nil || s.h.Commits[s.next].Date.After(best.h.Commits[best.next].Date) {
-					best = s
-				}
-			case !s.h.Loaded || !s.h.Done:
-				return rows // 它后面的还没读到
-			}
-		}
-		if best == nil {
-			return rows
-		}
-		ci := best.next
-		best.next++
-		c := &best.h.Commits[ci]
-		if b := bc.bucket(c.Date); b != prev {
-			rows = append(rows, AllHistRow{Kind: AllDay, Repo: best.r, CI: ci, File: -1})
-			prev = b
-		}
-		rows = append(rows, AllHistRow{Kind: AllCommit, Repo: best.r, CI: ci, File: -1})
-		if fs, ok := best.h.ShownFiles(c.Hash); ok {
-			for j := range fs {
-				rows = append(rows, AllHistRow{Kind: AllFile, Repo: best.r, CI: ci, File: j})
-			}
-		}
-	}
-}
-
-// AllHistShown 是"所有仓库"视图里排出来的提交数。
-func AllHistShown(rows []AllHistRow) int {
-	n := 0
-	for _, row := range rows {
-		if row.Kind == AllCommit {
-			n++
-		}
-	}
-	return n
-}
-
 // EnsureAllHistory 读每个仓库的第一页历史（"所有仓库"视图要用；读过、在读或状态还没读到的不动）。
 func (hm HistMod) EnsureAllHistory() {
 	for _, r := range hm.a.Ws.Repos {
@@ -733,18 +344,6 @@ func (hm HistMod) AllLogLoading() bool {
 // AllHistLoading 是有仓库的历史或提交文件正在读。
 func (hm HistMod) AllHistLoading() bool {
 	return slices.ContainsFunc(hm.a.Ws.Repos, func(r *Repo) bool { return HistOf(r).Loading || len(HistOf(r).Exp.loading) > 0 })
-}
-
-// ToggleAllCommit 是"所有仓库"视图里展开 / 收起一个提交（点标题、回车）：当前仓库切到它的仓库，选中留在这个提交上。
-func (hm HistMod) ToggleAllCommit(row AllHistRow) {
-	if row.Kind != AllCommit {
-		return
-	}
-	hm.a.UseRepo(row.Repo)
-	hm.ToggleCommit(row.Repo, row.CI)
-	hm.st().AllSel = slices.IndexFunc(hm.AllHistRows(), func(x AllHistRow) bool {
-		return x.Kind == AllCommit && x.Repo == row.Repo && x.CI == row.CI
-	})
 }
 
 // allHistRepos 是"所有仓库"视图里有历史的仓库：普通文件夹没有，读不了的不挡别的。
@@ -785,36 +384,14 @@ const allHistLow = git.LogPage / 2
 // （提交稀的仓库，一页就是几年）不读，不然别的仓库每翻一页它都白读一页。
 func (hm HistMod) LoadMoreAllHistory() {
 	shown := map[*Repo]int{}
-	for _, row := range hm.AllHistRows() {
-		if row.Kind == AllCommit {
-			shown[row.Repo]++
+	for _, k := range hm.AllHistRows() {
+		if k.Kind == HistCommit {
+			shown[k.Repo]++
 		}
 	}
 	for r := range hm.allHistRepos() {
 		if h := HistOf(r); h.Loaded && !h.Done && len(h.Commits)-shown[r] < allHistLow {
 			hm.LoadHistory(r, false)
 		}
-	}
-}
-
-// OnAllHistSelected 处理"所有仓库"视图里的点击 / 方向键：有改动的仓库把侧栏切到 Git 栏、滚到它那一段；
-// 提交只是选中（点标题、回车才展开 / 收起，界面上接 ToggleCommit）；文件在预览 Diff 标签里显示。
-// 点到提交或文件时当前仓库切到它的仓库。
-func (hm HistMod) OnAllHistSelected() {
-	rows := hm.AllHistRows()
-	if hm.st().AllSel < 0 || hm.st().AllSel >= len(rows) {
-		return
-	}
-	row := rows[hm.st().AllSel]
-	r := row.Repo
-	switch row.Kind {
-	case AllDirty:
-		hm.a.Ed().ShowSidebar(workspace.ModeGit)
-		hm.a.JumpRepo(slices.Index(hm.a.Ws.Repos, r))
-	case AllCommit:
-		hm.a.UseRepo(r)
-	case AllFile:
-		hm.a.UseRepo(r)
-		hm.a.Ed().OpenDiff(r, HistOf(r).FileAt(row.CI, row.File), false)
 	}
 }

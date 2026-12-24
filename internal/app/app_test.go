@@ -393,30 +393,27 @@ func TestHistoryRows(t *testing.T) {
 	a.Hist().EnsureHistory(r)
 	wait("读历史", func() bool { return HistOf(r).Loaded && idle(r)() })
 	rows := HistRows(r)
-	if len(rows) != 4 || rows[0].CI != -1 || rows[1] != (HistRow{DayRow, 0}) {
+	if len(rows) != 4 || rows[0].Kind != HistDirty || rows[1].Kind != HistDay || rows[2] != commitKey(r, 0) {
 		t.Fatalf("历史行 %+v", rows)
 	}
 
 	// 第一行"未提交的改动"把侧栏切到 Git
-	HistOf(r).Sel = 0
-	a.Hist().OnHistSelected(r)
+	a.Hist().Pick(ListHistory, r, rows[0])
 	if a.W.Lay.SidebarMode != workspace.ModeGit {
 		t.Fatal("没切到 Git 栏")
 	}
 	// 选中提交只是选中（方向键走过不展开）；点标题（ToggleCommit）展开它，点它的文件开预览 Diff 标签
-	HistOf(r).Sel = 2
-	a.Hist().OnHistSelected(r)
+	a.Hist().Pick(ListHistory, r, rows[2])
 	if len(HistOf(r).Exp.Open) != 0 || len(HistRows(r)) != 4 {
 		t.Fatalf("只是选中就展开了：%v", HistOf(r).Exp.Open)
 	}
-	a.Hist().ToggleCommit(r, 0)
-	wait("读提交的文件", func() bool { return !HistOf(r).Exp.FilesLoading && HistOf(r).Exp.FilesFor != "" })
+	a.Hist().ToggleRow(rows[2])
+	wait("读提交的文件", func() bool { return len(HistOf(r).Exp.files) > 0 })
 	rows = HistRows(r)
-	if len(rows) != 5 || rows[3].File != 0 {
+	if len(rows) != 5 || rows[3].Kind != HistFile {
 		t.Fatalf("展开后 %+v", rows)
 	}
-	HistOf(r).Sel = 3
-	a.Hist().OnHistSelected(r)
+	a.Hist().Pick(ListHistory, r, rows[3])
 	d := a.Ed().CurrentDoc()
 	if d == nil || d.Kind != docs.Diff || d.Change.Kind != git.InCommit || d.Pinned {
 		t.Fatalf("历史里的文件开的是 %+v", d)
@@ -510,21 +507,21 @@ func TestHistRowsClean(t *testing.T) {
 	wait("读状态", idle(r))
 	a.Hist().EnsureHistory(r)
 	wait("读历史", func() bool { return HistOf(r).Loaded && idle(r)() })
-	if rows := HistRows(r); len(rows) != 2 || rows[0] != (HistRow{DayRow, 0}) || HistOf(r).Sel != -1 {
-		t.Fatalf("干净时 %+v 选中 %d", rows, HistOf(r).Sel)
+	if rows := HistRows(r); len(rows) != 2 || rows[0].Kind != HistDay || HistOf(r).Sel != (HistKey{}) {
+		t.Fatalf("干净时 %+v 选中 %v", rows, HistOf(r).Sel)
 	}
-	setHistSel(r, 0, -1)
+	HistOf(r).Sel = commitKey(r, 0)
 	repo.Write("a.txt", "2\n")
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("有改动", func() bool { return idle(r)() && r.Status.Count > 0 })
-	if rows := HistRows(r); rows[0].CI != -1 || rows[HistOf(r).Sel] != (HistRow{0, -1}) {
-		t.Fatalf("有改动时 %+v 选中 %d", rows, HistOf(r).Sel)
+	if rows := HistRows(r); rows[0].Kind != HistDirty || rows[2] != HistOf(r).Sel {
+		t.Fatalf("有改动时 %+v 选中 %v", rows, HistOf(r).Sel)
 	}
 	repo.Write("a.txt", "1\n")
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("干净了", func() bool { return idle(r)() && r.Status.Count == 0 })
-	if rows := HistRows(r); rows[0].CI != DayRow || rows[HistOf(r).Sel] != (HistRow{0, -1}) {
-		t.Fatalf("又干净了 %+v 选中 %d", rows, HistOf(r).Sel)
+	if rows := HistRows(r); rows[0].Kind != HistDay || rows[1] != HistOf(r).Sel {
+		t.Fatalf("又干净了 %+v 选中 %v", rows, HistOf(r).Sel)
 	}
 }
 

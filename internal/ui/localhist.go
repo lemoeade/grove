@@ -2,9 +2,9 @@ package ui
 
 import (
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
@@ -19,42 +19,28 @@ import (
 // "保存""保存前磁盘上的"……，时间一直写在右边（标题都差不多，要靠时间认）；大小、多久以前在悬停提示里。
 // 单击开只读比较（预览标签），回车 / 双击固定。
 
-// localRow 是文件历史里的一条本地历史。圆点模式下上下两个提交连着就一条竖线穿过时钟。
-func (p *histPage) localRow(k histKey, row wui.ListRow, on func() bool) {
-	e := wui.Untrack(func() lhist.Entry { e, _ := p.local(k); return e })
-	p.localEntry(row, p.hist.LocalAbs(k.repo), e, read(func() graphCell { return clockCell(p.localPass(k)) }), on)
-}
-
-// local 是行 k（一条本地历史，或它打头的日期段头）的条目；不在了是 false。
-func (p *histPage) local(k histKey) (lhist.Entry, bool) {
-	if at, ok := p.at(k); ok {
-		if es := app.HistOf(k.repo).Local; at.file >= 0 && at.file < len(es) && es[at.file].T == k.t {
-			return es[at.file], true
-		}
-	}
-	return lhist.Entry{}, false
-}
-
-// localPass 是圆点模式下行 k 的上下两个提交连着：竖线从它穿过去。
-func (p *histPage) localPass(k histKey) bool {
-	return p.geo.Get().dots && app.LocalPass(k.repo, app.HistRows(k.repo), p.rows.Get().find(k))
-}
-
-// localEntry 是文件 abs 的一条本地历史那一行，文件历史和路径模式共用。cell 是左边的图格：这一格总是留着画时钟，
-// 关了提交图也一样，和提交分得开。
-func (p *histPage) localEntry(row wui.ListRow, abs string, e lhist.Entry, cell *wui.Memo[graphCell], on func() bool) {
+// localRow 是一条本地历史，文件历史和路径模式共用。左边总是留一格画时钟，关了提交图也一样，和提交分得开；圆点模式下
+// 上下两个提交连着就一条竖线穿过时钟。
+func (p *histPage) localRow(k app.HistKey, row wui.ListRow, on func() bool) {
+	e, _ := p.hist.RowLocal(k)
+	abs := p.hist.LocalAbs(k.Repo)
 	row.Element().Label(read(func() string { followAgo(e.Time()); return localLabel(e) })) // 列表的 RowLabel 只在建行时念一次
 	el := wui.Row().Style(style.Height(histRowH), style.Align(style.Stretch), style.NoShrink(true))
 	ctxMenu(el, func(m menu) { p.localMenu(m, abs, e) })
 	treeTip(el, sideRowX, func() treeTipText { return treeTipText{text: localTip(e)} })
 	el.Children(func() {
 		w := graphWidth(1)
-		graphBox(func() float32 { return w }, cell, on)
+		graphBox(func() float32 { return w }, read(func() graphCell { return clockCell(p.localPass(k.Repo, e.Time())) }), on)
 		wui.Row().Style(style.PaddingRight(sidePadR), style.PaddingLeft(histLeft(w)), style.Gap(lineGap), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
 			wui.Text(app.LocalTitle(e)).Style(style.FontSize(bodyFont), oneLine(), style.Grow(1))
 			wui.Text(func() string { return localWhen(e.Time(), p.day.Get()) }).Style(mutedText(on), style.FontSize(noteFont), style.SingleLine(true), style.NoShrink(true))
 		})
 	})
+}
+
+// localPass 是圆点模式下 r 的文件历史里时刻 t 的一条上下两个提交连着：竖线从它穿过去。
+func (p *histPage) localPass(r *app.Repo, t time.Time) bool {
+	return p.geo.Get().dots && app.HistOf(r).LocalPass(t)
 }
 
 // localLabel 是读屏念的一条本地历史。
@@ -97,104 +83,14 @@ func (p histPage) localPathView(abs string) {
 	wui.Row().Style(style.Padding(6, sidePadR, 2, sidePadR), style.NoShrink(true)).Children(func() {
 		filterPill(iconClock, i18n.Tf("本地历史 · %s", filepath.Base(abs)), abs, i18n.T("不再看本地历史"), p.hist.ClearLocalPath)
 	})
-	es := readList(func() []lhist.Entry {
-		rows := slices.Clone(p.wsp.HistState().LocalRows)
-		slices.Reverse(rows)
-		return rows
+	some := read(func() int { return len(p.wsp.HistState().Local) })
+	p.geo, p.rows = noGraph(sideRowX), readSame(p.hist.LocalRows)
+	p.tail = read(func() string {
+		return i18n.Tn("%d 条，留 %s 天", some.Get(), strconv.Itoa(p.win.Settings().LocalHistoryDays()))
 	})
-	wui.Show(func() bool { return len(es.Get()) > 0 }, func() { p.localList(abs, es) }, func() {
+	wui.Show(func() bool { return some.Get() > 0 }, func() {
+		p.list(app.ListLocal, nil, wsOf(p.win, p.wsp).scroll(app.ListLocal))
+	}, func() {
 		message(iconClock, i18n.T("还没有本地历史"), i18n.T("保存过的文件每次保存都会留一份"))
 	})
-}
-
-// localList 是路径模式的列表。选中一行（点、方向键）开预览，点已经选着的那行也再开一次；双击、回车固定。
-func (p *histPage) localList(abs string, es *wui.Memo[[]lhist.Entry]) {
-	rows := wui.NewMemoFunc(func() []histKey {
-		var ks []histKey
-		prev := -1
-		for _, e := range es.Get() {
-			if b, _ := app.Bucket(e.Time(), p.day.Get()); b != prev {
-				ks, prev = append(ks, histKey{kind: rowDay, t: e.T}), b
-			}
-			ks = append(ks, histKey{kind: rowLocal, t: e.T})
-		}
-		return append(ks, histKey{kind: rowTail})
-	}, slices.Equal)
-	find := func(es []lhist.Entry, k histKey) int { // k 是第几条
-		return slices.IndexFunc(es, func(e lhist.Entry) bool { return e.T == k.t })
-	}
-	tail := read(func() string {
-		return i18n.Tn("%d 条，留 %s 天", len(es.Get()), strconv.Itoa(p.win.Settings().LocalHistoryDays()))
-	})
-	open := func(e lhist.Entry, pin bool) { p.hist.OpenLocalCompare(abs, e, pin) }
-	left := func() float32 { return sideRowX }
-	lk := newListLook(p.win.Settings())
-	label := func(k histKey) string {
-		return wui.Untrack(func() string {
-			i := find(es.Get(), k)
-			switch {
-			case k.kind == rowTail:
-				return tail.Get()
-			case i < 0:
-				return ""
-			case k.kind == rowDay:
-				return groupLabel(es.Get()[i].Time(), p.day.Get())
-			}
-			return localLabel(es.Get()[i])
-		})
-	}
-	row := func(k histKey, r wui.ListRow) {
-		i := find(es.Peek(), k)
-		switch {
-		case k.kind == rowTail:
-			r.Element().Label(tail)
-			tailLine(tail, left, nil)
-			return
-		case i < 0:
-			return
-		}
-		e := es.Peek()[i]
-		if k.kind == rowDay {
-			text := wui.NewMemo(func() string { return groupLabel(e.Time(), p.day.Get()) })
-			r.Element().Label(text)
-			dayHead(text.Get, left, nil)
-			return
-		}
-		again := false
-		r.Element().OnPointer(func(ev wui.PointerEvent) {
-			if ev.Kind == wui.PointerPress {
-				again = ev.Button == 0 && ev.Clicks == 1 && r.Selected()
-			}
-		}).OnClick(func() {
-			if again {
-				open(e, false)
-			}
-		})
-		lk.row(r, func() { p.localEntry(r, abs, e, wui.NewMemo(func() graphCell { return clockCell(false) }), lk.on(r)) })
-	}
-	chosen := wui.NewSignal(histKey{})
-	list := wui.List(rows, func(k histKey) histKey { return k }, row).
-		Select(chosen).RowLabel(label).EstimatedRowHeight(histRowH).
-		Header(func(k histKey) bool { return k.kind != rowLocal }). // 选不中
-		OnActivate(func(k histKey) {
-			if i := find(es.Peek(), k); i >= 0 {
-				open(es.Peek()[i], true)
-			}
-		})
-	lookList(lk, list, true).Style(style.Grow(1), style.MinHeight(0), style.PaddingY(2)).TrackScroll(wsOf(p.win, p.wsp).scroll(app.ListLocal))
-	sel := func() *int { return p.app.ListSel(app.ListLocal, nil) } // 记的是第几条（新的在前），不是第几行
-	list.OnChange(func() {
-		if i := find(es.Peek(), chosen.Peek()); i >= 0 {
-			*sel() = i
-			open(es.Peek()[i], false)
-		}
-	})
-	onBeat(func() {
-		k := histKey{}
-		if es, i := es.Peek(), *sel(); i >= 0 && i < len(es) {
-			k = histKey{kind: rowLocal, t: es[i].T}
-		}
-		chosen.Set(k)
-	})
-	listReqs(p.focus.TakeListReq, app.ListLocal, list)
 }

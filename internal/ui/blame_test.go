@@ -94,7 +94,7 @@ func TestBlameStatus(t *testing.T) {
 	}
 	cursor(2)
 	mustClick(t, tt, "blame：Bob，10 天前")
-	wait("历史里选中", func() bool { return uitest.ExpandedCommit(app.HistOf(rs[0])) == h[1] })
+	wait("历史里选中", func() bool { return uitest.OpenCommits(app.HistOf(rs[0]))[h[1]] })
 
 	uitest.Buf(d).Edit(editAt(d, 0, "ONE"))
 	tt.Frame()
@@ -246,7 +246,7 @@ func TestBlameGutter(t *testing.T) {
 	// 单击：右栏历史里选中、展开它
 	tt.ClickAt(bob.X+bob.W/2, bob.Y+bob.H/2)
 	tt.Frame()
-	wait("历史里选中", func() bool { return uitest.ExpandedCommit(app.HistOf(r)) == h[1] })
+	wait("历史里选中", func() bool { return uitest.OpenCommits(app.HistOf(r))[h[1]] })
 	if !uitest.RightBar(a) || uitest.Layout(a).HistAll {
 		t.Errorf("右栏没切到当前仓库的历史：RightBar=%v HistAll=%v", uitest.RightBar(a), uitest.Layout(a).HistAll)
 	}
@@ -447,7 +447,7 @@ func TestInlineBlameCard(t *testing.T) {
 		writeShot(t, tt, dir, "blame-card.png")
 	}
 	mustClick(t, tt, git.Short(h[1]))
-	wait("历史里选中", func() bool { return uitest.ExpandedCommit(app.HistOf(r)) == h[1] })
+	wait("历史里选中", func() bool { return uitest.OpenCommits(app.HistOf(r))[h[1]] })
 	tt.Frame()
 	if uitest.Tip(d) != nil {
 		t.Error("点了卡片没收")

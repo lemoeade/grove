@@ -34,7 +34,7 @@ var AppModules = []AppModule{
 	{Name: "search", Facade: "SearchMod", Files: []string{"search.go", "searchdoc.go", "searchfollow.go", "replace.go", "replacepreview.go", "replaceundo.go",
 		"searchcommands.go"},
 		State: []string{"SearchState"}},
-	{Name: "history", Facade: "HistMod", Files: []string{"history.go", "histload.go", "histfilter.go", "histquery.go", "histref.go", "localhist.go", "compare.go", "blame.go", "histcommands.go"},
+	{Name: "history", Facade: "HistMod", Files: []string{"history.go", "histrows.go", "histload.go", "histfilter.go", "histquery.go", "histref.go", "localhist.go", "compare.go", "blame.go", "histcommands.go"},
 		State: []string{"HistPanel", "History"}},
 	{Name: "palette", Facade: "PaletteMod", Files: []string{"palette.go", "palettefind.go", "palettemix.go", "palettenames.go", "palettepeek.go", "palettequery.go", "palettesym.go", "palettecommands.go"},
 		State: []string{"PaletteState", "olCache"}},

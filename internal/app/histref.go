@@ -49,7 +49,7 @@ func (hm HistMod) ShowRefHistory(r *Repo, kind RefKind, rev, name string) {
 	hm.a.UseRepo(r)
 	h := HistOf(r)
 	h.At.Kind, h.At.Ref, h.At.Name, h.At.Path = kind, rev, name, ""
-	h.Sel, h.PrevSel = -1, -1
+	h.Sel = HistKey{}
 	hm.a.W.Lay.HistAll, hm.a.W.Lay.RightBar = false, true
 	hm.a.MarkDirty()
 	hm.LoadHistory(r, true)
@@ -104,7 +104,7 @@ func (hm HistMod) ClearRefHistory(r *Repo) {
 	}
 	wt := h.At.Path
 	h.At.Kind, h.At.Ref, h.At.Name, h.At.Path = RefNone, "", "", ""
-	h.Sel, h.PrevSel = -1, -1
+	h.Sel = HistKey{}
 	if h.Loaded || h.Loading {
 		hm.LoadHistory(r, true)
 	}
@@ -242,13 +242,11 @@ func (hm HistMod) RebaseCommit() (*Repo, git.Commit, bool) {
 	if r == nil || hm.All() {
 		return nil, git.Commit{}, false
 	}
-	rows := HistRows(r)
 	h := HistOf(r)
-	if h.Sel < 0 || h.Sel >= len(rows) {
-		return nil, git.Commit{}, false
-	}
-	if row := rows[h.Sel]; row.CI >= 0 && row.CI < len(h.Commits) {
-		return r, h.Commits[row.CI], true
+	if k := h.Sel; k.Kind == HistCommit || k.Kind == HistFile {
+		if i := h.IndexOf(k.Hash); i >= 0 {
+			return r, h.Commits[i], true
+		}
 	}
 	return nil, git.Commit{}, false
 }

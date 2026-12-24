@@ -10,7 +10,6 @@ import (
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/graph"
-	"github.com/lemoeade/grove/internal/history"
 )
 
 // 这个文件是读一遍提交历史：start 在主线程上定好读什么，read 在后台跑 git，apply 回到主线程放进 History。
@@ -31,9 +30,6 @@ type histLoad struct {
 	order        *git.LogOrder // 上一页交回来的（histNext.order）
 	keep         string        // 读好的历史对着的引用（git.RefStamp）：现在还是这样就不重读、能接着读；空为不看
 	listUnpushed bool          // 另外列一遍没推送的（History.unpushed）
-
-	selHash, selPath string // 开始时选着的提交和它的文件
-	selLocal         int64  // 开始时选着的本地历史那条的 T
 }
 
 // histPage 是后台读到的一页历史。
@@ -56,7 +52,6 @@ func (hm HistMod) loadHistory(r *Repo, reset, ifMoved bool) {
 	}
 	ld := &histLoad{hm: hm, r: r, h: h, gen: h.gen.Next(), at: time.Now(), reset: reset}
 	h.Loading = true
-	ld.saveSel()
 	ld.plan(ifMoved)
 	hm.a.Repos().readyAsk(r, readyHist)
 	core.Go(repoScope(hm.a, r), ld.read, ld.apply)
@@ -131,15 +126,12 @@ func (ld *histLoad) apply(p histPage, err error) {
 	h.Loading = false
 	if p.same { // 提交还是那些，本地历史可能多了
 		hm.readLocal(r)
-		ld.restoreSel()
 		hm.findWanted(r)
 		return
 	}
 	h.next.order = p.order
 	ld.src.read, ld.src.refs = h.src.read, h.src.refs
-	had := uncommittedRow(r)
 	h.Loaded, h.Err, h.BadDates, h.src = true, err, p.bad, ld.src
-	keepRowSel(r, had)
 	if err != nil {
 		h.want.hash = ""
 		return
@@ -164,7 +156,6 @@ func (ld *histLoad) apply(p histPage, err error) {
 	h.Done = len(p.cs) < ld.count
 	if ld.reset {
 		h.foldMissing()
-		ld.restoreSel()
 	}
 	hm.findWanted(r)
 }
@@ -186,42 +177,9 @@ func (ld *histLoad) growGraph(cs []git.Commit) {
 // foldMissing 收起不在新读的里面了的提交（换了筛选、改写了历史）；还在的不用重读文件（提交不会变）。
 func (h *History) foldMissing() {
 	for hash := range h.Exp.Open {
-		if !slices.ContainsFunc(h.Commits, func(c git.Commit) bool { return c.Hash == hash }) {
+		if h.IndexOf(hash) < 0 {
 			delete(h.Exp.Open, hash)
 			h.Exp.rev++
 		}
-	}
-	if !h.Exp.Open[h.Exp.Expanded] {
-		h.Exp.Expanded = ""
-	}
-	h.syncCur()
-}
-
-// saveSel 记下现在选着的提交、文件或本地历史：读完还在就还选着它。
-func (ld *histLoad) saveSel() {
-	h := ld.h
-	ci, file := histKey(ld.r)
-	switch {
-	case ci == LocalRow && file >= 0 && file < len(h.Local):
-		ld.selLocal = h.Local[file].T
-	case ci >= 0:
-		ld.selHash = h.Commits[ci].Hash
-		if fs, ok := h.FilesOf(ld.selHash); ok && file >= 0 && file < len(fs) {
-			ld.selPath = fs[file].Path
-		}
-	}
-}
-
-func (ld *histLoad) restoreSel() {
-	h := ld.h
-	if ld.selHash != "" {
-		file := -1
-		if fs, ok := h.ShownFiles(ld.selHash); ok && ld.selPath != "" {
-			file = slices.IndexFunc(fs, func(c git.Change) bool { return c.Path == ld.selPath })
-		}
-		setHistSel(ld.r, slices.IndexFunc(h.Commits, func(c git.Commit) bool { return c.Hash == ld.selHash }), file)
-	}
-	if ld.selLocal != 0 {
-		setHistSel(ld.r, LocalRow, slices.IndexFunc(h.Local, func(e history.Entry) bool { return e.T == ld.selLocal }))
 	}
 }

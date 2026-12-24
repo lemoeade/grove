@@ -222,12 +222,15 @@ func TestHistoryAllRepos(t *testing.T) {
 	// 选中 alpha 2：展开它的文件，当前仓库切回 alpha；点文件开提交里的 Diff 标签
 	mustClickRow(t, tt, "alpha alpha 2")
 	wait("alpha 2 的文件", func() bool {
-		return uitest.FilesFor(app.HistOf(alpha)) != "" && !uitest.FilesLoading(app.HistOf(alpha))
+		return uitest.CommitsRead(app.HistOf(alpha))
 	})
 	if a.Ws.Current() != alpha {
 		t.Errorf("选 alpha 2 后当前 %s", uitest.RepoName(a.Ws.Current()))
 	}
-	a2 := uitest.ExpandedCommit(app.HistOf(alpha))
+	var a2 string
+	for hash := range uitest.OpenCommits(app.HistOf(alpha)) {
+		a2 = hash
+	}
 	mustClickRow(t, tt, "alpha.txt")
 	wait("alpha 2 里 alpha.txt 的 diff", func() bool { return diffDoc(a, a2) != nil })
 	if d := diffDoc(a, a2); uitest.DocRoot(d) != uitest.RepoRoot(alpha) || uitest.Change(d).Kind != git.InCommit {

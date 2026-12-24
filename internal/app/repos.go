@@ -181,6 +181,7 @@ func (rm ReposMod) removeRepo(r *Repo) {
 	rm.a.Tree().clearChosen()
 	rm.a.Git().clearChosen()
 	rm.a.Git().repoClosed(r)
+	rm.a.Hist().dropRepo(r)
 	if j := slices.Index(rm.a.Ws.Added, r.Root); j >= 0 {
 		rm.a.Ws.Added = slices.Delete(rm.a.Ws.Added, j, j+1)
 	} else if !slices.Contains(rm.a.Ws.Hidden, r.Root) {

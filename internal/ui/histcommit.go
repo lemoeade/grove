@@ -35,10 +35,10 @@ const (
 // 展开的提交像 VS Code 的源代码管理图那样平铺：没有卡片框，选中的底只在标题那行，详情和文件缩进到标题的位置。
 // mygo 的列表把悬停（实心时还有选中）的底铺满整行，卡片铺一层面板的底色（和日期段头一样）盖住它：
 // 指针停在展开的提交上时只有标题那行变灰，不会连详情一起成一大块。
-func (p *histPage) commitRow(k histKey, r wui.ListRow) {
+func (p *histPage) commitRow(k app.HistKey, r wui.ListRow) {
 	on := p.lk.on(r)
-	cm := wui.Untrack(func() git.Commit { return app.HistOf(k.repo).Commits[p.commit(k)] }) // 哈希认的，除了分支和标签都不会变
-	open := read(func() bool { return app.HistOf(k.repo).Exp.Open[k.hash] })
+	cm := wui.Untrack(func() git.Commit { h := app.HistOf(k.Repo); return h.Commits[h.IndexOf(k.Hash)] }) // 哈希认的，除了分支和标签都不会变
+	open := read(func() bool { return app.HistOf(k.Repo).Exp.Open[k.Hash] })
 	wui.Column().Style(style.NoShrink(true)).Children(func() {
 		p.lk.row(r, func() {
 			title := wui.Row().Style(style.Align(style.Stretch), style.Dynamic(func() style.Attr {
@@ -47,8 +47,8 @@ func (p *histPage) commitRow(k histKey, r wui.ListRow) {
 				}
 				return style.Height(histRowH)
 			}))
-			p.titleClick(r, title, func() { p.toggle(k) })
-			ctxMenu(title, func(m menu) { p.menus.commitMenu(m, k.repo, cm) })
+			p.titleClick(r, title, func() { p.hist.ToggleRow(k) })
+			ctxMenu(title, func(m menu) { p.menus.commitMenu(m, k.Repo, cm) })
 			hover := wui.NewSignal(false)
 			title.OnHover(func(in bool) { hover.Set(in) })
 			commitTip(title, p.day, func() bool { return hover.Get() && !open.Get() }, p.left, func() commitAbout { return p.about(k) })
@@ -88,7 +88,7 @@ func (p *histPage) tight() bool { return p.width.Get()-grabW < histRoomy }
 // agent、短哈希写在展开的卡片里。
 // 标题至少占右栏宽的 histSubjectMin：放不下时先截分支胶囊的名字，不让一个长分支名把标题挤成"docs: 同步…"；
 // 名字截到 histChipName 还放不下就少画一个胶囊（refMarks.fit），最后才轮到标题让。
-func (p *histPage) commitLine(k histKey, cm git.Commit, open *wui.Memo[bool], hover *wui.Signal[bool], on func() bool) {
+func (p *histPage) commitLine(k app.HistKey, cm git.Commit, open *wui.Memo[bool], hover *wui.Signal[bool], on func() bool) {
 	free := func() float32 { return p.width.Get() - p.titleX() - p.lineTail(k) } // 标题和胶囊分的
 	marks := p.commitMarks(k, p.tight, func() float32 {
 		title := wui.ShapeText(cm.Subject, style.FontSize(bodyFont), 0).Width // 短标题用不着留那么宽
@@ -119,7 +119,7 @@ func (p *histPage) commitLine(k histKey, cm git.Commit, open *wui.Memo[bool], ho
 				commitRefs(marks, on, open.Get)
 				p.unpushedMark(k, on)
 				if p.all {
-					p.repoLabel(k.repo, on)
+					p.repoLabel(k.Repo, on)
 				}
 			})
 		})
@@ -127,41 +127,41 @@ func (p *histPage) commitLine(k histKey, cm git.Commit, open *wui.Memo[bool], ho
 }
 
 // about 是提交 k 的悬停卡片写什么。
-func (p *histPage) about(k histKey) commitAbout {
-	ci := p.commit(k)
+func (p *histPage) about(k app.HistKey) commitAbout {
+	h := app.HistOf(k.Repo)
+	ci := h.IndexOf(k.Hash)
 	if ci < 0 {
 		return commitAbout{}
 	}
-	cm := app.HistOf(k.repo).Commits[ci]
-	v := commitAbout{title: cm.Subject, author: cm.Author, at: cm.Date, agent: cm.Agent, refs: tipRefs(k.repo, cm.Refs), short: cm.Short}
+	cm := h.Commits[ci]
+	v := commitAbout{title: cm.Subject, author: cm.Author, at: cm.Date, agent: cm.Agent, refs: tipRefs(k.Repo, cm.Refs), short: cm.Short}
 	if p.all {
-		v.repo = k.repo.Name
+		v.repo = k.Repo.Name
 	}
 	return v
 }
 
 // titleX 是提交的标题离面板左边多远：前面是图格，"所有仓库"里没有。
 func (p *histPage) titleX() float32 {
-	if p.all {
-		return sideTextX
-	}
 	g := p.geo.Get()
 	return g.w + g.left
 }
 
 // lineTail 是提交的标题那一行里标题和胶囊以外的占多宽：行右边的留白、胶囊前面的缝，没推送的箭头，仓库名。
-func (p *histPage) lineTail(k histKey) float32 { return sidePadR + lineGap + p.lineEnd(k, refMarks{}) }
+func (p *histPage) lineTail(k app.HistKey) float32 {
+	return sidePadR + lineGap + p.lineEnd(k, refMarks{})
+}
 
 // lineEnd 是标题右边那几样最窄多宽，各自连前面的缝；一样都没有是 0。
-func (p *histPage) lineEnd(k histKey, marks refMarks) (w float32) {
+func (p *histPage) lineEnd(k app.HistKey, marks refMarks) (w float32) {
 	if marks.minW > 0 {
 		w += lineGap + marks.minW
 	}
-	if p.hist.Unpushed(k.repo, k.hash) {
+	if p.hist.Unpushed(k.Repo, k.Hash) {
 		w += lineGap + iconInline
 	}
 	if p.all {
-		w += lineGap + min(p.repoMax(), wui.ShapeText(k.repo.Name, style.FontSize(noteFont), 0).Width)
+		w += lineGap + min(p.repoMax(), wui.ShapeText(k.Repo.Name, style.FontSize(noteFont), 0).Width)
 	}
 	return w
 }
@@ -172,8 +172,8 @@ func chipText(s string) float32 {
 }
 
 // unpushedMark 是没推送的提交的箭头。
-func (p *histPage) unpushedMark(k histKey, on func() bool) {
-	when(func() bool { return p.hist.Unpushed(k.repo, k.hash) }, func() {
+func (p *histPage) unpushedMark(k app.HistKey, on func() bool) {
+	when(func() bool { return p.hist.Unpushed(k.Repo, k.Hash) }, func() {
 		wui.Icon(iconArrowUp).Style(style.FontSize(iconInline), mutedText(on), style.NoShrink(true)).Label(i18n.T("未推送")).Tooltip(i18n.T("还没推送到任何远程分支"))
 	})
 }
@@ -311,9 +311,9 @@ func marksOf(r *app.Repo, refs []string, tight, all bool) refMarks {
 }
 
 // commitMarks 是提交 k 的分支 / 标签标记，room 是留给它们的宽。
-func (p *histPage) commitMarks(k histKey, tight func() bool, room func() float32) *wui.Memo[refMarks] {
-	return readCommit(p, k, func(h *app.History, ci int) refMarks {
-		v := marksOf(k.repo, h.Commits[ci].Refs, tight(), p.all)
+func (p *histPage) commitMarks(k app.HistKey, tight func() bool, room func() float32) *wui.Memo[refMarks] {
+	return readCommit(k, func(h *app.History, ci int) refMarks {
+		v := marksOf(k.Repo, h.Commits[ci].Refs, tight(), p.all)
 		if !p.all && p.geo.Get().graph {
 			v.lane = h.Graph[ci].Lane
 		}
@@ -379,15 +379,15 @@ func refChip(m refMark, lane int, tight bool, on func() bool) wui.Element {
 
 // commitCard 是展开的提交标题下面的详情：一行时间 / 作者 / agent、正文、一行短哈希（点了复制完整哈希）/ 文件数 /
 // 增删行和按钮；没有框和底色，和标题左对齐，下面接着是文件行（fileRow）。
-func (p *histPage) commitCard(k histKey, cm git.Commit) {
+func (p *histPage) commitCard(k app.HistKey, cm git.Commit) {
 	type files struct {
 		n, add, del int
 		note        string // 还在读、没有文件时写在文件数那里的一句话
 	}
 	fs := read(func() files {
-		h := app.HistOf(k.repo)
-		list, done := h.FilesOf(k.hash)
-		since, loading := h.LoadingOf(k.hash)
+		h := app.HistOf(k.Repo)
+		list, done := h.FilesOf(k.Hash)
+		since, loading := h.LoadingOf(k.Hash)
 		switch wait := filesWait - time.Since(since); {
 		case loading && wait > 0: // 一般几十毫秒就读完：到点再看
 			hook().wakeIn(wait)
@@ -438,8 +438,8 @@ func (p *histPage) commitCard(k histKey, cm git.Commit) {
 
 // commitTools 是卡片上的按钮：和 HEAD 比较、在网页打开、更多；最后一个的图标和文件行的数字右边齐。
 // 右栏窄于 histNarrow 时只留"更多"，前两样它的菜单里都有。
-func (p *histPage) commitTools(k histKey, cm git.Commit) {
-	r := k.repo
+func (p *histPage) commitTools(k app.HistKey, cm git.Commit) {
+	r := k.Repo
 	endTools(p.lk, midToolSize, func() {
 		wui.Show(func() bool { return p.width.Get()-grabW >= histNarrow }, func() {
 			squareButton(iconDiff, i18n.T("和 HEAD 比较"), i18n.T("和 HEAD 比较：在历史上面一段列出这个提交到 HEAD 改了的文件"), midToolSize, iconRow, func() bool {
@@ -536,11 +536,11 @@ func bodyFits(items []string, rightW float32) bool {
 }
 
 // commitBody 是卡片里的正文（bodyItems 拆好的）：列表项是悬挂缩进的小圆点。收起时最多三条，放不下有"展开全文"。
-func (p *histPage) commitBody(k histKey, items []string) {
+func (p *histPage) commitBody(k app.HistKey, items []string) {
 	if len(items) == 0 {
 		return
 	}
-	open := read(func() bool { return app.HistOf(k.repo).Exp.BodyOpen == k.hash })
+	open := read(func() bool { return app.HistOf(k.Repo).Exp.BodyOpen == k.Hash })
 	wui.DynamicOn(open.Get, func(open bool) {
 		shown, cut := items, style.Attr{}
 		if !open {
@@ -567,9 +567,7 @@ func (p *histPage) commitBody(k histKey, items []string) {
 				label = i18n.T("收起")
 			}
 			textButton(label, "", func() {
-				if ci := p.commit(k); ci >= 0 {
-					p.hist.ToggleCommitBody(k.repo, app.HistOf(k.repo).Commits[ci])
-				}
+				p.hist.ToggleCommitBody(k.Repo, k.Hash)
 			}).Style(style.AlignSelf(style.Start), startText())
 		})
 	})

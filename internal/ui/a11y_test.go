@@ -129,7 +129,7 @@ func TestAccessLabels(t *testing.T) {
 	wait("取消", uitest.Idle(r))
 
 	mustClickRow(t, tt, "A 返回 1") // 提交行装了 Grove 的右键菜单（ctxMenu），点它按坐标
-	wait("展开的提交", func() bool { return uitest.ExpandedCommit(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
+	wait("展开的提交", func() bool { return uitest.CommitsRead(app.HistOf(r)) })
 	accessCheck(t, tt, "展开的提交")
 	// 头部的图标开关是切换按钮（按下 = 开）；提交图、所有分支、只看 agent 写的收在"显示"的菜单里
 	if !slices.ContainsFunc(accessTree(t, tt), func(n wui.AccessInfo) bool { return n.Name == "显示" }) {

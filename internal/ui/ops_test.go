@@ -82,9 +82,9 @@ func TestGitOps(t *testing.T) {
 	mustText(t, tt, "加 a.txt")
 	mustClickRow(t, tt, "加 a.txt")
 	second := uitest.Commits(h)[1].Hash
-	wait("提交的文件列表", func() bool { return uitest.FilesFor(h) == second && !uitest.FilesLoading(h) })
-	if len(uitest.CommitFiles(h)) != 1 || uitest.CommitFiles(h)[0].Path != "a.txt" || uitest.CommitFiles(h)[0].Code != 'A' {
-		t.Fatalf("提交里的文件不对: %+v", uitest.CommitFiles(h))
+	wait("提交的文件列表", func() bool { return uitest.CommitFiles(h, second) != nil })
+	if fs := uitest.CommitFiles(h, second); len(fs) != 1 || fs[0].Path != "a.txt" || fs[0].Code != 'A' {
+		t.Fatalf("提交里的文件不对: %+v", fs)
 	}
 	mustClickRow(t, tt, "a.txt")
 	wait("提交里 a.txt 的 diff", func() bool { return diffDoc(a, second) != nil })
@@ -102,7 +102,7 @@ func TestGitOps(t *testing.T) {
 	// 最新那个提交只改了一行：局部 diff 折叠大部分，全文展开整个文件；预览标签被顶掉
 	mustClickRow(t, tt, "改第 20 行")
 	first := uitest.Commits(h)[0].Hash
-	wait("最新提交的文件", func() bool { return uitest.FilesFor(h) == first && !uitest.FilesLoading(h) })
+	wait("最新提交的文件", func() bool { return uitest.CommitFiles(h, first) != nil })
 	bar, _ := tt.Find("调整右栏宽度")
 	mustClickIn(t, tt, "a.txt", bar.X, 1e5) // 右栏里的，不是标签
 	wait("最新提交的 diff", func() bool { return diffDoc(a, first) != nil })

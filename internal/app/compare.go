@@ -20,6 +20,14 @@ type Compare struct {
 	Open     bool // 文件行展开着（默认展开）
 }
 
+// id 是比较的两头的哈希：HistKey.Hash 里比较段的那几行写的。
+func (cp *Compare) id() string { return cp.From.Hash + ".." + cp.To.Hash }
+
+// row 是仓库 r 的比较段的标题那一行。
+func (cp *Compare) row(r *Repo) HistKey {
+	return HistKey{Kind: HistCompare, Repo: r, Hash: cp.id()}
+}
+
 // MarkCompareFrom 把 cm 标成比较起点（提交右键"标记为比较起点"）。
 func (hm HistMod) MarkCompareFrom(r *Repo, cm git.Commit) {
 	HistOf(r).CompareFrom = &cm
@@ -36,8 +44,8 @@ func (hm HistMod) CompareCommits(r *Repo, from, to git.Commit) {
 	hm.SetHistAll(false)
 	h := HistOf(r)
 	cp := &Compare{From: from, To: to, Loading: true, Open: true}
-	keepHistSel(r, func() { h.Compare = cp })
-	hm.a.Win().ListDo(ListHistory, ScrollStart, 1)
+	hm.setCompare(r, cp)
+	hm.scrollTo(r, cp.row(r), ScrollStart)
 	root := r.Root
 	core.Go(repoScope(hm.a, r), func(ctx context.Context) ([]git.Change, error) {
 		return git.DiffFiles(ctx, root, from.Hash, to.Hash)
@@ -46,11 +54,11 @@ func (hm HistMod) CompareCommits(r *Repo, from, to git.Commit) {
 			return
 		}
 		if err != nil {
-			keepHistSel(r, func() { h.Compare = nil })
+			hm.setCompare(r, nil)
 			hm.a.Fail(i18n.T("比较提交失败"), err)
 			return
 		}
-		keepHistSel(r, func() { cp.Files, cp.Loading = fs, false })
+		cp.Files, cp.Loading = fs, false
 	})
 }
 
@@ -65,30 +73,24 @@ func (hm HistMod) compareFiles(r *Repo, from, to string) []git.Change {
 // ToggleCompare 展开 / 收起比较段的文件（点它的标题、回车）。
 func (hm HistMod) ToggleCompare(r *Repo) {
 	if cp := HistOf(r).Compare; cp != nil {
-		keepHistSel(r, func() { cp.Open = !cp.Open })
+		if cp.Open = !cp.Open; !cp.Open {
+			hm.moveSel(r, cp.row(r), inCompare)
+		}
 	}
 }
 
 // ClearCompare 不再比较（胶囊的 ×、比较段的右键）。起点留着，还能和别的提交比。
-func (hm HistMod) ClearCompare(r *Repo) {
-	keepHistSel(r, func() { HistOf(r).Compare = nil })
+func (hm HistMod) ClearCompare(r *Repo) { hm.setCompare(r, nil) }
+
+// setCompare 换掉比较段（nil 是不再比较）：选着原来那段里的，换到新的标题上，没有了就不选。
+func (hm HistMod) setCompare(r *Repo, cp *Compare) {
+	HistOf(r).Compare = cp
+	to := HistKey{}
+	if cp != nil {
+		to = cp.row(r)
+	}
+	hm.moveSel(r, to, inCompare)
 }
 
-// keepHistSel 在 fn 改了比较段的行之后让选中还在原来那一行上：选的是提交或它的文件就跟过去；
-// 选的是比较段里的文件而它没了（收起、换了一次比较）就落在比较段的标题上，比较段整个没了就不选。
-func keepHistSel(r *Repo, fn func()) {
-	old := HistOf(r).Compare
-	ci, file := histKey(r)
-	fn()
-	switch {
-	case ci >= 0:
-		setHistSel(r, ci, file)
-	case ci == CompareRow && HistOf(r).Compare == nil:
-		HistOf(r).Sel = -1
-	case ci == CompareRow:
-		if HistOf(r).Compare != old {
-			file = -1
-		}
-		setHistSel(r, ci, file)
-	}
-}
+// inCompare 是比较段里的一行。
+func inCompare(k HistKey) bool { return k.Kind == HistCompare || k.Kind == HistCompareFile }

@@ -289,13 +289,13 @@ func TestAllHistory(t *testing.T) {
 	var got []string
 	for _, row := range rows {
 		switch row.Kind {
-		case AllDirty:
+		case HistDirty:
 			got = append(got, "*"+row.Repo.Name)
-		case AllCommit:
-			if !strings.HasPrefix(row.Commit().Subject, row.Repo.Name+" ") {
-				t.Errorf("%q 的仓库是 %s", row.Commit().Subject, row.Repo.Name)
+		case HistCommit:
+			if !strings.HasPrefix(subjectOf(row), row.Repo.Name+" ") {
+				t.Errorf("%q 的仓库是 %s", subjectOf(row), row.Repo.Name)
 			}
-			got = append(got, row.Commit().Subject)
+			got = append(got, subjectOf(row))
 		}
 	}
 	want := "*alpha *beta gamma 1 alpha 3 beta 2 alpha 2 beta 1 alpha 1"
@@ -316,11 +316,10 @@ func TestAllHistory(t *testing.T) {
 	// 点 beta 2 的标题：当前仓库切到 beta，展开它的文件
 	pick := func(subject string) {
 		t.Helper()
-		for i, row := range a.Hist().AllHistRows() {
-			if row.Kind == AllCommit && row.Commit().Subject == subject {
-				a.Ws.Hist.AllSel = i
-				a.Hist().OnAllHistSelected()
-				a.Hist().ToggleAllCommit(row)
+		for _, row := range a.Hist().AllHistRows() {
+			if row.Kind == HistCommit && subjectOf(row) == subject {
+				a.Hist().Pick(ListAllHist, nil, row)
+				a.Hist().ToggleRow(row)
 				return
 			}
 		}
@@ -330,23 +329,22 @@ func TestAllHistory(t *testing.T) {
 	if a.Ws.Current() != beta {
 		t.Fatalf("选 beta 2 后当前 %s", a.Ws.Current().Name)
 	}
-	wait("beta 2 的文件", func() bool { return HistOf(beta).Exp.FilesFor != "" && !HistOf(beta).Exp.FilesLoading })
+	wait("beta 2 的文件", func() bool { return len(HistOf(beta).Exp.files) > 0 })
 	rows = a.Hist().AllHistRows()
-	if row := rows[a.Ws.Hist.AllSel+1]; row.Kind != AllFile || row.Repo != beta || HistOf(beta).Exp.Files[row.File].Path != "beta.go" {
+	if row := rows[slices.Index(rows, a.Ws.Hist.AllSel)+1]; row.Kind != HistFile || row.Repo != beta || row.Path != "beta.go" {
 		t.Errorf("beta 2 下面应是它的 beta.go: %+v", row)
 	}
 	pick("alpha 2") // 展开别的不收 beta 2
-	if a.Ws.Current() != alpha || HistOf(beta).Exp.Expanded == "" || HistOf(alpha).Exp.Expanded == "" {
-		t.Errorf("点 alpha 2 后当前 %s，beta 展开 %q", a.Ws.Current().Name, HistOf(beta).Exp.Expanded)
+	if a.Ws.Current() != alpha || len(HistOf(beta).Exp.Open) != 1 || len(HistOf(alpha).Exp.Open) != 1 {
+		t.Errorf("点 alpha 2 后当前 %s，beta 展开 %v", a.Ws.Current().Name, HistOf(beta).Exp.Open)
 	}
-	if row := a.Hist().AllHistRows()[a.Ws.Hist.AllSel]; row.Commit().Subject != "alpha 2" {
-		t.Errorf("选中行跟丢了: %s", row.Commit().Subject)
+	if s := subjectOf(a.Ws.Hist.AllSel); s != "alpha 2" {
+		t.Errorf("选中行跟丢了: %s", s)
 	}
 
 	// 有改动的仓库那行：侧栏切到 Git 栏，当前仓库切过去
 	a.W.Lay.SidebarMode = workspace.ModeFiles
-	a.Ws.Hist.AllSel = 1 // *beta
-	a.Hist().OnAllHistSelected()
+	a.Hist().Pick(ListAllHist, nil, rows[1]) // *beta
 	if a.W.Lay.SidebarMode != workspace.ModeGit || a.Ws.Current() != beta {
 		t.Errorf("点 beta 的未提交改动后 mode=%q 当前 %s", a.W.Lay.SidebarMode, a.Ws.Current().Name)
 	}

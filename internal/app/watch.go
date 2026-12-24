@@ -131,7 +131,6 @@ type refreshDelta struct {
 	plain     bool      // 读到的是普通文件夹
 	wts       wtList    // extra 时读到的 worktree
 	inc       *treeDiff // 文件树只看变了的地方；nil 是没在读文件树或整棵重读
-	dirtyRow  bool      // 读之前历史的第一行是不是"未提交的改动"
 }
 
 // afterRefresh 是读完一个仓库（新状态已经放进 r）之后各模块跟上的流水线，顺序是有意的，别打乱：
@@ -148,7 +147,6 @@ func (rm ReposMod) afterRefresh(r *Repo, d refreshDelta) {
 	if d.extra && !d.failed {
 		rm.a.Ops().followRebase(r) // rebase
 	}
-	keepRowSel(r, d.dirtyRow) // history
 	if d.plain != r.Plain {
 		rm.setPlain(r, d.plain, d.first)
 	}

@@ -155,7 +155,7 @@ func (ld *repoLoad) apply(rr repoRead, err error) {
 		log.Printf("读 %s 的状态: %v", r.Root, err) // 同一个错只记一次
 	}
 	took := time.Since(ld.at)
-	dt := refreshDelta{first: !r.Loaded, extra: ld.extra, failed: err != nil, plain: rr.plain, wts: rr.wts, inc: rr.inc, dirtyRow: uncommittedRow(r)}
+	dt := refreshDelta{first: !r.Loaded, extra: ld.extra, failed: err != nil, plain: rr.plain, wts: rr.wts, inc: rr.inc}
 	r.Loading, r.Loaded, r.LoadedAt = false, true, time.Now()
 	st := rr.Status
 	if rr.late != nil {

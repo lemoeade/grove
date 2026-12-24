@@ -54,7 +54,6 @@ type histActs interface {
 	sayActs
 	Exec(id string)
 	HistQueryInput() *string
-	ListSel(l app.ListID, r *app.Repo) *int
 }
 
 type repoForActs interface {

@@ -66,7 +66,7 @@ func TestHistNarrow(t *testing.T) {
 	frames()
 	mustClickRow(t, tt, "docs: 1115")
 	wait("展开", func() bool {
-		return uitest.ExpandedCommit(app.HistOf(r)) != "" && uitest.FilesFor(app.HistOf(r)) == uitest.ExpandedCommit(app.HistOf(r)) && !uitest.FilesLoading(app.HistOf(r))
+		return uitest.CommitsRead(app.HistOf(r))
 	})
 	frames()
 	for _, d := range []string{"app-portal", "cppt-reports"} {
@@ -77,7 +77,7 @@ func TestHistNarrow(t *testing.T) {
 	// 再展开一个：前一个照旧开着
 	mustClickRow(t, tt, "docs: 同步成就徽章的说明和截图")
 	wait("展开第二个", func() bool {
-		return !uitest.FilesLoading(app.HistOf(r)) && uitest.FilesFor(app.HistOf(r)) == uitest.ExpandedCommit(app.HistOf(r))
+		return uitest.CommitsRead(app.HistOf(r))
 	})
 	if len(uitest.OpenCommits(app.HistOf(r))) != 2 {
 		t.Errorf("展开第二个把第一个收起了：%v", uitest.OpenCommits(app.HistOf(r)))
@@ -88,8 +88,8 @@ func TestHistNarrow(t *testing.T) {
 		t.Fatal("点开着的提交的标题没收起")
 	}
 	mustClickTitle(t, tt, "docs: 1115")
-	if uitest.FilesLoading(app.HistOf(r)) || uitest.FilesFor(app.HistOf(r)) != uitest.ExpandedCommit(app.HistOf(r)) || len(uitest.CommitFiles(app.HistOf(r))) != 2 {
-		t.Errorf("切回读过的提交还要再读：loading=%v files=%d", uitest.FilesLoading(app.HistOf(r)), len(uitest.CommitFiles(app.HistOf(r))))
+	if h := app.HistOf(r); !uitest.CommitsRead(h) || len(uitest.CommitFiles(h, uitest.Commits(h)[0].Hash)) != 2 {
+		t.Errorf("切回读过的提交还要再读：%v", uitest.CommitFiles(h, uitest.Commits(h)[0].Hash))
 	}
 	if dir := os.Getenv("HIST_NARROW_PNG"); dir != "" {
 		savePNG(t, filepath.Join(dir, "hist-narrow.png"), tt.Image())

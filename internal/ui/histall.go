@@ -15,8 +15,8 @@ import (
 
 // allRepos 是"所有仓库"视图。
 func (p histPage) allRepos() {
-	p.all, p.day = true, today()
-	p.rows = histRowsOf(p.hist.AllHistRows, p.allRows)
+	p.all, p.day, p.geo = true, today(), noGraph(sideTextX)
+	p.rows = readSame(p.hist.AllHistRows)
 	p.tail = read(func() string {
 		switch {
 		case !p.hist.AllHistDone():
@@ -34,7 +34,7 @@ func (p histPage) allRepos() {
 		}
 	})
 	remake(func() string { // 一个都没读出来、又有读失败的：说第一个是怎么失败的
-		if len(p.rows.Get().keys) > 0 || p.allReading() {
+		if len(p.rows.Get()) > 0 || p.allReading() {
 			return ""
 		}
 		for _, r := range p.wsp.Repos {
@@ -55,7 +55,7 @@ func (p histPage) allRepos() {
 			return
 		}
 		scroll := wsOf(p.win, p.wsp).scroll(app.ListAllHist)
-		list := p.list(app.ListAllHist, nil, scroll, p.hist.OnAllHistSelected)
+		list := p.list(app.ListAllHist, nil, scroll)
 		p.readOn(list, scroll, p.hist.AllHistLoading, func() {
 			if p.hist.AllHistMore() && !p.hist.AllLogLoading() {
 				p.hist.LoadMoreAllHistory()
@@ -73,32 +73,9 @@ func (p *histPage) filtered() bool {
 	return strings.TrimSpace(p.wsp.HistState().Query) != "" || p.wsp.HistState().Agent
 }
 
-// allRows 是"所有仓库"的行换成按 histKey 认的。
-func (p *histPage) allRows(rows []app.AllHistRow) *histRows {
-	out := &histRows{keys: make([]histKey, len(rows)), at: make([]histAt, len(rows))}
-	for i, row := range rows {
-		k, at := histKey{repo: row.Repo}, histAt{ci: row.CI, file: row.File}
-		switch row.Kind {
-		case app.AllDirty:
-			k.kind = rowDirty
-		case app.AllDay:
-			k.kind, k.hash = rowDay, row.Commit().Hash
-		case app.AllFile:
-			k.kind, k.hash, k.path = rowFile, row.Commit().Hash, app.HistOf(row.Repo).FileAt(row.CI, row.File).Path
-		case app.AllCommit:
-			k.kind, k.hash = rowCommit, row.Commit().Hash
-		}
-		out.keys[i], out.at[i] = k, at
-	}
-	if n := len(rows); p.hist.AllHistMore() || n > 0 && rows[n-1].Kind == app.AllDirty && p.hist.AllHistDone() {
-		out.add(tailKey(nil, ""), histAt{ci: -1})
-	}
-	return out
-}
-
 // repoRow 是有改动的一个仓库：名字，后面和"当前仓库"那一行一样写着未提交的改动和几处。
-func (p *histPage) repoRow(k histKey, on func() bool) {
-	r := k.repo
+func (p *histPage) repoRow(k app.HistKey, on func() bool) {
+	r := k.Repo
 	el := wui.Row().Style(style.Height(histRowH), style.PaddingRight(sidePadR), style.PaddingLeft(sideTextX), style.Gap(6), style.Align(style.Center)).Tooltip(i18n.T("在侧栏的 Git 栏里看这个仓库"))
 	ctxMenu(el, func(mn menu) {
 		p.menus.repoMenu(mn, r, false)

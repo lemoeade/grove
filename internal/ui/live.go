@@ -2,6 +2,7 @@ package ui
 
 import (
 	"time"
+	"unsafe"
 
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
@@ -151,6 +152,20 @@ func read[T comparable](fn func() T) *wui.Memo[T] { return uikit.Read(hook().pul
 
 // readList 是跟着应用走的一列值。
 func readList[T comparable](fn func() []T) *wui.Memo[[]T] { return uikit.ReadList(hook().pulse, fn) }
+
+// listID 认一片切片：是不是同一片，不看里面。
+type listID struct {
+	at unsafe.Pointer
+	n  int
+}
+
+func idOf[T any](xs []T) listID { return listID{unsafe.Pointer(unsafe.SliceData(xs)), len(xs)} }
+
+// readSame 同 readList，给应用没变时交回同一片、变了整片换掉的（rowCache）：只看是不是那一片，几万行的不抄也不挨个比。
+func readSame[T any](fn func() []T) *wui.Memo[[]T] {
+	p := hook().pulse
+	return wui.NewMemoFunc(func() []T { p.Follow(); return fn() }, func(a, b []T) bool { return idOf(a) == idOf(b) })
+}
 
 // when 在 cond 为真时建 then，为假时建 otherwise（可以没有）。
 func when(cond func() bool, then func(), otherwise ...func()) {

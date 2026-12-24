@@ -46,13 +46,13 @@ func TestHistToggle(t *testing.T) {
 		return ""
 	}
 	read := func() {
-		wait("读文件", func() bool { return len(uitest.OpenCommits(h)) == 0 || !uitest.FilesLoading(h) })
+		wait("读文件", func() bool { return len(uitest.OpenCommits(h)) == 0 || uitest.CommitsRead(h) })
 	}
 	third, second := hash("feat: third"), hash("feat: second")
 
 	mustClickTitle(t, tt, "feat: third")
 	read()
-	if !uitest.OpenCommits(h)[third] || uitest.ExpandedCommit(h) != third {
+	if !uitest.OpenCommits(h)[third] {
 		t.Fatalf("点标题没展开：%v", uitest.OpenCommits(h))
 	}
 	mustClickTitle(t, tt, "feat: second")
@@ -61,8 +61,8 @@ func TestHistToggle(t *testing.T) {
 		t.Fatalf("展开 second 把 third 收起了：%v", uitest.OpenCommits(h))
 	}
 	mustClickTitle(t, tt, "feat: third")
-	if uitest.OpenCommits(h)[third] || !uitest.OpenCommits(h)[second] || uitest.ExpandedCommit(h) == third {
-		t.Fatalf("再点 third 的标题该只收起它：%v expanded=%.7s", uitest.OpenCommits(h), uitest.ExpandedCommit(h))
+	if uitest.OpenCommits(h)[third] || !uitest.OpenCommits(h)[second] {
+		t.Fatalf("再点 third 的标题该只收起它：%v", uitest.OpenCommits(h))
 	}
 
 	// 方向键只移选中：走过 first 不展开
@@ -75,11 +75,7 @@ func TestHistToggle(t *testing.T) {
 		t.Fatalf("方向键展开了提交：%v", uitest.OpenCommits(h))
 	}
 	// 回车切：选着 third 时开、再回车收
-	for i, row := range app.HistRows(r) {
-		if uitest.HistRowCommit(row) == 0 && uitest.HistRowFile(row) < 0 {
-			uitest.SetHistSel(h, i)
-		}
-	}
+	uitest.SetHistSel(h, uitest.CommitRow(r, 0))
 	tt.Frame()
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
@@ -114,7 +110,7 @@ func TestHistToggle(t *testing.T) {
 	betaTop := uitest.Commits(app.HistOf(beta))[0]
 	mustClickTitle(t, tt, betaTop.Subject)
 	wait("beta 的文件", func() bool {
-		return uitest.OpenCommits(app.HistOf(beta))[betaTop.Hash] && !uitest.FilesLoading(app.HistOf(beta))
+		return uitest.OpenCommits(app.HistOf(beta))[betaTop.Hash] && uitest.CommitsRead(app.HistOf(beta))
 	})
 	if !uitest.OpenCommits(h)[third] || !uitest.OpenCommits(h)[second] {
 		t.Errorf("展开 beta 的提交把 alpha 的收起了：%v", uitest.OpenCommits(h))

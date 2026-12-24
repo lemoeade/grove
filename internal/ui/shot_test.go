@@ -347,12 +347,12 @@ func TestScreenshotGitBar(t *testing.T) {
 	})
 	mustClickRow(t, tt, "web-client Move API calls to v2")
 	w := uitest.Repos(a)[1]
-	wait("提交的文件", func() bool { return uitest.FilesFor(app.HistOf(w)) != "" && !uitest.FilesLoading(app.HistOf(w)) })
+	wait("提交的文件", func() bool { return uitest.CommitsRead(app.HistOf(w)) })
 	// Git 栏里也有 src/api.ts（工作区的改动），按行选右栏里提交的那个
-	uitest.SetHistAllSel(a, slices.IndexFunc(a.Hist().AllHistRows(), func(row app.AllHistRow) bool {
-		return uitest.AllRowKind(row) == app.AllFile && uitest.AllRowRepo(row) == w && uitest.CommitFiles(app.HistOf(w))[uitest.AllRowFile(row)].Path == "src/api.ts"
-	}))
-	a.Hist().OnAllHistSelected()
+	rows := a.Hist().AllHistRows()
+	a.Hist().Pick(app.ListAllHist, nil, rows[slices.IndexFunc(rows, func(k app.HistKey) bool {
+		return k.Kind == app.HistFile && k.Repo == w && k.Path == "src/api.ts"
+	})])
 	wait("提交里的 diff", func() bool {
 		d := a.Ed().CurrentDoc()
 		return d != nil && uitest.DocCommit(d) != "" && !uitest.Loading(d)
@@ -448,7 +448,7 @@ func TestScreenshotHunksHistory(t *testing.T) {
 		return uitest.HistReady(app.HistOf(r)) && len(uitest.Commits(app.HistOf(r))) == 2
 	})
 	mustClickRow(t, tt, "加用户列表接口")
-	wait("提交的文件", func() bool { return uitest.ExpandedCommit(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
+	wait("提交的文件", func() bool { return uitest.CommitsRead(app.HistOf(r)) })
 	mustText(t, tt, "在 GitHub 打开")
 	writeShot(t, tt, dir, "history-filter.png")
 }
@@ -623,7 +623,7 @@ func TestScreenshotHistoryGraph(t *testing.T) {
 	tt.Frame()
 	mustClickRow(t, tt, graphEnglish("合并 feature/login"))
 	wait("展开合并", func() bool {
-		return uitest.ExpandedCommit(app.HistOf(r)) != "" && uitest.FilesFor(app.HistOf(r)) == uitest.ExpandedCommit(app.HistOf(r))
+		return uitest.CommitsRead(app.HistOf(r))
 	})
 	writeShot(t, tt, dir, "history-graph.png")
 }

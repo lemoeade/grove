@@ -40,7 +40,7 @@ func TestScreenshotHistory(t *testing.T) {
 	h := app.HistOf(r)
 	ready := func(what string) {
 		t.Helper()
-		wait(what, func() bool { return uitest.HistReady(h) && !uitest.FilesLoading(h) })
+		wait(what, func() bool { return uitest.HistReady(h) && (len(uitest.OpenCommits(h)) == 0 || uitest.CommitsRead(h)) })
 		tt.Frame()
 	}
 	shot := func(name string) {
@@ -77,7 +77,7 @@ func TestScreenshotHistory(t *testing.T) {
 	wait("所有仓库", func() bool { return a.Hist().AllHistDone() && !a.Hist().AllHistLoading() })
 	mustClickTitle(t, tt, "feat: 别的仓库")
 	ready("展开")
-	wait("文件", func() bool { return !uitest.FilesLoading(app.HistOf(uitest.Repos(a)[1])) })
+	wait("文件", func() bool { return uitest.CommitsRead(app.HistOf(uitest.Repos(a)[1])) })
 	shot("hist-all")
 	a.Hist().SetHistAll(false)
 

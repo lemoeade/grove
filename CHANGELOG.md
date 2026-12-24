@@ -131,6 +131,9 @@ What changed in each version, newest first.
   - `⌘F` searches the history when the keyboard is in it, and "Search History" in the View menu opens the panel too. The help on
     what you can type is inside the box.
   - When nothing matches, a button clears the search or the filters, and a history that couldn't be read has "Try Again".
+  - What you picked stays picked. In All Repositories the highlight used to slide to another commit when new ones came in,
+    a commit picked while the history was being read again could jump back to the one before, and comparing two commits
+    could scroll to the wrong place.
 - The bottom panel has a header you can find things in, and gives its room to the terminal:
   - Problems and Output are always on the left, the terminal tabs after them with "+" right behind the last one, and Split
     Right, "More", maximize and close on the right. The arrow next to "+" lists the profiles, Run Task and all terminal tabs.

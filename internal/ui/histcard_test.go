@@ -104,17 +104,17 @@ func TestHistDayHeader(t *testing.T) {
 	rows := app.HistRows(r)
 	var days int
 	for _, row := range rows {
-		if uitest.HistRowCommit(row) == app.DayRow {
+		if row.Kind == app.HistDay {
 			days++
 		}
 	}
-	if days != 3 || rows[0] != (app.HistRow{CI: app.DayRow, File: 0}) {
+	if days != 3 || rows[0].Kind != app.HistDay {
 		t.Fatalf("段头 %d 个，第一行 %+v", days, rows[0])
 	}
 
 	// 滚到第二天中间：它的段头钉在顶上，盖不住滚上来的那行
 	ci := slices.IndexFunc(uitest.Commits(h), func(c git.Commit) bool { return c.Subject == "第 1 天 5" })
-	i := slices.Index(rows, app.HistRow{CI: ci, File: -1})
+	i := slices.Index(rows, uitest.CommitRow(r, ci))
 	a.Win().ListDo(app.ListHistory, app.ScrollStart, i)
 	tt.Frame()
 	tt.Frame()
@@ -134,8 +134,8 @@ func TestHistDayHeader(t *testing.T) {
 	sel := uitest.HistSel(h)
 	tt.ClickAt(head.X+head.W/2, head.Y+head.H/2)
 	tt.Frame()
-	if rows := app.HistRows(r); uitest.HistSel(h) != sel {
-		t.Errorf("点段头选中了 %d（%+v）", uitest.HistSel(h), rows[uitest.HistSel(h)])
+	if uitest.HistSel(h) != sel {
+		t.Errorf("点段头选中了 %v", uitest.HistSel(h))
 	}
 
 	// 一天最后一个提交的文件行往下：跳过下一天的段头，落在提交上
@@ -143,15 +143,15 @@ func TestHistDayHeader(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	mustClickRow(t, tt, "第 2 天 0")
-	wait("展开", func() bool { return uitest.FilesFor(h) != "" && !uitest.FilesLoading(h) })
+	wait("展开", func() bool { return uitest.CommitsRead(h) })
 	tt.Frame()
 	tt.Key(0, wui.KeyDown)
 	tt.Frame()
 	tt.Key(0, wui.KeyDown)
 	tt.Frame()
-	rows = app.HistRows(r)
-	if uitest.HistSel(h) < 0 || uitest.HistSel(h) >= len(rows) || uitest.HistRowCommit(rows[uitest.HistSel(h)]) < 0 || uitest.Commits(h)[uitest.HistRowCommit(rows[uitest.HistSel(h)])].Subject != "第 1 天 11" {
-		t.Errorf("方向键落在第 %d 行：%+v", uitest.HistSel(h), rows)
+	sel = uitest.HistSel(h)
+	if i := h.IndexOf(sel.Hash); sel.Kind != app.HistCommit || i < 0 || uitest.Commits(h)[i].Subject != "第 1 天 11" {
+		t.Errorf("方向键落在 %v：%v", sel, app.HistRows(r))
 	}
 }
 
@@ -164,7 +164,7 @@ func TestHistCard(t *testing.T) {
 	repo.Commit("改了四件事\n\n- 第一件\n- 第二件\n- 第三件\n- 第四件\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
 	a, tt, wait, r := histUI(t, repo, 2)
 	mustClickRow(t, tt, "改了四件事")
-	wait("展开", func() bool { return uitest.FilesFor(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
+	wait("展开", func() bool { return uitest.CommitsRead(app.HistOf(r)) })
 	tt.Frame()
 	mustText(t, tt, "第三件")
 	if tt.HasText("第四件") || tt.HasText("Co-Authored-By: Claude <noreply@anthropic.com>") {
@@ -215,8 +215,8 @@ func TestHistRefsStay(t *testing.T) {
 	if !ok {
 		t.Fatalf("没有标签：%q", tt.Texts())
 	}
-	a.Hist().ToggleCommit(r, 0)
-	wait("展开", func() bool { return uitest.FilesFor(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
+	a.Hist().ToggleCommit(r, uitest.Commits(app.HistOf(r))[0].Hash)
+	wait("展开", func() bool { return uitest.CommitsRead(app.HistOf(r)) })
 	tt.Frame()
 	if now, _ := tt.Find("v9"); now != was {
 		t.Errorf("点开后标签从 %v 挪到 %v", was, now)

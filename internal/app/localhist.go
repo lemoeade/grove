@@ -225,11 +225,11 @@ func (hm HistMod) pruneLocal(s *history.Store, days int) {
 			hm.st().localUsage.at = time.Time{}
 			for _, r := range hm.a.Ws.Repos {
 				if HistOf(r).localFor != "" {
-					hm.loadLocal(r)
+					hm.readLocal(r)
 				}
 			}
 			if p := hm.st().LocalPath; p != "" {
-				hm.setLocalRows(s.Load(p).Entries)
+				hm.st().Local = s.Load(p).Entries
 			}
 		}
 	})
@@ -271,11 +271,11 @@ func LocalMeta(e history.Entry) string {
 func (hm HistMod) localChanged(abs string) {
 	for _, r := range hm.a.Ws.Repos {
 		if h := HistOf(r); h.localFor == abs {
-			hm.loadLocal(r)
+			hm.readLocal(r)
 		}
 	}
 	if hm.st().LocalPath == abs {
-		hm.setLocalRows(hm.LocalHist().Load(abs).Entries)
+		hm.st().Local = hm.LocalHist().Load(abs).Entries
 	}
 }
 
@@ -283,48 +283,12 @@ func (hm HistMod) localChanged(abs string) {
 func (hm HistMod) applyLocalEntries(abs string, es []history.Entry) {
 	for _, r := range hm.a.Ws.Repos {
 		if h := HistOf(r); h.localFor == abs {
-			keepLocalSel(r, func() { h.Local = es })
+			h.Local = es
 		}
 	}
 	if hm.st().LocalPath == abs {
-		hm.setLocalRows(es)
+		hm.st().Local = es
 	}
-}
-
-// setLocalRows 换掉路径模式的条目，选中的行跟着那一条走：LocalSel 从新的数起，多保存一份它就往下挪一行。
-func (hm HistMod) setLocalRows(es []history.Entry) {
-	st := hm.st()
-	at := func(i int) int { return len(st.LocalRows) - 1 - i } // LocalSel 和下标互换
-	sel := int64(0)
-	if i := at(st.LocalSel); st.LocalSel >= 0 && i >= 0 {
-		sel = st.LocalRows[i].T
-	}
-	st.LocalRows, st.LocalSel = es, -1
-	if i := slices.IndexFunc(es, func(e history.Entry) bool { return e.T == sel }); i >= 0 {
-		st.LocalSel = at(i)
-	}
-}
-
-// keepLocalSel 用 change 换掉 r 的文件历史对应的本地历史，选中的行跟着条目走（行号变了也还选着那条 / 那个提交）。
-func keepLocalSel(r *Repo, change func()) {
-	h := HistOf(r)
-	ci, file := histKey(r)
-	var selT int64
-	if ci == LocalRow && file >= 0 && file < len(h.Local) {
-		selT = h.Local[file].T
-	}
-	change()
-	switch {
-	case selT != 0:
-		setHistSel(r, LocalRow, slices.IndexFunc(h.Local, func(e history.Entry) bool { return e.T == selT }))
-	case ci >= 0: // 本地历史只插在提交之间，上面"未提交的改动"、比较段的行号不变
-		setHistSel(r, ci, file)
-	}
-}
-
-// loadLocal 重读 r 的文件历史对应的本地历史（readLocal），选中的行跟着条目走。
-func (hm HistMod) loadLocal(r *Repo) {
-	keepLocalSel(r, func() { hm.readLocal(r) })
 }
 
 // readLocal 读 r 的文件历史（Path 是文件）对应的本地历史；不是文件历史就清掉。
@@ -360,10 +324,10 @@ func (hm HistMod) ShowLocalHistory(abs string) {
 		hm.ShowFileHistory(r, rel, false)
 		return
 	}
-	hm.st().LocalPath, hm.st().LocalSel = abs, -1
-	hm.st().LocalRows = nil
+	hm.st().LocalPath, hm.st().LocalSel = abs, HistKey{}
+	hm.st().Local = nil
 	if s := hm.LocalHist(); s != nil {
-		hm.st().LocalRows = s.Load(abs).Entries
+		hm.st().Local = s.Load(abs).Entries
 	}
 	hm.a.W.Lay.RightBar = true
 	hm.a.MarkDirty()
@@ -371,7 +335,7 @@ func (hm HistMod) ShowLocalHistory(abs string) {
 
 // ClearLocalPath 退出右栏的路径模式（胶囊上的 ×、切仓库）。
 func (hm HistMod) ClearLocalPath() {
-	hm.st().LocalPath, hm.st().LocalRows, hm.st().LocalSel = "", nil, -1
+	hm.st().LocalPath, hm.st().Local, hm.st().LocalSel = "", nil, HistKey{}
 }
 
 func hasLocalHist(a *App) bool { return a.Hist().LocalHist() != nil }
@@ -763,11 +727,11 @@ func (hm HistMod) ClearAllLocalHistory() {
 			hm.st().localUsage = localUsage{}
 			for _, r := range hm.a.Ws.Repos {
 				if HistOf(r).localFor != "" {
-					hm.loadLocal(r)
+					hm.readLocal(r)
 				}
 			}
 			if hm.st().LocalPath != "" {
-				hm.st().LocalRows = nil
+				hm.st().Local = nil
 			}
 			hm.a.Say(i18n.T("已清除本地历史"))
 		})

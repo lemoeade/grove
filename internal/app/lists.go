@@ -34,20 +34,32 @@ type ListReq struct {
 	Row int
 }
 
+// listReq 是等着界面拿走的请求。行号到拿走时才算：列表可能隔一会儿才画出来，中间上面多了几行。
+type listReq struct {
+	op  ListOp
+	row func() int
+}
+
 // ListDo 请求列表 l 做 op（到第 row 行）。
 func (wi WinMod) ListDo(l ListID, op ListOp, row int) {
+	wi.ListDoAt(l, op, func() int { return row })
+}
+
+// ListDoAt 同 ListDo，行号到界面拿走请求时才算；那时没有这一行（负的）就不做了。
+func (wi WinMod) ListDoAt(l ListID, op ListOp, row func() int) {
 	if wi.a.Ws.listReqs == nil {
-		wi.a.Ws.listReqs = map[ListID]ListReq{}
+		wi.a.Ws.listReqs = map[ListID]listReq{}
 	}
-	wi.a.Ws.listReqs[l] = ListReq{Op: op, Row: row}
+	wi.a.Ws.listReqs[l] = listReq{op, row}
 }
 
 // TakeListReq 拿走列表 l 等着的请求：built 为假时只拿建列表之前做的（滚动），为真时只拿建好之后做的（扩选）。
 func (wi WinMod) TakeListReq(l ListID, built bool) (ListReq, bool) {
 	r, ok := wi.a.Ws.listReqs[l]
-	if !ok || (r.Op == ExtendTo) != built {
+	if !ok || (r.op == ExtendTo) != built {
 		return ListReq{}, false
 	}
 	delete(wi.a.Ws.listReqs, l)
-	return r, true
+	row := r.row()
+	return ListReq{r.op, row}, row >= 0
 }

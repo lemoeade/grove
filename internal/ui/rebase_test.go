@@ -46,9 +46,9 @@ func TestRebaseTab(t *testing.T) {
 
 	// 命令面板：右栏历史里选着一个提交时能用
 	cmd := app.Find("git.rebaseInteractive")
-	uitest.SetHistSel(h, slices.IndexFunc(app.HistRows(r), func(hr app.HistRow) bool { return uitest.HistRowCommit(hr) == 2 && uitest.HistRowFile(hr) < 0 }))
-	if uitest.HistSel(h) < 0 || !a.CanRun(cmd) {
-		t.Fatalf("选着 c1 时命令不能用（行 %d）", uitest.HistSel(h))
+	uitest.SetHistSel(h, uitest.CommitRow(r, 2))
+	if !a.CanRun(cmd) {
+		t.Fatalf("选着 c1 时命令不能用（%v）", uitest.HistSel(h))
 	}
 
 	mustRightClickRow(t, tt, "c1", "从这里开始交互式变基…")

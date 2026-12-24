@@ -83,8 +83,13 @@ func TestCommitTip(t *testing.T) {
 	}
 
 	// 点开：卡片收掉，停着也不再弹
-	mustClickTitle(t, tt, first.Subject)
-	wait("读文件", func() bool { tt.Frame(); return !uitest.FilesLoading(app.HistOf(r)) })
+	x, y, err := rowCenter(tt, first.Subject) // 卡片上也写着标题，要点的是行
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt.ClickAt(x, y)
+	tt.Frame()
+	wait("读文件", func() bool { tt.Frame(); return uitest.CommitsRead(app.HistOf(r)) })
 	tt.Move(5, 5)
 	tt.Frame()
 	tt.Advance(time.Second)

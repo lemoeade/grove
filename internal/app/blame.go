@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -296,11 +295,11 @@ func (hm HistMod) findWanted(r *Repo) {
 	if h.want.hash == "" || h.Loading {
 		return
 	}
-	if i := slices.IndexFunc(h.Commits, func(c git.Commit) bool { return c.Hash == h.want.hash }); i >= 0 {
+	if k := (HistKey{Kind: HistCommit, Repo: r, Hash: h.want.hash}); h.IndexOf(k.Hash) >= 0 {
 		h.want.hash = ""
-		setHistSel(r, i, -1)
-		hm.ExpandCommit(r, i)
-		hm.a.Win().ListDo(ListHistory, ScrollIntoView, h.Sel)
+		h.Sel = k
+		hm.ExpandCommit(r, k.Hash)
+		hm.scrollTo(r, k, ScrollIntoView)
 		return
 	}
 	if h.Err != nil || h.Done || h.want.left <= 0 {

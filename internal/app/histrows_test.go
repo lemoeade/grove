@@ -24,6 +24,17 @@ func histRepo(name string, done bool, dates ...time.Time) *Repo {
 	return r
 }
 
+// commitKey 是 r 读到的第 i 个提交那一行。
+func commitKey(r *Repo, i int) HistKey {
+	return HistKey{Kind: HistCommit, Repo: r, Hash: HistOf(r).Commits[i].Hash}
+}
+
+// subjectOf 是提交行 k 的标题。
+func subjectOf(k HistKey) string {
+	h := HistOf(k.Repo)
+	return h.Commits[h.IndexOf(k.Hash)].Subject
+}
+
 // TestAllHistRows 是"所有仓库"视图的合并：按时间，同一时刻（时区不同也算）按仓库的顺序；普通文件夹和读不了的仓库
 // 跳过；有仓库读到的用完了、后面还有就停在那里。
 func TestAllHistRows(t *testing.T) {
@@ -52,7 +63,7 @@ func TestAllHistRows(t *testing.T) {
 		repos []*Repo
 		want  []string
 	}{
-		{"合并", []*Repo{a, b, plain, broken, logErr}, []string{"改动 a", "a0", "b0", "b0 的文件 0", "b0 的文件 1", "b1", "a1"}},
+		{"合并", []*Repo{a, b, plain, broken, logErr}, []string{"改动 a", "a0", "b0", "b0 的文件 x", "b0 的文件 y", "b1", "a1"}},
 		{"没读完的停住", []*Repo{a, histRepo("g", false, old(2))}, []string{"改动 a", "a0", "g0"}},
 		{"一条都没读到", []*Repo{a, histRepo("g", false)}, []string{"改动 a"}},
 		{"很多仓库", many, []string{"改动 a", "a0", "c0", "d0", "e0", "f0", "g0", "h0", "i0", "j0", "k0", "a1", "c1", "d1", "e1", "f1", "g1"}},
@@ -63,12 +74,12 @@ func TestAllHistRows(t *testing.T) {
 		var got []string
 		for _, row := range rows {
 			switch row.Kind {
-			case AllDirty:
+			case HistDirty:
 				got = append(got, "改动 "+row.Repo.Name)
-			case AllCommit:
-				got = append(got, row.Commit().Hash)
-			case AllFile:
-				got = append(got, fmt.Sprintf("%s 的文件 %d", row.Commit().Hash, row.File))
+			case HistCommit:
+				got = append(got, row.Hash)
+			case HistFile:
+				got = append(got, fmt.Sprintf("%s 的文件 %s", row.Hash, row.Path))
 			}
 		}
 		if !slices.Equal(got, tc.want) {
@@ -112,8 +123,8 @@ func TestHistRowsFollowChanges(t *testing.T) {
 	}
 
 	// 2. 展开提交后缓存失效并出现文件行
-	a.Hist().ExpandCommit(alpha, 0)
-	wait("读提交文件", func() bool { return !HistOf(alpha).Exp.FilesLoading && HistOf(alpha).Exp.FilesFor != "" })
+	a.Hist().ExpandCommit(alpha, commitKey(alpha, 0).Hash)
+	wait("读提交文件", func() bool { return len(HistOf(alpha).Exp.files) > 0 })
 	hr3 := HistRows(alpha)
 	if len(hr3) <= len(hr1) {
 		t.Fatalf("展开提交后 HistRows 未更新：%d → %d", len(hr1), len(hr3))
@@ -122,7 +133,7 @@ func TestHistRowsFollowChanges(t *testing.T) {
 	// 3. 未提交改动变化时缓存失效
 	alpha.Status.Count = 1
 	hr4 := HistRows(alpha)
-	if len(hr4) != len(hr3)+1 || hr4[0] != (HistRow{-1, -1}) {
+	if len(hr4) != len(hr3)+1 || hr4[0] != (HistKey{Kind: HistDirty, Repo: alpha}) {
 		t.Fatalf("未提交改动出现后 HistRows 未更新：%v", hr4)
 	}
 	alpha.Status.Count = 0
@@ -136,7 +147,7 @@ func TestHistRowsFollowChanges(t *testing.T) {
 
 	alpha.Status.Count = 2
 	ar3 := a.Hist().AllHistRows()
-	if len(ar3) != len(ar1)+1 || ar3[0].Kind != AllDirty || ar3[0].Repo != alpha {
+	if len(ar3) != len(ar1)+1 || ar3[0].Kind != HistDirty || ar3[0].Repo != alpha {
 		t.Fatalf("仓库变脏后 AllHistRows 未更新：%+v", ar3[:min(3, len(ar3))])
 	}
 }
@@ -158,12 +169,13 @@ func TestUncommittedRow(t *testing.T) {
 	a.Hist().LoadHistory(r, true)
 	read := func() bool { return h.Loaded && !h.Loading }
 	wait("历史", read)
-	first := func() bool { return slices.Contains(HistRows(r), HistRow{-1, -1}) }
+	first := func() bool { return slices.Contains(HistRows(r), HistKey{Kind: HistDirty, Repo: r}) }
 	if !first() {
 		t.Fatal("有改动时第一行不是未提交的改动")
 	}
-	old := h.Commits[1].Hash
-	setHistSel(r, 1, -1)
+	old := commitKey(r, 1)
+	h.Sel = old
+	here := func() bool { return h.Sel == old && slices.Contains(HistRows(r), old) }
 
 	a.Ws.Hist.Query = "一"
 	a.Hist().ReloadHistories()
@@ -171,13 +183,13 @@ func TestUncommittedRow(t *testing.T) {
 	if first() || len(h.Commits) != 1 {
 		t.Errorf("搜索时还有未提交的改动：%v", HistRows(r))
 	}
-	if ci, _ := histKey(r); ci < 0 || h.Commits[ci].Hash != old {
-		t.Errorf("那一行走了之后选中的是第 %d 个", ci)
+	if !here() {
+		t.Errorf("那一行走了之后选中的是 %v", h.Sel)
 	}
 	a.Hist().ClearHistQuery()
 	wait("清空搜索", read)
-	if ci, _ := histKey(r); !first() || ci < 0 || h.Commits[ci].Hash != old {
-		t.Errorf("那一行回来之后选中的是第 %d 个", ci)
+	if !first() || !here() {
+		t.Errorf("那一行回来之后选中的是 %v", h.Sel)
 	}
 
 	a.Hist().ShowFileHistory(r, "a.txt", false)
@@ -228,5 +240,54 @@ func TestLoadMoreAllHistory(t *testing.T) {
 	}
 	if n := len(HistOf(q).Commits); n != git.LogPage {
 		t.Errorf("quiet 一个都没排出来，却又读了一页：%d 个", n)
+	}
+}
+
+// 重读历史时选着的行按身份认：两种视图里选着的提交都不因为上面多了提交、收起了别的而换成别的行；重读还没回来时选的，
+// 回来之后还是它（曾经跳回重读开始时选的那行）。
+func TestHistSelKeepsRow(t *testing.T) {
+	r1, r2 := testutil.NewRepo(t, "alpha"), testutil.NewRepo(t, "beta")
+	for i := range 3 {
+		r1.Write("a.txt", fmt.Sprint(i))
+		r1.Commit(fmt.Sprint("alpha ", i))
+	}
+	r2.Write("b.txt", "1\n")
+	r2.Commit("beta 1")
+	a, wait := newTestApp(t, testutil.Workspace(t, r1.Root, r2.Root))
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+	h := HistOf(r)
+	a.Repos().RefreshAll(WhyOpen)
+	wait("仓库读完", func() bool { return r.Loaded && a.Ws.Repos[1].Loaded })
+	a.Hist().EnsureAllHistory()
+	wait("历史读完", func() bool { return !a.Hist().AllHistLoading() && a.Hist().AllHistDone() })
+
+	one, all := commitKey(r, 2), commitKey(r, 1)
+	a.Hist().Pick(ListHistory, r, one)
+	a.Hist().Pick(ListAllHist, nil, all)
+	r1.Write("a.txt", "新的\n")
+	r1.Commit("alpha 新的")
+	a.Hist().LoadHistory(r, true)
+	a.Hist().Pick(ListHistory, r, commitKey(r, 0)) // 还没读回来
+	picked := h.Sel
+	wait("重读", func() bool { return !h.Loading })
+	if len(h.Commits) != 4 || h.Sel != picked || h.IndexOf(picked.Hash) != 1 {
+		t.Errorf("重读时选的变成了 %v，应是 %v", h.Sel, picked)
+	}
+	if got := a.Hist().Picked(ListAllHist, nil); got != all || !slices.Contains(a.Hist().AllHistRows(), all) {
+		t.Errorf("所有仓库里选着的变成了 %v，应是 %v", got, all)
+	}
+
+	// 收起一个提交：两种视图里选着它的文件的都退到它的标题上，选着别的不动
+	a.Hist().ToggleCommit(r, all.Hash)
+	wait("文件", func() bool { return len(h.Exp.files) > 0 })
+	file := HistKey{Kind: HistFile, Repo: r, Hash: all.Hash, Path: "a.txt"}
+	if !slices.Contains(HistRows(r), file) {
+		t.Fatalf("展开后没有文件行：%v", HistRows(r))
+	}
+	a.Hist().Pick(ListAllHist, nil, file)
+	a.Hist().ToggleCommit(r, all.Hash)
+	if h.Sel != picked || a.Hist().Picked(ListAllHist, nil) != all {
+		t.Errorf("收起后选着 %v、%v", h.Sel, a.Hist().Picked(ListAllHist, nil))
 	}
 }

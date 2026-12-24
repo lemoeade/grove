@@ -55,23 +55,6 @@ func TreeRowNote(row app.TreeRow) string { return row.Note }
 // TreeRowIsEdit 是这一行是新建 / 重命名的输入框。
 func TreeRowIsEdit(row app.TreeRow) bool { return row.Edit }
 
-// --- 右栏历史的行（app.HistRows / a.Hist().AllHistRows()）---
-
-// HistRowCommit 是"当前仓库"历史这一行的提交下标（Commits 的）；负的是 app.DayRow 之类的特殊行。
-func HistRowCommit(hr app.HistRow) int { return hr.CI }
-
-// HistRowFile 是展开的提交下面的文件下标；提交行为 -1。
-func HistRowFile(hr app.HistRow) int { return hr.File }
-
-// AllRowKind 是"所有仓库"历史这一行的种类（app.AllCommit 之类）。
-func AllRowKind(row app.AllHistRow) int { return row.Kind }
-
-// AllRowRepo 是"所有仓库"历史这一行所在的仓库。
-func AllRowRepo(row app.AllHistRow) *app.Repo { return row.Repo }
-
-// AllRowFile 是"所有仓库"历史里展开的提交下面的文件下标。
-func AllRowFile(row app.AllHistRow) int { return row.File }
-
 // --- 命令面板的项（PaletteItems）---
 
 // ItemText 是命令面板这一项匹配和显示的文字。

@@ -573,28 +573,33 @@ The right panel is built in `ui/history.go` (header, search box, filter pills). 
 (`ui/histlist.go`), with All Repositories' own rows in `ui/histall.go`, a commit's row and details in `ui/histcommit.go`,
 dates in `ui/histwhen.go` and local history in `ui/localhist.go`. There is one row per commit.
 
-- A row's identity is its `histKey` (kind, repository, hash, path), not its index: when a refresh adds commits on top, the
-  existing rows keep their elements and move. What can change on a row (branch labels, the unpushed arrow, whether it is
-  expanded, its part of the graph) is a binding that looks up where the commit is now (`readCommit`).
+- Every row of the panel is an `app.HistKey` (`app/histrows.go`): kind, repository, hash, path, and the time of a local
+  history entry. The current repository, All Repositories and local history build their rows from the same sources
+  (`histSource`, merged by time in `mergeHist`) and show them in the same list. A row is what it stands for, not where it
+  is: when a refresh adds commits on top, the existing rows keep their elements and move, and what can change on a row
+  (branch labels, the unpushed arrow, whether it is expanded, its part of the graph) is a binding that looks up where the
+  commit is now (`readCommit`).
+- What is selected is a key too (`History.Sel`, `HistPanel.AllSel`, `HistPanel.LocalSel`), so nothing has to move it when
+  rows come and go. A row that isn't listed at the moment (a search hides it) is simply not highlighted and is selected
+  again when it returns. Only code that takes a row away for good says where the selection goes (`moveSel`: folding a
+  commit or a comparison puts it on the title). Only the user's own pick acts on a row (`HistMod.Pick`).
 - "Today", "3 minutes ago" and the like follow the clock: `today` and `agoNow` ask for a beat when their text is next due to change.
 
-- Date headers are separate list rows (`HistRow.CI == DayRow`; `AllDay` for All Repositories). Grouping is `app.Bucket`:
+- Date headers are separate list rows (`HistDay`). Grouping is `app.Bucket`:
   Today, Yesterday, This week (starting Monday), Last week, This month, then one group per month for anything older; the
   text is `groupLabel`, and the time of a row (`rowWhen`) changes format with the group. Headers use the
   list's `Header`: pinned to the top while scrolling, pushed away by the next day, not selectable by keyboard or mouse,
   and they need a background.
 - The first row, "Uncommitted changes", only exists when the working tree has changes (or the status hasn't been read,
   or you're viewing a worktree) and the list is the whole history: it counts the whole working tree, so a search, "Agent
-  commits only", a file's history and a tag's don't have it (`uncommittedRow`). When it comes and goes, `keepRowSel` moves
-  `History.Sel` by one row.
+  commits only", a file's history and a tag's don't have it (`uncommittedRow`).
 - Expanding works as in VS Code's Source Control Graph: clicking a commit's title (`histPage.titleClick`: a plain click
   within the title's height, so not one on the details below) or pressing Return expands it, doing it again collapses it
   (`HistMod.ToggleCommit`), and expanding another one leaves the first open; several commits can be open at once
-  (`HistExpand.Open`, keyed by hash; `Expanded` is the latest one still open, which `Files` / `FilesFor` /
-  `FilesLoading` describe). Selecting alone (arrow keys, `OnHistSelected`) never expands. A double click toggles once:
+  (`HistExpand.Open`, keyed by hash; their files are `History.FilesOf`). Selecting alone (arrow keys, `Pick`) never expands. A double click toggles once:
   only its first click does, and the `OnActivate` it brings is skipped (`histPage.doubled`). Clicking a blame chunk
-  expands the commit with `HistMod.ExpandCommit` (never collapses). In All Repositories, `ToggleAllCommit` does the same
-  per repository.
+  expands the commit with `HistMod.ExpandCommit` (never collapses). In All Repositories a click also makes
+  the commit's repository the current one (`ToggleRow`).
 - An expanded commit is laid out flat, as in VS Code's Source Control Graph: no card, border or raised background. Its
   title row (`commitTitle`, the full title in the same weight as the one-line title and padded to sit exactly where that
   sits when collapsed) gets the selection background like any selected row; the details below it (`commitCard`: author ·

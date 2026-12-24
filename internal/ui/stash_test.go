@@ -149,7 +149,7 @@ func TestStashAndWeb(t *testing.T) {
 	wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("a.txt") })
 	mustRightClickRow(t, tt, "a.txt", "更多", "在 GitHub 打开")
 	mustClickRow(t, tt, "初始提交")
-	wait("展开", func() bool { return uitest.ExpandedCommit(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
+	wait("展开", func() bool { return uitest.CommitsRead(app.HistOf(r)) })
 	mustClickRow(t, tt, "在 GitHub 打开")
 	want := []string{"https://github.com/me/stash-demo", "https://github.com/me/stash-demo/blob/" + head + "/a.txt",
 		"https://github.com/me/stash-demo/commit/" + head}

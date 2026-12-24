@@ -32,7 +32,7 @@ func TestHistRefreshSteady(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	mustClickTitle(t, tt, "提交 30")
-	wait("展开", func() bool { return uitest.FilesFor(h) != "" && !uitest.FilesLoading(h) && tt.HasText("a.txt") })
+	wait("展开", func() bool { return uitest.CommitsRead(h) && tt.HasText("a.txt") })
 	hover, ok := tt.Find("提交 28")
 	if !ok {
 		t.Fatalf("没滚到中间：%q", tt.Texts())
@@ -65,8 +65,8 @@ func TestHistRefreshSteady(t *testing.T) {
 		}
 	}
 	mustText(t, tt, when)
-	if rows := app.HistRows(r); uitest.Commits(h)[uitest.HistRowCommit(rows[uitest.HistSel(h)])].Subject != "提交 30" {
-		t.Errorf("刷新后选中的是第 %d 行", uitest.HistSel(h))
+	if i := h.IndexOf(uitest.HistSel(h).Hash); i < 0 || uitest.Commits(h)[i].Subject != "提交 30" {
+		t.Errorf("刷新后选中的是 %v", uitest.HistSel(h))
 	}
 	if n := tt.Untracked(); len(n) > 0 {
 		t.Errorf("没跟上的读：%v", n)
@@ -231,5 +231,40 @@ func TestBlameColumn(t *testing.T) {
 		t.Errorf("窄标签：%v，写着短哈希 %v", bob, short)
 	}
 	mustClick(t, col, "Bob · 10 天前")
-	wait("历史里选中", func() bool { return uitest.ExpandedCommit(app.HistOf(r)) == h[1] })
+	wait("历史里选中", func() bool { return uitest.OpenCommits(app.HistOf(r))[h[1]] })
+}
+
+// 再点一下已经选着的文件行，关掉的预览要重新开：选中没变，列表不会再报一次。
+func TestHistReopenSelected(t *testing.T) {
+	repo := testutil.NewRepo(t, "again")
+	repo.Write("a.txt", "1\n")
+	repo.Commit("初始提交")
+	repo.Write("a.txt", "2\n")
+	repo.Commit("改一行")
+	a, tt, wait, r := histUI(t, repo, 2)
+	h := app.HistOf(r)
+	hash := uitest.Commits(h)[0].Hash
+	mustClickTitle(t, tt, "改一行")
+	wait("展开", func() bool { return uitest.CommitsRead(h) })
+	tt.Frame()
+	bar, _ := tt.Find("调整右栏宽度")
+	click := func() {
+		t.Helper()
+		tt.Advance(time.Second)
+		mustClickIn(t, tt, "a.txt", bar.X, 1e5) // 右栏里的，不是标签
+		tt.Frame()
+	}
+	click()
+	wait("预览", func() bool { return diffDoc(a, hash) != nil })
+	click()
+	if n := len(a.Ed().AllDocs()); n != 1 || uitest.Pinned(diffDoc(a, hash)) {
+		t.Fatalf("预览开着时再点：%d 个标签", n)
+	}
+	a.Exec("file.close")
+	tt.Frame()
+	if diffDoc(a, hash) != nil {
+		t.Fatal("预览没关掉")
+	}
+	click()
+	wait("重新开", func() bool { return diffDoc(a, hash) != nil })
 }

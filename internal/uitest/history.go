@@ -32,11 +32,16 @@ func HistErr(h *app.History) error { return h.Err }
 // HistPath 是文件历史在看哪个文件（"" 没在看）。
 func HistPath(h *app.History) string { return h.Path }
 
-// HistSel 是历史列表里选中的行（有改动时第 0 行是"未提交的改动"）。
-func HistSel(h *app.History) int { return h.Sel }
+// HistSel 是历史列表里选中的行，零值为没有。
+func HistSel(h *app.History) app.HistKey { return h.Sel }
 
-// SetHistSel 选中历史列表里的第 i 行（直接改状态，不走点击）。
-func SetHistSel(h *app.History, i int) { h.Sel = i }
+// SetHistSel 选中历史列表里的行 k（直接改状态，不走点击）。
+func SetHistSel(h *app.History, k app.HistKey) { h.Sel = k }
+
+// CommitRow 是仓库 r 的历史里第 i 个提交那一行。
+func CommitRow(r *app.Repo, i int) app.HistKey {
+	return app.HistKey{Kind: app.HistCommit, Repo: r, Hash: app.HistOf(r).Commits[i].Hash}
+}
 
 // Graph 是提交图的每一行（和 Commits 一一对应；筛选时为空）；GraphW 是最宽的一行用到几条泳道。
 func Graph(h *app.History) []graph.Row { return h.Graph }
@@ -56,17 +61,21 @@ func LocalEntries(h *app.History) []history.Entry { return h.Local }
 // OpenCommits 是历史里展开着的提交（哈希 → true）。
 func OpenCommits(h *app.History) map[string]bool { return h.Exp.Open }
 
-// ExpandedCommit 是最近展开的那个提交，空为没有。
-func ExpandedCommit(h *app.History) string { return h.Exp.Expanded }
+// CommitFiles 是读过的提交 hash 改的文件，没读过为 nil。
+func CommitFiles(h *app.History, hash string) []git.Change {
+	fs, _ := h.FilesOf(hash)
+	return fs
+}
 
-// CommitFiles 是 ExpandedCommit 改的文件；FilesFor 是它们属于哪个提交，FilesLoading 是还在读。
-func CommitFiles(h *app.History) []git.Change { return h.Exp.Files }
-
-// FilesFor 见 CommitFiles。
-func FilesFor(h *app.History) string { return h.Exp.FilesFor }
-
-// FilesLoading 见 CommitFiles。
-func FilesLoading(h *app.History) bool { return h.Exp.FilesLoading }
+// CommitsRead 是有提交展开着，它们的文件都读好了。
+func CommitsRead(h *app.History) bool {
+	for hash := range h.Exp.Open {
+		if _, ok := h.FilesOf(hash); !ok {
+			return false
+		}
+	}
+	return len(h.Exp.Open) > 0
+}
 
 // CompareLoading 是比较段还在读两个提交之间改了的文件。
 func CompareLoading(h *app.History) bool { return h.Compare != nil && h.Compare.Loading }
