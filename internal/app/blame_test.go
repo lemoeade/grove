@@ -48,8 +48,8 @@ func TestBlameDimWhileReloading(t *testing.T) {
 	}
 }
 
-// blame.go / replacepreview.go / repos.go：行内 blame、PreviewCount、ChangedIn。
-func TestInlineBlamePreviewCountAndChangedIn(t *testing.T) {
+// blame.go / replacepreview.go / repos.go：行内 blame、PreviewPlace、ChangedIn。
+func TestInlineBlamePreviewPlaceAndChangedIn(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	a, _ := newTestApp(t, ws)
 	t.Cleanup(a.Close)
@@ -73,7 +73,7 @@ func TestInlineBlamePreviewCountAndChangedIn(t *testing.T) {
 		t.Fatalf("dropBlame 之后还有 %+v", in)
 	}
 
-	// 16b. PreviewCount 计数准确且零分配
+	// 16b. PreviewPlace 计数准确且零分配
 	s := &a.Ws.Search
 	s.Res.Matches = []search.Match{
 		{Root: alpha.Root, Path: "a.txt", Line: 1, Col: 0},
@@ -82,8 +82,8 @@ func TestInlineBlamePreviewCountAndChangedIn(t *testing.T) {
 	}
 	s.dismissed = map[matchKey]bool{keyOf(s.Res.Matches[1]): true}
 	pd := docs.NewReplacePreview(alpha.Root, "a.txt")
-	if got := a.Search().PreviewCount(pd); got != 2 {
-		t.Fatalf("PreviewCount = %d，要 2", got)
+	if got, at, files := a.Search().PreviewPlace(pd); got != 2 || at != 1 || files != 1 {
+		t.Fatalf("PreviewPlace = %d %d %d，要 2 1 1", got, at, files)
 	}
 
 	// 16c. ChangedIn 经 ChangeAt 查询

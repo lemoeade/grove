@@ -7,12 +7,13 @@ import "time"
 // arch 的 docs/payload-files 数着引用它们的文件，不能涨。Diff 的几样（Change、DiffModel、Raw…）不在这里：
 // Diff、比较、替换预览、本地历史的对比都用，是 Doc 自己的。
 
-// ReplaceInfo 是替换预览（Kind == ReplacePreview）的内容：按哪一版搜索结果（app 的搜索 ver）、哪个替换词生成的
-// （对不上就是旧的），Hunk 是从一处进来时要滚到的那块改动（从 1 起，0 是不指定：界面在 ToHunk 时用掉）。
+// ReplaceInfo 是替换预览（Kind == ReplacePreview）的内容：按哪一版搜索结果（app 的搜索 ver）、哪个替换词、
+// 保不保留大小写生成的（对不上就是旧的），Hunk 是从一处进来时要滚到的那块改动（从 1 起，0 是不指定：界面在 ToHunk 时用掉）。
 type ReplaceInfo struct {
-	Ver  int
-	Text string
-	Hunk int
+	Ver      int
+	Text     string
+	KeepCase bool
+	Hunk     int
 }
 
 // SearchInfo 是搜索编辑器（Kind == SearchDoc）的内容：Hits 是每一行指向的地方（下标是行号），Src 是 app 记的

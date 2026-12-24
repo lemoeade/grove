@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -15,6 +16,16 @@ import (
 type Edit struct {
 	Start, End int
 	Text       string
+}
+
+// KeepCase 是同样的条件，on 时换上去的字跟着每一处原来的大小写走（text.KeepCase）：Plan、Replace 和 Expand 都按它算。
+func (m *Matcher) KeepCase(on bool) *Matcher {
+	if m == nil || m.keepCase == on {
+		return m
+	}
+	c := *m
+	c.keepCase = on
+	return &c
 }
 
 // Plan 算出把 ms（同一个文件里的匹配，搜的时候的位置）换成 repl 的改动，按位置排好、不重叠。
@@ -54,6 +65,9 @@ func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stal
 		}
 		text, span, ok := p.at(lineStart, mt)
 		if s := lineStart + mt.Col; ok && s >= end {
+			if m.keepCase {
+				text = keepCase(p.data[s:s+span], text)
+			}
 			edits = append(edits, Edit{s, s + span, text})
 			end = s + span
 			continue
@@ -62,6 +76,9 @@ func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stal
 	}
 	return edits, stale
 }
+
+// keepCase 是 text.KeepCase，found 是内容里的那一段。
+func keepCase(found []byte, repl string) string { return text.KeepCase(string(found), repl) }
 
 // planner 是一次 Plan 里核对每一处都要用的。
 type planner struct {
@@ -146,7 +163,16 @@ func Apply(data []byte, edits []Edit) []byte {
 // Expand 是 mt 换成 repl 之后的文字，给结果的预览用。正则在 Preview 里从这一处起重新匹配一次再展开：
 // 预览截过、或者匹配跨行时可能对不上，这时返回 repl 和 false（界面照原样画 repl）；字面的就是 repl。
 // 高级正则在整条预览里从这一处起找（环视看得到前面的字），超过 previewTimeout 也当对不上。
+// 保留大小写时按预览里的那几个字配（跨行的只看得到第一行那一段）。
 func (m *Matcher) Expand(mt Match, repl string) (string, bool) {
+	out, ok := m.expandIn(mt, repl)
+	if end := mt.PreviewCol + mt.Len; ok && m.keepCase && mt.PreviewCol >= 0 && end >= mt.PreviewCol && end <= len(mt.Preview) {
+		out = text.KeepCase(mt.Preview[mt.PreviewCol:end], out)
+	}
+	return out, ok
+}
+
+func (m *Matcher) expandIn(mt Match, repl string) (string, bool) {
 	if !m.expand {
 		return repl, true
 	}

@@ -26,6 +26,8 @@ type Matcher struct {
 	atZero bool           // re 里有只在文件开头成立的断言（\A、不带 m 的 ^）：不能从中间的行首接着找（resumeAt）
 	expand bool           // 真的是正则：替换的文字按 $1 展开（re 是转义过的字面时不展开）
 	whole  bool
+	// keepCase 是替换时保留大小写（KeepCase）。
+	keepCase bool
 	// adv 是 RE2 编不了的正则（反向引用、环视）：regexp2 的回溯引擎，一次匹配最多跑 advTimeout；
 	// quick 是同一个表达式、超时很短，每帧给结果预览展开替换的文字，回溯爆炸的表达式卡不住界面。
 	adv, quick *regexp2.Regexp

@@ -89,7 +89,7 @@ func TestReplaceOne(t *testing.T) {
 	if want := "clean.go×2 1:0 1:4 dirty.go×2 1:0 2:0 disk.txt×2 1:2 2:2 t.txt×1 1:0"; rowsOf(s) != want {
 		t.Fatalf("结果 %q，想要 %q", rowsOf(s), want)
 	}
-	if got := s.Preview(matchAt(t, s, "clean.go", 1, 4)); got != "bar" {
+	if got := a.Search().Preview(matchAt(t, s, "clean.go", 1, 4)); got != "bar" {
 		t.Errorf("预览 %q", got)
 	}
 
@@ -745,7 +745,7 @@ func TestUndoReplacePathsAndRace(t *testing.T) {
 				{root: r.Root, rel: ".GIT/HEAD", before: []byte("before\n"), afterSum: sum, mode: 0o644},
 			},
 		}
-		a.Ws.Search.lastReplace = u
+		a.Ws.Search.undos = []*replaceUndo{u}
 		a.Search().undoReplace(u)
 
 		if got, _ := os.ReadFile(outsideFile); string(got) != "after\n" {
@@ -757,7 +757,7 @@ func TestUndoReplacePathsAndRace(t *testing.T) {
 	}
 
 	// 3b. replaceRun 正在跑时：UndoReplace 直接不弹确认框；已弹确认框后 replaceRun 变为非空时回调中止
-	a.Ws.Search.lastReplace = &replaceUndo{at: time.Now(), files: []undoFile{{root: r.Root, rel: "other.txt"}}}
+	a.Ws.Search.undos = []*replaceUndo{{at: time.Now(), files: []undoFile{{root: r.Root, rel: "other.txt"}}}}
 	a.Ws.Search.replaceRun = &replaceRun{files: 1}
 	a.Search().UndoReplace()
 	if a.Win().Confirming() != nil {
@@ -773,7 +773,7 @@ func TestUndoReplacePathsAndRace(t *testing.T) {
 	a.Ws.Search.replaceRun = &replaceRun{files: 2}
 	a.Ws.saying = Saying{}
 	fn()
-	if a.Ws.saying.Text != "问的时候又替换或重构了一次，没有撤销" {
+	if a.Ws.saying.Text != "在这之后又替换或重构了一次，没有撤销" {
 		t.Fatalf("确认回调未拦住并发 replaceRun：toast=%q", a.Ws.saying.Text)
 	}
 	a.Ws.Search.replaceRun = nil
@@ -832,7 +832,7 @@ func TestReplaceUnsavedElsewhere(t *testing.T) {
 	}
 
 	hold("free.txt")
-	a.Search().undoReplace(s.lastReplace)
+	a.Search().undoReplace(s.lastUndo())
 	if at("free.txt") != "bar\n" {
 		t.Fatalf("撤销写了别的窗口没存的文件：%q", at("free.txt"))
 	}

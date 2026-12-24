@@ -35,7 +35,7 @@ func TestRefactorPartialWrite(t *testing.T) {
 	if !strings.Contains(a.Ws.saying.Text, "改了 3 个文件") {
 		t.Errorf("提示 %q", a.Ws.saying.Text)
 	}
-	if u := a.Ws.Search.lastReplace; u == nil || !u.refactor || len(u.files) != 1 || u.files[0].rel != "other.go" {
+	if u := a.Ws.Search.lastUndo(); u == nil || !u.refactor || len(u.files) != 1 || u.files[0].rel != "other.go" {
 		t.Fatalf("撤销该只记 other.go：%+v", u)
 	}
 	a.Win().Dismiss(a.Win().Alerting())

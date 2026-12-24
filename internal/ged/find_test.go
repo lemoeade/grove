@@ -140,6 +140,16 @@ func TestReplaceWithLines(t *testing.T) {
 	}
 }
 
+// 保留大小写：每一处按它原来的样子换。
+func TestReplaceKeepsCase(t *testing.T) {
+	d := replaceState(t, "foo Foo FOO|")
+	d.Find.With, d.Find.KeepCase = "bar", true
+	d.search.Set("foo")
+	if n := d.search.ReplaceAll(); n != 3 || strings.Join(d.lines[1], "\n") != "bar Bar BAR" {
+		t.Errorf("换了 %d 处：%q", n, d.lines[1])
+	}
+}
+
 // 开着“在选区里查找”时改字，框着的范围跟着字走：一处处替换、在它前面打字、撤销以后都还是原来那几个字，
 // 选区外的不会被换掉。
 func TestFindScopeFollowsEdits(t *testing.T) {

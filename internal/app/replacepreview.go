@@ -1,9 +1,12 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
@@ -13,8 +16,8 @@ import (
 )
 
 // 替换预览：替换之前，把一个文件按当前的搜索结果和替换词换好的样子和现在的文字放进一个只读的 diff 标签
-// （docs.ReplacePreview），不写盘、不记会话。标签记着按哪一版结果生成的：重搜、排除了几处、改了替换词之后顶栏说它旧了，
-// 替换按钮灰掉，点“重新生成”再看。
+// （docs.NewReplacePreview），不写盘、不记会话。一个窗口只有一个：看另一个文件的就地换过去，换掉这个文件里的之后接着是
+// 下一个文件的。标签记着按哪一版结果生成的：重搜、排除了几处、改了替换词，画它之前重新生成（SyncPreview）。
 
 // PreviewReplace 打开第 i 处所在文件的替换预览（结果右键“预览替换…”）；at 时滚到这一处所在的那块改动。
 func (sm SearchMod) PreviewReplace(i int, at bool) {
@@ -26,73 +29,160 @@ func (sm SearchMod) PreviewReplace(i int, at bool) {
 	if sm.a.RepoFor(m.Root) == nil {
 		return
 	}
-	d := docs.NewReplacePreview(m.Root, m.Path)
-	if old := sm.a.Ed().reuse(d.Key(), true); old != nil {
-		d = old
-	} else {
-		sm.a.Ed().addDoc(d, true)
-	}
-	sm.fillPreview(d)
+	d := sm.showPreview(m.Root, m.Path)
 	if at && d.DiffModel != nil {
-		d.Replace.Hunk = hunkAt(d.DiffModel, m.Line) + 1
+		d.Replace.Hunk, d.ToHunk = hunkAt(d.DiffModel, m.Line)+1, true
 	}
 	sm.a.Win().RequestFocus(FocusEditor)
 }
 
-// PreviewReplaceFirst 是替换行“全部替换”右边的“预览”：开第一个有（没排除的）结果的文件的预览。
-func (sm SearchMod) PreviewReplaceFirst() {
+// showPreview 把替换预览切到 root 里的 rel：已经开着的那个就地换过去，没有就开一个。
+func (sm SearchMod) showPreview(root, rel string) *docs.Doc {
+	em := sm.a.Ed()
+	d := docs.NewReplacePreview(root, rel)
+	if old := em.reuse(d.Key(), true); old != nil {
+		d = old
+	} else if i := slices.IndexFunc(em.AllDocs(), (*docs.Doc).IsReplacePreview); i >= 0 {
+		em.swapDoc(em.AllDocs()[i], d)
+	} else {
+		em.addDoc(d, true)
+	}
+	sm.fillPreview(d)
+	return d
+}
+
+// PreviewReplaceSelected 是替换行“全部替换”右边的“预览”：列表里选中的那个文件的（选中的是一处就滚到它），没选就是第一个
+// 有（没排除的）结果的文件的。
+func (sm SearchMod) PreviewReplaceSelected() {
 	s := sm.st()
 	if !s.CanReplace() {
 		return
 	}
-	if idx := s.kept(0, len(s.Res.Matches)); len(idx) > 0 {
+	if row, ok := s.CurRow(); ok {
+		sm.PreviewReplace(row.Match, !row.File)
+	} else if idx := s.kept(0, len(s.Res.Matches)); len(idx) > 0 {
 		sm.PreviewReplace(idx[0], false)
 	}
 }
 
-// RegenPreview 是替换预览顶栏的“重新生成”：按现在的结果和替换词再生成一遍。
-func (sm SearchMod) RegenPreview(d *docs.Doc) {
-	if sm.st().CanReplace() {
-		sm.fillPreview(d)
-	}
-}
-
-// PreviewStale 是替换预览 d 不是按现在的搜索结果和替换词生成的（或者正在重搜）：顶栏说它旧了，不能从它替换。
-func (sm SearchMod) PreviewStale(d *docs.Doc) bool {
+// SyncPreview 在画替换预览 d 之前调：不是按现在的结果和替换词生成的就重新生成。正在搜、正在写盘的等它完。
+func (sm SearchMod) SyncPreview(d *docs.Doc) {
 	s := sm.st()
-	return !s.CanReplace() || d.Replace.Ver != s.ver || d.Replace.Text != s.Replace
-}
-
-// PreviewCount 是替换预览 d 那个文件里现在没排除的有几处（原地计数，不分配切片）。
-func (sm SearchMod) PreviewCount(d *docs.Doc) int {
-	s := sm.st()
-	for i, m := range s.Res.Matches {
-		if m.Root == d.Root && m.Path == d.Rel {
-			lo, hi := s.fileRange(i)
-			n := 0
-			for k := lo; k < hi; k++ {
-				if !s.dismissed[keyOf(s.Res.Matches[k])] {
-					n++
-				}
-			}
-			return n
-		}
-	}
-	return 0
-}
-
-// ReplaceFromPreview 是替换预览顶栏的“替换这个文件（N 处）”：和结果右键一样换掉这个文件里没排除的全部（不问），关掉预览。
-// 预览旧了不换。
-func (sm SearchMod) ReplaceFromPreview(d *docs.Doc) {
-	if sm.PreviewStale(d) {
+	if !sm.previewStale(d) || !s.CanReplace() && s.Done && s.matcher != nil {
 		return
 	}
-	idx := sm.st().fileKept(d.Root, d.Rel)
+	jump := d.ToHunk
+	sm.fillPreview(d)
+	d.ToHunk = jump // 跟着变的不滚走
+}
+
+// previewStale 是替换预览 d 不是按现在的搜索结果和替换词生成的。
+func (sm SearchMod) previewStale(d *docs.Doc) bool {
+	return d.Replace.Ver != sm.st().ver || d.Replace.Text != sm.st().Replace || d.Replace.KeepCase != sm.KeepCase()
+}
+
+// PreviewPlace 是替换预览 d 的文件里现在没排除的有几处（n），它是有得换的文件里的第几个（at，从 1 起，0 是不在里面），
+// 一共几个。每帧都算，不分配。
+func (sm SearchMod) PreviewPlace(d *docs.Doc) (n, at, files int) {
+	s := sm.st()
+	ms := s.Res.Matches
+	for i := 0; i < len(ms); {
+		_, j := s.fileRange(i)
+		kept := 0
+		for k := i; k < j; k++ {
+			if len(s.dismissed) == 0 || !s.dismissed[keyOf(ms[k])] {
+				kept++
+			}
+		}
+		if kept > 0 {
+			files++
+			if ms[i].Root == d.Root && ms[i].Path == d.Rel {
+				n, at = kept, files
+			}
+		}
+		i = j
+	}
+	return n, at, files
+}
+
+// PreviewStep 是替换预览顶栏的 ↑ ↓：换到上一个（dir < 0）、下一个有得换的文件的预览。
+func (sm SearchMod) PreviewStep(d *docs.Doc, dir int) {
+	s := sm.st()
+	if !s.CanReplace() {
+		return
+	}
+	i := sm.previewNext(d, dir)
+	if i < 0 {
+		sm.a.Ops().sayNoFile(dir)
+		return
+	}
+	sm.PreviewReplace(i, false)
+}
+
+// previewNext 是 d 往 dir 那头下一个有得换的文件里的一处，没有是 -1。
+func (sm SearchMod) previewNext(d *docs.Doc, dir int) int {
+	s := sm.st()
+	lo, hi := sm.previewAt(d)
+	if dir > 0 {
+		for i := hi; i < len(s.Res.Matches); i++ {
+			if !s.dismissed[keyOf(s.Res.Matches[i])] {
+				return i
+			}
+		}
+		return -1
+	}
+	for i := lo - 1; i >= 0; i-- {
+		if !s.dismissed[keyOf(s.Res.Matches[i])] {
+			return i
+		}
+	}
+	return -1
+}
+
+// previewAt 是 d 的文件在结果里的那几处；换完了、磁盘上改了，已经不在结果里的，是它本来该在的位置（仓库的顺序，然后按路径）。
+func (sm SearchMod) previewAt(d *docs.Doc) (lo, hi int) {
+	s := sm.st()
+	rank := func(root string) int {
+		return slices.IndexFunc(sm.a.Ws.Repos, func(r *Repo) bool { return r.Root == root })
+	}
+	own, at := rank(d.Root), -1
+	for i, m := range s.Res.Matches {
+		if m.Root == d.Root && m.Path == d.Rel {
+			return s.fileRange(i)
+		}
+		if at < 0 && cmp.Or(cmp.Compare(rank(m.Root), own), strings.Compare(m.Path, d.Rel)) > 0 {
+			at = i
+		}
+	}
+	if at < 0 {
+		at = len(s.Res.Matches)
+	}
+	return at, at
+}
+
+// ReplaceFromPreview 是替换预览顶栏的“换掉这个文件里的 N 处”：和结果右键一样换掉这个文件里没排除的全部（不问），
+// 接着看下一个文件的预览；后面没有了就关掉。
+func (sm SearchMod) ReplaceFromPreview(d *docs.Doc) {
+	s := sm.st()
+	if !s.CanReplace() || sm.previewStale(d) {
+		return
+	}
+	idx := s.fileKept(d.Root, d.Rel)
 	if len(idx) == 0 {
 		return
 	}
+	var next search.Match
+	i := sm.previewNext(d, 1)
+	if i >= 0 {
+		next = s.Res.Matches[i] // 换完结果就变了，先记下
+	}
 	sm.ReplaceMatches(idx)
-	sm.a.Ed().RemoveDoc(d)
+	if i < 0 || sm.a.RepoFor(next.Root) == nil {
+		sm.a.Ed().RemoveDoc(d)
+		return
+	}
+	sm.showPreview(next.Root, next.Path)
+	sm.a.Win().RequestFocus(FocusEditor)
 }
 
 // fillPreview 按现在的结果和替换词（重新）生成 d 的两边：旧的一边是现在的文字（和 replaceIn 认的一样：开着的用缓冲区，
@@ -103,15 +193,15 @@ func (sm SearchMod) fillPreview(d *docs.Doc) {
 	if err != nil {
 		d.Gen.Cancel()
 		d.Loading, d.Info, d.DiffModel = false, err.Error(), nil
-		d.Replace.Ver, d.Replace.Text = s.ver, s.Replace
+		d.Replace.Ver, d.Replace.Text, d.Replace.KeepCase = s.ver, s.Replace, sm.KeepCase()
 		return
 	}
 	var ms []search.Match
 	for _, i := range s.fileKept(d.Root, d.Rel) {
 		ms = append(ms, s.Res.Matches[i])
 	}
-	edits, _ := s.matcher.Plan(old, ms, s.Replace)
-	d.SetReplacePreview(old, search.Apply(old, edits), s.ver, s.Replace)
+	edits, _ := sm.replacer().Plan(old, ms, s.Replace)
+	d.SetReplacePreview(old, search.Apply(old, edits), docs.ReplaceInfo{Ver: s.ver, Text: s.Replace, KeepCase: sm.KeepCase()})
 }
 
 // textNow 是仓库 root 里 rel 现在的文字（替换按它换）：开着、编辑器里是最新的用缓冲区，否则读盘按认出的编码解码。

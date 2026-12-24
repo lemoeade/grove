@@ -141,8 +141,8 @@ func TestSwitchDropsReplaceAndRestore(t *testing.T) {
 	if a.Ws.saying.Text != "NEW_WS_TOAST" {
 		t.Fatalf("旧工作区替换回调污染了新工作区 Toast：%q", a.Ws.saying.Text)
 	}
-	if a.Ws.Search.lastReplace != nil {
-		t.Fatal("旧工作区替换回调污染了新工作区 lastReplace")
+	if a.Ws.Search.CanUndoReplace() {
+		t.Fatal("旧工作区替换回调污染了新工作区能撤销的")
 	}
 
 	// 7b. localhist.go localMoved：切换工作区取消 wsScope 时，旧挪历史回调不污染新工作区

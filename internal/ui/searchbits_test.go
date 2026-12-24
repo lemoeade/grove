@@ -31,7 +31,6 @@ func TestReplaceRow(t *testing.T) {
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	s := a.Ws.SearchView()
 	// 等搜完、结果里有 n 处 q（输入后要等去抖的定时器，Done 可能还是上一次的）
 	searched := func(q string, n int) {
 		t.Helper()
@@ -54,8 +53,8 @@ func TestReplaceRow(t *testing.T) {
 	tt.Type("bar")
 	tt.Frame()
 	mustText(t, tt, "全部替换（4 处）")
-	if s.Preview(0) != "bar" {
-		t.Errorf("预览 %q", s.Preview(0))
+	if a.Search().Preview(0) != "bar" {
+		t.Errorf("预览 %q", a.Search().Preview(0))
 	}
 	accessCheck(t, tt, "搜索并替换")
 

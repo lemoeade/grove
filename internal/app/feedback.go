@@ -34,10 +34,23 @@ type Saying struct {
 	Text   string
 	Action string // 右边按钮上的字，空是没有按钮
 	Run    func() // 点了按钮做的
+	// Topic 是说的哪件事（About）：同一件事的下一句就地换掉这一句，不摞在上面；空的按字认。
+	Topic string
+	// While 不是 nil 的是正在做的事（SayWhile）：它为真时一直留着，之后收掉——除非同一件事的下一句已经换上了。
+	While func() bool
 }
 
 // Say 弹一句：做成了、开始了，或一句说明。
 func (a *App) Say(text string) { a.Ws.saying = Saying{Kind: SayingDone, Text: text} }
+
+// SayWhile 弹一句“正在…”，说的是 topic 这件事：留到 going 为假。做完了说一句同一件事的（Say、About），就地换成结果。
+func (a *App) SayWhile(topic, text string, going func() bool) {
+	w := a.Ws
+	w.saying = Saying{Text: text, Topic: topic, While: func() bool { return a.Ws == w && going() }}
+}
+
+// About 标明刚说的那句说的是 topic 这件事：前面那句还显示着就换掉它。
+func (a *App) About(topic string) { a.Ws.saying.Topic = topic }
 
 // SayNot 弹一句：点了但什么都没做（为什么），没有出错。
 func (a *App) SayNot(text string) { a.Ws.saying = Saying{Kind: SayingNot, Text: text} }

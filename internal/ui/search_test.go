@@ -292,7 +292,6 @@ func TestSearchMultiLine(t *testing.T) {
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	s := a.Ws.SearchView()
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyH)
 	tt.Frame()
 	one, _ := tt.Find("搜索文字")
@@ -338,8 +337,8 @@ func TestSearchMultiLine(t *testing.T) {
 	tt.Tester.Frame()
 	tt.Frame()
 	tt.Frame()
-	if uitest.ReplaceText(a) != "x\ny" || s.Preview(0) != "x⏎y" {
-		t.Fatalf("替换框：%q 预览 %q", uitest.ReplaceText(a), s.Preview(0))
+	if uitest.ReplaceText(a) != "x\ny" || a.Search().Preview(0) != "x⏎y" {
+		t.Fatalf("替换框：%q 预览 %q", uitest.ReplaceText(a), a.Search().Preview(0))
 	}
 	tt.Key(0, wui.KeyEnter)
 	wait("问全部替换", func() bool { return a.Win().Confirming() != nil })

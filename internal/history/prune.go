@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/lemoeade/grove/internal/safefile"
 )
 
 // Due 是该再清理一次了：上次说"该"之后新记进来的内容超过了总量上限的八分之一。启动后清理过一次、之后一直开着的
@@ -105,7 +107,7 @@ func (s *Store) expire(dir string, oldest int64) (removed int, kept []snapshot, 
 	x.Entries = slices.DeleteFunc(x.Entries, func(e Entry) bool { return e.T < oldest })
 	trim(&x)
 	if removed = n - len(x.Entries); removed > 0 || n == 0 { // 没变的不重写索引
-		if err := commit(dir, &x, nil); err != nil || len(x.Entries) == 0 {
+		if err := commit(dir, &x, nil, safefile.Replace); err != nil || len(x.Entries) == 0 {
 			return removed, nil, err
 		}
 	}
@@ -139,7 +141,7 @@ func (s *Store) dropFrom(dir string, ts []int64) (int, error) {
 	if removed == 0 {
 		return 0, nil
 	}
-	if err := commit(dir, &x, ts); err != nil {
+	if err := commit(dir, &x, ts, safefile.Replace); err != nil {
 		return 0, err
 	}
 	return removed, nil

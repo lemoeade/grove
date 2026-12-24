@@ -23,6 +23,9 @@ func (d *Doc) WholeFile() bool { return d.Kind == File || d.Kind == Version }
 // 跳到下一个文件。比较、替换预览、重构预览也是 diff（IsDiffView），但没有这些。
 func (d *Doc) IsChangeDiff() bool { return d.Kind == Diff }
 
+// IsReplacePreview 是搜索的替换预览：结果、替换词变了它跟着变，一个窗口一个。
+func (d *Doc) IsReplacePreview() bool { return d.Kind == ReplacePreview }
+
 // FromGit 是内容从 Git 读出来、带着那一项变更（Change）的标签：某次提交里的版本、一项变更的 Diff。
 func (d *Doc) FromGit() bool { return d.Kind == Version || d.Kind == Diff }
 

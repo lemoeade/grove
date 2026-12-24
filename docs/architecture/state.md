@@ -184,6 +184,7 @@ Logs are not here but in `~/Library/Logs/Grove/` (changeable with `WORKBENCH_LOG
  "recent":["/abs/repo/a.go"],"commitMsgs":["Fix login","…"],
  "searchHistory":[{"text":"TODO(","case":true,"word":false,"regexp":true,"include":"*.go","exclude":"vendor/","ignored":false,"big":false}],
  "findHistory":[{"text":"foo","case":false,"word":true,"regexp":false}],
+ "keepCase":true,
  "taskHistory":[{"repo":"/abs/repo","cmd":"make test"}],
  "recentCommands":["git.push","view.softWrap"],
  "added":[],"hidden":[],
@@ -230,6 +231,7 @@ appears in the example above (`settings` is not checked).
   - `commitMsgs`: commit message history, at most 30;
   - `searchHistory`: recent searches along with their toggles and include / exclude, at most 20;
   - `findHistory`: what was looked for in the find bar of an editor or a diff, with its three toggles, at most 20;
+  - `keepCase` (not a list): "Preserve Case" is on for replacing, in the Search page and in the find bar alike;
   - `taskHistory`: at most 20;
   - `recentCommands`: the IDs of the commands last run from the Command Palette, at most 5;
   - `recentWs`: at most 10.
@@ -323,7 +325,7 @@ workspace opened. The next save writes version 5.
 
 All windows share one state.json, each saving its session through `workspace.Store`. Nothing is written when the content hasn't
 changed (`Store.Save` compares with the bytes it last wrote). The process-wide part of `State` (`appVersion`, `recentWs`,
-`recent`, `commitMsgs`, `searchHistory`, `findHistory`, `taskHistory`, `recentCommands`, `cloneDir`, `settings`) is the embedded `*workspace.Shared`; on disk it
+`recent`, `commitMsgs`, `searchHistory`, `findHistory`, `keepCase`, `taskHistory`, `recentCommands`, `cloneDir`, `settings`) is the embedded `*workspace.Shared`; on disk it
 is still flat at the top level, and in memory all windows point at one copy (`Window.Shared`).
 
 #### When it is written

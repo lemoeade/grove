@@ -208,7 +208,7 @@ func gedFindBar(bar wui.Element, g *ged.Diff, label string, act app.SearchMod) {
 				}
 			})
 			takeFind(in, &f.Focus, &f.Text)
-			when(replacing, func() { replaceRow(g, do) })
+			when(replacing, func() { replaceRow(g, act, do) })
 		})
 	})
 }
@@ -225,11 +225,17 @@ func takeFind(in *wui.TextInputElement, want *bool, text *string) {
 }
 
 // replaceRow 是查找条下面替换的那一行：↩ 替换当前那处、跳到下一处，⌥⌘↩ 全部替换。
-func replaceRow(g *ged.Diff, do func(func()) func()) {
+func replaceRow(g *ged.Diff, act app.SearchMod, do func(func()) func()) {
 	f, find := &g.Find, g.Search()
-	one, all := do(func() { find.ReplaceOne() }), do(func() { find.ReplaceAll() })
+	with := func(fn func()) func() {
+		return do(func() {
+			f.KeepCase = act.KeepCase()
+			fn()
+		})
+	}
+	one, all := with(func() { find.ReplaceOne() }), with(func() { find.ReplaceAll() })
 	wui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-		in := findBox(bound(func() *string { return &f.With }, nil), i18n.T("替换为"), i18n.T("替换"), nil, nil)
+		in := findBox(bound(func() *string { return &f.With }, nil), i18n.T("替换为"), i18n.T("替换"), func() { keepCaseToggle(act, nil) }, nil)
 		in.OnSubmit(one).OnTextKey(func(k wui.TextKey) bool {
 			switch {
 			case k.Key == wui.KeyEscape && k.Mods == 0:

@@ -167,32 +167,36 @@ func searchDocKeys(openSearchHit func(d *docs.Doc, offset int), d *docs.Doc, nex
 	}
 }
 
-// replaceBar 是替换预览上面的一条：按当前搜索与替换生成、没有写盘，右边“替换这个文件（N 处）”（和结果右键一样不问，换完关掉预览）。
-// 结果变了（重搜、排除了几处、改了替换词）就说预览旧了、替换灰掉，旁边“重新生成”。
+// replaceBar 是替换预览上面的一条：有得换的文件里的第几个，↑ ↓ 换到别的，右边“换掉这个文件里的 N 处”（和结果右键一样不问，
+// 换完接着是下一个文件）。结果、替换词变了预览自己跟着变；这个文件里没有要换的了就说一声。
 func replaceBar(search *app.SearchState, act app.SearchMod, d *docs.Doc) {
 	type state struct {
-		stale, can bool
-		n          int
+		n, at, files int
+		can          bool
 	}
-	remake(func() state { return state{act.PreviewStale(d), search.CanReplace(), act.PreviewCount(d)} }, func(st state) {
-		buttons := func() {
-			if st.stale && st.can {
-				linkAction(i18n.T("重新生成"), i18n.T("按现在的搜索结果和替换词再生成这个预览"), nil, func() { act.RegenPreview(d) })
+	remake(func() state {
+		n, at, files := act.PreviewPlace(d)
+		return state{n, at, files, search.CanReplace()}
+	}, func(st state) {
+		text := i18n.T("这个文件里没有要换的了")
+		if st.n > 0 {
+			text = i18n.Tf("第 %d 个文件，共 %d 个", st.at, st.files)
+		}
+		noticeBar(barNote, iconReplace, text, func() {
+			if st.files > 0 {
+				off := func() bool { return !st.can || st.files == 1 && st.at == 1 }
+				toolButton(iconChevronUp, i18n.T("上一个文件的预览"), off, func() { act.PreviewStep(d, -1) })
+				toolButton(iconChevron, i18n.T("下一个文件的预览"), off, func() { act.PreviewStep(d, 1) })
+			}
+			if st.n == 0 {
+				return
 			}
 			why := ""
-			switch {
-			case st.stale:
-				why = i18n.T("搜索结果变了，这个预览是旧的")
-			case st.n == 0:
-				why = i18n.T("没有要替换的")
+			if !st.can {
+				why = i18n.T("等搜索完成")
 			}
-			bannerButton(i18n.Tf("替换这个文件（%d 处）", st.n), i18n.T("换掉这个文件里没排除的几处（开着的改编辑器里的，没开的直接写盘），换完关掉预览"),
+			bannerButton(i18n.Tf("换掉这个文件里的 %d 处", st.n), i18n.T("换掉这个文件里没排除的几处（开着的改编辑器里的，没开的直接写盘），接着看下一个文件"),
 				func() string { return why }, true, func() { act.ReplaceFromPreview(d) })
-		}
-		if st.stale {
-			noticeBar(barNote, iconAlert, i18n.T("搜索结果变了，这个预览是旧的"), buttons)
-			return
-		}
-		noticeBar(barNote, iconReplace, i18n.T("按当前搜索与替换生成，没有写盘"), buttons)
+		})
 	})
 }

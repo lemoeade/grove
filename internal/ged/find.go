@@ -12,6 +12,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -28,6 +29,7 @@ type Find struct {
 	// Replace 是查找条下面多一行替换（就地编辑时才有），With 是替换框里的字；FocusWith 下一帧把键盘给替换框。
 	Replace   bool
 	With      string
+	KeepCase  bool // 换成的字大小写跟着原来的（text.KeepCase）
 	FocusWith bool
 	// FindOptions 是三个开关，改了以后下一次 Set 重找。
 	FindOptions
@@ -253,13 +255,16 @@ func (sr *Search) Replaced() int {
 	return 0
 }
 
-// with 是 m 换成的字：Find.With，正则时展开 $1。
+// with 是 m 换成的字：Find.With，正则时展开 $1，Find.KeepCase 时大小写跟着原来的。
 func (sr *Search) with(m match) string {
-	with := textenc.LF(sr.d.Find.With)
-	if sr.finder == nil {
-		return with
+	with, line := textenc.LF(sr.d.Find.With), clean(sr.d.lines[m.side][m.line])
+	if sr.finder != nil {
+		with = sr.finder.ExpandLine(line, m.start, with)
 	}
-	return sr.finder.ExpandLine(clean(sr.d.lines[m.side][m.line]), m.start, with)
+	if sr.d.Find.KeepCase {
+		with = text.KeepCase(line[m.start:m.end], with)
+	}
+	return with
 }
 
 // Close 关查找条，键盘还给视图，光标到当前那处、选中它（只是开了又关，或者跳过以后人又动过光标的，留在原地）。

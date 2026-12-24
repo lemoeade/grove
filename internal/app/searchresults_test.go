@@ -259,7 +259,7 @@ func TestUndoReplaceOnDisk(t *testing.T) {
 	if got := where(s); got != "dirty.go:2:0" { // 缓冲区里多的那行
 		t.Fatalf("替换完的结果 %s", got)
 	}
-	if u := s.lastReplace; len(u.files) != 3 || u.open != 2 || !strings.Contains(s.UndoReplaceTip(), "3 个文件") {
+	if u := s.lastUndo(); len(u.files) != 3 || u.open != 2 || !strings.Contains(s.UndoReplaceTip(), "3 个文件") {
 		t.Fatalf("记下的 %d 个文件、开着的 %d 个，提示 %q", len(u.files), u.open, s.UndoReplaceTip())
 	}
 	if c := Find("search.undoReplace"); c == nil || !a.CanRun(c) {
@@ -269,7 +269,7 @@ func TestUndoReplaceOnDisk(t *testing.T) {
 	// 换了搜索词也还在
 	searchFor(t, a, wait, search.Query{Text: "x"})
 	a.Search().UndoReplace()
-	if a.Win().Confirming().Message != "把 3 个文件写回替换前的内容（开着的 2 个文件请在编辑器里 ⌘Z）。替换之后又改过的文件不动。" || a.Win().Confirming().Button != "撤销" {
+	if a.Win().Confirming().Message != "“foo” → “bar”\n把 3 个文件写回替换前的内容（开着的 2 个文件请在编辑器里 ⌘Z）。替换之后又改过的文件不动。" || a.Win().Confirming().Button != "撤销" {
 		t.Fatalf("问话 %+v", a.Win().Confirming())
 	}
 	a.Win().Cancel()
@@ -400,11 +400,11 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	a.Search().ReplaceFile(0)
 	waitReplace(wait, a)
 	fn()
-	if a.Ws.saying.Text != "问的时候又替换或重构了一次，没有撤销" || read("d.txt") != "bar\n" {
+	if a.Ws.saying.Text != "在这之后又替换或重构了一次，没有撤销" || read("d.txt") != "bar\n" {
 		t.Errorf("又替换了一次：%q d %q", a.Ws.saying.Text, read("d.txt"))
 	}
 
-	// 只改了缓冲区：清掉，不能撤销上一次的
+	// 只改了缓冲区（在编辑器里 ⌘Z）：上面摞着的还是 e.txt 那次
 	if !s.CanUndoReplace() {
 		t.Fatal("e.txt 那次该能撤销")
 	}
@@ -414,8 +414,8 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "f.txt"})
 	a.Search().ReplaceFile(0)
 	waitReplace(wait, a)
-	if f.Buf.String() != "bar\n" || s.CanUndoReplace() {
-		t.Errorf("只改了缓冲区：%q 能撤销 %v", f.Buf.String(), s.CanUndoReplace())
+	if u := s.lastUndo(); f.Buf.String() != "bar\n" || u == nil || len(u.files) != 1 || u.files[0].rel != "e.txt" {
+		t.Errorf("只改了缓冲区：%q 能撤销的是 %+v", f.Buf.String(), u)
 	}
 
 	// 什么都没换（搜完之后变了）：留着上一次的

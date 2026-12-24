@@ -72,7 +72,7 @@ func TestScreenshotSearchExtras(t *testing.T) {
 		a.Search().ShowReplace()
 		search("needle", false)
 		uitest.SetReplaceText(a, "pin")
-		a.Search().PreviewReplaceFirst()
+		a.Search().PreviewReplaceSelected()
 		wait("替换预览", func() bool {
 			d := a.Ed().CurrentDoc()
 			return d != nil && uitest.Kind(d) == docs.ReplacePreview && uitest.DiffModel(d) != nil

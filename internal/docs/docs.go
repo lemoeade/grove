@@ -5,6 +5,7 @@
 package docs
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path"
@@ -373,10 +374,13 @@ func NewReplacePreview(root, rel string) *Doc {
 	return &Doc{Kind: ReplacePreview, Pinned: true, Document: &Document{Root: root, Rel: rel, Title: path.Base(rel)}}
 }
 
-// SetReplacePreview 放进替换预览的两边：old 是现在的文字，nw 是换好的；ver、repl 是按哪一版结果、哪个替换词生成的。
-// 超过 git.MaxDiffBytes 的和 Diff 标签一样不画。统一一栏、忽略空白留着上一份的。
-func (d *Doc) SetReplacePreview(old, nw []byte, ver int, repl string) {
-	d.Replace.Ver, d.Replace.Text = ver, repl
+// SetReplacePreview 放进替换预览的两边：old 是现在的文字，nw 是换好的；by 是按什么生成的。
+// 超过 git.MaxDiffBytes 的和 Diff 标签一样不画。统一一栏、忽略空白留着上一份的。两边都没变的不动画着的那份。
+func (d *Doc) SetReplacePreview(old, nw []byte, by ReplaceInfo) {
+	d.Replace = by
+	if d.DiffModel != nil && d.Info == "" && bytes.Equal(d.Raw[0], old) && bytes.Equal(d.Raw[1], nw) {
+		return
+	}
 	d.setDiffBytes(d.Rel, old, nw)
 }
 

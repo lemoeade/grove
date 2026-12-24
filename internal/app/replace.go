@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
+	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/text"
@@ -20,7 +21,8 @@ import (
 )
 
 // 这个文件是搜索页的替换（⇧⌘H）：结果的预览里画出换成什么，可以排除某几处，逐处 / 逐个文件 / 全部替换。
-// 开着的文件改编辑器的缓冲区（本来没改过的顺手存盘，改过没存的只改不存，⌘Z 一步撤销），没开的直接读盘、换好写回；
+// 开着的文件改编辑器的缓冲区（本来没改过的顺手存盘，改过没存的只改不存，⌘Z 一步撤销），没开的直接读盘、换好写回，
+// 写之前和写进去的那份记进本地历史，写回的能一次次撤销（replaceundo.go），换过的文件列在结果列表那里（replacechanged.go）；
 // 搜索的位置是解码后的文字里的（= 缓冲区里的），不是 UTF-8 的文件也在文字上换、按原来的编码写回。全部替换先问。每一处换之前都核对它还在原位（internal/search 的 Plan），搜完之后改过的不动。
 // 换完在内存里重搜改过的文件，结果列表跟着变。
 
@@ -55,11 +57,26 @@ func (sm SearchMod) replacing() string {
 // CancelReplace 中断正在后台写盘的替换（退出 / 换工作区选"中断"时由 stopWrites 调）。
 func (sm SearchMod) CancelReplace() { sm.st().cancelReplace() }
 
-// Preview 是第 i 处换成 Replace 之后的字（正则展开 $1，预览里对不上时原样给 Replace），换行画成 ⏎。
-func (s *SearchState) Preview(i int) string {
+// KeepCase 是替换时保留大小写（替换框里的开关，查找条的替换也听它）：DISCOUNT 换成 REBATE，Discount 换成 Rebate。
+func (sm SearchMod) KeepCase() bool { return sm.a.W.Shared.KeepCase }
+
+// SetKeepCase 开、关保留大小写，记住（每个窗口、查找条都是它）。
+func (sm SearchMod) SetKeepCase(on bool) {
+	if sm.a.W.Shared.KeepCase != on {
+		sm.a.W.Shared.KeepCase = on
+		sm.a.MarkDirty()
+	}
+}
+
+// replacer 是换字用的 matcher：听保留大小写的开关。没有搜完的结果时是 nil。
+func (sm SearchMod) replacer() *search.Matcher { return sm.st().matcher.KeepCase(sm.KeepCase()) }
+
+// Preview 是第 i 处换成 Replace 之后的字（正则展开 $1、保留大小写，预览里对不上时原样给 Replace），换行画成 ⏎。
+func (sm SearchMod) Preview(i int) string {
+	s := sm.st()
 	text := s.Replace
 	if s.matcher != nil && i >= 0 && i < len(s.Res.Matches) {
-		text, _ = s.matcher.Expand(s.Res.Matches[i], s.Replace)
+		text, _ = sm.replacer().Expand(s.Res.Matches[i], s.Replace)
 	}
 	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "⏎"), "\n", "⏎")
 }
@@ -115,14 +132,14 @@ func (sm SearchMod) ReplaceAll() {
 	if s.Replace == "" {
 		title = i18n.Tn("删掉这 %d 处？", len(idx))
 	}
-	ver, repl := s.ver, s.Replace
+	ver, what := s.ver, sm.what()
 	where := i18n.Tn("%d 个文件，%d 个仓库。", len(files), len(repos))
 	if sm.a.Ws.OneRepo() != nil {
 		where = i18n.Tn("%d 个文件。", len(files))
 	}
-	sm.a.Ask(title, where+i18n.T("没开着的文件直接写进磁盘：换完可以点摘要行的“撤销上次替换”写回，或用 Git 栏的 diff 看、不要了就丢弃。"),
+	sm.a.Ask(title, where+i18n.T("没开着的文件直接写进磁盘，换完可以撤销。"),
 		i18n.T("全部替换"), func() {
-			if sm.st().ver != ver || sm.st().Replace != repl {
+			if sm.st().ver != ver || sm.what() != what {
 				sm.a.SayNot(i18n.T("搜索结果变了，没有替换；再看一眼再换"))
 				return
 			}
@@ -145,6 +162,7 @@ type replaced struct {
 	wrote       bool             // 写了磁盘
 	buf         bool             // 改的是编辑器的缓冲区（撤销是编辑器里的 ⌘Z）
 	undo        *undoFile        // 没开着、直接写了盘：撤销上次替换按它写回
+	local       []history.Entry  // 直接写了盘的，本地历史现在的条目（recordWrite）；不记的是 nil
 	err         error
 }
 
@@ -168,19 +186,21 @@ func (sm SearchMod) ReplaceMatches(idx []int) {
 			results[i] = sm.replaceIn(g.root, g.path, g.ms)
 			continue
 		}
-		jobs = append(jobs, diskJob{i: i, repo: repo, name: repo.Name, root: g.root, rel: g.path, ms: g.ms, dismissed: s.dismissedIn(g.root, g.path)})
+		j := sm.diskJob(repo, g.path, g.ms)
+		j.i = i
+		jobs = append(jobs, j)
 	}
-	what := replaceWhat{query: s.resQ.Text, repl: s.Replace}
+	what := sm.what()
 	if len(jobs) == 0 {
 		sm.finishReplace(results, true, what)
 		return
 	}
-	gen, m, repl, maxSize := s.gen.Count(), s.matcher, s.Replace, s.resQ.MaxSize()
+	gen, m, repl, maxSize := s.gen.Count(), sm.replacer(), s.Replace, s.resQ.MaxSize()
 	unsaved := sm.a.Ed().unsavedFiles()
 	rctx, rcancel := context.WithCancel(wsScope(sm.a).Ctx)
-	s.replaceRun = &replaceRun{files: len(jobs)}
-	s.replaceCancel = rcancel
-	sm.a.Say(i18n.Tn("正在替换 %d 个文件…", len(jobs)))
+	run := &replaceRun{files: len(jobs)}
+	s.replaceRun, s.replaceCancel = run, rcancel
+	sm.a.SayWhile(replaceTopic, i18n.Tn("正在替换 %d 个文件…", len(jobs)), func() bool { return s.replaceRun == run })
 	core.Go(wsScope(sm.a), func(ctx context.Context) ([]diskDone, error) {
 		done := make([]diskDone, 0, len(jobs))
 		for _, j := range jobs {
@@ -240,8 +260,18 @@ func (s *SearchState) byFile(idx []int) []*fileMatches {
 	return groups
 }
 
-// replaceWhat 是一次替换开始时的搜索词和替换成的字：后台写着时用户可能已经开了新搜索，报告和日志用开始时的。
-type replaceWhat struct{ query, repl string }
+// replaceWhat 是一次替换开始时的搜索词、替换成的字和保不保留大小写：后台写着时用户可能已经开了新搜索，报告、日志、撤销用开始时的。
+type replaceWhat struct {
+	query, repl string
+	keepCase    bool
+}
+
+func (sm SearchMod) what() replaceWhat {
+	return replaceWhat{query: sm.st().resQ.Text, repl: sm.st().Replace, keepCase: sm.KeepCase()}
+}
+
+// replaceTopic 是替换和撤销替换的提示（App.About）：“正在替换…”就地换成结果，不摞两条。
+const replaceTopic = "search.replace"
 
 // finishReplace 是替换做完以后：重搜的结果换进列表（same：列表还是这次搜索的结果时；
 // 期间开了新搜索就不换，旧查询的匹配不能混进新结果）、记撤销、报告。
@@ -256,11 +286,22 @@ func (sm SearchMod) finishReplace(results []replaced, same bool, what replaceWha
 		}
 		s.splice(fresh)
 	}
-	big := s.noteUndo(results)
-	sm.reportReplace(results, what)
+	local := map[string][]history.Entry{}
+	for _, res := range results {
+		if res.local != nil {
+			local[res.undo.abs()] = res.local
+		}
+	}
+	sm.a.Hist().batchRecorded(local)
+	u, big := s.noteUndo(results, what)
+	if same {
+		s.noteChanged(results, u)
+	}
+	sm.reportReplace(results, what, u)
 	if big {
 		sm.a.SayMore(i18n.Tf("；这次太大（原文件合计超过 %d MB），不能撤销", MaxUndoReplace>>20))
 	}
+	sm.a.About(replaceTopic)
 }
 
 // diskJob 是一个没开着的文件要在后台换的几处。只带主线程上取好的值，后台不碰 App 的状态。
@@ -270,7 +311,14 @@ type diskJob struct {
 	name, root string
 	rel        string
 	ms         []search.Match
-	dismissed  []matchKey // 这个文件里排除了的几处：换完跟着挪
+	dismissed  []matchKey     // 这个文件里排除了的几处：换完跟着挪
+	hist       *history.Store // 记进哪个本地历史，不记的是 nil
+}
+
+// diskJob 是换掉 repo 里没开着的 rel 的几处 ms 要带到后台的。
+func (sm SearchMod) diskJob(repo *Repo, rel string, ms []search.Match) diskJob {
+	return diskJob{repo: repo, name: repo.Name, root: repo.Root, rel: rel, ms: ms, dismissed: sm.st().dismissedIn(repo.Root, rel),
+		hist: sm.a.Hist().batchFor(filepath.Join(repo.Root, filepath.FromSlash(rel)))}
 }
 
 // diskDone 是 diskJob 做完：结果、排除了的几处挪到了哪（changed：文件改了，原来的换成 moved）。
@@ -307,8 +355,7 @@ func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 	}
 	if d == nil || !d.Modified() && d.NeedsOverwrite() {
 		// 开着没改、但磁盘上已经被别的程序改了（编辑器里那份是旧的）：直接改磁盘，和没开着的一样
-		done := replaceOnDisk(diskJob{repo: res.repo, name: res.repo.Name, root: root, rel: rel, ms: ms, dismissed: s.dismissedIn(root, rel)},
-			s.matcher, s.Replace, s.resQ.MaxSize(), sm.a.Ed().unsavedFiles())
+		done := replaceOnDisk(sm.diskJob(res.repo, rel, ms), sm.replacer(), s.Replace, s.resQ.MaxSize(), sm.a.Ed().unsavedFiles())
 		if done.changed {
 			s.setDismissedIn(root, rel, done.moved)
 		}
@@ -316,7 +363,7 @@ func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 	}
 	// 编辑器里的就是最新的：改缓冲区（一步撤销）；本来没改过的顺手存盘（Write 按 d.Enc 编回），改过没存的只改不存
 	data := []byte(d.Buf.String())
-	edits, stale := s.matcher.Plan(data, ms, s.Replace)
+	edits, stale := sm.replacer().Plan(data, ms, s.Replace)
 	res.stale = stale
 	if len(edits) > 0 {
 		clean := !d.Modified()
@@ -407,11 +454,14 @@ func replaceOnDisk(j diskJob, m *search.Matcher, repl string, maxSize int64, uns
 		if b == nil {
 			return fail(errors.New(i18n.Tf("编不回 %s", enc.Label())))
 		}
-		if err := files.WriteAtomicNoSync(real, b, fi.Mode().Perm()); err != nil {
+		undo := &undoFile{root: j.root, rel: j.rel, before: raw, edits: edits, afterSum: sha256.Sum256(b), mode: fi.Mode().Perm()}
+		d.res.local, err = recordWrite(j.hist, undo.abs(), raw, b, history.WhyReplace, func() error {
+			return files.WriteAtomicNoSync(real, b, fi.Mode().Perm())
+		})
+		if err != nil {
 			return fail(err)
 		}
-		d.res.wrote = true
-		d.res.undo = &undoFile{root: j.root, rel: j.rel, before: raw, edits: edits, afterSum: sha256.Sum256(b), mode: fi.Mode().Perm()}
+		d.res.wrote, d.res.undo = true, undo
 		d.moved, d.changed = shiftDismissed(m, j.dismissed, data, out, edits), true
 	}
 	d.res.refind(m, j.name, out, len(edits))
@@ -508,7 +558,7 @@ func (s *SearchState) splice(fresh map[fileKey][]search.Match) {
 }
 
 // reportReplace 说换了多少（提示），记进输出栏（每个仓库一条），刷新写过盘的仓库的 Git 状态；有出错的弹出来。
-func (sm SearchMod) reportReplace(results []replaced, what replaceWhat) {
+func (sm SearchMod) reportReplace(results []replaced, what replaceWhat, undo *replaceUndo) {
 	var done, files, stale, dirty, readonly int
 	logs := fileLogs{all: sm.a.Ws.Repos}
 	var encs []string // 因为编码只读的文件各是哪种（去重，按出现的顺序）
@@ -579,8 +629,8 @@ func (sm SearchMod) reportReplace(results []replaced, what replaceWhat) {
 	if dirty > 0 {
 		sm.a.SayMore(i18n.Tn("；%d 个文件在编辑器里改了，还没保存", dirty))
 	}
-	if u := sm.st().lastReplace; u != nil && !u.refactor && slices.ContainsFunc(results, func(r replaced) bool { return r.wrote }) {
-		sm.a.Offer(i18n.T("撤销"), sm.UndoReplace)
+	if undo != nil {
+		sm.offerUndo(undo)
 	}
 	slices.Sort(logs.fails)
 	if err := logs.err(); err != nil {

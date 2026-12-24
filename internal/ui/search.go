@@ -41,7 +41,7 @@ type searchPage struct {
 	focus app.WinMod
 	width *wui.Memo[float32] // 侧栏多宽
 
-	results wui.Element // 结果列表；没有时不 Valid
+	toList func() // 从搜索框按 ↓：键盘到下面的列表，选中第一条；没有列表是 nil
 }
 
 // pageTools 是搜索页的按钮：替换、包含 / 排除、收起 / 展开所有文件、在编辑器里打开、重新搜索（正在搜时转圈）。
@@ -82,6 +82,7 @@ func (p *searchPage) view() {
 				recent = iota
 				hint
 				none
+				changed
 				list
 			)
 			remake(func() int {
@@ -90,12 +91,14 @@ func (p *searchPage) view() {
 					return recent
 				case idle:
 					return hint
+				case st.ShowsChanged():
+					return changed
 				case st.Done && len(st.Rows) == 0:
 					return none
 				}
 				return list
 			}, func(page int) {
-				p.results = wui.Element{}
+				p.toList = nil
 				switch page {
 				case recent:
 					recentSearches(p.win.Settings(), p.win.Shared, p.act)
@@ -109,6 +112,8 @@ func (p *searchPage) view() {
 					})
 				case none:
 					nothingFound(p.act)
+				case changed:
+					p.changed()
 				case list:
 					p.list()
 				}
@@ -153,13 +158,16 @@ func searchSummary(actSearch app.SearchMod) {
 	}
 	sum := read(func() summary {
 		v := summary{more: st.CanSearchMore(), max: st.AtMaxLimit()}
-		if !st.Done || len(st.Rows) > 0 {
+		if !st.Done || len(st.Rows) > 0 || st.ShowsChanged() {
 			v.text, _ = actSearch.SearchSummary()
 		}
 		if st.CanUndoReplace() { // 撤销上次替换在搜索框清空之后也还在
 			v.undo, v.undoTip = i18n.T("撤销上次替换"), st.UndoReplaceTip()
-			if st.UndoIsRefactor() {
+			switch {
+			case st.UndoIsRefactor():
 				v.undo = i18n.T("撤销上次重构")
+			case st.UndoesChanged(): // 前面就写着换了多少
+				v.undo = i18n.T("撤销")
 			}
 		}
 		return v
@@ -284,10 +292,8 @@ func (p *searchPage) queryField(narrow *wui.Memo[bool]) {
 				case k.Key == wui.KeyUp && len(p.win.Shared.SearchHistory) > 0:
 					p.act.StepSearch(1)
 				case k.Key == wui.KeyDown:
-					if !p.act.StepSearch(-1) && len(st.Rows) >= 2 && p.results.Valid() {
-						p.results.Focus()
-						p.act.SelectSearchRow(1) // 第一处（第 0 行是它的文件）
-						p.act.OpenSearchMatch(st.Rows[1].Match, false)
+					if !p.act.StepSearch(-1) && p.toList != nil {
+						p.toList()
 					}
 				default:
 					return false
@@ -415,12 +421,13 @@ func replaceField(actSearch app.SearchMod, actWin app.WinMod, narrow *wui.Memo[b
 			take: func() bool { return actWin.TakeFocus(app.FocusReplace) },
 		}.build()
 	}, func() {
+		keepCaseToggle(actSearch, nil)
 		all := func() string { return i18n.Tf("全部替换（%d 处）", count.Get()) }
 		tip := app.Tip(i18n.T("全部替换…"), "search.replaceAll")
 		wui.Show(narrow, func() { iconAction(iconReplace, all, tip, why, accentInk(theme()), actSearch.ReplaceAll) }, func() {
 			wordAction(i18n.T("全部替换"), all, tip, why, actSearch.ReplaceAll)
 		})
-		iconAction(iconEye, i18n.T("预览"), i18n.T("先在一个 diff 标签里看第一个文件换完的样子，不写盘"), why, s.Color{}, actSearch.PreviewReplaceFirst)
+		iconAction(iconEye, i18n.T("预览"), i18n.T("先在一个 diff 标签里看选中的文件换完的样子，不写盘；没选就是第一个"), why, s.Color{}, actSearch.PreviewReplaceSelected)
 	})
 }
 
@@ -444,6 +451,19 @@ func matchToggles(byCase, word, regexp func() *bool, edited func()) {
 			wui.Text(o.text).Style(s.Font(mono()), s.FontSize(capFont), s.SingleLine(true))
 		})
 	}
+}
+
+// keepCaseToggle 是替换框里的"保留大小写"（搜索页、查找条是同一个开关，记住）；改了以后调 edited（nil 不调）。
+func keepCaseToggle(act app.SearchMod, edited func()) {
+	on := boundTo(act.KeepCase, func(v bool) {
+		act.SetKeepCase(v)
+		if edited != nil {
+			edited()
+		}
+	})
+	filterToggle(on, i18n.T("保留大小写"), i18n.T("保留大小写：原来全大写的换成全大写，首字母大写的换成首字母大写"), func() {
+		wui.Text("Ab").Style(s.Font(mono()), s.FontSize(capFont), s.SingleLine(true))
+	})
 }
 
 // searchTail 是最近搜索一行后面的灰字：当时开着的开关（Aa ab .*）、包含的、"−"排除的、两个"也搜"。没有是 ""。
@@ -593,7 +613,63 @@ func (p *searchPage) list() {
 		replaceOne()
 		return true
 	})
-	p.results = list.Element
+	p.toList = func() {
+		if len(st.Rows) < 2 || !list.Element.Valid() {
+			return
+		}
+		list.Element.Focus()
+		p.act.SelectSearchRow(1) // 第一处（第 0 行是它的文件）
+		p.act.OpenSearchMatch(st.Rows[1].Match, false)
+	}
+}
+
+// changed 是全部替换以后列的：这次搜索换过的文件和处数，点开看 Diff。
+func (p *searchPage) changed() {
+	st, repos := p.act.State(), p.wsp.Repos
+	type key struct{ root, rel string }
+	keyOf := func(f app.ChangedFile) key { return key{f.Repo.Root, f.Rel} }
+	double := false
+	_, list := sideList(p.win.Settings(), wui.NewScrollState(), readList(st.Changed), keyOf, func(lk *listLook, f app.ChangedFile, r wui.ListRow) {
+		el := r.Element().Style(s.Cursor(s.CursorPointer)).Tooltip(repo.Path(repos, f.Repo.Name, f.Rel))
+		el.OnPointer(func(ev wui.PointerEvent) {
+			if ev.Kind == wui.PointerPress {
+				double = ev.Clicks > 1
+			}
+		})
+		el.OnClick(func() { // 双击的第二下是 OnActivate
+			if !double {
+				p.act.OpenChanged(f)
+			}
+		})
+		on := lk.on(r)
+		lk.row(r, func() {
+			t := theme()
+			wui.Row().Style(s.Height(treeRowH), s.Padding(0, sidePadR, 0, sideTextX), s.Gap(treeGap), s.Align(s.Center)).Children(func() {
+				fileGlyphSize(p.win.Settings(), f.Rel, on, false, iconTool)
+				wui.Text(path.Base(f.Rel)).Style(s.FontSize(bodyFont), onAccentText(on, t.Text), oneLine(), s.Shrink(1))
+				dirLabel(func(w float32) string { return midDir(repo.Dir(repos, f.Repo.Name, f.Rel), w) }, on)
+				pill(strconv.Itoa(f.N), t.TextMuted, on)
+			})
+		})
+	})
+	list.RowLabel(func(f app.ChangedFile) string {
+		return i18n.Tn("换过的文件 %s，%d 处", repo.Path(repos, f.Repo.Name, f.Rel), f.N)
+	})
+	sel := wui.NewSignal(key{})
+	list.Select(sel).OnActivate(p.act.OpenChanged)
+	list.OnKey(func(ev wui.KeyEvent) bool { // 第一行再往上是搜索框
+		if fs := st.Changed(); ev.Key != wui.KeyUp || ev.Mods != 0 || len(fs) > 0 && sel.Peek() != (key{}) && sel.Peek() != keyOf(fs[0]) {
+			return false
+		}
+		p.focus.RequestFocus(app.FocusSearch)
+		return true
+	})
+	p.toList = func() {
+		if fs := st.Changed(); len(fs) > 0 && list.Element.Valid() {
+			list.Element.Focus()
+			sel.Set(keyOf(fs[0]))
+		}
+	}
 }
 
 // searchRow 建结果列表的行，也是行上的动作。
@@ -712,7 +788,7 @@ func (sr searchRow) match(lk *listLook, it searchItem, on func() bool, hover *wu
 		if !sr.st.Replacing {
 			return ""
 		}
-		return sr.st.Preview(it.Match)
+		return sr.act.Preview(it.Match)
 	})
 	wui.Row().Style(s.Height(treeRowH), s.Padding(0, sidePadR, 0, sideRowX), s.Gap(gap), s.Align(s.Center)).Children(func() {
 		wui.Text(line).Style(code, mutedText(on), s.SingleLine(true), s.NoShrink(true), s.Width(lineW), s.TextAlign(s.End))

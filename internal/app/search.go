@@ -58,7 +58,8 @@ type SearchState struct {
 	aux           searchAux         // 收起的文件、停手计时、搜完开编辑器、缓存的统计
 	gen           core.Latest       // 每次开始搜一次，旧的结果作废
 	cancel        context.CancelFunc
-	lastReplace   *replaceUndo       // 上次替换直接写了盘的文件，"撤销上次替换"用（replaceundo.go）；换了搜索词也留着
+	undos         []*replaceUndo     // 一次次替换、重构直接写了盘的文件，最近的在后，"撤销上次替换"用（replaceundo.go）；换了搜索词也留着
+	changed       changedFiles       // 这次搜索替换过的文件（replacechanged.go）
 	replaceRun    *replaceRun        // 在后台写盘的替换（replace.go）；没有为 nil
 	replaceCancel context.CancelFunc // 中断后台替换（退出 / 换工作区时由 stopWrites 调）
 	follow        map[fileKey]bool   // 结果里变了、等着重搜的文件（searchfollow.go）
@@ -280,6 +281,7 @@ func (sm SearchMod) search(limit int, more bool) {
 	gen := s.gen.Next()
 	if s.Query.Text == "" {
 		s.Running, s.Done, s.Res, s.Rows = false, false, search.Result{}, nil
+		s.changed.clear()
 		s.pickRow(-1)
 		s.ver++
 		s.aux.counts = searchCounts{ver: s.ver}
@@ -433,6 +435,7 @@ func (s *SearchState) show(res search.Result, q search.Query) {
 		s.matcher, _ = search.Compile(q)
 	}
 	s.aux.collapsed, s.dismissed = nil, nil
+	s.changed.clear()
 	s.rebuild()
 }
 
@@ -703,6 +706,8 @@ func (sm SearchMod) SearchSummary() (text string, failed bool) {
 	}
 	n, files := s.Count()
 	switch {
+	case s.ShowsChanged():
+		text = s.changedSummary()
 	case len(s.Res.Matches) == 0:
 		text = i18n.T("没有结果")
 	case s.Res.Truncated:

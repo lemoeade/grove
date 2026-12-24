@@ -116,6 +116,49 @@ func (hm HistMod) recordLocal(abs, why string) {
 	}
 }
 
+// batchFor 是 abs 该记进的本地历史，这个文件不记的是 nil：在后台写文件的（搜索页的替换）先在主线程上取好，写的时候用 recordWrite。
+func (hm HistMod) batchFor(abs string) *history.Store {
+	if !hm.keepsHistory(abs) {
+		return nil
+	}
+	return hm.LocalHist()
+}
+
+// recordWrite 同 recorded，给一次写几千个文件的：不等每个文件落到盘上，可以在后台跑。s 是 batchFor 给的（nil 只写），
+// before 是写之前磁盘上的，after 是写进去的。返回这个文件现在的条目，回主线程交给 batchRecorded。
+func recordWrite(s *history.Store, abs string, before, after []byte, why string, write func() error) ([]history.Entry, error) {
+	if s == nil {
+		return nil, write()
+	}
+	if _, _, err := s.RecordNoSync(abs, before, history.WhyDisk); err != nil {
+		log.Printf("本地历史：记 %s 写之前的那份：%v", abs, err)
+	}
+	if err := write(); err != nil {
+		return nil, err
+	}
+	es, _, err := s.RecordNoSync(abs, after, why)
+	if err != nil {
+		log.Printf("本地历史：记 %s：%v", abs, err)
+	}
+	return es, nil
+}
+
+// batchRecorded 收 recordWrite 记好的（绝对路径 → 条目）：右栏开着它们的历史就跟着刷新，记得多了清理一次。
+func (hm HistMod) batchRecorded(es map[string][]history.Entry) {
+	if len(es) == 0 {
+		return
+	}
+	for abs, e := range es {
+		if e != nil {
+			hm.applyLocalEntries(abs, e)
+		}
+	}
+	hm.st().localUsage.at = time.Time{}
+	if s := hm.LocalHist(); s != nil && s.Due() {
+		hm.pruneLocal(s, hm.a.W.Shared.Settings.LocalHistoryDays())
+	}
+}
+
 // localMoved 跟着应用里的重命名 / 移动（rename，含撤销文件操作时改回去）挪本地历史；dir 是挪的目录。
 // 挪在后台（目录的要走遍整个本地历史目录），按排的顺序一次一次做（history.Store.Mover）。右栏的路径模式、
 // 本地历史的比较标签马上换到新路径；比较标签左边那份内容挪完了再换过去、重读。
@@ -247,7 +290,7 @@ func LocalStamp(t time.Time) string {
 	return t.Format("2006-01-02 15:04")
 }
 
-// LocalTitle 是本地历史一行的标题：保存 / 保存前磁盘上的 / 恢复前 / 改名自 old.go。
+// LocalTitle 是本地历史一行的标题：保存 / 保存前磁盘上的 / 恢复前 / 改名自 old.go / 重构 / 替换。
 func LocalTitle(e history.Entry) string {
 	switch e.Why {
 	case history.WhyDisk:
@@ -258,6 +301,8 @@ func LocalTitle(e history.Entry) string {
 		return i18n.Tf("改名自 %s", filepath.Base(e.From))
 	case history.WhyRefactor:
 		return i18n.T("重构")
+	case history.WhyReplace:
+		return i18n.T("替换")
 	}
 	return i18n.T("保存")
 }

@@ -37,13 +37,15 @@ const (
 	indexName   = "index.json"
 )
 
-// 条目为什么记：保存、保存前磁盘上的那份、恢复前、改名（标记）、语言服务器的重构（改名符号、代码操作）写进去的那份。
+// 条目为什么记：保存、保存前磁盘上的那份、恢复前、改名（标记）、语言服务器的重构（改名符号、代码操作）写进去的那份、
+// 搜索页的替换写进去的那份。
 const (
 	WhySave     = "save"
 	WhyDisk     = "disk"
 	WhyRestore  = "restore"
 	WhyRename   = "rename"
 	WhyRefactor = "refactor"
+	WhyReplace  = "replace"
 )
 
 // Entry 是一条。T 是 unix 毫秒，同一个文件里严格递增，也是内容文件的名字。
@@ -171,6 +173,18 @@ func isCorruptOrMissing(err error) bool {
 // Record 给 abs 记一条内容 data（why 是 WhySave / WhyDisk / WhyRestore），返回 abs 现在的条目和记了没有。
 // 和最新一条内容一样不记；保存和上一条保存相隔不到 MergeWindow 就替换那条。大于 MaxSnapshot 的不记，条目是 nil。
 func (s *Store) Record(abs string, data []byte, why string) ([]Entry, bool, error) {
+	return s.record(abs, data, why, safefile.Replace)
+}
+
+// RecordNoSync 同 Record，不等每个文件落到盘上：一次记几千个文件的（搜索页的替换）用，每个都等的话要几十秒。
+func (s *Store) RecordNoSync(abs string, data []byte, why string) ([]Entry, bool, error) {
+	return s.record(abs, data, why, safefile.ReplaceNoSync)
+}
+
+// replaceFile 是 safefile.Replace 或 ReplaceNoSync。
+type replaceFile func(path string, data []byte, mode os.FileMode) error
+
+func (s *Store) record(abs string, data []byte, why string, write replaceFile) ([]Entry, bool, error) {
 	if len(data) > MaxSnapshot {
 		return nil, false, nil
 	}
@@ -202,11 +216,11 @@ func (s *Store) Record(abs string, data []byte, why string) ([]Entry, bool, erro
 		return nil, false, err
 	}
 	content := filepath.Join(dir, contentName(e.T))
-	if err := safefile.Replace(content, data, 0o600); err != nil {
+	if err := write(content, data, 0o600); err != nil {
 		return nil, false, err
 	}
 	x.Entries = append(x.Entries, e)
-	if err := commit(dir, &x, replaced); err != nil {
+	if err := commit(dir, &x, replaced, write); err != nil {
 		os.Remove(content)
 		return nil, false, err
 	}
@@ -225,7 +239,7 @@ func (s *Store) nextT(x Index) int64 {
 
 // commit 把 x 裁到上限、写成 dir 的 index.json，写成了再删 gone 和裁掉的那几条的内容文件：中途失败时旧索引指着的都还在。
 // 一条不剩就把整个目录删掉。
-func commit(dir string, x *Index, gone []int64) error {
+func commit(dir string, x *Index, gone []int64, write replaceFile) error {
 	gone = append(gone, trim(x)...)
 	if len(x.Entries) == 0 {
 		return os.RemoveAll(dir)
@@ -234,7 +248,7 @@ func commit(dir string, x *Index, gone []int64) error {
 	if err != nil {
 		return err
 	}
-	if err := safefile.Replace(filepath.Join(dir, indexName), b, 0o600); err != nil {
+	if err := write(filepath.Join(dir, indexName), b, 0o600); err != nil {
 		return err
 	}
 	for _, t := range gone {
@@ -379,7 +393,7 @@ func (s *Store) Delete(abs string, t int64) error {
 	}
 	x.Entries = slices.Delete(x.Entries, i, i+1)
 	x.Path = abs
-	return commit(dir, &x, gone)
+	return commit(dir, &x, gone, safefile.Replace)
 }
 
 // Clear 删掉 abs 的全部本地历史（先核对路径防哈希碰撞误删别的文件）。

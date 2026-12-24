@@ -72,6 +72,10 @@ func (a *App) docFrame(d *docs.Doc, focused bool) {
 		}
 		return
 	}
+	if d.IsReplacePreview() { // 结果、替换词变了，跟着重新生成
+		a.Search().SyncPreview(d)
+		return
+	}
 	if !d.TextTab() { // 替换 / 重构预览、变基、终端、Markdown 预览有自己的视图
 		return
 	}

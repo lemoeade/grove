@@ -279,6 +279,7 @@ func TestStateSessions(t *testing.T) {
 	st.Settings.TreeNoStatusColors = true
 	st.SearchHistory = []SearchEntry{{Text: "needle", Case: true, Word: true, Regexp: true, Include: "*.go", Exclude: "vendor/", Ignored: true, Big: true}, {Text: "TODO("}}
 	st.FindHistory = []SearchEntry{{Text: "f[ab]", Regexp: true}, {Text: "needle"}}
+	st.KeepCase = true
 	st.Windows = []string{"/w/one.code-workspace", "", "/w/dir"}
 	if err := SaveState(dir, st); err != nil {
 		t.Fatal(err)

@@ -276,6 +276,17 @@ func (em EdMod) addDoc(d *docs.Doc, pin bool) {
 	em.SelectDoc(len(em.st().Docs) - 1)
 }
 
+// swapDoc 用 d 就地换下 old（替换预览走到另一个文件）：还在那一组的那个位置，选中它。
+func (em EdMod) swapDoc(old, d *docs.Doc) {
+	em.markNav()
+	em.toGroup(em.GroupOf(old))
+	d.Pinned = old.Pinned
+	i := slices.Index(em.st().Docs, old)
+	em.release(old, em.hasCopy(old))
+	em.st().Docs[i] = d
+	em.SelectDoc(i)
+}
+
 // viewMark 是预览标签被顶掉时文件看到的地方：光标和最上面那一行。
 type viewMark struct {
 	pos text.Pos

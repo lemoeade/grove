@@ -72,6 +72,8 @@ type Shared struct {
 	SearchHistory []SearchEntry `json:"searchHistory,omitempty"`
 	// FindHistory 是编辑器、Diff 的查找条里以前找过的（最近的在前），查找框里 ↑ 翻；只有字和三个开关。
 	FindHistory []SearchEntry `json:"findHistory,omitempty"`
+	// KeepCase 是替换时保留大小写（搜索页、查找条共用一个开关）：全大写的换成全大写，首字母大写的换成首字母大写。
+	KeepCase bool `json:"keepCase,omitempty"`
 	// TaskHistory 是最近跑过的任务（面板 "!" 回车的，最近的在前，最多 MaxTaskHistory 条），面板里靠前。
 	TaskHistory []TaskRun `json:"taskHistory,omitempty"`
 	// RecentCommands 是在命令面板里跑过的命令（ID，最近的在前，最多 MaxRecentCommands 个）：打开面板时排在最前面。

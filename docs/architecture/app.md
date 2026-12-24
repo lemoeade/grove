@@ -83,7 +83,7 @@ once.
 | Module | Facade | Files | State (where it hangs) |
 |---|---|---|---|
 | terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`TermsOf(r)`) |
-| search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `searchrecent.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
+| search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `searchrecent.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `replacechanged.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
 | history | `Hist()` `HistMod` | `history.go`, `histrows.go`, `histload.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`HistOf(r)`) |
 | palette | `Palette()` `PaletteMod` | `palette.go`, `palettefind.go`, `palettemix.go`, `palettenames.go`, `palettepeek.go`, `palettequery.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
 | filetree | `Tree()` `TreeMod` | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treeload.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `emptylazy.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`), `RepoTree` (`TreeOf(r)`) |

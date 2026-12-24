@@ -150,13 +150,13 @@ func reportRefactor(a *App, title string, done []langclient.Refactored) error {
 	if open > 0 {
 		toast += i18n.Tn("；开着的 %d 个没保存，在编辑器里 ⌘Z 撤销", open)
 	}
-	big := len(undo) > 0 && a.Search().noteRefactor(undo, open)
+	u, big := a.Search().noteRefactor(undo, open)
 	if big {
 		toast += i18n.T("；这次太大（原文件合计超过 20 MB），写了盘的不能撤销")
 	}
 	a.Say(toast)
-	if len(undo) > 0 && !big { // 写了盘的；开着没保存的在编辑器里撤
-		a.Offer(i18n.T("撤销"), a.Search().UndoReplace)
+	if u != nil { // 写了盘的；开着没保存的在编辑器里撤
+		a.Search().offerUndo(u)
 	}
 	err := logs.err()
 	if err != nil {

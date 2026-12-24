@@ -46,7 +46,7 @@ func (s *Store) Rename(old, new string) (bool, error) {
 	}
 	x.Path = new
 	x.Entries = append(x.Entries, Entry{T: s.nextT(x), Size: last.Size, SHA: last.SHA, Why: WhyRename, From: old})
-	if err := commit(to, &x, nil); err != nil {
+	if err := commit(to, &x, nil, safefile.Replace); err != nil {
 		undo()
 		return false, err
 	}
