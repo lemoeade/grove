@@ -333,6 +333,10 @@ func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error) bool {
 	d.Loading = false
 	d.Submodule = err == nil && dc.Submodule
 	d.ImgDiff = nil
+	was, now := diffSides(dc.Old, dc.New)
+	if d.unseen = (unseen{}); err == nil {
+		d.unseen = unseenOf(d.Change, dc, was, now)
+	}
 	f := d.EditDoc
 	live := f != nil && f.Buf != nil && d.DiffModel != nil && d.DiffModel.New == f.Buf // 新的一边是文件的缓冲区，它自己跟着磁盘重读
 	if live && f.Modified() && (err != nil || dc.Note != "" || dc.TooLarge || dc.Binary) {
@@ -353,7 +357,7 @@ func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error) bool {
 		d.Size = int64(len(dc.New))
 		d.Raw = [2][]byte{dc.Old, dc.New}
 		// 两边和文件标签一样认编码、解码（Raw 留着原样的字节，暂存几行、几处时按它出补丁）
-		ot, nt := diffSides(dc.Old, dc.New)
+		ot, nt := was.Text, now.Text
 		if d.DiffModel != nil && bufIs(d.DiffModel.Old, ot) && (live || bufIs(d.DiffModel.New, nt)) {
 			return true // 没变：保留滚动位置、展开状态和选中的行
 		}
@@ -682,18 +686,18 @@ func HumanSize(n int64) string {
 // diffSides 是 Diff 标签两边显示的文字：和文件一样认编码、解码（GB18030、Shift_JIS…解成看得懂的字，UTF-8 的 BOM 去掉；
 // 二进制的原样）。老编码是猜的，两边各猜各的可能不一样（改动多、一边很短时），那样没改的行也会显示成改了：
 // 旧的一边按新的那种解得通就跟新的。
-func diffSides(old, nw []byte) (string, string) {
-	o, n := textenc.DecodeWith(old, "", false, false), textenc.DecodeWith(nw, "", false, false)
+func diffSides(old, nw []byte) (o, n textenc.Decoded) {
+	o, n = textenc.DecodeWith(old, "", false, false), textenc.DecodeWith(nw, "", false, false)
 	if o.Enc != n.Enc && o.Enc.Legacy() && n.Enc.Legacy() {
 		if r := textenc.DecodeWith(old, n.Enc, false, false); !r.Broken && r.Enc == n.Enc {
 			o = r
 		}
 	}
-	side := func(r textenc.Decoded, raw []byte) string {
-		if r.Enc == textenc.Binary {
-			return string(raw)
-		}
-		return r.Text
+	if o.Enc == textenc.Binary {
+		o.Text = string(old)
 	}
-	return side(o, old), side(n, nw)
+	if n.Enc == textenc.Binary {
+		n.Text = string(nw)
+	}
+	return o, n
 }

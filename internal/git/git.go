@@ -262,6 +262,7 @@ type DiffContent struct {
 	Binary, TooLarge bool
 	Note             string // 不能显示 diff 时的说明
 	Submodule        bool   // 这一项是子模块（Note 写着两个提交）
+	OldMode, NewMode string // 两边的权限（644、755）；只有内容一样时才读，别的为空
 }
 
 var errTooLarge = errors.New("too large")
@@ -370,7 +371,41 @@ func LoadDiffContent(ctx context.Context, root string, ch Change, limit int) (Di
 		return d, nil
 	}
 	d.Binary = textenc.IsBinary(d.Old) || textenc.IsBinary(d.New)
+	if bytes.Equal(d.Old, d.New) {
+		d.OldMode, d.NewMode = fileModes(ctx, root, ch)
+	}
 	return d, nil
+}
+
+// fileModes 是一项变更两边的权限（只读）：内容一样时，变的多半是它。不是普通文件（符号链接）、只有一边、读不到都是空的。
+func fileModes(ctx context.Context, root string, ch Change) (old, nw string) {
+	if ch.Code == 'A' || ch.Code == 'D' {
+		return "", ""
+	}
+	var args []string
+	switch {
+	case ch.Kind == Unstaged && ch.Orig == "":
+		args = []string{"diff-files", "--raw", "-z", "--"}
+	case ch.Kind == Staged:
+		args = []string{"diff-index", "--cached", "-M", "--raw", "-z", "HEAD", "--"}
+	case ch.Kind == InCommit && ch.Parent != "" && ch.Work == "":
+		args = []string{"diff-tree", "-r", "-M", "--raw", "-z", "--no-commit-id", "--end-of-options", ch.Parent, ch.Commit, "--"}
+	default:
+		return "", ""
+	}
+	if args = append([]string{"--literal-pathspecs"}, args...); ch.Orig != "" {
+		args = append(args, ch.Orig)
+	}
+	out, err := RunCtx(ctx, root, append(args, ch.Path)...)
+	if err != nil {
+		return "", ""
+	}
+	const regular = ":100"                         // ":100644 100755 …"
+	head, _, _ := strings.Cut(string(out), "\x00") // 给的路径只有这一项变更
+	if len(head) < 15 || !strings.HasPrefix(head, regular) || head[8:11] != regular[1:] {
+		return "", ""
+	}
+	return head[4:7], head[11:14]
 }
 
 // Unmerged 是索引里还没合并的（冲突的）文件，和各自有哪几份：[1] 共同的祖先、[2] 我们的、[3] 他们的。

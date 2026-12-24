@@ -406,6 +406,14 @@ func (d *Diff) SetLayout(l Layout) {
 // Unified 是现在是不是统一的一栏。
 func (d *diffLayer) Unified() bool { return d.unified }
 
+// LeftWidth 是并排时左边那栏多宽（到中间那道线），统一视图、还没摆过时是 0：外面在两栏上面写名字时跟着它。
+func (d *Diff) LeftWidth() float32 {
+	if d.unified || d.w <= 0 {
+		return 0
+	}
+	return d.geomNow(&d.style).paneW[0]
+}
+
 // Narrow 是现在这么宽放不下两栏（LayoutAuto 时就是统一）。还没摆过时不算。
 func (d *Diff) Narrow() bool {
 	if d.w <= 0 {

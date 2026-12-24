@@ -27,7 +27,7 @@ func TestReadProgress(t *testing.T) {
 	}
 
 	mg := testutil.ConflictRepo(t, "merge", "c.txt", "1\n2\n", "1\n我的\n", "1\n他们的\n")
-	if p := extra(mg, Merging); p != (Progress{Subject: "Merge branch 'feature'", Head: mg.Git("rev-parse", "feature")}) {
+	if p := extra(mg, Merging); p != (Progress{Subject: "Merge branch 'feature'", Head: mg.Git("rev-parse", "feature"), From: "feature"}) {
 		t.Errorf("合并: %+v", p)
 	}
 

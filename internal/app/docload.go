@@ -136,6 +136,11 @@ func (ld *docLoad) diff() {
 	ctx := context.Background()
 	if r := em.a.RepoFor(root); r != nil {
 		ctx = r.Ctx() // 切工作区、移除仓库时没读完的 diff 不读了
+		if ch.Kind == git.InCommit && ch.Range {
+			em.a.Hist().wantTitles(r, ch.Parent, ch.Commit)
+		} else if ch.Kind == git.InCommit {
+			em.a.Hist().wantTitles(r, ch.Commit)
+		}
 	}
 	limit := git.MaxDiffBytes
 	if docs.IsImage(ch.Path) {

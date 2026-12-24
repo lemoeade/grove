@@ -155,11 +155,17 @@ func (m *area) gedDiff(d *docs.Doc, actions func() bool) wui.Element {
 	})
 	font := read(m.md.EditorFont)
 	base := wui.NewMemoFunc(func() ged.Style { return diffBaseStyle(m.win, m.ops, d, font.Get()) }, func(_, _ ged.Style) bool { return false })
-	at, one, narrow := -2, false, false // 上次摆好时的当前那处、是不是一栏、放不放得下两栏
+	type place struct {
+		cur    int
+		narrow bool
+		left   float32
+	}
+	at := place{cur: -2}
 	placed := func() {
-		// 滚动会换当前那处、变窄会换成一栏：底栏、标签条上的按钮跟着
-		if cur, _, _ := app.HunkPos(d); cur != at || g.Unified() != one || g.Narrow() != narrow {
-			at, one, narrow = cur, g.Unified(), g.Narrow()
+		// 滚动会换当前那处、变窄会换成一栏、中间那道线拖得动：底栏、标签条上的按钮、两栏上面的名字跟着
+		cur, _, _ := app.HunkPos(d)
+		if now := (place{cur, g.Narrow(), g.LeftWidth()}); now != at {
+			at = now
 			h.changed()
 		}
 	}

@@ -127,6 +127,7 @@ type Doc struct {
 	ToHunk    bool      // Diff 刚读出来、或刚切了局部 / 全文：界面下一帧把光标所在（还没动过就是第一处）那块改动滚进视图，并清掉
 	// showHunk 是暂存了几处以后要把当前那处露出来（ShowHunkAfter）
 	showHunk hunkShow
+	unseen   unseen // 两边的行里看不出来的改动（Unseen 写成一句）
 	// EditDoc 是 Diff 新的一边在磁盘上的文件（app/diffedit.go），开着标签的就是那个标签，没开着只有 Diff 拿着：新一边就是它的缓冲区，
 	// 改动、保存、撤销都是它的；nil 为只看。不记进会话
 	EditDoc *Doc

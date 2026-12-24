@@ -55,8 +55,21 @@ func (m *area) contentOf(d *docs.Doc) contentKey {
 // compared 说明 diff 比较的是哪两边：状态栏写的字和悬停提示。
 type compared struct{ label, tip string }
 
-func comparedOf(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc) compared {
+// comparedOf 是标签 d 的那一项；写在两栏上面的（namesShown）这里不再写。看一次提交时宽的状态栏（full）接着写它的标题。
+func comparedOf(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc, full bool) compared {
+	if namesShown(d) {
+		return compared{}
+	}
 	label, tip := compareLabel(d.Change)
+	if ch := d.Change; d.Kind == docs.Diff && ch.Kind == git.InCommit && !ch.Range {
+		if r := repoOf(d); r != nil {
+			if title := app.CommitTitle(r, ch.Commit); title != "" {
+				if tip = label + "\n" + title; full {
+					label = git.Short(ch.Commit) + " · " + title
+				}
+			}
+		}
+	}
 	switch d.Kind {
 	case docs.ReplacePreview:
 		label = i18n.T("现在 ↔ 替换后")
@@ -156,7 +169,7 @@ type barKey struct {
 	dirty         bool // 有没保存的改动
 	changed       bool // 文件有没提交的改动
 	deleted       bool // Diff 里删掉的文件：没东西可开
-	lines         bool // diff 是一行行的：有上 / 下一处改动、并排 / 统一（图片、子模块、出错的没有）
+	lines         bool // diff 是一行行的：有上 / 下一处改动、并排 / 统一（图片、子模块、空文件、出错的没有）
 }
 
 // canOpen 是一行行的 diff 后面还有“在编辑器中打开”（openTools），中间要一道竖线。
@@ -177,7 +190,7 @@ func (m *area) barOf(d *docs.Doc) barKey {
 	r := m.ed.RepoOf(d)
 	return barKey{d: d, kind: d.Kind, r: r, canPreview: d.CanPreview(), preview: d.Preview, side: m.ed.SidePreviewOf(d) != nil,
 		dirty: d.Modified() || app.DiffDirty(d), changed: d.IsFile() && r != nil && app.ChangedIn(r, d.Rel) != 0,
-		deleted: d.Change.Code == 'D', lines: d.DiffModel != nil || d.IsDiffView() && d.Loading && !docs.IsImage(d.Name())}
+		deleted: d.Change.Code == 'D', lines: d.DiffModel != nil && !d.DiffEmpty() || d.IsDiffView() && d.Loading && !docs.IsImage(d.Name())}
 }
 
 // barTools 是标签条右端当前标签的动作：预览、保存、这种标签自己的（终端的分屏、Diff 的 diffTools），最后是看 diff、在编辑器打开。

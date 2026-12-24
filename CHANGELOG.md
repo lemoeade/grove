@@ -97,6 +97,13 @@ What changed in each version, newest first.
   - The bar for selected lines counts the lines that changed, not all that are selected. It used to offer "Stage 5 lines"
     when only one of them had a change.
   - Staging and unstaging in a Diff no longer pop up a message: you see it happen.
+  - What the lines don't show is said in a bar above them: a rename and the old path, a file mode ("Mode changed from 644 to
+    755 · Content unchanged"), line endings, the encoding, and a newline added or removed at the end. Such a Diff used to
+    show two identical sides. When only leading or trailing whitespace differs and it is ignored, the bar has "Show
+    Whitespace Changes".
+  - An empty file says so instead of showing an empty line 1, and `+1 −1` in the status bar always match the file list.
+  - Two different things have their names above their sides: the paths of two files you compare, the branches of a
+    conflict, and the names and titles of two commits. The Diff of a commit has the commit's title in the status bar.
   - `⌘Z` undoes a change discarded from the keyboard when there is no caret in the file yet, and `J` after that still jumps.
 - The bars above the text and the card of a change say what their buttons do.
   - The conflict bar writes out Accept Ours, Accept Theirs and Accept Both, with a dot in the color of the side, and the two

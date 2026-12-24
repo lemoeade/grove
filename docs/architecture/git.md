@@ -286,7 +286,9 @@ read by `readWorkFile`: it `lstat`s first, returns a symbolic link's target text
 than following it, refuses anything that isn't a regular file (FIFO, device, directory → `errNotRegular`, shown as a
 `Note`), and opens with `O_NOFOLLOW | O_NONBLOCK`, checks the opened file again and reads at most the limit + 1 bytes, so a
 file swapped for a FIFO or a link to `/dev/zero` can't hang or exhaust memory. Blobs from the index or a commit are read
-through `readBlob`; one over the limit is marked `TooLarge` without being loaded whole.
+through `readBlob`; one over the limit is marked `TooLarge` without being loaded whole. When both sides have the same bytes
+the change is somewhere else, so only then the file modes are read as well (`fileModes`: `diff-files`, `diff-index` or
+`diff-tree --raw`).
 
 `readBlob` (`git/catfile.go`) asks a `git cat-file --batch` process that stays open for 20 seconds after its last use:
 starting git takes 20 ms or more, a question to an open process well under 1 ms. At most two idle ones are kept per repository.

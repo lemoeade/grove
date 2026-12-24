@@ -193,7 +193,10 @@ func TestConflictRowOpensEditor(t *testing.T) {
 	}
 	wait("读两边", func() bool { return !uitest.Loading(s) })
 	tt.Frame()
-	mustText(t, tt, "HEAD 那边（:2）↔ 合进来的（:3）")
+	mustText(t, tt, "feature") // 右边那栏上面：合进来的分支（左边的 main 标题栏上也有）
+	if tt.HasText("HEAD 那边（:2）↔ 合进来的（:3）") {
+		t.Error("两栏上面写着名字，状态栏还写一遍")
+	}
 	if n := len(a.Ed().AllDocs()); n != 3 {
 		t.Errorf("应有文件、HEAD Diff、两边 diff 三个标签，有 %d 个", n)
 	}

@@ -77,6 +77,7 @@ type Progress struct {
 	Head        string // 停在的那个提交（完整哈希）；合并是 MERGE_HEAD 的第一个
 	Onto        string // 变基：变到哪（分支名，解不出是短哈希）
 	Branch      string // 变基：正在变基的分支（head-name 去掉 refs/heads/）
+	From        string // 合并：合进来的是哪（分支、标签的名字，MERGE_MSG 上写的；认不出是短哈希）
 }
 
 // ReadProgress 读 op 停在哪：只读 git 目录里的文件，Subject 读不到时再跑一条 git log，变基时一条 name-rev。
@@ -110,6 +111,7 @@ func ReadProgress(ctx context.Context, root, gitDir string, op Ongoing) Progress
 		}
 	case Merging:
 		p.Head, p.Subject = first(read("MERGE_HEAD")), first(read("MERGE_MSG"))
+		p.From = mergedName(p.Subject, p.Head)
 	case CherryPicking, Reverting:
 		head := "CHERRY_PICK_HEAD"
 		if op == Reverting {
@@ -119,11 +121,31 @@ func ReadProgress(ctx context.Context, root, gitDir string, op Ongoing) Progress
 		p.Left = seqLeft(read("sequencer/todo"), p.Head)
 	}
 	if p.Subject == "" && p.Head != "" {
-		if out, err := RunCtx(ctx, root, "log", "-1", "--format=%s", "--end-of-options", p.Head, "--"); err == nil {
-			p.Subject = strings.TrimSpace(string(out))
-		}
+		p.Subject = Subject(ctx, root, p.Head)
 	}
 	return p
+}
+
+// Subject 是提交 hash 的标题（只读），读不到是空的。
+func Subject(ctx context.Context, root, hash string) string {
+	out, err := RunCtx(ctx, root, "log", "-1", "--format=%s", "--end-of-options", hash, "--")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// mergedName 是合并合进来的是哪：git 写的那句 msg（"Merge branch 'feature' into main"、"Merge remote-tracking branch
+// 'origin/main'"、"Merge tag 'v1'"）里引号中间的名字；用 -m 写了别的说明、合的是一个提交时是 head 的短哈希。
+func mergedName(msg, head string) string {
+	for _, kind := range []string{"branch", "remote-tracking branch", "tag"} {
+		if rest, ok := strings.CutPrefix(msg, "Merge "+kind+" '"); ok {
+			if name, _, ok := strings.Cut(rest, "'"); ok && name != "" {
+				return name
+			}
+		}
+	}
+	return Short(head)
 }
 
 // refName 是提交 hash 的本地分支名（git name-rev，可能带 ~n），解不出就短哈希。

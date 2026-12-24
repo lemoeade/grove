@@ -15,7 +15,7 @@ import (
 )
 
 // TestCompareMenu：文件行右键"选择以进行比较"，别的文件右键多出"与 a.go 比较"（同一个文件上没有），选了开成比较标签、
-// 标签条有上 / 下一处和"在编辑器中打开左边的文件"，状态栏写“文件 ↔ 文件”，右边是文件的能改、不写只读；剪贴板空着"与剪贴板比较"说一声，
+// 标签条有上 / 下一处和"在编辑器中打开左边的文件"，两边的名字在各自那栏上面，右边是文件的能改、不写只读；剪贴板空着"与剪贴板比较"说一声，
 // 有字时开成“文件 ↔ 剪贴板”；多选正好两个文件有"比较这两个文件"，三个没有。
 func TestCompareMenu(t *testing.T) {
 	r0 := testutil.NewRepo(t, "cmpui")
@@ -70,7 +70,7 @@ func TestCompareMenu(t *testing.T) {
 	if d == nil || uitest.Kind(d) != docs.Compare || uitest.Title(d) != "a.go ↔ b.go" {
 		t.Fatalf("当前标签 %+v", d)
 	}
-	wait("比较标签", func() bool { return uitest.DiffModel(d) != nil && tt.HasText("文件 ↔ 文件") })
+	wait("比较标签", func() bool { return uitest.DiffModel(d) != nil && tt.HasText("a.go") && tt.HasText("b.go") })
 	if tt.HasText("只读") {
 		t.Errorf("右边是文件的比较能改，不该写只读：%q", tt.Texts())
 	}
@@ -85,7 +85,7 @@ func TestCompareMenu(t *testing.T) {
 	a.Exec("file.closeAll")
 	tt.Frame()
 	mustRightClickRow(t, tt, "c.go", "更多", "与剪贴板比较")
-	wait("和剪贴板比", func() bool { return tt.HasText("文件 ↔ 剪贴板") && tt.HasText("c.go ↔ 剪贴板") })
+	wait("和剪贴板比", func() bool { return tt.HasText("剪贴板") && tt.HasText("c.go ↔ 剪贴板") })
 
 	a.Exec("file.closeAll")
 	tt.Frame()

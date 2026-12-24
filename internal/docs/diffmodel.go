@@ -106,11 +106,34 @@ func (m *DiffModel) own() []text.DiffHunk {
 	return m.hunks
 }
 
-// Stats 是改动加了几行、删了几行。
+// Stats 是改动加了几行、删了几行，和 git 数的一样：末尾的换行后面那一行空的不是一行；没有换行的最后一行对上一行有换行的，
+// git 算删一行、加一行（只去掉末尾的换行是 +1 −1，列表上写的也是）。
 func (m *DiffModel) Stats() (added, deleted int) {
-	for _, h := range m.Hunks() {
+	hs := m.Hunks()
+	if len(hs) == 0 {
+		return 0, 0
+	}
+	for _, h := range hs {
 		added += h.NewEnd - h.NewStart
 		deleted += h.OldEnd - h.OldStart
+	}
+	ended := func(b *text.Buffer) bool { s := b.Snapshot(); return s.LineStart(s.LineCount()-1) == s.Len() } // 最后一行是空的
+	h, olds, nws, oldEnded, newEnded := hs[len(hs)-1], m.Old.LineCount(), m.New.LineCount(), ended(m.Old), ended(m.New)
+	one := func(ok bool) int {
+		if ok {
+			return 1
+		}
+		return 0
+	}
+	if h.OldEnd < olds || h.NewEnd < nws { // 最后一处改动不到末尾：两边的最后一行对着
+		return added, deleted
+	}
+	added, deleted = added-one(h.NewStart < nws && newEnded), deleted-one(h.OldStart < olds && oldEnded)
+	switch { // 一边到头了：它的最后一行对着的那行后面还有
+	case h.OldStart == olds:
+		added, deleted = added+1, deleted+one(!oldEnded)
+	case h.NewStart == nws:
+		added, deleted = added+one(!newEnded), deleted+1
 	}
 	return added, deleted
 }

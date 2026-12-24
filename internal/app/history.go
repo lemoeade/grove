@@ -259,6 +259,37 @@ func (hm HistMod) ExpandCommit(r *Repo, hash string) {
 	hm.loadCommitFiles(r, h.Commits[i])
 }
 
+// commitTitles 是仓库里开过 Diff 的提交的标题，哈希 → 标题（没读到是空的）。自己一个挂件：历史重读、换到别的分支时它们还在。
+type commitTitles map[string]string
+
+func commitTitlesOf(r *Repo) commitTitles {
+	m := repo.Ext(r, repo.ExtKey[commitTitles]{Name: "app.titles"})
+	if *m == nil {
+		*m = commitTitles{}
+	}
+	return *m
+}
+
+// CommitTitle 是仓库 r 里提交 hash 的标题：开过它的 Diff 才有（wantTitles），没读到是空的。
+func CommitTitle(r *Repo, hash string) string { return commitTitlesOf(r)[hash] }
+
+// wantTitles 备好几个提交的标题（开它们的 Diff 时），状态栏和两栏上面写：历史里读到的直接用，别的在后台读。
+func (hm HistMod) wantTitles(r *Repo, hashes ...string) {
+	h, titles := HistOf(r), commitTitlesOf(r)
+	for _, hash := range hashes {
+		if _, asked := titles[hash]; asked || hash == "" {
+			continue
+		}
+		if titles[hash] = ""; h.IndexOf(hash) >= 0 {
+			titles[hash] = h.Commits[h.IndexOf(hash)].Subject
+			continue
+		}
+		core.Go(repoScope(hm.a, r), func(ctx context.Context) (string, error) {
+			return git.Subject(ctx, r.Root, hash), nil
+		}, func(title string, _ error) { titles[hash] = title })
+	}
+}
+
 // loadCommitFiles 在后台读一次提交改的文件；读过的不再读（这一帧就排好，下面的行不会先跳一下再跳回来）。
 func (hm HistMod) loadCommitFiles(r *Repo, c git.Commit) {
 	h := HistOf(r)

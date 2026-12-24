@@ -28,6 +28,8 @@ func diffViewOf(d *docs.Doc) docView {
 		return viewInfo
 	case d.ImgDiff != nil:
 		return viewImageDiff
+	case d.DiffEmpty():
+		return viewEmpty
 	case d.DiffModel != nil:
 		return viewDiff
 	}
@@ -45,17 +47,45 @@ func (m *area) diffContent(k contentKey, focused func() bool) {
 	case viewSubmodule:
 		subDiff(m.ops.AddSubmoduleRepo, m.ed.RepoOf, m.ops.SubmoduleWindow, d)
 	case viewInfo:
+		m.unseenBar(d)
 		message(iconAlert, k.info, d.Where())
 	case viewImageDiff:
+		m.unseenBar(d)
 		imageDiff(m.md, d)
+	case viewEmpty:
+		m.unseenBar(d)
+		message(iconFile, i18n.T("这个文件是空的"), d.Where())
 	case viewDiff:
 		m.diffConflict(d)
+		m.unseenBar(d)
+		m.namesBar(d)
 		el := m.gedDiff(d, func() bool { stage, unstage, discard := app.HunkOps(d); return stage || unstage || discard })
 		takeFocus(el, func() bool { return focused() && m.focus.TakeFocus(app.FocusEditor) }) // 走到这个文件的 J / K 接着用
 		linesBar(m.ops, d)
 	default:
 		wui.Spacer()
 	}
+}
+
+// unseenBar 是 diff 上面那一条：两边的行里看不出来的改动（改名、权限、换行符、编码……，docs.Doc.Unseen），没有就没有这一条。
+// 只有空白不同、又忽略着空白时给“显示空白改动”。
+func (m *area) unseenBar(d *docs.Doc) {
+	type said struct {
+		text   string
+		spaces bool
+	}
+	remake(func() said { text, spaces := d.Unseen(); return said{text, spaces} }, func(is said) {
+		if is.text == "" {
+			return
+		}
+		var right func()
+		if is.spaces {
+			right = func() {
+				linkAction(i18n.T("显示空白改动"), app.Tip(i18n.T("不再忽略行首行尾的空白，所有 Diff 都跟着"), "diff.ignoreTrim"), nil, m.ed.ToggleDiffTrim)
+			}
+		}
+		noticeBar(barNote, iconInfo, is.text, right)
+	})
 }
 
 // diffGone 是改动已经不在了的 Diff（暂存、丢弃了最后一处）：去哪了（why，没过 i18n），和接着看的下一个文件。不自己换过去：
@@ -95,6 +125,8 @@ func (m *area) plainDiff(d *docs.Doc, sub func() string) (focus func()) {
 			message(iconAlert, k.info, sub())
 		case k.diff:
 			m.diffConflict(d)
+			m.unseenBar(d)
+			m.namesBar(d)
 			el = m.gedDiff(d, nil)
 		default:
 			wui.Spacer()

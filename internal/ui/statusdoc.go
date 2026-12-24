@@ -113,7 +113,7 @@ func (it *docItems) diff(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc, fit st
 		}
 	}
 	if fit != statusTight { // 标签名后面也写着
-		it.sides = comparedOf(repoOf, d)
+		it.sides = comparedOf(repoOf, d, fit == statusFull)
 	}
 }
 
@@ -213,7 +213,7 @@ func (b docBar) facts(exec func(id string), actEd app.EdMod, actRepos app.ReposM
 			wui.Show(func() bool { return deleted() != "" }, func() { statusText(deleted).Style(style.TextColor(t.Danger)) })
 		})
 	})
-	b.docItem(func(it docItems) string { return it.sides.label }, false, plain, func(x wui.Element) {
+	b.docItem(func(it docItems) string { return it.sides.label }, false, style.Of(style.Ellipsis("…"), style.MaxWidth(sidesMax)), func(x wui.Element) {
 		x.Tooltip(func() string { return b.it.Get().sides.tip })
 	})
 	lang := func(it docItems) string { return it.lang }

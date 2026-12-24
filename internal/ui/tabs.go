@@ -218,6 +218,7 @@ const (
 	viewInfo      // 打不开、太大之类：一句话
 	viewGone      // Diff 的改动没有了
 	viewSubmodule // 子模块的 Diff：两个提交
+	viewEmpty     // Diff 的两边都是空的
 	viewDiff
 	viewImageDiff
 	viewReplace // 替换预览

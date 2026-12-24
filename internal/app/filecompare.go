@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 )
 
 // 比较两个文件：文件行右键"选择以进行比较"记下一个，再在别的文件上"与 a.go 比较"，
@@ -171,6 +172,18 @@ func compareReader(d *docs.Doc, left string) func() (git.DiffContent, error) {
 
 // IsCompare 是比较两个文件的标签（文件 ↔ 文件、文件 ↔ 剪贴板、本地历史 ↔ 工作区）。
 func IsCompare(d *docs.Doc) bool { return d.Kind == docs.Compare }
+
+// CompareNames 是比较两个文件的标签两边各是什么：在列表里的仓库下写仓库里的路径（几个仓库时带仓库名），别的写全路径，剪贴板写剪贴板。
+func (tr TreeMod) CompareNames(d *docs.Doc) (names [2]string) {
+	for i, abs := range [2]string{d.Abs, CompareRight(d)} {
+		if names[i] = abs; abs == "" {
+			names[i] = i18n.T("剪贴板")
+		} else if r, rel := tr.a.Ws.repoOfPath(abs); r != nil {
+			names[i] = repo.Path(tr.a.Ws.Repos, r.Name, rel)
+		}
+	}
+	return names
+}
 
 // CompareRight 是比较标签右边的文件（绝对路径）；和剪贴板比、不是比较标签为空。
 func CompareRight(d *docs.Doc) string {
