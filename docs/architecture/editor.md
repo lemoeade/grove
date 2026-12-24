@@ -297,10 +297,17 @@ name-based paths below (`ui/gedfile.go` wires `Style.Definition`, `Style.Hover`,
   `wordMaxItems`. `NoWordComplete` disables automatic popup on typing (`⌃Space` still works; prose files like Markdown
   are `⌃Space`-only). `CompleteTick` (`BeginFrame`) updates or closes the list (`app.PopupsOf(d).Compl`, drawn by
   `ui/edpopup.go`) as typing continues; with a ready server, server items merge ahead of snippets and words within 800 ms.
+  The list shows at most `edCompletionRows` (10) rows and scrolls only when the selection leaves them. `complFilter`
+  (`ui/edcompl.go`) sorts what matches into four tiers and keeps the given order inside each: same start with the same
+  case, same start, a later word that starts so (`wordStarts`: camel case and underscores), the letters in order. The words
+  added after a server's items (`Completions.Extra`) never reach the first tier, so they don't overtake it. A new letter
+  goes back to the first item; a new batch for the same text (the server answered) keeps the item that was picked.
 - **Hover** (`app/langclient/hover.go`, `ui/hover.go`): triggered after 500 ms rest (`Style.Hover`), combining
   name-based declarations (`declText` up to 6 lines + `commentAbove` or Python docstring, reading unopened files ≤ 1 MB
   around the line with `hoverRead` caching) and diagnostics at that position. `NoHoverDef` hides declarations while
-  keeping diagnostics. With a ready server, the card updates in place when the server replies.
+  keeping diagnostics. With a ready server, the card updates in place when the server replies. The card is at most half as
+  high as the editor (`hoverRect`): the documentation scrolls (`tipScroll`) and the declaration and position stay. It goes
+  to the side of the name with more room.
 - **Find References** (`app/langclient/references.go`, `⇧F12`): without a server answer, runs a whole-word,
   case-sensitive sidebar search scoped to the language family's extensions (`referenceGlobs`, unrestricted for
   extensionless files / dotfiles).

@@ -325,8 +325,14 @@ func (lm Mod) lspShowCompletions(d *docs.Doc, res lsp.Completion, ents []*lspCom
 	if len(items) == 0 {
 		return
 	}
-	lm.st().words.offer = &wordOffer{d: d, start: c.start, ver: d.Buf.Version(), cur: d.Caret(), items: items}
-	showCompletions(d, c.start, items)
+	extra := 0
+	for _, it := range items[min(len(byKey), len(items)):] {
+		if it.Kind != text.CompletionSnippet {
+			extra++
+		}
+	}
+	lm.st().words.offer = &wordOffer{d: d, start: c.start, ver: d.Buf.Version(), cur: d.Caret(), items: items, extra: extra}
+	showCompletions(d, c.start, items, extra)
 }
 
 // LSPCompletions 是最后一次合并进列表的项（测试、界面调试用；没有服务器的结果为 nil）和服务器说的列表不全。
@@ -477,6 +483,15 @@ func (lm Mod) CompletionInfo(d *docs.Doc, it text.Completion) (CompletionInfo, b
 	}
 	return CompletionInfo{Detail: e.it.Detail, Doc: e.doc, Kind: e.it.Kind, LabelDetail: e.it.LabelDetail,
 		LabelDescription: e.it.LabelDescription, Deprecated: e.it.Deprecated, Resolving: e.resolving, Server: e.srv.Name()}, true
+}
+
+// CompletionServed 是 items 里有没有服务器给的项（合并时它们在最前面，看第一项就够）。
+func (lm Mod) CompletionServed(d *docs.Doc, items []text.Completion) bool {
+	if len(items) == 0 {
+		return false
+	}
+	_, ok := lm.CompletionInfo(d, items[0])
+	return ok
 }
 
 // ResolveCompletion 是 ged 的列表选中了 it（每帧调，便宜）：服务器给的、还没有文档、服务器支持 resolve 时问一次，
@@ -639,7 +654,7 @@ func (p *Popups) CloseTip() { p.Tip = nil }
 // ShowTip 开悬停提示 t（界面画编辑器时挂在编辑器上的那张卡）。
 func (p *Popups) ShowTip(t *docs.Tip) { p.Tip = t }
 
-// showCompletions 开补全列表：从 start 到光标的字被选中的那项换掉。
-func showCompletions(d *docs.Doc, start int, items []text.Completion) {
-	PopupsOf(d).Compl = &docs.Completions{Start: start, Items: items}
+// showCompletions 开补全列表：从 start 到光标的字被选中的那项换掉；extra 见 docs.Completions。
+func showCompletions(d *docs.Doc, start int, items []text.Completion, extra int) {
+	PopupsOf(d).Compl = &docs.Completions{Start: start, Items: items, Extra: extra}
 }

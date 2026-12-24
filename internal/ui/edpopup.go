@@ -7,7 +7,9 @@ import (
 	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
+	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/uikit"
 )
 
 // 叠在文件编辑器上的几张卡：补全列表、选中那项的文档（lspcompl.go）、悬停提示或签名帮助（lspsig.go）、改动的就地卡
@@ -156,8 +158,11 @@ func (p *edPopups) area() wui.Rect {
 	return wui.Rect{W: b.W, H: b.H}
 }
 
-// edCompletionRows 是补全列表最多露几行（多的跟着选中的那项滚）。
+// edCompletionRows 是补全列表最多露几行（多的滚着看）。
 const edCompletionRows = 10
+
+// complEdge 是补全列表那张卡上下一共比行多出来的：边距，和两道 1 pt 的边。
+const complEdge = 2*popPad + 2
 
 // complBox 是补全列表摆在哪：rows 是露几行，above 是在光标那行上面。
 type complBox struct {
@@ -178,11 +183,11 @@ func (p *edPopups) complBox(area wui.Rect) (complBox, bool) {
 		return complBox{}, false
 	}
 	b := complBox{rowH: at.H + 2, rows: min(len(list), edCompletionRows)}
-	height := func() float32 { return float32(b.rows)*b.rowH + 2*popPad }
+	height := func() float32 { return float32(b.rows)*b.rowH + complEdge }
 	below := area.H - (at.Y + at.H)
 	if area.H > 0 && height() > below {
 		if b.above = at.Y > height() || at.Y > below; height() >= max(at.Y, below) { // 上下都放不下：放空多的那边，少画几行
-			b.rows = max(1, min(b.rows, int((max(at.Y, below)-2*popPad)/b.rowH)))
+			b.rows = max(1, min(b.rows, int((max(at.Y, below)-complEdge)/b.rowH)))
 		}
 	}
 	b.H, b.W, b.X, b.Y = height(), edComplW, max(0, at.X-8), at.Y+at.H
@@ -196,85 +201,126 @@ func (p *edPopups) complBox(area wui.Rect) (complBox, bool) {
 	return b, true
 }
 
-// complRow 是补全列表里露着的一行：i 是第几项，rowH 是行高；rich 是露着的里有语言服务器给的项，srv 是这一项就是，info 是它的说明。
+// complRow 是补全列表里的一行：i 是筛过的第几项，typed 是光标前已经打的，名字里对得上的字加粗。
 type complRow struct {
-	i             int
-	label, detail string
-	typed         string // 光标前已经打的，名字里对得上的字加粗
-	kind          text.CompletionKind
-	rich, srv     bool
-	info          langclient.CompletionInfo
-	rowH          float32
+	i     int
+	it    text.Completion
+	typed string
 }
 
-// name 是名字，打了的字加粗。
-func (r complRow) name() wui.Element { return hitText(r.label, complHits(r.label, r.typed), 0) }
+// complPart 是一行里语言服务器说的：srv 是这一项是它给的，rich 是列表里有它给的项。
+type complPart struct {
+	info      langclient.CompletionInfo
+	srv, rich bool
+}
 
-// complRows 是现在露着的几行：选中的那项总在里面。
+// complRows 是补全列表的每一行，没开是 nil。候选、打的字没变就还是那一片。
 func (p *edPopups) complRows() []complRow {
-	d := p.w.d
-	box, ok := p.complBox(p.area())
-	if !ok {
+	if len(edCompletions(p.w.d)) == 0 {
 		return nil
 	}
-	list, sel := edCompletions(d), langclient.PopupsOf(d).Compl.Sel
-	first := min(max(0, sel-box.rows+1), len(list)-box.rows)
-	typed := edTyped(d)
-	rows, rich := make([]complRow, box.rows), false
-	for k := range rows {
-		it := list[first+k]
-		in, srv := p.w.lsp.CompletionInfo(d, it)
-		rows[k] = complRow{i: first + k, label: it.Label, detail: it.Detail, typed: typed, kind: it.Kind, srv: srv, info: in.Row(), rowH: box.rowH}
-		rich = rich || srv
-	}
-	for k := range rows {
-		rows[k].rich = rich
-	}
-	return rows
+	return p.w.v.compl.rows
 }
 
-// buildList 画补全列表：选中的那行垫列表选中的灰，点一项接它。有语言服务器给的项时每项带种类记号、detail 靠右（lspcompl.go）。
+// complRowH 是补全列表的行高；没开、没地方放是 0。
+func (p *edPopups) complRowH() float32 {
+	box, ok := p.complBox(p.area())
+	if !ok {
+		return 0
+	}
+	return box.rowH
+}
+
+// complPage 是 PageUp / PageDown 走几项：露着几行就几项。
+func (p *edPopups) complPage() int {
+	if box, ok := p.complBox(p.area()); ok {
+		return box.rows
+	}
+	return edCompletionRows
+}
+
+// buildList 画补全列表：选中的那行垫列表选中的灰，点一项接它。↑ ↓ 先在露着的里面走，到头了列表才滚；滚轮只滚列表，选中不动。
+// 有语言服务器给的项时每项带种类记号、detail 靠右（lspcompl.go）。
 func (p *edPopups) buildList() {
 	w := p.w
-	rows := readList(p.complRows)
-	wui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
-		t := theme()
-		card := edCard().Style(s.Padding(popPad)).KeepFocus() // 按在上面键盘不走：走了列表就收了，那一下点不着
+	remake(p.complRowH, func(rowH float32) {
+		if rowH == 0 {
+			return
+		}
+		rows := readSame(p.complRows)
+		rich := read(func() bool { return p.richList() })
+		card := edCard().Label(i18n.T("补全列表")).Style(s.Padding(popPad)).KeepFocus() // 按在上面键盘不走：走了列表就收了，那一下点不着
 		p.list.show(card)
+		lk, scroll := &listLook{inset: true}, wui.NewScrollState()
+		lk.scrolls(scroll)
+		var list *wui.ListElement[complRow, int]
+		sel := boundTo(func() int {
+			if cl := langclient.PopupsOf(w.d).Compl; cl != nil {
+				return cl.Sel
+			}
+			return -1
+		}, func(i int) {
+			if cl := langclient.PopupsOf(w.d).Compl; cl != nil {
+				cl.Pick(i)
+			}
+		})
 		card.Children(func() {
-			wui.For(rows, func(r complRow) int { return r.i }, func(r complRow) {
-				row := wui.Row().Label(r.label).Style(s.Height(r.rowH), s.NoShrink(true), s.Padding(0, 6), s.Gap(8), s.Align(s.Center), s.Radius(ctlRadius), s.Cursor(s.CursorPointer),
-					s.Hover(s.Background(gray(t, grayHover))),
-					look(func() s.Attr {
-						if cl := langclient.PopupsOf(w.d).Compl; cl != nil && cl.Sel == r.i {
-							on := s.Background(rowFills(t).selected)
-							return s.Of(on, s.Hover(on))
-						}
-						return s.Of()
-					}))
-				row.Children(func() { complRowView(w.md.EditorFont(), r) })
-				row.OnClick(func() {
+			list = wui.List(rows, func(r complRow) int { return r.i }, func(r complRow, row wui.ListRow) {
+				row.Element().Style(s.Cursor(s.CursorPointer)).OnClick(func() {
 					if l := edCompletions(w.d); r.i < len(l) {
 						w.accept(l[r.i])
 					}
 					w.g.Focus()
 					w.g.Refresh()
 				})
-			})
+				lk.row(row, func() {
+					remake(func() complPart {
+						in, srv := w.lsp.CompletionInfo(w.d, r.it)
+						return complPart{in.Row(), srv, rich.Get()}
+					}, func(in complPart) {
+						right := func() float32 { return max(complPadX, lk.room()) } // 有滚动条时字让开它
+						wui.Row().Style(s.Height(rowH), s.PaddingLeft(complPadX), s.PaddingRight(right), s.Gap(8), s.Align(s.Center)).
+							Children(func() { complRowView(w.md.EditorFont(), r, in) })
+					})
+				})
+			}).Select(sel).KeepFocus().RowHeight(rowH).RowLabel(func(r complRow) string { return r.it.Label })
+			lookList(lk, list, true).Style(s.Grow(1), s.MinHeight(0))
 		})
+		wheel := &uikit.SideScroll{S: scroll}
+		wheel.Attach(card, list.Element, func() float32 { return rowH })
+		show := func() { list.ScrollTo(sel.Peek(), 0) }
+		wui.Watch(sel.Get, func(_, _ int) { show() })
+		wui.Watch(func() listID { return idOf(rows.Get()) }, func(_, _ listID) { show() })
 	})
 }
 
-// complRowView 是补全列表一行里的字。
-func complRowView(font wui.Font, r complRow) {
-	if r.rich {
-		edComplRichRow(font, r)
+// complPadX 是补全列表一行两头的空白。
+const complPadX = 6
+
+// richList 是列表里有没有语言服务器给的项（按没筛过的算：打着字样子不来回变）。
+func (p *edPopups) richList() bool {
+	cl := langclient.PopupsOf(p.w.d).Compl
+	return cl != nil && len(cl.Items) > 0 && p.w.lsp.CompletionServed(p.w.d, cl.Items)
+}
+
+// complRowView 是补全列表一行里的字：放不下时先截类型，再截名字。
+func complRowView(font wui.Font, r complRow, in complPart) {
+	if in.rich {
+		edComplRichRow(font, r, in)
 		return
 	}
-	wui.Text(completionMark(r.kind)).Style(s.Font(font.Family), s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Width(16), s.NoShrink(true))
-	r.name().Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.Text), s.NoShrink(true))
-	wui.Text(r.detail).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), oneLine(), s.Grow(1))
+	wui.Text(completionMark(r.it.Kind)).Style(s.Font(font.Family), s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Width(16), s.NoShrink(true))
+	complName(font, r).Style(s.TextColor(s.Palette.Text))
+	wui.Text(r.it.Detail).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), oneLine(), s.Grow(1), s.Shrink(complGives))
 }
+
+// complName 是一项的名字，打了的字加粗。
+func complName(font wui.Font, r complRow) wui.Element {
+	return hitText(r.it.Label, complHits(r.it.Label, r.typed), 0).Style(s.Font(font.Family), s.FontSize(font.Size), s.MinWidth(0), s.Shrink(1))
+}
+
+// complGives 是类型让地方的份量：名字的份量是 1，类型让光了才轮到名字。
+const complGives = 1000
 
 // docInfo 是选中的那项的说明（语言服务器给的才有）。
 func (p *edPopups) docInfo() langclient.CompletionInfo {
@@ -317,7 +363,7 @@ func (p *edPopups) buildTip(k tipKey) {
 		return
 	}
 	w, font := p.w, p.w.md.EditorFont()
-	card := edCard().Style(s.Padding(6, 8), s.Gap(4))
+	card := edCard().Label(i18n.T("悬停提示")).Style(s.Padding(6, 8), s.Gap(4))
 	p.tip.show(card)
 	if k.signed {
 		edSigCard(card, font, k.sig)
@@ -325,9 +371,7 @@ func (p *edPopups) buildTip(k tipKey) {
 	}
 	card.OnHover(act1(func(in bool) { p.overTip = in }))
 	card.Children(func() {
-		if k.tip.Code != "" {
-			wui.Text(k.tip.Code).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.Text), s.Shrink(1))
-		}
+		tipCode(font, k.tip)
 		if cm, ok := k.tip.Body.(*git.BlameCommit); ok {
 			card.Style(commitTipPad())
 			blameCard(w.hist, w.ed, w.d, cm)
@@ -337,7 +381,7 @@ func (p *edPopups) buildTip(k tipKey) {
 	})
 }
 
-// tipRect 是提示放在哪：贴在那个名字上面，上面放不下放下面。签名帮助按 sigRect。
+// tipRect 是提示放在哪：悬停提示按 hoverRect，签名帮助按 sigRect。
 func (p *edPopups) tipRect(area, avoid wui.Rect) wui.Rect {
 	d, tip := p.w.d, langclient.PopupsOf(p.w.d).Tip
 	if tip == nil {
@@ -356,11 +400,18 @@ func (p *edPopups) tipRect(area, avoid wui.Rect) wui.Rect {
 			return sigRect(p.tip.el, at, line, area, avoid)
 		}
 	}
-	maxW := max(120, min(520, area.W-16))
-	w, h := p.tip.el.MeasureWithin(maxW, unbounded)
-	r := wui.Rect{X: min(max(0, at.X-8), max(0, area.W-maxW-8)), Y: at.Y + at.H + 2, W: w, H: h}
-	if at.Y > area.H/3 {
-		r.Y = min(at.Y-2, area.H) - h
+	w, h := p.tip.el.MeasureWithin(max(120, min(520, area.W-16)), unbounded)
+	return hoverRect(w, h, at, area)
+}
+
+// hoverRect 是悬停提示那张 w×h 的卡放在哪：贴着名字 at，上下哪边空得多放哪边，最高半个编辑器（多的在卡里滚），
+// 右边放不下往左挪。
+func hoverRect(w, h float32, at, area wui.Rect) wui.Rect {
+	above, below := min(at.Y, area.H)-2, area.H-(at.Y+at.H)-2
+	r := wui.Rect{X: max(0, min(at.X-8, area.W-w-8)), Y: at.Y + at.H + 2, W: w}
+	r.H = min(h, area.H/2, max(above, below))
+	if above > below {
+		r.Y = above - r.H
 	}
 	return r
 }

@@ -11,7 +11,7 @@ import (
 )
 
 // 这个文件是 ged 补全列表里语言服务器那部分的样子：
-//   - 列表里有服务器给的项时（complRow.rich），每项前面是按服务器的种类上色的记号（ƒ 函数、m 方法、f 字段、
+//   - 列表里有服务器给的项时（complPart.rich），每项前面是按服务器的种类上色的记号（ƒ 函数、m 方法、f 字段、
 //     v 变量、T 类型、I 接口、pk 包……），片段和按名字的词照旧是淡色的 {} / ab，一眼分得出哪些是服务器的；
 //     detail（类型、签名）靠右、放不下截断。
 //   - 选中的是服务器的项时，列表旁边一块文档：等宽的 detail，下面是文档（纯文字，同悬停提示）。右边放不下放左边，
@@ -28,9 +28,6 @@ const (
 
 // edComplDocMinH 是文档贴在列表上下时至少要多高（不够不画）。
 const edComplDocMinH = 60
-
-// edComplLabelMax 是 rich 列表里名字最宽多少（再长截断，给靠右的 detail 留地方）。
-const edComplLabelMax = 220
 
 // lspComplMark 是服务器给的补全项前面的记号和上色用的语法种类（JetBrains 那样的字母，函数是大纲里的 ƒ）。
 func lspComplMark(k lsp.CompletionItemKind) (string, text.TokenKind) {
@@ -66,10 +63,10 @@ func lspComplMark(k lsp.CompletionItemKind) (string, text.TokenKind) {
 }
 
 // edComplRichRow 画 rich 列表的一行：记号、名字（弃用的划掉）、紧跟的 labelDetails、靠右的 detail。
-func edComplRichRow(font wui.Font, r complRow) {
-	t, in := theme(), r.info
-	mark, col, weight, detail := completionMark(r.kind), s.Palette.TextMuted, 400, r.detail
-	if r.srv {
+func edComplRichRow(font wui.Font, r complRow, part complPart) {
+	t, in := theme(), part.info
+	mark, col, weight, detail := completionMark(r.it.Kind), s.Palette.TextMuted, 400, r.it.Detail
+	if part.srv {
 		ct := fullCodeTheme(t)
 		m, tok := lspComplMark(in.Kind)
 		mark, col, weight = m, ct.TokenColor(tok), 600
@@ -84,13 +81,13 @@ func edComplRichRow(font wui.Font, r complRow) {
 		name = s.Of(s.TextColor(s.Palette.TextMuted), s.Strikethrough(true))
 	}
 	wui.Text(mark).Style(s.Font(font.Family), s.FontSize(capFont), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true), s.Width(16), s.NoShrink(true))
-	r.name().Style(s.Font(font.Family), s.FontSize(font.Size), s.NoShrink(true), s.MaxWidth(edComplLabelMax), name)
+	complName(font, r).Style(name)
 	if in.LabelDetail != "" {
-		wui.Text(in.LabelDetail).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.TextMuted), oneLine(), s.Shrink(1))
+		wui.Text(in.LabelDetail).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.TextMuted), oneLine(), s.Shrink(complGives))
 	}
 	wui.Spacer()
 	if detail != "" {
-		wui.Text(detail).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), oneLine(), s.Shrink(1))
+		wui.Text(detail).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), oneLine(), s.Shrink(complGives))
 	}
 }
 

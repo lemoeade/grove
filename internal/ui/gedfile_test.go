@@ -365,7 +365,7 @@ func TestGedFileCompletionClosedSameFrame(t *testing.T) {
 	accept := func(text.Completion) { accepted++ }
 	cancel := func() { cancelled++ }
 	key := func(k wui.Key) bool {
-		return edComplKey(pop, list, ged.InputEvent{Kind: ged.InputKeyDown, Key: k}, accept, cancel)
+		return edComplKey(pop, list, edCompletionRows, ged.InputEvent{Kind: ged.InputKeyDown, Key: k}, accept, cancel)
 	}
 	if !key(wui.KeyDown) || !key(wui.KeyEnter) || accepted != 1 {
 		t.Fatalf("列表开着：↓、回车该归列表（接受了 %d 次）", accepted)

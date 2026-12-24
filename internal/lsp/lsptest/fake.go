@@ -88,6 +88,8 @@ type Config struct {
 	Incomplete bool
 	// DefaultData 为 true 时 Incomplete 的列表把第一项的 data 放进 itemDefaults，别的项写自己的。
 	DefaultData bool
+	// Hovers 是悬停某个词时回的 Markdown；没写的回它声明的那一行。
+	Hovers map[string]string
 	// Overloads 为 true 时签名帮助多回一个重载（参数后面多一个 "opts ...any"），第一个是当前的。
 	Overloads bool
 	// FlatSymbols 为 true 时文档符号回扁平的 SymbolInformation[]；否则回层级的 DocumentSymbol[]。
@@ -636,8 +638,12 @@ func (s *Server) hover(params json.RawMessage) (any, error) {
 			}
 		}
 	}
+	md, ok := s.cfg.Hovers[word]
+	if !ok {
+		md = "```go\n" + decl + "\n```"
+	}
 	return map[string]any{
-		"contents": map[string]any{"kind": "markdown", "value": "```go\n" + decl + "\n```"},
+		"contents": map[string]any{"kind": "markdown", "value": md},
 		"range":    lsp.Range{Start: lsp.ToPos(t, start, s.enc()), End: lsp.ToPos(t, end, s.enc())},
 	}, nil
 }

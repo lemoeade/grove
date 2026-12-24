@@ -415,7 +415,7 @@ func (w *edWire) intercept(ev ged.InputEvent) bool {
 	w.typed, w.trigger = false, false
 	w.sync() // App 刚挪了光标（Select 后紧接着打字）：先对齐再接这个输入
 	pop := langclient.PopupsOf(w.d)
-	if edComplKey(pop, edCompletions(w.d), ev, w.accept, func() { w.lsp.CancelCompletion(w.d) }) {
+	if edComplKey(pop, edCompletions(w.d), w.pops.complPage(), ev, w.accept, func() { w.lsp.CancelCompletion(w.d) }) {
 		return true
 	}
 	if ev.Kind == ged.InputText {

@@ -2607,6 +2607,8 @@
   "打开定义": "Open the definition",
   "指针停在名字上，给出它的声明、注释和在哪一行": "Rest the pointer on a name to see its declaration, its comment and where it is",
   "显示悬停提示": "Show Hover",
+  "补全列表": "Completions",
+  "悬停提示": "Hover",
   "查找引用": "Find References",
   "还有 %d 处": "%d more",
   "还有 %d 处|1": "%d more",

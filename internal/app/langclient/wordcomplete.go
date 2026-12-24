@@ -48,6 +48,7 @@ type wordOffer struct {
 	ver   uint64
 	cur   int
 	items []text.Completion
+	extra int // 见 docs.Completions
 }
 
 // Complete 是编辑器要补全时（敲字、⌃Space，State.OnCompletion）：片段在前、词在后，一起给。
@@ -65,7 +66,7 @@ func (lm Mod) Complete(d *docs.Doc, req text.CompletionRequest) {
 	if len(words) > 0 {
 		lm.st().words.offer = &wordOffer{d: d, start: start, ver: d.Buf.Version(), cur: req.Offset, items: items}
 	}
-	showCompletions(d, start, items)
+	showCompletions(d, start, items, 0)
 }
 
 // autoWords 是 d 敲字时就给词：设置开着、能改的代码文件（Markdown、纯文本这些只在 ⌃Space 时给）。
@@ -245,8 +246,11 @@ func (lm Mod) CompleteTick(d *docs.Doc) {
 	if i < 0 {
 		return
 	}
+	if i >= len(o.items)-o.extra {
+		o.extra--
+	}
 	o.items = slices.Delete(slices.Clone(o.items), i, i+1)
-	showCompletions(d, o.start, o.items)
+	showCompletions(d, o.start, o.items, o.extra)
 }
 
 // nearWords 是 b 里 off 前后 wordWindow 以内 keep 要的词，离 off 近的在前（同一个词出现几处就给几次）；

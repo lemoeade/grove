@@ -136,15 +136,22 @@ func (d *Doc) Run(cmd text.Command) bool {
 }
 
 // Completions 是 ged 编辑器上的补全列表：从缓冲区第 Start 个字节到光标是正在打的词，Items 是给的候选
-// （按打的字筛，见 ui/gedfile.go），Sel 是选中第几个（筛过的里面）。
+// （按打的字筛，见 ui/edcompl.go），Sel 是选中第几个（筛过的里面）。
 type Completions struct {
 	Start int
 	Items []text.Completion
 	Sel   int
+	Extra int // Items 最后这么多项是垫在语言服务器给的后面、按名字找来的词：大小写对上了也不排到它们前面
 }
 
 // Step 把选中在 n 项里挪 by 项，两头绕回。
 func (c *Completions) Step(by, n int) { c.Sel = ((c.Sel+by)%n + n) % n }
+
+// Page 把选中在 n 项里挪 by 项（翻页），到头停住，不绕回。
+func (c *Completions) Page(by, n int) { c.Sel = max(0, min(c.Sel+by, n-1)) }
+
+// Pick 选中第 i 项。
+func (c *Completions) Pick(i int) { c.Sel = i }
 
 // Clamp 让选中不超过 n 项的最后一项（列表变短了）。
 func (c *Completions) Clamp(n int) { c.Sel = min(c.Sel, n-1) }

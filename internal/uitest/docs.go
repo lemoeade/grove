@@ -1,6 +1,7 @@
 package uitest
 
 import (
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/text"
@@ -161,8 +162,21 @@ func ComplStart(d *docs.Doc) int {
 	return -1
 }
 
+// ComplSel 是补全列表选中的是第几项；没开为 -1。
+func ComplSel(d *docs.Doc) int {
+	if c := Completions(d); c != nil {
+		return c.Sel
+	}
+	return -1
+}
+
 // SetComplSel 选中补全列表的第 i 项（筛过的里面；界面上是 ↑↓ 或指针挪上去）。
 func SetComplSel(d *docs.Doc, i int) { Completions(d).Sel = i }
+
+// ShowHover 在 d 的编辑器上开一张悬停提示，对着 h 的那几个字；diags 是那里的问题。
+func ShowHover(d *docs.Doc, h *langclient.Hover, diags ...text.Diagnostic) {
+	langclient.PopupsOf(d).ShowTip(&docs.Tip{Start: h.Start, End: h.End, Code: h.Code, Body: langclient.HoverTip{Hover: h, Diags: diags}})
+}
 
 // TipCode 是悬停提示的声明；没有提示为空。
 func TipCode(d *docs.Doc) string {

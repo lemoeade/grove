@@ -122,7 +122,7 @@ func (lm Mod) SnippetCompletions(d *docs.Doc, req text.CompletionRequest) {
 	items, offer := lm.snippetCompletions(d, req)
 	SnippetsOf(d).Offer = offer
 	if len(items) > 0 {
-		showCompletions(d, req.Offset-len(req.Prefix), items)
+		showCompletions(d, req.Offset-len(req.Prefix), items, 0)
 	}
 }
 

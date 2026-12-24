@@ -333,6 +333,15 @@ What changed in each version, newest first.
   - History titles move left where the graph is narrow: the space for it follows the commits on screen, and changes only
     once you stop scrolling.
   - The current line's highlight runs on under the minimap, and an untracked folder on the start page has a folder icon.
+- Language features while you write:
+  - The completion list scrolls the way lists do: going back up with `↑` first moves through the ten rows you see, and the
+    list only scrolls at its top. It has a scroll bar, the wheel scrolls it, and `PageUp` / `PageDown` go a page.
+  - Completions whose upper and lower case also match come first, then those that start with what you typed, then those with
+    a word inside that does (`ser` finds `HTTPServer` before `observer`).
+  - A long name is written out as far as it fits; the type next to it is shortened first.
+  - When the language server's answer comes after you have moved down the list, the row you are on stays selected.
+  - A long hover card is at most half as high as the editor and scrolls; the declaration and the line with the file stay put.
+    It opens above or below the name, wherever there is more room, and moves left only as far as it has to.
 - The editor tells you more without a click:
   - The problem on the line you're on is written after the line; Settings → Editor → "Problems at line end" also has
     all lines or none. `F8` / `⇧F8` go to the next / previous problem, across files and repositories.

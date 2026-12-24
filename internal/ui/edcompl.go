@@ -50,9 +50,9 @@ func isWordText(s string) bool {
 	return true
 }
 
-// edComplKey 是补全列表开着时编辑器先接的键：↑ ↓ 选、回车 / Tab 接受（accept）、Esc 关（cancel 告诉语言服务器）。
-// 列表关着（pop.Compl 为 nil）时键都归编辑器。
-func edComplKey(pop *langclient.Popups, list []text.Completion, ev ged.InputEvent, accept func(text.Completion), cancel func()) bool {
+// edComplKey 是补全列表开着时编辑器先接的键：↑ ↓ 选、PageUp / PageDown 翻一页（page 是露着几行）、回车 / Tab 接受（accept）、
+// Esc 关（cancel 告诉语言服务器）。列表关着（pop.Compl 为 nil）时键都归编辑器。
+func edComplKey(pop *langclient.Popups, list []text.Completion, page int, ev ged.InputEvent, accept func(text.Completion), cancel func()) bool {
 	cl := pop.Compl
 	if cl == nil || len(list) == 0 || ev.Kind != ged.InputKeyDown || ev.Mods&(wui.Super|wui.Ctrl|wui.Alt) != 0 {
 		return false
@@ -63,6 +63,12 @@ func edComplKey(pop *langclient.Popups, list []text.Completion, ev ged.InputEven
 		return true
 	case wui.KeyUp:
 		cl.Step(-1, len(list))
+		return true
+	case wui.KeyPageDown:
+		cl.Page(page, len(list))
+		return true
+	case wui.KeyPageUp:
+		cl.Page(-page, len(list))
 		return true
 	case wui.KeyEnter, wui.KeyTab:
 		if ev.Mods == 0 {
@@ -77,7 +83,8 @@ func edComplKey(pop *langclient.Popups, list []text.Completion, ev ged.InputEven
 	return false
 }
 
-// edCompletions 是补全列表这一帧给的项：按光标前打的字筛（字按顺序出现、不分大小写，开头对得上的在前）。
+// edCompletions 是补全列表这一帧给的项：按光标前打的字筛，对得好的在前（complFilter）。又打了字，选中回到第一项；
+// 字没动、只是候选换了一批（语言服务器回来了），用户挪到的那一项还选着。
 // 光标出了那个词、换了行、多光标、筛完没了，列表关掉。
 func edCompletions(d *docs.Doc) []text.Completion {
 	pop := langclient.PopupsOf(d)
@@ -92,9 +99,21 @@ func edCompletions(d *docs.Doc) []text.Completion {
 	}
 	m := &edViewOf(d).compl
 	if k := (complKey{of: cl, ver: d.Buf.Version(), caret: cur}); m.key != k {
-		m.key, m.list = k, cl.Items
-		if typed := edTyped(d); typed != "" {
-			m.list = complFilter(cl.Items, typed)
+		was, list := m.key, m.list
+		typed := edTyped(d)
+		m.key, m.list = k, complFilter(cl.Items, typed, cl.Extra)
+		m.rows = make([]complRow, len(m.list))
+		for i, it := range m.list {
+			m.rows[i] = complRow{i: i, it: it, typed: typed}
+		}
+		switch {
+		case was.of == nil || was.of.Start != cl.Start:
+		case was.ver != k.ver || was.caret != k.caret:
+			if was.of == cl {
+				cl.Pick(0)
+			}
+		case was.of.Sel > 0 && was.of.Sel < len(list):
+			cl.Pick(max(0, slices.Index(m.list, list[was.of.Sel])))
 		}
 	}
 	if len(m.list) == 0 {
@@ -118,6 +137,7 @@ func edTyped(d *docs.Doc) string {
 type complMemo struct {
 	key  complKey
 	list []text.Completion
+	rows []complRow // list 的每一项在界面上的那一行
 }
 
 type complKey struct {
@@ -126,35 +146,89 @@ type complKey struct {
 	caret int
 }
 
-// complFilter 是 items 里对得上 typed 的：开头对得上的在前，字按顺序出现的在后，各自保持原来的先后。
-func complFilter(items []text.Completion, typed string) []text.Completion {
-	typed = strings.ToLower(typed)
-	var head, rest []text.Completion
-	for _, it := range items {
-		key := strings.ToLower(cmp.Or(it.FilterText, it.Label))
-		switch {
-		case strings.HasPrefix(key, typed):
-			head = append(head, it)
-		case subsequence(key, typed):
-			rest = append(rest, it)
-		}
+// complFilter 是 items 里对得上 typed 的，分四档，每档里保持原来的先后：开头连大小写都对得上的、开头对得上的、里面某个词
+// （驼峰、下划线隔开的）开头对得上的、只是字按顺序出现的。最后 extra 项是垫在语言服务器给的后面的词，大小写对上了也只算第二档：
+// 在 Go 里打 fmt.pr 要的是 Println，不是文件里哪儿写过的 print。typed 空着时原样给回。
+func complFilter(items []text.Completion, typed string, extra int) []text.Completion {
+	if typed == "" {
+		return items
 	}
-	return append(head, rest...)
+	low := strings.ToLower(typed)
+	var tiers [4][]text.Completion
+	for i, it := range items {
+		key := cmp.Or(it.FilterText, it.Label)
+		tier := 3
+		switch {
+		case foldPrefix(key, low):
+			tier = 1
+			if i < len(items)-extra && strings.HasPrefix(key, typed) {
+				tier = 0
+			}
+		case wordPrefix(key, low):
+			tier = 2
+		case !subsequence(key, low):
+			continue
+		}
+		tiers[tier] = append(tiers[tier], it)
+	}
+	return slices.Concat(tiers[:]...)
 }
 
-// subsequence 是 q 的字按顺序出现在 w 里（两个都已经是小写）。
-func subsequence(w, q string) bool {
+// foldPrefix 是 w 不分大小写以 q 开头（q 已经是小写）。
+func foldPrefix(w, q string) bool {
 	for _, c := range q {
-		i := strings.IndexRune(w, c)
-		if i < 0 {
+		r, n := utf8.DecodeRuneInString(w)
+		if n == 0 || unicode.ToLower(r) != c {
 			return false
 		}
-		w = w[i+utf8.RuneLen(c):]
+		w = w[n:]
 	}
 	return true
 }
 
-// complHits 是名字 label 里对得上 typed 的字（每个字的字节位置）：连着出现的先算，没有就照 subsequence 一个个往后找。
+// wordPrefix 是 w 里第一个词以后的某个词以 q 开头（q 已经是小写）。
+func wordPrefix(w, q string) bool {
+	for i := range w {
+		if i > 0 && wordStarts(w, i) && foldPrefix(w[i:], q) {
+			return true
+		}
+	}
+	return false
+}
+
+// wordStarts 是名字 w 的第 i 个字节（i > 0）起了一个新的词：getContext 的 C、snake_case 的 c、HTTPServer 的 S（后面是小写）。
+func wordStarts(w string, i int) bool {
+	prev, _ := utf8.DecodeLastRuneInString(w[:i])
+	r, n := utf8.DecodeRuneInString(w[i:])
+	switch {
+	case !isWordRune(r) || r == '_':
+		return false
+	case !isWordRune(prev) || prev == '_':
+		return true
+	case !unicode.IsUpper(r):
+		return false
+	case !unicode.IsUpper(prev):
+		return true
+	}
+	next, _ := utf8.DecodeRuneInString(w[i+n:])
+	return unicode.IsLower(next)
+}
+
+// subsequence 是 q 的字按顺序出现在 w 里，不分大小写（q 已经是小写）。
+func subsequence(w, q string) bool {
+	for _, r := range w {
+		if q == "" {
+			return true
+		}
+		if c, n := utf8.DecodeRuneInString(q); unicode.ToLower(r) == c {
+			q = q[n:]
+		}
+	}
+	return q == ""
+}
+
+// complHits 是名字 label 里对得上 typed 的字（每个字的字节位置）：连着出现的先算（有几处时要在词的开头的那处），
+// 没有就照 subsequence 一个个往后找。
 // 按别的字（FilterText）筛出来的，名字里可能凑不齐，那就不标。
 func complHits(label, typed string) []int {
 	if typed == "" {
@@ -165,11 +239,20 @@ func complHits(label, typed string) []int {
 	for i, r := range label {
 		at, lower = append(at, i), append(lower, unicode.ToLower(r))
 	}
-	q := []rune(strings.ToLower(typed))
+	q, run := []rune(strings.ToLower(typed)), -1
 	for i := 0; i+len(q) <= len(lower); i++ {
-		if slices.Equal(lower[i:i+len(q)], q) {
+		if !slices.Equal(lower[i:i+len(q)], q) {
+			continue
+		}
+		if i == 0 || wordStarts(label, at[i]) {
 			return at[i : i+len(q)]
 		}
+		if run < 0 {
+			run = i
+		}
+	}
+	if run >= 0 {
+		return at[run : run+len(q)]
 	}
 	hits := make([]int, 0, len(q))
 	for i := 0; i < len(lower) && len(hits) < len(q); i++ {
