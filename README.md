@@ -100,12 +100,14 @@ about 79 MiB of memory when idle.
 - **Commit box**: sits at the top of each repo as a single input line; once you type a message, the Commit button shows
   how many files it will commit (when nothing is staged, it commits all changes including untracked files), with `▾` for
   Commit and Push, Amend Last Commit and Undo Last Commit.
+- **Stash** (Git menu) takes a message and leaves out new files if you like. Select files in the Git panel and right-click
+  to stash only those. Pop Stash asks which one when there are several, and dropping one can be undone right away.
 - Resolve merge conflicts in the editor: while a merge or rebase is stopped, one button at the top of the repo, and in the
   tab you are working in, always does the next step (open the file, next conflict, mark as resolved, continue). Conflicts
   name the branch each side comes from, images and deleted files included. After rewriting commits you had pushed, Force
   Push is offered where Pull and Push were, and asks first. Run merge, rebase (including interactive rebase),
-  cherry-pick, Stash, worktree and submodule operations from the UI. Worktrees and stashes in the Git panel are hidden by
-  default and can be enabled under Settings → Git (Stash and Pop Stash work either way).
+  cherry-pick, worktree and submodule operations from the UI. Worktrees and stashes are listed below the changes in the Git
+  panel once you turn them on, in the View menu or under Settings → Git (Stash and Pop Stash work either way).
 - In large repos with tens of thousands of files or commits, **Optimize Repository…** (Git menu) writes Git's commit
   graph and untracked cache to speed up status and history without changing files, commits or settings.
 - Disabled Git actions explain why in their tooltips, and button tooltips show the `git` command they run.
@@ -139,7 +141,7 @@ about 79 MiB of memory when idle.
 ### Worktrees and coding agents
 
 - With worktrees shown in the Git panel, each linked worktree has a row with its state (running, to review, ready to
-  merge, has changes, idle, merged).
+  merge, has changes, idle, merged, folder gone). New worktrees can start from remote branches too.
 - Expand a worktree to see everything it adds over the main branch — committed and uncommitted changes together — review
   it file by file (`⌥J` / `⌥K`), or merge it into main.
 - Terminal tabs running agents such as `claude` or `codex` (more commands can be added in Settings) say “Running” in gray

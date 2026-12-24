@@ -40,7 +40,7 @@ is "Failed to load" without a count.
 ### Git panel
 
 Code: `app/changes.go` (`GitRows` and the row model), `ui/gitbar.go` (the list and change rows), `ui/githeader.go` (section headers), `ui/ongoing.go` (the banner and its buttons), `ui/commitbox.go`, `ui/gitstash.go`,
-`ui/worktrees.go` / `ui/wtrows.go` (drawing).
+`ui/stashdlg.go`, `ui/worktrees.go` / `ui/wtrows.go` (drawing).
 
 #### Row layout
 
@@ -54,13 +54,15 @@ Each repository is a section; from top to bottom (a workspace with a single repo
 
 1. The section header (`RowRepo`, sticky)
 2. The banner for an operation in progress (`RowOngoing`)
-3. The worktree group header (only when "Show worktrees in the Git panel" is on in Settings; collapsed by default)
-4. The commit box (`RowCommit`, above the changes, so you don't have to scroll to the end of the section when there are many files)
-5. Each group's title and its changes (Conflicts / Staged / Changes), plus note rows
-6. The stash group header (only when "Show stashes in the Git panel" is on in Settings; collapsed by default)
+3. The commit box (`RowCommit`, above the changes, so you don't have to scroll to the end of the section when there are many files)
+4. Each group's title and its changes (Conflicts / Staged / Changes), plus note rows
+5. The worktree group (only when "Show worktrees in the Git panel" is on in Settings; collapsed by default)
+6. The stash group (only when "Show stashes in the Git panel" is on in Settings; collapsed by default)
 
-The stash and worktree group headers show their name and count just like the Staged / Changes groups (all are drawn by
-`foldHeader`). A repository whose working tree is clean has no note row and nothing on its header: no check, no count.
+What is in the way of the next commit comes first; worktrees and stashes are lists to look something up in, so they
+never push the changes down. Their headers show name and count just like the Staged / Changes groups (all are drawn by
+`foldHeader`), and a list that couldn't be read says so in a row under its header, also while the group is collapsed. A
+repository whose working tree is clean has no note row and nothing on its header: no check, no count.
 
 #### One repository
 
@@ -69,7 +71,8 @@ title bar, so nothing below repeats them:
 
 - `GitRows` leaves the `RowRepo` row out and `GitOpen` is always true (there would be nothing to click to open it again). Its
   rows start one level further left (`gitPanel.from`), the empty area below them has the repository's menu, and a failed read
-  shows in a strip above the list (`oneRepoBad`, on the file tree's page too). A clean repository gets a note row, "No uncommitted changes".
+  shows in a strip above the list (`oneRepoBad`, on the file tree's page too). A clean repository gets a note row, "No
+  uncommitted changes", also when worktrees or stashes are listed below it.
 - The history header has no All Repositories button and no name.
 - The file tree has no repository row; see [File tree](files.md#special-rows).
 - The page's buttons (`gitPanel.pageTools`) are down to Refresh: Collapse All, Fetch All and Pull All act on several repositories.
@@ -90,14 +93,17 @@ Section folding is `PanelOf(r).Fold`:
 #### Show worktrees / stashes toggles
 
 The two toggles are `Settings.ShowWorktrees` / `ShowStashes` (the zero value is off, so old state.json files need no
-migration). `Repo` (`internal/repo`) knows nothing of settings: the places that need the toggles read them from the window's
-`Window.Shared.Settings` (`GitMod.GitOpen` / `WtShown`, `wtTracked(r, settings)`, the Git panel rows, the section header).
+migration), in Settings and as "Show Worktree List" / "Show Stash List" in the View menu and the Command Palette
+(`view.worktrees`, `view.stashes`; turning one on where there is nothing to list says so). `Repo` (`internal/repo`) knows
+nothing of settings: the places that need the toggles read them from the window's `Window.Shared.Settings`.
 
-With worktrees off:
+`GitMod.WtListed(r)` decides whether a section has the worktree group: the setting is on, the repository has linked worktrees
+(or they couldn't be read), and it isn't itself a linked worktree whose main repository is open in the workspace too, since
+that section lists the same worktrees already. Where it is false:
 
 - `GitRows` emits no worktree block, `GitOpen`'s auto-expand ignores `HasWorktrees`, and the header draws no worktree count;
 - `WtShown` / `wtTracked` are both false (no `WtInfo` is computed, no folders are watched; the session's `WtOpen` is
-  kept).
+  kept, so the group is as it was once the main repository is removed).
 
 When a toggle changes, `SettingsChanged` → each window's `syncShownGroups` finishes up: turning it off collapses `WtExp`,
 runs `clearRefHistories`, drops `WtInfo`, and stops watching via `syncWtWatch`; turning it on recomputes from `WtOpen` and
@@ -133,6 +139,9 @@ Untracked files and unstaged changes share the "Changes" group (`groupKind`, `gr
 - The new name of an unstaged rename (`mv`, then `git add -N`) has only its name in the index too. Discarding the rename,
   alone, in a selection or with the group, restores the old name and removes the new one (`discardWayOf` says how each
   change is discarded).
+
+Selected files can be stashed on their own from their context menu (`CanStash`, see [Stashes](#stashes)); conflicted files
+and submodules can't, and the greyed item says why.
 
 Change rows, files in a stash and files in a commit are all rendered the same way (`changeLabel`): the file tree's file
 icon on the left, the status letter (`codeLetter`) at the end of the row; for files in a commit it sits to the right of the
@@ -193,12 +202,16 @@ the tab that was open then: the selection stays there until another tab is opene
   `changeActions` / `stageActions` in `ui/gitbar.go`) use `MenuChanges`, with the same convention as the context menu
   (`actOn` in `app/chosen.go`): if the row under the pointer is part of a multi-selection of two or more rows, the
   action applies to all selected rows; otherwise only to that row. Stash and worktree rows show theirs at the same times.
+- The arrow keys also stop on group titles (`keyStop`; a click on a title only folds it, `canStop`), so every group can be
+  opened without the mouse. ← and → are `FoldGitRow`, as in the file tree: → opens the selected title, worktree, stash or
+  untracked folder, ← closes it, and on a row that is closed or can't be opened ← goes to the row it belongs to
+  (`rowDepth`).
 - When the list has focus, Space / ⌘⌫ are `changes.toggleStage` / `changes.discard` (context `GitList`; the list handles
   the keys itself, `gitKeys`, and they are also available in the Command Palette), acting on `KeyChanges`.
 - The list's `OnActivate` covers both Return and a double click, told apart by the last input the list saw (`gitPress`).
   Return is `PickEnter`; a double click (`PickPin`) opens the file in a pinned tab or opens the
-  worktree in the workspace. Only Return expands / collapses the selected worktree, stash or untracked folder, so it
-  works even with the pointer resting on that row (a click on the row toggles it itself).
+  worktree in the workspace. Of the two only Return expands / collapses the selected title, worktree, stash or untracked
+  folder, so it works even with the pointer resting on that row (a click on the row toggles it itself).
 - When staging / unstaging / discarding will move the selected row away, `markGitAfter` first records where the selection
   goes: the next unselected row of the same group in any repository, else the row itself in its new group, else the
   nearest row. After the status is reread, if `syncChangeSel` can't follow the current tab, the selection lands there.
@@ -208,7 +221,7 @@ the tab that was open then: the selection stays there until another tab is opene
 
 #### Commit box
 
-There is one per repository (`PanelOf(r).CommitOpen` / `CommitMsg`), below the section header (and worktree group header) and above
+There is one per repository (`PanelOf(r).CommitOpen` / `CommitMsg`), below the section header (and the banner) and above
 the change groups. Committing, amending the last commit and the commit message history live in `app/commit.go`.
 
 - When it is expanded (`CommitShown`): there are staged changes, a message has been written, an amend is in progress, or
@@ -284,7 +297,7 @@ A repository's status is `git status --porcelain=v2 -z --branch` plus `git.Extra
   / `Pushed` answer from both, so the "Unpushed" marker and "Open on the web" are right for every loaded row. HEAD is always
   the first listed, so `HeadPushed` is exact; the interactive rebase range (a straight line from HEAD, at most 100
   commits) is too.
-- Stashes (at most 50, `MaxStashes`)
+- Stashes: the newest 50 (`MaxStashes`), how many older ones there are (`StashMore`), and why they couldn't be read (`StashErr`)
 - The list of remotes, and the web page of `origin` (or of the first remote when there is no `origin`)
 - `GitDir` / `CommonDir` / `Linked` (whether it is a linked worktree)
 - Submodules (`Subs`, at most 200)
@@ -622,6 +635,7 @@ clears what is in the way (the search first, then the filters), or "No commits y
   without cached files means still loading; the "Loading…" note's row key includes the stash hash so two
   loading stashes don't collide.
   `ApplyStashFiles` uses `restore --source` to take just a few files, and asks first if those files have changes in the working tree or would overwrite an untracked or ignored one.
+  The rest about stashes is under [Stashes](#stashes).
 
 ### List rows
 
@@ -762,6 +776,33 @@ lines don't get too long.
   and child.
 - "Graph" in the header's "Display" menu (`Lay.HistNoGraph`) turns the whole graph off.
 
+## Stashes
+
+Code: `app/stashing.go` (stashing, picking one to pop, names), `app/stash.go` (one stash and its files),
+`app/putback.go` (`putStash`: popping and applying, and what happens on a conflict), `ui/stashdlg.go`, `ui/gitstash.go`.
+
+- "Stash Changes…" (`git.stash`, the menu and button of the stash group's header) opens `StashDialog`: an optional message,
+  "Include N new files" (on; `-u`) and the command it will run (`Command`). The same dialog stashes the selected files,
+  `StashChanges`, one stash per repository when they are in several. Unsaved edits to files that go into the stash are saved
+  first (`savedFirst`): git reads the disk.
+- `pushStash` prepares what git can't stash. Names added with `git add -N` make every `git stash` fail, whatever it is asked
+  to stash, and popping and applying too, so they leave the index first (`dropNames`) and come back after (`backNames`),
+  except those the stash took. When only some files are stashed, staged deletions and renames are unstaged first: their old
+  names aren't in the index, and `git stash push -- <path>` says it doesn't know them, after it has already written half a
+  stash.
+- `git stash` exits 0 when there was nothing to stash, so whether it did anything is read from `refs/stash`, before and
+  after (`topStash`). The message at the end says how many files went, with a Pop button for exactly that stash (`popHash`).
+- "Pop Stash" (`git.stashPop`) pops at once when there is one stash; with several, `StashPick` lists them, newest first and
+  selected.
+- A stash is called by its message (`StashName`). Git's own "WIP on main: …" says nothing, so a stash without a message shows
+  the names of its files instead, in gray, read in the background for the listed ones (`git.PeekStashes`, `SyncStashPeek`,
+  once per hash).
+- Dropping one asks, with the number of files (`askDrop`). The message afterwards has Undo: `git stash store` puts the same
+  commit back, as the newest one. That is the only way back Grove offers, so the question says so.
+- The header counts all of them (`StashCount`); under the 50 listed a row says "N older ones".
+- The files of an expanded stash have the colors and letters of changes; one or several can be applied without the rest
+  (`ApplyStashFiles`, on hover and in the menu).
+
 ## Worktrees
 
 `git worktree`'s linked worktrees appear as a "Worktrees" block in the repository's Git panel section. The whole block
@@ -773,14 +814,16 @@ only exists when "Show worktrees in the Git panel" is on in Settings (see
 
 - `worktree list --porcelain -z` is only run when the `<common>/worktrees` directory exists, to avoid an extra command for ordinary repositories.
 - Each worktree's change status and ahead / behind counts are only computed when its state is needed (`WtInfo`, at most
-  4 concurrently, `WtConcurrency`); see `wtTracked` below.
+  4 concurrently, `WtConcurrency`); see `wtTracked` below. Every worktree is shown as soon as it has been read, with the
+  previous numbers until then; one slow disk doesn't keep the others blank. A list that can't be read says why under the header.
 - Path comparison always goes through `git.SamePath` / `Under` (handling case and symlinks).
 - When a worktree's folder is nested inside the repository root, the repository's file tree doesn't list the files under it (`dropNested`).
 
 ### State and sorting
 
-`WtStateOf` combines the agent state (`WtAgent`) and `WtInfo` into one of seven states, in the order the
-rows are sorted: running → to review → ready to merge → has changes → idle → no agent → merged.
+`WtStateOf` combines the agent state (`WtAgent`) and `WtInfo` into one of eight states: running → to review → ready to
+merge → has changes → idle → no agent → merged → gone. The order only decides which one the collapsed group header shows
+(`WtGroupTop`).
 
 - `TermMod.WtAgent` scans every terminal pane of every repository and resolves symlinks for agent panes, and one beat of
   the Git panel asks it many times (`SyncWtAuto`, sorting in `GitRows`, the group header, each
@@ -790,25 +833,30 @@ rows are sorted: running → to review → ready to merge → has changes → id
 - "To review" (`WtReview`) is an agent that stopped (idle, but still in its terminal) and left uncommitted changes. Only
   linked worktrees get it: the main worktree's changes are already listed right above. Uncommitted changes without an agent
   stay "has changes", since they are most likely your own work in progress.
-- A row says its state in words on the right (`wtWord`): "Running", "To review" and "Ready to merge" in gray, nothing for
-  the others. The mark on the left (`wtMark`) is gray too.
-- `SortWts` sorts by it (the main worktree first), and `WtGroupTop` is the level shown on the collapsed group header.
-- "Merged" means 0 ahead and at least 1 behind (the branch is already in the mainline); a worktree whose folder is gone
-  (prunable) also counts. A freshly created worktree that is 0 ahead and 0 behind doesn't count as merged.
+- A row says its state in words on the right (`wtWord`): "Running", "To review", "Ready to merge" and "Folder gone" in gray,
+  nothing for the others. The mark on the left (`wtMark`) is gray too. In a narrow sidebar the word is left out first (`wtWordFits`); the
+  name stays readable and the tooltip has it all.
+- `SortWts` sorts by name: the main worktree first, merged and gone ones last. States change all the time, and rows that
+  change places with them can't be found again.
+- "Merged" means 0 ahead and at least 1 behind (the branch is already in the mainline). A freshly created worktree that is
+  0 ahead and 0 behind doesn't count as merged.
+- "Folder gone" (`WtGone`) is a worktree of which only git's record is left (prunable). Its row has "Prune…" instead of the
+  actions that need a folder.
 
 ### Expanding and collapsing
 
 - The group is collapsed by default: whether rows are listed (`GitMod.WtShown`) depends only on the user opening it
   (`WtOpen`, saved in the session). Even with worktrees running / to review / ready to merge, it doesn't auto-expand.
-- Whether state is computed and folders are watched is separate: `wtTracked(r, settings)` = `PanelOf(r).WtOpen` or
+- Whether state is computed and folders are watched is separate: `wtTracked(r)` = `PanelOf(r).WtOpen` or
   `PanelOf(r).wtAuto` (some worktree is running / to review / ready to merge, checked on every beat by `SyncWtAuto`
   while the Git panel is shown; also an idle agent in a repository with no `WtInfo` yet, whose changes have to be
   counted once to know), so even when collapsed, the group header's state word stays current. When it stops being
   tracked (or the repository has no worktrees left) while a `WtInfo` round is running, that round is cancelled and
   `Wt.Loading` is cleared with it, so the header doesn't keep spinning.
-- Only one worktree is expanded at a time (`GitPanel.WtExp`, not saved). Selecting a worktree row expands it; clicking
+- Only one worktree is expanded at a time (`GitPanel.WtExp`, not saved). A click on a worktree row expands it; clicking
   the row that is already selected toggles it (only when the click didn't change the selection, `gitPress.chose`), as
-  Return does. `git.ReadWorktreeFiles` lists what the worktree adds over the main branch: `git.BranchFiles` finds the
+  Return does. The arrow keys only select it (its history shows on the right): expanding on the way would move the rows
+  below at every step. `git.ReadWorktreeFiles` lists what the worktree adds over the main branch: `git.BranchFiles` finds the
   merge-base and lists merge-base → branch (i.e. `main...branch`), then every file with uncommitted changes (staged,
   unstaged, untracked, at most 2,000 untracked) is replaced by its merge-base → disk change, so a file shows up once,
   with committed and uncommitted changes together. Those have `Change.Work` set to the worktree's folder:
@@ -819,7 +867,8 @@ rows are sorted: running → to review → ready to merge → has changes → id
 - When files change in a watched worktree, `wtInfoRead` (after `WtInfo` was recomputed) reads the expanded worktree's list
   again (`rereadWtExpand`: the old rows stay until the new ones arrive, and a change during a read queues one more) and
   reloads the open diffs of that folder (`EdMod.reloadWork`).
-- ⌥J / ⌥K in a review walk the expanded worktree's files; see [staging.md](staging.md).
+- "Review" expands the worktree and opens the Diff of its first file; when there is nothing to look at it is gray and says so
+  (`ReviewWorktreeWhy`). ⌥J / ⌥K in a review walk the expanded worktree's files; see [staging.md](staging.md).
 - When a refresh finds the expanded worktree's HEAD (or the main branch) moved, e.g. an agent committed in it,
   `syncWtExpand` (called from `setWorktrees`) reads its summary and files again; the old file rows stay listed until the new
   ones arrive.
@@ -834,15 +883,24 @@ rows are sorted: running → to review → ready to merge → has changes → id
 - New / Lock / Remove / Prune are a dialog + `RunOp`; Unlock runs right away. The New dialog doesn't touch the disk on
   the main thread: whether the typed folder exists is checked in the background when the text changes (`WtDirExists`,
   `core.GoLatest`), and until the answer comes it counts as free (`git worktree add` refuses a non-empty folder itself).
-  "Open in the workspace" after creating resolves the repository root in the background too (`AddRepoDirs`). The Lock
-  and Remove dialogs close as soon as their worktree is no longer in the repository's list (`WtMod.WtGone`, e.g. removed
-  from a terminal or another window), and confirming then runs nothing: git would fail, and Remove would go on to offer
-  "Force Remove". Removing a worktree whose HEAD is detached asks again when commits on it are on no branch or tag
-  (`git.CountLoose`): its reflog goes with it. An agent may still be working in there, so after either question (those
-  commits, Force Remove) `wtSame` first checks in the background that the worktree is on the same commit as when it was
-  asked (for Force Remove, with the same changed files too); otherwise nothing is removed. Prune first runs
-  `git.PruneList` (`prune --dry-run -v`, reading what would be removed from stderr), and only after confirmation runs
-  `worktree prune -v`.
+  "Open in the workspace" after creating resolves the repository root in the background too (`AddRepoDirs`).
+- The branch lists of the New dialog (`WtBases`, `WtBranches`) follow the repository while it is open. A branch deleted
+  meanwhile, or checked out somewhere else, says so under its field, and a gray New says what is missing (`WtCreateWhy`).
+  Remote branches are in both lists: as the base of a new branch with `--no-track` (or the new branch would push to the
+  base), as an existing branch with `--track -b`, unless there is a local one of that name, which is listed instead.
+- Remove asks once. The dialog reads what would be lost while it is open (`git.ReadWorktreeLoss`: uncommitted changes, and
+  commits of a detached HEAD that are on no branch or tag, whose reflog goes too), says it, and says that the section and
+  tabs of the worktree close with it (`WtCloses`); until it has been read, Remove is gray (`WtRemoveWhy`). With changes the
+  button reads "Remove and Discard Changes" and passes `--force`; a locked worktree asks once more ("Force Remove") and
+  passes it twice (`WtForce`), and can't be removed at all while its changes can't be read: with `--force` git would no longer
+  refuse. An agent may still be working in there, so `wtSame` checks in the background, right before
+  the command, that commit and changed files are the ones the dialog counted (`git.WorktreeMark`); otherwise nothing is removed.
+- The Lock and Remove dialogs close as soon as their worktree is no longer in the repository's list (`WtMod.WtGone`, e.g.
+  removed from a terminal or another window), and confirming then runs nothing.
+- "Prune Stale Worktrees…" first runs `git.PruneList` (`prune --dry-run -v`, reading what would be removed from
+  stderr), and only after confirmation runs `worktree prune -v`.
+- Git refuses to remove a worktree of a repository with submodules without `--force`, also a clean one; Grove passes that
+  error on.
 
 ### Watching
 
@@ -856,12 +914,19 @@ already-opened-as-a-repository worktrees aren't watched); a change refreshes onl
 porcelain v2's `S<c><m><u>` is recorded in `Change.Sub`; a submodule in a commit has `...` there (`parseDiffTree` knows it
 by its mode, 160000). A change with `Sub` has the submodule icon in every list and nothing that opens it as a file.
 
-- A submodule is a single row in the file tree (it doesn't expand); its Diff in the Git panel is a note (`subDiffNote`:
-  which commit the pointer moved from and to, and whether there are changes inside).
-- Discarding a submodule's changes is `submodule update` (checking out the commit recorded by the parent repository), and
-  only happens when the pointer moved (`Sub` contains `C`); otherwise it just shows a toast: changes inside must be discarded in the submodule itself.
-- The context menu can initialize, update, open in a new window, and add to the workspace (`OpenSubmodule`: initializes
-  it first if needed; an initialized one is added as a repository).
+- A submodule is a single row in the file tree (it doesn't expand). In the Git panel its row says in a pill whether it is on
+  another commit or only has changes inside (`Change.SubMoved`, `Change.SubWord`); its Diff is a note (`subDiffNote`: which commit the pointer
+  moved from and to, and whether there are changes inside) with buttons to open it, and to go back to the recorded commit
+  when it moved.
+- Discarding a submodule's changes is `submodule update` (checking out the commit recorded by the parent repository), so it
+  asks the same question as Update (`UpdateSubmodule`), and only happens when the pointer moved (`Sub` contains `C`);
+  otherwise it just shows a toast: changes inside must be discarded in the submodule itself.
+- The context menu is the same in the file tree and on a change row (`subChangeMenu` adds staging there): initialize, update,
+  open in a new window, and add to the workspace, which doesn't ask, like opening a worktree, since only the workspace's list
+  changes. Once it is a repository of the workspace the item reads "Go to Repository" (`SubmoduleRepo`). A double click does
+  the same, and initializes it first if needed (`OpenSubmodule`, asks: it clones).
+- Whatever opens a submodule goes through `subReady`: a path that leads out of the repository (a symlink) is refused with a
+  message.
 
 ## Interactive rebase
 

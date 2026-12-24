@@ -95,6 +95,42 @@ What changed in each version, newest first.
   - A `.code-workspace` file opens in the window in front if that one has no workspace yet, as folders do.
   - If a workspace that was open the last time can't be found at launch, Grove says which one, and what it opened instead. The
     window used to be missing without a word.
+- **Stashing asks what to call it, and tells you what is in a stash.**
+  - Stash Changes… opens a dialog with an optional message and the command it runs. New files go into the stash too unless you
+    uncheck them; they used to stay behind without a word. The message at the end says how many files went, with a Pop button.
+  - Select files in the Git panel to stash only those, from their context menu.
+  - Pop Stash asks which one when there are several. It used to take the newest.
+  - A stash without a message shows the names of its files instead of Git's "WIP on main".
+  - The files of a stash have the colors and letters of changes, and one of them can be applied on its own.
+  - Dropping a stash says how many files it holds, and the message afterwards has Undo.
+  - With more than 50 stashes the header counts all of them. A list that can't be read says why.
+  - Files added with `git add -N` no longer make stashing, popping and applying fail.
+- **Worktrees and stashes are below the changes in the Git panel**, so showing them no longer pushes your changes down.
+  - Show Worktree List and Show Stash List in the View menu and the Command Palette switch the two lists. They are still off by
+    default.
+  - Worktrees stay in one order, by name, with merged ones last. They used to change places whenever an agent started or stopped.
+  - A worktree whose folder is gone says so, and its button is Prune….
+  - Each worktree shows its state as soon as it has been read, without waiting for the others. In a narrow sidebar the name stays
+    readable.
+  - A worktree that is open as a repository next to its main repository no longer lists all worktrees a second time.
+  - A clean repository that is the only one always says "No uncommitted changes".
+- **The arrow keys walk the whole Git panel**: they stop on group titles too, `→` opens a group, worktree, stash or folder, and
+  `←` closes it or goes to the row above it. Passing a worktree with them no longer expands it; click it or press `⏎`.
+- **New Worktree and Remove Worktree know more before you press the button.**
+  - A new worktree can start from a remote branch, or check one out; then the local branch tracks it.
+  - The branch lists follow the repository while the dialog is open. A branch that was deleted, or that another worktree has
+    checked out, says so, and when New can't be used its tooltip says what is missing.
+  - Removing one asks once, with the number of changes and commits that would be lost, and says that its section and tabs close
+    with it. It used to ask twice, and only the second question said what was lost. If something new appears in there in the
+    meantime, nothing is removed.
+  - Menu items that can't be used are gray with the reason in their tooltip, where some were missing.
+- **A changed submodule in the Git panel has a submodule's menu**, with staging in it; it had the menu of a file, with Open grayed out.
+  - Its row says "New commit" or "Changed inside", and its Diff has a button that updates it to the recorded commit.
+  - Adding one to the workspace no longer asks first, and once it is there the menu says Go to Repository.
+- **Open Editors keeps the current tab in sight.** It scrolls to the tab you change to, and half a row at the bottom shows that
+  there are more.
+  - Its title has the number of tabs, a dot when the section is folded over unsaved changes, and a menu: Save All, Close Saved,
+    Close All, Hide This Section. A line separates it from the file tree.
 - Grove has one look. The second style (rounded cards on a window backdrop) is gone, and with it the Style, Window backdrop
   and Material settings; if you had picked it, Grove now opens in the look everyone else had. Python docstrings are always
   colored as strings.
@@ -802,7 +838,7 @@ What changed in each version, newest first.
 - Unstage All during a merge, cherry-pick or revert that is waiting for its commit keeps the operation going. It ran
   `git reset`, which ends it, so the next commit was an ordinary one with a single parent. With conflicts left, it now
   unstages only the staged files and leaves the conflicts alone.
-- Removing a worktree asks again when it holds untracked files even if Git is set not to show them
+- Removing a worktree says so when it holds untracked files even if Git is set not to show them
   (`status.showUntrackedFiles=no`): `git worktree remove` doesn't see them either and deleted them without a word. The
   dialog also says that ignored files, such as `.env`, go with the folder.
 - Deleting an untracked folder that is or contains a separate Git repository now says that the repository was not

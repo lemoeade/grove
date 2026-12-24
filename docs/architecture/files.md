@@ -330,6 +330,13 @@ UI icons are SVGs in `ui/icons/` (Phosphor 2.1.1, MIT; the file name is the icon
 
 An "Open Editors" section can be added at the top of the sidebar (`ShowOpenEditors`, off by default,
 `app/openeditors.go`, UI in `ui/openeditors.go`): it lists all tabs by group (with a small title before each group when
-split), at most `OpenEditorsMax` 9 rows tall, scrolling beyond that; its collapsed state is in the workspace layout
-(`Panels.OpenEditorsFolded`). The section keeps no separate list; it is computed on every beat by `OpenEditorRows()`
-(from `Groups()` / `GroupDocs`).
+split), at most `OpenEditorsMax` 9½ rows tall, scrolling beyond that (the half row shows that there is more); its collapsed
+state is in the workspace layout (`Panels.OpenEditorsFolded`). The section keeps no separate list; it is computed on every
+beat by `OpenEditorRows()` (from `Groups()` / `GroupDocs`).
+
+- Changing tabs scrolls the row of the new one into view, as little as needed. Scrolling the list yourself is left alone
+  until the next change.
+- The title has the number of tabs, and a dot while the section is folded and one of them is unsaved (`UnsavedEditors`). Its
+  menu (`openEditorsMenu`) acts on all groups: Save All, Close Saved (`CloseSavedEditors`), Close All, and Hide This Section.
+- With nothing open it says "No open files"; a window without repositories and tabs doesn't have the section. A line below
+  separates it from the file tree.

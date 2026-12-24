@@ -18,6 +18,8 @@ Terms in quotes are exact UI strings; the rest are the words to use in prose.
 | "Stage Hunk", "Discard Hunk", "Stage Selected Lines" | 暂存这一块、丢弃这一块、暂存选中的行 | Per-hunk / per-line operations. Avoid: partial staging; hunk、局部暂存 |
 | "Discard Changes" | 丢弃改动 | Throws away working-tree changes (`git restore` / `git clean`, asks first). Avoid: revert, reset, undo changes; 放弃改动、还原改动、回退 |
 | "Stash", "Pop Stash", "Apply Stash", "Drop Stash" | 贮藏、弹出贮藏、应用贮藏、丢弃贮藏 | `git stash`. Avoid: 储藏; 暂存 (clashes with stage) |
+| "Prune…", "Prune Stale Worktrees…"; "Folder gone" | 清理…、清理失效的工作树…；目录没了 | `git worktree prune`: forget worktrees whose folder no longer exists. "Remove Worktree…" (移除工作树…) deletes the folder. Avoid: delete, clean up; 删除、修剪 |
+| "New commit", "Changed inside" | 换了提交、里面有改动 | What a changed submodule's row says: another commit is checked out in it, or files in it have changes. Avoid: modified, dirty; 已修改 |
 | "Optimize Repository" | 优化仓库 | Writes Git's own caches (commit graph, untracked files) into `.git`. Avoid: Clean Up, Compact, gc; 清理、压缩 |
 | "Fetch" / "Pull" / "Push"; "Force Push"; "Sync" ("Sync (Pull, then Push)") | 抓取 / 拉取 / 推送；强制推送；同步（拉取再推送） | fetch / pull / push. Avoid: get, upload; 获取、拉、上传 |
 | ahead / behind (↑ / ↓) | 领先 / 落后（↑ / ↓） | Commits ahead of / behind the upstream ("%d ahead", "Commits ahead of / behind the upstream"). Avoid: to push; 超前、待推送 |

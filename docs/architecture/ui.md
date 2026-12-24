@@ -239,7 +239,7 @@ Dock menu remain system menus.
     `withWhy`); `Danger()` marks destructive items; `shortcut(item, id)` attaches the command's current key.
   - `ctxMenu(el, build)` and `menuButton(b, build)` attach context and button menus.
 - **Where menus are wired**: file tree (`fileTree.blankMenu` / `rowMenu`, compact-folder segments, sticky rows, with
-  `MenuKeepsSelection()`), Git panel (headers, branches, changes, stashes, worktrees, commit box `▾` with
+  `MenuKeepsSelection()`), the title of Open Editors, Git panel (headers, branches, changes, stashes, worktrees, commit box `▾` with
   `PopoverMenuButtonOptions{Open: open}` so the hover button stays mounted while open, queue button), title bar &
   breadcrumbs (`dirMenu` capped at `crumbMenuTotal` 4,000 items because submenus build eagerly; the file name has the
   tab's `tabMenu`), editor & diff (`ged.ContextMenu` records `Spot` / `KeySpot` before open; see

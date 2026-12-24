@@ -341,7 +341,16 @@ traps:
 - `git restore` ignores submodules (gitlink mode `160000` in `ls-tree`): use `git submodule update -- <path>` only when
   `Change.Sub` contains `C`.
 - `git add -N` creates an empty index entry (`.A`, or `.R` / `.C` on unstaged rename/copy) that `git restore` would
-  empty: `discardWayOf` distinguishes them.
+  empty: `discardWayOf` distinguishes them. One such entry also makes every `git stash push`, `pop` and `apply` fail ("not
+  uptodate. Cannot merge."), whichever files they are about: take the names out of the index first (`dropNames`), and put
+  them back after (`backNames`).
+- `git stash push -- <path>` doesn't know a path that is gone from the index (a staged deletion, the old name of a staged
+  rename), and by then it has already stored half a stash: unstage those paths first. With nothing to stash it exits 0, so
+  compare `refs/stash` before and after. Changes inside a submodule are never stashed.
+- `git worktree add -b new origin/main` makes `new` track `origin/main` (`branch.autoSetupMerge`), and a push would go
+  there: pass `--no-track` when the remote branch is only the starting point.
+- `git worktree remove` refuses a worktree of a repository with submodules unless forced, also when it is clean; a locked
+  one needs `--force` twice.
 - `git ls-files -s --others` mixes `mode sha stage\tpath` (tracked) with bare paths (untracked); `Readlink` only
   `Links` + `Others`, never all 50,000 entries. `git ls-files --ignored --directory` lists untracked dirs holding only
   ignored files with trailing `/`. `git check-ignore` exits 1 when *none* are ignored (not an error).
