@@ -432,7 +432,7 @@ Generated from the registry:
 - **Window shortcuts**. The UI registers `WindowKeys` (the global, Diff and editor commands' keys, each once) on the
   window root. With a menu bar, the menu receives key presses first, so menu shortcuts take precedence over the editor's
   shortcuts for the same key; without one (tests, `WORKBENCH_PLAIN`), the window-root registration catches them. The
-  same key can mean different commands in different contexts (⌥⌘F is Full-File Diff in a Diff and Replace in a file tab;
+  same key can mean different commands in different contexts (⌥⌘F is Show Only Lines Around Changes in a Diff and Replace in a file tab;
   ⌘D splits in the terminal and duplicates in the file tree). Both key presses and menu items go through
   `RunKey(mods, key)`, which picks the first command, in registration order, that can currently run. `RunKey` only
   dispatches commands that have a `Run`: the global / Diff / editor ones without `Local` (`windowKey`), plus those for

@@ -15,7 +15,7 @@ type RowKind uint8
 
 const (
 	Same    RowKind = iota // 两边一样
-	Changed                // 两边都有、内容不同（一处改动里删几行加几行，前面配成对的那几行）
+	Changed                // 两边都有、内容不同（一处改动里对着放的两行，见 PairRows）
 	Deleted                // 只有旧的一边有，新的一边留空
 	Added                  // 只有新的一边有，旧的一边留空
 	Fold                   // 折起来的一段没改的行
@@ -39,20 +39,25 @@ const (
 	wordDiffMax = 256
 )
 
-// Align 把两边的行对齐成并排的行：一样的一行对一行；一处改动删 d 行、加 a 行时，前 min(d, a) 行配成对（Changed），
-// 多出来的那几行对面留空（Deleted / Added），和 VS Code、GitHub 的并排视图一样。
+// Align 把两边的行对齐成并排的行：一样的一行对一行；一处改动里像的两行配成对（Changed），多出来的行对面留空
+// （Deleted / Added），见 PairRows。
 func Align(old, new []string) []Row { return AlignTrim(old, new, false) }
 
 // AlignTrim 和 Align 一样，trim 时比的是去掉行首行尾空白的行（VS Code 的“忽略行首行尾空白”）：只改了缩进、
 // 行尾空格的行算没改。这样的行两边的字还是各自的（画的时候各画各的）。
 func AlignTrim(old, new []string, trim bool) []Row {
 	da, db := changedLines(old, new, trim)
-	return appendRows(make([]Row, 0, max(len(old), len(new))), da, db)
+	return appendRows(make([]Row, 0, max(len(old), len(new))), da, db, func(rows []Row, i, ti, j, tj int) []Row {
+		return appendPairs(rows, i, j, old[i:ti], new[j:tj])
+	})
 }
 
 // changedLines 标出两边改了的行。头尾一样的行不编号，从中间比起：几万行里只改一处时，编号是最费时间的。
 func changedLines(old, new []string, trim bool) (da, db []bool) {
 	da, db = make([]bool, len(old)), make([]bool, len(new))
+	if emptySide(da, db, old, new) {
+		return da, db
+	}
 	pre, endA, endB := 0, len(old), len(new)
 	for pre < endA && pre < endB && sameLine(old[pre], new[pre], trim) {
 		pre++
@@ -68,13 +73,33 @@ func changedLines(old, new []string, trim bool) (da, db []bool) {
 	return da, db
 }
 
+// emptySide 在有一边整个是空的（只有一行空的：新文件、删掉的文件、清空了的）时标好 da、db，返回 true：另一边全是加的、删的，
+// 里面的空行不拿来和它配；以换行结尾的最后还有一行空的，那一行两边都有。
+func emptySide(da, db []bool, old, new []string) bool {
+	empty := func(lines []string) bool { return len(lines) == 1 && lines[0] == "" }
+	if !empty(old) && !empty(new) {
+		return false
+	}
+	for i := range da {
+		da[i] = true
+	}
+	for i := range db {
+		db[i] = true
+	}
+	if i, j := len(old)-1, len(new)-1; i >= 0 && j >= 0 && old[i] == new[j] {
+		da[i], db[j] = false, false
+	}
+	return true
+}
+
 // sameLine 是两行一样；trim 时不看行首行尾的空白。
 func sameLine(a, b string, trim bool) bool {
 	return a == b || trim && strings.TrimSpace(a) == strings.TrimSpace(b)
 }
 
-// appendRows 把标好的两边（da、db 是改了的行）排成并排的行，接在 rows 后面。
-func appendRows(rows []Row, da, db []bool) []Row {
+// appendRows 把标好的两边（da、db 是改了的行）排成并排的行，接在 rows 后面；一处改动（旧的第 i 到 ti 行、新的第 j 到 tj 行）
+// 怎么对着放由 pair 接上。
+func appendRows(rows []Row, da, db []bool, pair func(rows []Row, i, ti, j, tj int) []Row) []Row {
 	i, j := 0, 0
 	for i < len(da) || j < len(db) {
 		if i < len(da) && j < len(db) && !da[i] && !db[j] {
@@ -89,21 +114,32 @@ func appendRows(rows []Row, da, db []bool) []Row {
 		for tj < len(db) && db[tj] {
 			tj++
 		}
-		for ; i < ti && j < tj; i, j = i+1, j+1 {
-			rows = append(rows, Row{Kind: Changed, Old: i, New: j})
-		}
-		for ; i < ti; i++ {
-			rows = append(rows, Row{Kind: Deleted, Old: i, New: -1})
-		}
-		for ; j < tj; j++ {
-			rows = append(rows, Row{Kind: Added, Old: -1, New: j})
-		}
+		rows = pair(rows, i, ti, j, tj)
+		i, j = ti, tj
 	}
 	return rows
 }
 
-// DiffHunks 是两边的一处处改动。
-func DiffHunks(old, new []string, trim bool) []Hunk { return Hunks(AlignTrim(old, new, trim)) }
+// DiffHunks 是两边的一处处改动。不排成行，Row0、Row1 是 0。
+func DiffHunks(old, new []string, trim bool) (out []Hunk) {
+	da, db := changedLines(old, new, trim)
+	for i, j := 0, 0; i < len(da) || j < len(db); {
+		if i < len(da) && j < len(db) && !da[i] && !db[j] {
+			i, j = i+1, j+1
+			continue
+		}
+		h := Hunk{OldStart: i, NewStart: j}
+		for i < len(da) && da[i] {
+			i++
+		}
+		for j < len(db) && db[j] {
+			j++
+		}
+		h.OldEnd, h.NewEnd = i, j
+		out = append(out, h)
+	}
+	return out
+}
 
 // Reveal 是一段折叠展开了多少（VS Code 折叠条上的“往下 / 往上再露 20 行”）：Top 是接着上面那处改动往下露几行，
 // Bottom 是接着下面那处改动往上露几行，All 整段展开。
@@ -172,17 +208,18 @@ func stretch(rows []Row, i, context int, open map[int]Reveal) (e, lo, hi int) {
 }
 
 // Words 是改了的一对行里两边各自改了的字（按词比：字母数字下划线连成一个词，空白连成一段，别的一个字符一个），
-// 挨着的、只隔着一点碎字的（joinChanges）合成一段。两行几乎全不一样时（一样的不到两成）两边都整行算改了：一个个零碎的字看着更乱。
+// 挨着的、只隔着一点碎字的（joinChanges）合成一段。两行几乎全不一样时（一样的不到两成）一段都没有：整行的底色已经说了，
+// 再标深反倒比只改了几个字的行还显眼。
 func Words(old, new string) (o, n []Span) {
 	ta, tb := Tokens(old), Tokens(new)
 	a, b, _ := intern(tokenTexts(old, ta), tokenTexts(new, tb), false)
-	pairs := matches(a, b, wordDiffMax)
+	pairs := wordMatches(old, ta, a, b)
 	same := 0
 	for _, p := range pairs {
 		same += ta[p[0]].End - ta[p[0]].Start
 	}
 	if len(old)+len(new) > 0 && same*2*5 < len(old)+len(new) {
-		return whole(old), whole(new)
+		return nil, nil
 	}
 	var cs []wordChange
 	i, j := 0, 0
@@ -250,16 +287,6 @@ func addSpan(dst, ts []Span, from, to int) []Span {
 		return dst
 	}
 	return append(dst, s)
-}
-
-// whole 是整行算改了时涂的那段：去掉行首的缩进和行尾的空白（VS Code 也不涂它们）。
-func whole(s string) []Span {
-	a := len(s) - len(strings.TrimLeft(s, " \t"))
-	b := len(strings.TrimRight(s, " \t\r"))
-	if b <= a {
-		return nil
-	}
-	return []Span{{a, b}}
 }
 
 // CharEnd 是 s 从 at 起的那个字到哪：看得见的一个字算一个，后面的组合记号、变体选择符、肤色、零宽连接符接着的 emoji、
@@ -370,26 +397,28 @@ func idOf(ids map[string]int32, s string, trim bool) int32 {
 	return id
 }
 
-// matches 是 a、b 里配上的位置（按顺序）：先去掉头尾一样的，中间用 Myers；不同超过 limit 处时中间一个都不配。
-func matches(a, b []int32, limit int) [][2]int {
-	pre := 0
+// sameEnds 是 a、b 开头、结尾各有几个一样（两段不重叠）。
+func sameEnds(a, b []int32) (pre, suf int) {
 	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
 		pre++
 	}
-	suf := 0
 	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
 		suf++
 	}
-	var out [][2]int
+	return pre, suf
+}
+
+// withEnds 把去掉头尾以后配上的位置 mid 连上头尾：开头 pre 个、从 endA、endB 起的 suf 个。
+func withEnds(mid [][2]int, pre, suf, endA, endB int) [][2]int {
+	out := make([][2]int, 0, pre+len(mid)+suf)
 	for i := range pre {
 		out = append(out, [2]int{i, i})
 	}
-	mid, _ := myers(a[pre:len(a)-suf], b[pre:len(b)-suf], limit)
 	for _, p := range mid {
 		out = append(out, [2]int{p[0] + pre, p[1] + pre})
 	}
-	for k := suf; k > 0; k-- {
-		out = append(out, [2]int{len(a) - k, len(b) - k})
+	for k := range suf {
+		out = append(out, [2]int{endA + k, endB + k})
 	}
 	return out
 }

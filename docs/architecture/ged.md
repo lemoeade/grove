@@ -44,19 +44,27 @@ model):
 - `Align` / `AlignTrim`: aligns lines into `Row`s (`Same` / `Changed` / `Deleted` / `Added`) using Git's histogram
   algorithm (`histogram.go`), anchoring on the longest common run whose rarest line appears least often on the old side
   and falling back to Myers (capped at `diffMax` 1,000 steps) where every common line repeats more than 64 times.
-  Changed groups slide via Git's indent heuristic; where `d` lines are deleted and `a` added, the first `min(d, a)` pair
-  as `Changed` and extra lines face blanks. `AlignTrim` ignores leading / trailing whitespace.
+  Changed groups slide via Git's indent heuristic. `AlignTrim` ignores leading / trailing whitespace. When one side is
+  empty, everything on the other side is changed (`emptySide`): its blank lines don't match the empty side's only line.
+- Which lines of a change face each other (`PairRows`, `pair.go`): the pairing with the most characters in common, in
+  order, so a line inserted at the start of a change doesn't shift every line after it by one. Lines are compared by
+  letter pairs, indentation left out; unlike lines still pair up where nothing better is lost, so a rewritten block has no
+  needless blanks. Above 64 × 64 lines they pair from the top. It looks at the lines of that one change only, which is
+  what lets staging selected lines (`DiffModel.Rows`) pair them the same way without asking ged.
 - Incremental typing (`Aligner`): while editing a diff in place, only the new side changes, so `ged/source.go` renumbers
-  edited lines and re-runs histogram diff reusing buffers — matching `AlignTrim` identically.
+  edited lines and re-runs histogram diff reusing buffers (and the pairing of the changes that stayed the same) — matching
+  `AlignTrim` identically.
 - Folding (`Folded` / `FoldRows`): collapses unchanged runs more than `Context` (3) lines from a change into `Fold` rows
   when they hide at least `FoldMin` (4) lines, with `FoldInfo` (run key and whether it borders a change above / below) for
   step-by-step expansion (`FoldStep` 20 lines via `Collapse.ExpandMore`). `Collapse.Dirs` says which steps are possible, for
   the arrows on the row and its menu; when a step would leave fewer than `FoldMin` lines there are none, and a click shows
   the whole run. `ChangeAfter` identifies the old-side line of the change below each fold so `Style.FoldScope` (`scopeAt` in
-  `ui/diffstyle.go` using cached `DiffOutline`) shows the enclosing function or section. Side by side, the row's text is
-  written once, on the left.
-- Word highlighting (`Words`): diffs paired `Changed` lines word by word; when less than 20% matches, highlights the
-  whole non-whitespace span (`whole`). Tiny unchanged islands are merged (`joinChanges`, VS Code rules: ≤ 2 chars always,
+  `ui/diffstyle.go` using cached `DiffOutline`) shows the enclosing function or section. The row is one strip across both
+  sides with its text in the middle and the arrows by the left line numbers; the divider isn't drawn through it and can't
+  be dragged there. While the pointer is on it, the text says what a click does (`Style.FoldHint`).
+- Word highlighting (`Words`, `runs.go`): diffs paired `Changed` lines word by word. The equal start and end of the line
+  go first; in between it takes the longest unbroken runs rather than the most words, so a changed expression isn't marked
+  in crumbs. When less than 20% matches, no word is marked: the line's color says it all. Tiny unchanged islands are merged (`joinChanges`, VS Code rules: ≤ 2 chars always,
   up to 20 between long changes).
 - `Hunks` (zero-based half-open line ranges matching `text.DiffHunk`) and `Unified` (single column: old `Deleted` lines
   followed by new `Added` lines).
@@ -66,7 +74,8 @@ model):
 One type, `ged.Diff`, serves both roles:
 
 - **Diff** (`ged.NewDiff`): side by side or unified (`SetLayout`; with `LayoutAuto` the width decides, `fitLayout`, and the
-  top line stays where it is when the layout flips), and in-place editing of the new side (`gedDiff` in `ui/gedview.go`,
+  top line stays where it is when the layout flips), `LayoutOne` for a file with one side only (one column of line numbers;
+  the empty line after a final newline is drawn once the caret is there), and in-place editing of the new side (`gedDiff` in `ui/gedview.go`,
   used by Diff tabs, file compares and replace / refactor previews).
 - **Single-pane editor** (`ged.NewEditor`): `plain` mode where every row is unchanged and old == new (`gedFile` in
   `ui/gedfile.go`, used by every text tab: files of any size including 64 MB read-only files, history versions, settings

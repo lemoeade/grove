@@ -151,12 +151,16 @@ func (m *area) diffTools(d *docs.Doc, in func(func()) func(), pencil bool) {
 	toolButton(iconChevronUp, app.Tip(i18n.T("上一处改动"), "diff.prevHunk"), stuck(-1), in(func() { m.ops.GoToHunk(d, -1) }))
 	toolButton(iconChevron, app.Tip(i18n.T("下一处改动"), "diff.nextHunk"), stuck(1), in(func() { m.ops.GoToHunk(d, 1) }))
 	sep()
-	toggleButton(iconFold, app.Tip(i18n.T("只看改动附近"), "diff.full"), func() bool { return !lay.FullDiff }, in(m.ed.ToggleScope))
 	remake(func() layout {
 		return layout{d.DiffModel.OneSided(), m.ed.DiffUnified(d), lay.Diff == workspace.DiffAuto}
 	}, func(l layout) {
+		if l.oneSided { // 新文件 / 删掉的文件整个都是改动
+			toolButton(iconFold, i18n.T("整个文件都是改动，没有可折的行"), func() bool { return true }, func() {})
+		} else {
+			toggleButton(iconFold, app.Tip(i18n.T("只看改动附近"), "diff.full"), func() bool { return !lay.FullDiff }, in(m.ed.ToggleScope))
+		}
 		switch {
-		case l.oneSided: // 新文件 / 删掉的文件总是一栏，换不了
+		case l.oneSided: // 总是一栏，换不了
 			toolButton(iconRows, i18n.T("只有一边有内容，只显示一栏"), func() bool { return true }, func() {})
 		case l.unified && l.auto:
 			iconButton(iconRows, app.Tip(i18n.T("放不下两栏，先排成统一；点了换成并排"), "diff.unified"), in(m.ed.ToggleLayout))

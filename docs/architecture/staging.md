@@ -71,12 +71,12 @@ the context menu):
 Clicking line numbers (and `⇧`-click / dragging) selects lines in `DiffModel.SelectedLines` to stage, unstage or discard
 just those lines (`diff.stageLines` / `diff.unstageLines` / `diff.discardLines`, and `linesBar`), governed by `LinesOps`:
 
-- `linesEdits` pairs old line `i` and new line `i` within each hunk (up to the shorter side) and converts selections into
-  `[]git.LineEdit` (lines of one side replaced by lines of the other):
+- `linesEdits` goes through each hunk's rows as they are drawn (`DiffModel.Rows`, paired by `linediff.PairRows`) and converts
+  selections into `[]git.LineEdit` (lines of one side replaced by lines of the other):
   - Stage (targets old side / index): selected paired new line replaces its old counterpart; unpaired new line inserts
-    at the hunk's end; selected old line deletes.
+    where it is drawn; selected old line deletes.
   - Unstage / discard (targets new side): selected paired new line reverts to its old counterpart; unpaired new line
-    deletes; selected paired old line inserts back before its counterpart; unpaired old line inserts at the end.
+    deletes; selected paired old line inserts back before its counterpart; unpaired old line inserts where it is drawn.
   - `SelectedLineCount` counts what that would change, on the selected side, so a selection across unchanged lines says
     "3 changed lines selected". With none the bar says `"No changes on the selected lines"` and offers only to
     clear the selection.
@@ -84,7 +84,8 @@ just those lines (`diff.stageLines` / `diff.unstageLines` / `diff.discardLines`,
   (never `-R`), avoiding reverse-patch context issues: Stage applies onto the index (`--cached`), Unstage applies onto the staged copy (`--cached`, leaving the
   working tree alone), and Discard applies onto the working tree (after `AskDanger`, or into the buffer via `discardIn`
   for editable Diffs).
-- Pairing always uses `DiffModel.Hunks()` (ged's once drawn, otherwise `linediff`), matching what is on screen. Selection
+- The hunks are `DiffModel.Hunks()` (ged's once drawn, otherwise `linediff`), matching what is on screen
+  (`TestLinesAsDrawn` stages random selections and compares the result with the rows). Selection
   clears after running or on `Esc`.
 
 ### Building the patch (`git/hunk.go`)
@@ -153,11 +154,12 @@ clipboard compares, deleted files, submodules and symlinks stay read-only (`Styl
 `diffStateOf` (`ui/gedview.go`) feeds layout changes to `ged` via `diffSync` / `diffLiveStyle`:
 
 - **One-sided diffs** (`DiffModel.OneSided`: added or deleted files; in editable diffs only the old side counts so typing doesn't
-  flip layout) render as a single unified column and disable the Side by side / Unified toggle.
+  flip layout) render as one column with one row of line numbers (`ged.LayoutOne`); the Side by side / Unified toggle and
+  Show Only Lines Around Changes are disabled and say why.
 - **Soft wrap** (`⌥Z`, `WrapOf`) and **Ignore Leading/Trailing Whitespace** (`Window.Lay.DiffTrim`, `diff.ignoreTrim`,
   forwarded to both `ged.SetIgnoreTrim` and `DiffModel.Attach` so hunks and patches match what is shown).
 - **Initial hunk focus** (`Doc.ToHunk` → `Doc.TakeHunkFocus` → `edView.focusHunk`): scrolls to a target new-side line
-  (positive + 1) or the current / first hunk (`-1`) after the first load or toggling Full-File Diff. Reading the content again
+  (positive + 1) or the current / first hunk (`-1`) after the first load or toggling Show Only Lines Around Changes. Reading the content again
   doesn't scroll (see [Holding the view of a Diff](ged.md#holding-the-view-of-a-diff)).
 - **Go to Line** (`⌃G`): uses `DiffModel.View.LineCount()` and `GoToLine` (new side, or old side if new is empty),
   expanding folds as needed.

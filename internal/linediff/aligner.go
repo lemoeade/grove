@@ -9,6 +9,15 @@ type Aligner struct {
 	ids  map[string]int32 // 行 → 编号
 	d    differ           // a、b 是两边每行的编号
 	rows []Row
+	// pairs、was 是这一次、上一次排的每处改动里两边的行怎么对着放，按旧的一边从哪行起：打字只动其中一处，别的不用重算。
+	pairs, was map[int]paired
+}
+
+// paired 是一处改动的 PairRows：旧的一边到第 end 行，新的一边是编号为 new 的这几行（PairRows 不看空白，编号一样就一样）。
+type paired struct {
+	end  int
+	new  []int32
+	rows []Row
 }
 
 // NewAligner 给两边的行编好号。
@@ -20,6 +29,7 @@ func NewAligner(old, new []string, trim bool) *Aligner {
 
 func (al *Aligner) renumber(old, new []string) {
 	al.ids = make(map[string]int32, max(len(old), len(new)))
+	al.pairs, al.was = map[int]paired{}, map[int]paired{}
 	al.d = differ{a: al.number(nil, old), b: al.number(nil, new)}
 }
 
@@ -43,11 +53,31 @@ func (al *Aligner) Rows(old, new []string) []Row {
 	}
 	d := &al.d
 	d.da, d.db = cleared(d.da, len(old)), cleared(d.db, len(new))
-	d.recs = append(d.recs, make([]record, max(len(al.ids)-len(d.recs), 0))...)
-	d.histogram(0, len(old), 0, len(new), 0)
-	compact(d.da, d.db, old, al.trim)
-	compact(d.db, d.da, new, al.trim)
-	al.rows = appendRows(al.rows[:0], d.da, d.db)
+	if !emptySide(d.da, d.db, old, new) {
+		d.recs = append(d.recs, make([]record, max(len(al.ids)-len(d.recs), 0))...)
+		d.histogram(0, len(old), 0, len(new), 0)
+		compact(d.da, d.db, old, al.trim)
+		compact(d.db, d.da, new, al.trim)
+	}
+	al.pairs, al.was = al.was, al.pairs
+	clear(al.pairs)
+	al.rows = appendRows(al.rows[:0], d.da, d.db, func(rows []Row, i, ti, j, tj int) []Row {
+		p, ok := al.was[i]
+		if now := d.b[j:tj]; !ok || p.end != ti || !slices.Equal(p.new, now) {
+			p = paired{end: ti, new: slices.Clone(now), rows: PairRows(old[i:ti], new[j:tj])}
+		}
+		al.pairs[i] = p
+		for _, r := range p.rows {
+			if r.Old >= 0 {
+				r.Old += i
+			}
+			if r.New >= 0 {
+				r.New += j
+			}
+			rows = append(rows, r)
+		}
+		return rows
+	})
 	return al.rows
 }
 

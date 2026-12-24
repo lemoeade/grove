@@ -267,7 +267,7 @@ func (vp *Viewport) hinput(ev InputEvent, g geom) (took, handled bool) {
 	switch ev.Kind {
 	case InputPointerDown:
 		side := vp.hbarAt(ev.X, ev.Y, g) - 1
-		if ev.Button != 0 || side < 0 || vp.drag || vp.d.split.near(ev.X, g) { // 中间那道线的热区归它
+		if ev.Button != 0 || side < 0 || vp.drag || vp.d.split.near(ev.X, ev.Y, g) { // 中间那道线的热区归它
 			return false, false
 		}
 		sb := vp.hbar(g, side)

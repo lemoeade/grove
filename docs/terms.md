@@ -34,7 +34,7 @@ Terms in quotes are exact UI strings; the rest are the words to use in prose.
 | English UI term | Chinese UI term (zh-CN) | Meaning / usage |
 |---|---|---|
 | side by side / unified ("Unified Diff") | 并排 / 统一（“统一 diff”） | Two columns vs. one. Avoid: split, inline; 左右、分栏、内联 |
-| "Show only the lines around changes" / full file ("Full-File Diff") | 只看改动附近 / 全文（“全文 diff”） | Show only the changed regions vs. the whole file. Avoid: partial, context; 局部、上下文 |
+| "Show Only Lines Around Changes" | 只看改动附近 | A Diff with the unchanged lines folded away; off, it shows the whole file. One name on the button, in the menus and in the Command Palette. Avoid: Full-File Diff, partial, context; 全文 diff、局部、上下文 |
 
 ## UI regions and editor
 

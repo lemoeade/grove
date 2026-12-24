@@ -110,7 +110,7 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 | Shortcut | Command |
 | --- | --- |
 | ⌥⌘L | View › Unified Diff |
-| ⌥⌘F | View › Full-File Diff |
+| ⌥⌘F | View › Show Only Lines Around Changes |
 | ⌥J | View › Next File |
 | ⌥K | View › Previous File |
 | ⌘K ⌥⌘S | Stage Current Change or Selected Lines |

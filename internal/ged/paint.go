@@ -25,6 +25,13 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 		}
 		gaps[side] = gap{}
 	}
+	split := r.Y // 两栏中间的线画到哪了：折叠条是一整条，不从它中间穿过去
+	divide := func(to float32) {
+		if !d.unified && to > split {
+			p.Fill(wui.Rect{X: r.X + g.paneW[0], Y: split, W: 1, H: to - split}, s.Divider, 0)
+		}
+		split = to + g.lh
+	}
 	cur := d.nav.marked()
 	for i := d.wrap.rowIndex(max(0, int((top-r.Y+d.ScrollY)/g.lh))); i < d.nrows(); i++ {
 		y := r.Y + float32(d.wrap.top(i))*g.lh - d.ScrollY // 排了上一行才知道这一行从哪开始（折行时）
@@ -39,6 +46,7 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 			if i == d.hover && !d.onBar {
 				z = d.hoverZ
 			}
+			divide(y)
 			d.paintFold(p, r, g, s, i, y, z)
 			continue
 		}
@@ -63,11 +71,9 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 	}
 	flush(0)
 	flush(1)
+	divide(r.Y + r.H)
 	d.sticky.paint(p, r, g, s)
 	d.mm.paint(p, r, g, s)
-	if !d.unified { // 中间的线
-		p.Fill(wui.Rect{X: r.X + g.paneW[0], Y: r.Y, W: 1, H: r.H}, s.Divider, 0)
-	}
 	d.paintRuler(p, r, g, s)
 	d.vp.paintHBars(p, r, g, s)
 	if d.behind { // 有行没分到词：下一帧接着分、重画
@@ -212,6 +218,8 @@ func (c *cell) paintGutter() {
 			number(c.line, g.numR)
 		}
 		d.fold.paintMark(c)
+	case d.one:
+		number(c.line, g.numR)
 	case d.unified: // 两列：旧的行号、新的行号（删掉的行只有旧的，加的只有新的）
 		number(c.row.Old, g.numR)
 		number(c.row.New, g.numR2)
@@ -420,77 +428,91 @@ func hatch(p *wui.Painter, r wui.Rect, cy float32, c style.Color) {
 	})
 }
 
-// paintFold 画折叠条：一整条，字只写一次（并排时在左边那格），箭头两边的行号旁都有。z 是指针在哪：2 不在这条上，0 在条上（点了整段展开），-1 / 1 在那个箭头上。
+// paintFold 画折叠条：一整条，字在正中，左边行号那格里是箭头。z 是指针在哪：2 不在这条上，0 在条上（点了整段展开），
+// -1 / 1 在那个箭头上；在的时候“多少行没改”换成点了会怎样（FoldHint），别的字不动。
 func (d *diffLayer) paintFold(p *wui.Painter, r wui.Rect, g geom, s *Style, i int, y float32, z int) {
 	bg := s.FoldBack
 	if z == 0 {
 		bg = s.FoldHover
 	}
 	p.Fill(wui.Rect{X: r.X, Y: y, W: r.W, H: g.lh}, bg, 0)
+	x0 := r.X + g.paneX[0]
+	for _, a := range d.foldArrows(i, g) {
+		ax := x0 + a.x
+		if z == a.dir {
+			p.Fill(wui.Rect{X: ax, Y: y + 2, W: a.w, H: g.lh - 4}, s.FoldText.Alpha(0.18), 3)
+		}
+		paintFoldArrow(p, ax+a.w/2, y+g.lh/2, a.dir, s.FoldText)
+	}
+
+	f := s.UIFont
+	if f.Size <= 0 {
+		f.Size = 12
+	}
 	n := d.row(i).N
 	label := strconv.Itoa(n)
 	if s.FoldLabel != nil {
 		label = s.FoldLabel(n)
 	}
-	f := s.UIFont
-	if f.Size <= 0 {
-		f.Size = 12
+	said := wui.Shape("⋯  "+label, f)
+	labelW := glyphsW(said)
+	if z != 2 && s.FoldHint != nil {
+		if z != 0 {
+			n = FoldStep
+		}
+		said = wui.Shape("⋯  "+s.FoldHint(n, z), f)
+		labelW = max(labelW, glyphsW(said))
 	}
+	mark, scope := d.foldScope(i, s, f)
+	w := labelW
+	if len(scope) > 0 {
+		w += 14 + glyphsW(scope)
+		if len(mark) > 0 {
+			w += 6 + glyphsW(mark)
+		}
+	}
+	left, right := x0+g.textX, r.X+r.W-g.right // 不盖箭头，让出概览条
+	x := max(left, r.X+(r.W-g.right-w)/2)
 	m := fontInfo(f).m
 	base := y + (g.lh-(m.Ascent+m.Descent))/2 + m.Ascent
-	var mark, scope string
-	if s.FoldScope != nil {
-		if old := ChangeAfter(d.rows, i); old >= 0 {
-			mark, scope = s.FoldScope(old)
+	p.Clip(wui.Rect{X: left, Y: y, W: max(0, right-left), H: g.lh}, 0, func() {
+		p.Glyphs(said, x, base, s.FoldText)
+		x += labelW + 14
+		if len(mark) > 0 {
+			p.Glyphs(mark, x, base, s.FoldText)
+			x += glyphsW(mark) + 6
 		}
-	}
-	sc := s.ScopeText
-	if sc.A == 0 {
-		sc = s.FoldText
-	}
-	arrows := d.foldArrows(i, g)
-	for side := range 2 {
-		if d.unified && side == 0 { // 一栏只写一次
-			continue
+		sc := s.ScopeText
+		if sc.A == 0 {
+			sc = s.FoldText
 		}
-		x0 := r.X + g.paneX[side]
-		clip := wui.Rect{X: x0, Y: y, W: g.paneW[side] - g.right*float32(side), H: g.lh} // 右边那格让出概览条（和小地图）
-		p.Clip(clip, 0, func() {
-			for _, a := range arrows {
-				ax := x0 + a.x
-				if z == a.dir {
-					p.Fill(wui.Rect{X: ax, Y: y + 2, W: a.w, H: g.lh - 4}, s.FoldText.Alpha(0.18), 3)
-				}
-				paintFoldArrow(p, ax+a.w/2, y+g.lh/2, a.dir, s.FoldText)
-			}
-			if side == 1 && !d.unified { // 字在左边写过了
-				return
-			}
-			x := x0 + g.textX
-			write := func(t string, f wui.Font, c style.Color) {
-				gs := wui.Shape(t, f)
-				p.Glyphs(gs, x, base, c)
-				x += glyphsW(gs)
-			}
-			write("⋯  ", f, s.FoldText)
-			write(label, f, s.FoldText)
-			if scope == "" {
-				return
-			}
-			x += 14
-			if mark != "" {
-				bold := f
-				bold.Weight = 600
-				write(mark, bold, s.FoldText)
-				x += 6
-			}
-			write(scope, f, sc)
-		})
+		p.Glyphs(scope, x, base, sc)
+	})
+}
+
+// foldScope 是折叠条上写的下面那处改动在哪个函数里（Style.FoldScope）：记号（粗的）和名字，没有就都是空的。
+func (d *diffLayer) foldScope(i int, s *Style, f wui.Font) (mark, scope []wui.Glyph) {
+	if s.FoldScope == nil {
+		return nil, nil
 	}
+	old := ChangeAfter(d.rows, i)
+	if old < 0 {
+		return nil, nil
+	}
+	m, txt := s.FoldScope(old)
+	if txt == "" {
+		return nil, nil
+	}
+	if m != "" {
+		bold := f
+		bold.Weight = 600
+		mark = wui.Shape(m, bold)
+	}
+	return mark, wui.Shape(txt, f)
 }
 
 // foldArrow 是折叠条左边行号那格里的一个箭头：dir -1 接着上面那处改动往下露 FoldStep 行，1 接着下面那处往上露；
-// x、w 是在那边的格子里从哪到哪（点的热区）。
+// x、w 是在左边（统一视图那一栏）的格子里从哪到哪（点的热区）。
 type foldArrow struct {
 	dir  int
 	x, w float32
@@ -518,13 +540,9 @@ func (d *diffLayer) foldArrows(i int, g geom) []foldArrow {
 
 // foldZone 是 x（本地坐标）在 rows[i] 那条折叠的哪个箭头上（-1 / 1），别处（或不是折叠）是 0。
 func (d *diffLayer) foldZone(i int, x float32, g geom) int {
-	side := 1
-	if !d.unified {
-		side = g.paneAt(x)
-	}
-	xx := x - g.paneX[side]
+	x -= g.paneX[0]
 	for _, a := range d.foldArrows(i, g) {
-		if xx >= a.x && xx < a.x+a.w {
+		if x >= a.x && x < a.x+a.w {
 			return a.dir
 		}
 	}

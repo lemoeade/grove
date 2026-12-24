@@ -13,7 +13,7 @@ import (
 )
 
 // 编辑器的查找 / 替换（ged 的查找条）：编辑器有焦点时它自己接 ⌘F / ⌥⌘F。⌥⌘F 在文件标签里是替换，
-// 在 Diff 标签里是全文 diff。
+// 在 Diff 标签里是“只看改动附近”。
 func TestFindReplace(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
@@ -116,14 +116,14 @@ func TestFindReplace(t *testing.T) {
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
 
-	// ⌥⌘F 在 Diff 标签里是全文 diff（同一个键按当前标签分派）
+	// ⌥⌘F 在 Diff 标签里是“只看改动附近”（同一个键按当前标签分派）
 	a.Ed().OpenDiff(r, uitest.Status(r).Changes[0], false)
 	tt.Frame()
 	full := uitest.FullDiff(a)
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyF)
 	tt.Frame()
 	if uitest.FullDiff(a) == full {
-		t.Fatal("Diff 标签里 ⌥⌘F 没切全文 diff")
+		t.Fatal("Diff 标签里 ⌥⌘F 没切“只看改动附近”")
 	}
 	if tt.HasText("全部替换") {
 		t.Fatal("Diff 标签里 ⌥⌘F 不该开替换")

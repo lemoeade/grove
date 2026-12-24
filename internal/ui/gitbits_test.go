@@ -185,7 +185,7 @@ func TestCompareRows(t *testing.T) {
 	}
 	wait("Diff", func() bool { return !uitest.Loading(d) })
 	tt.Frame()
-	mustText(t, tt, cA.Short+" ↔ "+cC.Short)
+	mustText(t, tt, cA.Short+" · 提交甲") // 两栏上面是两个提交的名字
 
 	tt.Advance(time.Second)
 	mustClickRow(t, tt, title)

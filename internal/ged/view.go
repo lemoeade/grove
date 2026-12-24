@@ -2,6 +2,7 @@ package ged
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,8 +33,9 @@ type Style struct {
 	Divider                style.Color // 两边中间的线
 	Ruler                  style.Color // 右边概览条的底
 
-	UIFont    wui.Font           // 折叠条上的字
-	FoldLabel func(n int) string // 折叠条上写什么（“12 行未修改”）
+	UIFont    wui.Font                // 折叠条上的字
+	FoldLabel func(n int) string      // 折叠条上写什么（“12 行未修改”）
+	FoldHint  func(n, dir int) string // 指针在折叠条上时改写点了会怎样：露出 n 行，dir 见 Collapse.ExpandMore；nil 不改
 	// FoldScope 是折叠条上数字后面写的、下面那处改动在哪（VS Code 那样写所在的函数那一行）：old 是这段之后第一处改动
 	// 在旧的一边的第几行（从 0 起；加的行算插在它后面那一行）。返回种类的小字（可空）和那一行的字，text 为空不写；nil 不写。
 	FoldScope func(old int) (mark, text string)
@@ -203,6 +205,8 @@ type diffLayer struct {
 	trim    bool     // 忽略行首行尾空白（SetIgnoreTrim）
 	layout  Layout   // 要怎么排（SetLayout）
 	unified bool     // 现在是统一的一栏（不是并排）：layout 是 LayoutAuto 时跟着宽度变
+	one     bool     // LayoutOne：只列有字的那边，一列行号；统一视图的一种（unified 也是真的）
+	last    bool     // one 时末尾多出来的那行空的露着（oneSide）
 	nav     HunkNav  // 改动和在它们之间跳（hunks.go）
 	alignMemo
 	tokState
@@ -392,6 +396,7 @@ const (
 	LayoutSplit   Layout = iota // 并排
 	LayoutUnified               // 统一的一栏：每处改动先列删的、再列加的，左边两列行号
 	LayoutAuto                  // 两边都放得下 autoCols 个字才并排，不然统一；跟着宽度变
+	LayoutOne                   // 有一边是空的（新文件、删掉的文件）：只列有字的那边，一列行号
 )
 
 // autoCols 是 LayoutAuto 并排时每边至少放得下几个字：再少，一般的代码行就要横着滚才看得完。
@@ -426,12 +431,13 @@ func (d *Diff) Narrow() bool {
 
 // fitLayout 按 layout 和现在的宽度定是不是统一的一栏：换了怎么排、摆成了别的宽度、换了字体以后叫。
 func (d *Diff) fitLayout() {
-	on := d.layout == LayoutUnified || d.layout == LayoutAuto && d.Narrow()
-	if d.plain || on == d.unified {
+	one := d.layout == LayoutOne
+	on := one || d.layout == LayoutUnified || d.layout == LayoutAuto && d.Narrow()
+	if d.plain || on == d.unified && one == d.one {
 		return
 	}
 	put := d.vp.hold()
-	d.unified = on
+	d.unified, d.one = on, one
 	d.refold()
 	put([2]lineMap{})
 }
@@ -447,9 +453,30 @@ func (d *diffLayer) layRows() {
 	if d.plain { // 单栏没有改动，没折起来时 rows 也不存（row(i) 就是第 i 行）
 		d.rows = d.fold.rows()
 	} else if d.rows = d.coll.rows(d.aligned); d.unified {
-		d.rows = linediff.Unified(d.rows)
+		if d.rows = linediff.Unified(d.rows); d.one {
+			d.rows = d.oneSide(d.rows)
+		}
 	}
 	d.nav.index()
+}
+
+// oneSide 从统一的一栏里去掉空的那一边的一行，和以换行结尾时最后多出来的那行空的：那行两边都有，算没改，排在一片绿的、红的
+// 后面看着像多了一行。光标走到那（在末尾接着写）才露出来，见 rowOfLine。
+func (d *diffLayer) oneSide(rows []Row) []Row {
+	empty := d.emptySide()
+	rows = slices.DeleteFunc(rows, func(r Row) bool { return r.Kind != Same && r.Kind != Fold && lineOf(r, 1-empty) < 0 })
+	if n := len(rows); n > 1 && !d.last && rows[n-1].Kind == Same {
+		rows = rows[:n-1]
+	}
+	return rows
+}
+
+// emptySide 是 LayoutOne 时哪边是空的。
+func (d *diffLayer) emptySide() int {
+	if len(d.lines[0]) == 1 && d.lines[0][0] == "" {
+		return 0
+	}
+	return 1
 }
 
 // rowSide 是统一视图里 row 的字是哪边的：删掉的行是旧的，别的（没改的、加的、折叠）按新的。
@@ -585,7 +612,7 @@ func (d *viewCore) LineX(side int) float32 { return d.textLeft[side] }
 // ScrollX 是 side 那边横着滚了多远。给测试用。
 func (d *viewCore) ScrollX(side int) float32 { return d.scrollX[side] }
 
-// FoldArrowX 是 rows[i] 那条折叠上 dir 那个箭头的中间在窗口里的 x（新的一边那格）；没有那个箭头时 ok 是 false。给测试用。
+// FoldArrowX 是 rows[i] 那条折叠上 dir 那个箭头的中间在窗口里的 x；没有那个箭头时 ok 是 false。给测试用。
 func (d *Diff) FoldArrowX(i, dir int) (x float32, ok bool) {
 	if d.lh <= 0 {
 		return 0, false
@@ -593,7 +620,7 @@ func (d *Diff) FoldArrowX(i, dir int) (x float32, ok bool) {
 	g := d.geomNow(&d.style)
 	for _, a := range d.foldArrows(i, g) {
 		if a.dir == dir {
-			return d.box.X + g.paneX[1] + a.x + a.w/2, true
+			return d.box.X + g.paneX[0] + a.x + a.w/2, true
 		}
 	}
 	return 0, false
@@ -721,7 +748,7 @@ func (d *Diff) geom(s *Style, w, h, scale float32) geom {
 	g.numR = numbersW(n, cw)
 	g.numR2 = g.numR
 	g.textX = splitTextX(n, cw)
-	if d.unified { // 两列行号：旧的、新的
+	if d.unified && !d.one { // 两列行号：旧的、新的
 		more := numbersW(n, cw) - 2
 		g.numR2 += more
 		g.textX += more

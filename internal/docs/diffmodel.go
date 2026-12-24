@@ -3,6 +3,7 @@ package docs
 import (
 	"github.com/lemoeade/grove/internal/linediff"
 	"github.com/lemoeade/grove/internal/text"
+	"iter"
 )
 
 // Diff 模型：Diff 标签（改动、比较、替换预览、重构预览）的两边缓冲区、几样开关和点行号选中的行，Grove 自己记
@@ -86,6 +87,33 @@ func (m *DiffModel) Hunks() []text.DiffHunk {
 		return m.View.Hunks()
 	}
 	return m.own()
+}
+
+// Rows 是一处处改动和它里面两边的行怎么对着放，和视图画的一样（linediff.PairRows）；行号是两边全文里的。
+func (m *DiffModel) Rows() iter.Seq2[text.DiffHunk, []linediff.Row] {
+	cut := func(lines []string, from, to int) []string {
+		if to > len(lines) { // 视图里的改动是刚改字以前的：行号照旧给，套的时候认得出过时了
+			return make([]string, to-from)
+		}
+		return lines[from:to]
+	}
+	return func(yield func(text.DiffHunk, []linediff.Row) bool) {
+		old, now := text.Lines(m.Old), text.Lines(m.New)
+		for _, h := range m.Hunks() {
+			rows := linediff.PairRows(cut(old, h.OldStart, h.OldEnd), cut(now, h.NewStart, h.NewEnd))
+			for i := range rows {
+				if rows[i].Old >= 0 {
+					rows[i].Old += h.OldStart
+				}
+				if rows[i].New >= 0 {
+					rows[i].New += h.NewStart
+				}
+			}
+			if !yield(h, rows) {
+				return
+			}
+		}
+	}
 }
 
 // own 是自己对齐算的改动，按两边的版本缓存。

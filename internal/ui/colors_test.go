@@ -106,7 +106,11 @@ func TestLayerContrast(t *testing.T) {
 				check(name+"的符号在自己的行上", c, line, 4.5)
 				check(name+"的行里的代码", ct.Text, line, 4.5)
 				check(name+"的词上的代码", ct.Text, word, 4.5)
-				check(name+"的行上选中的行", accentRows(th), line, 1.2)
+				picked := 1.14 // 同选中的行；带颜色的强调色还靠颜色和左边那道竖条，默认的黑只靠深浅
+				if accent == "black" {
+					picked = 1.2
+				}
+				check(name+"的行上选中的行", accentRows(th), line, picked)
 			}
 		}
 	}

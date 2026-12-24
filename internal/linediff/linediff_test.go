@@ -25,7 +25,7 @@ func TestMyersLCS(t *testing.T) {
 		for i := range b {
 			b[i] = int32(r.IntN(4))
 		}
-		got := matches(a, b, diffMax)
+		got, _ := myers(a, b, diffMax)
 		pi, pj := -1, -1
 		for _, p := range got {
 			if p[0] <= pi || p[1] <= pj || a[p[0]] != b[p[1]] {
@@ -179,16 +179,121 @@ func TestWords(t *testing.T) {
 	if o, _ := Words("a := load(first)", "b := load(second)"); len(o) != 2 {
 		t.Errorf("隔得远的不该并：%v", o)
 	}
-	// 几乎全不一样：整行
-	if o, n := Words("alpha beta", "gamma delta"); !reflect.DeepEqual(o, []Span{{0, 10}}) || !reflect.DeepEqual(n, []Span{{0, 11}}) {
-		t.Errorf("全不一样：%v %v", o, n)
+	// 几乎全不一样、一边是空行：不标，整行的底色已经说了
+	for _, c := range [][2]string{{"alpha beta", "gamma delta"}, {"", "x"}, {"\talpha", "\tgamma delta "}} {
+		if o, n := Words(c[0], c[1]); o != nil || n != nil {
+			t.Errorf("%q → %q：%v %v，都不该标", c[0], c[1], o, n)
+		}
 	}
-	if o, n := Words("", "x"); o != nil || !reflect.DeepEqual(n, []Span{{0, 1}}) {
-		t.Errorf("空行变 x：%v %v", o, n)
+	// 一样的结尾不标，碰巧一样的 = 不拿去配
+	for _, c := range [][2]string{
+		{"if (items.[length] === 0) {", "if (items.[every((i) => i.quantity] === 0[)]) {"},
+		{"return items.[length] === 0;", "return items.[every((i) => i.quantity] === 0[)];"},
+		{"Sprintf(\"%d items\", len(items)), [nil]", "Sprintf(\"%d [of %d ]items\"[, done], len(items)), [err]"},
+	} {
+		plain := func(s string) string { return strings.NewReplacer("[", "", "]", "").Replace(s) }
+		mark := func(s string, ps []Span) string {
+			for _, p := range slices.Backward(ps) {
+				s = s[:p.Start] + "[" + s[p.Start:p.End] + "]" + s[p.End:]
+			}
+			return s
+		}
+		o, n := Words(plain(c[0]), plain(c[1]))
+		if got := [2]string{mark(plain(c[0]), o), mark(plain(c[1]), n)}; got != c {
+			t.Errorf("标的是 %q，应为 %q", got, c)
+		}
 	}
-	// 整行算改了时不涂缩进
-	if o, n := Words("\talpha", "\tgamma delta "); !reflect.DeepEqual(o, []Span{{1, 6}}) || !reflect.DeepEqual(n, []Span{{1, 12}}) {
-		t.Errorf("整行不涂缩进：%v %v", o, n)
+}
+
+// 整段一样的配法：位置递增、两边相等，换成一段一段地数，分不比 Myers 配出来的低。
+func TestRuns(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 6))
+	score := func(ps [][2]int) (n int) {
+		for i, p := range ps {
+			if n += 10; i == 0 || ps[i-1] != [2]int{p[0] - 1, p[1] - 1} {
+				n -= runOpen
+			}
+		}
+		return n
+	}
+	for range 2000 {
+		a, b := make([]int32, r.IntN(12)), make([]int32, r.IntN(12))
+		for i := range a {
+			a[i] = int32(r.IntN(4))
+		}
+		for i := range b {
+			b[i] = int32(r.IntN(4))
+		}
+		got := runs(a, b, func(int) int32 { return 10 })
+		pi, pj := -1, -1
+		for _, p := range got {
+			if p[0] <= pi || p[1] <= pj || a[p[0]] != b[p[1]] {
+				t.Fatalf("%v %v：配对不对 %v", a, b, got)
+			}
+			pi, pj = p[0], p[1]
+		}
+		if m, _ := myers(a, b, diffMax); score(got) < max(score(m), 0) {
+			t.Fatalf("%v %v：%v 是 %d 分，%v 有 %d 分", a, b, got, score(got), m, score(m))
+		}
+	}
+}
+
+// 一处改动里像的行对在一起，插了、删了一行后面的不错开；都不像时按先后凑对，空着的在后面；太大的也按先后。
+func TestPairRows(t *testing.T) {
+	show := func(rows []Row) string {
+		var b strings.Builder
+		for _, r := range rows {
+			b.WriteString(map[RowKind]string{Changed: "=", Deleted: "-", Added: "+"}[r.Kind])
+		}
+		return b.String()
+	}
+	for _, c := range []struct {
+		old, new []string
+		want     string
+	}{
+		{[]string{"x"}, []string{"y"}, "="},
+		{[]string{"q", "w"}, []string{"e", "r", "t"}, "==+"},
+		{[]string{"q", "w", "z"}, []string{"e"}, "=--"},
+		{[]string{"total := sum(items)", "return total, nil"}, []string{"if len(items) == 0 {", "total := sum(items, tax)", "return total, err"}, "+=="},
+		{[]string{"// 旧的说明", "a.Tree().chooseOnly(i)"}, []string{"a.Tree().choose(i)"}, "-="},
+		{[]string{"\t\treturn total, nil"}, []string{"check(q)", "return total, err"}, "+="},
+	} {
+		rows := PairRows(c.old, c.new)
+		if got := show(rows); got != c.want {
+			t.Errorf("%q → %q：%s，应为 %s", c.old, c.new, got, c.want)
+		}
+	}
+	r := rand.New(rand.NewPCG(8, 9))
+	for range 500 {
+		lines := func(n int) []string {
+			out := make([]string, n)
+			for i := range out {
+				out[i] = "call(" + strings.Repeat(strconv.Itoa(r.IntN(5)), 1+r.IntN(6)) + ")"
+			}
+			return out
+		}
+		old, now := lines(r.IntN(80)), lines(r.IntN(80))
+		o, n, pairs := 0, 0, 0
+		for _, row := range PairRows(old, now) {
+			if row.Old >= 0 && row.Old != o || row.New >= 0 && row.New != n || (row.Kind == Changed) != (row.Old >= 0 && row.New >= 0) {
+				t.Fatalf("行乱了：%+v（到了 %d、%d）", row, o, n)
+			}
+			if row.Old >= 0 {
+				o++
+			}
+			if row.New >= 0 {
+				n++
+			}
+			if row.Kind == Changed {
+				pairs++
+			}
+		}
+		if o != len(old) || n != len(now) {
+			t.Fatalf("%d、%d 行只排了 %d、%d 行", len(old), len(now), o, n)
+		}
+		if len(old)*len(now) > pairMax && pairs != min(len(old), len(now)) {
+			t.Fatalf("太大的应按先后凑对：%d、%d 行凑了 %d 对", len(old), len(now), pairs)
+		}
 	}
 }
 

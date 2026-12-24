@@ -43,8 +43,10 @@ func (hn *HunkNav) index() {
 			h++
 			hk := hn.list[h]
 			left = hk.Row1 - hk.Row0
-			if d.unified {
-				left = hk.OldEnd - hk.OldStart + hk.NewEnd - hk.NewStart
+			if rows := [2]int{hk.OldEnd - hk.OldStart, hk.NewEnd - hk.NewStart}; d.one {
+				left = rows[1-d.emptySide()]
+			} else if d.unified {
+				left = rows[0] + rows[1]
 			}
 			hn.row[h], hn.end[h] = i, i+left
 		}

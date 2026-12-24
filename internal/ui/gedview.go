@@ -204,10 +204,12 @@ func diffStateOf(win *app.Window, actMD app.MDMod, actRepos app.ReposMod, d *doc
 	return st
 }
 
-// diffLayoutOf 是 m 该怎么排：一边是空的总是一栏（不然一半宽度是斜纹），别的听选的，没选过看放不放得下。
+// diffLayoutOf 是 m 该怎么排：一边是空的只列另一边（不然一半宽度是斜纹），别的听选的，没选过看放不放得下。
 func diffLayoutOf(win *app.Window, m *docs.DiffModel) ged.Layout {
 	switch lay := win.Lay.Diff; {
-	case lay == workspace.DiffUnified || m.OneSided():
+	case m.OneSided():
+		return ged.LayoutOne
+	case lay == workspace.DiffUnified:
 		return ged.LayoutUnified
 	case lay == workspace.DiffSplit:
 		return ged.LayoutSplit
@@ -364,7 +366,7 @@ func (c *ctxMenus) gedMenu(m menu, d *docs.Doc) {
 	}
 	m.Separator()
 	key(m.Item(i18n.T("统一 diff")), "diff.unified").Checked(c.ed.DiffUnified(d)).Disabled(st.OneSided()).Do(c.ed.ToggleLayout)
-	key(m.Item(i18n.T("全文 diff")), "diff.full").Checked(c.win.Lay.FullDiff).Do(c.ed.ToggleScope)
+	key(m.Item(i18n.T("只看改动附近")), "diff.full").Checked(!c.win.Lay.FullDiff).Disabled(st.OneSided()).Do(c.ed.ToggleScope)
 	key(m.Item(i18n.T("忽略行首行尾空白")), "diff.ignoreTrim").Checked(c.win.Lay.DiffTrim).Do(c.ed.ToggleDiffTrim)
 	key(m.Item(i18n.T("软换行")), "view.softWrap").Checked(c.md.WrapOf(d)).Do(func() { c.md.ToggleWrapOf(d) })
 	m.Separator()

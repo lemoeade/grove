@@ -265,13 +265,13 @@ func TestPaletteCommands(t *testing.T) {
 	}
 
 	// 不能用的命令灰掉，选它只提示
-	a.Palette().OpenPalette(">全文diff")
+	a.Palette().OpenPalette(">只看改动附近")
 	a.Palette().UpdatePalette()
-	if len(p.Items) == 0 || p.Items[0].Text != "全文 diff" || !p.Items[0].Off {
-		t.Fatalf(">全文diff：%+v", p.Items)
+	if len(p.Items) == 0 || p.Items[0].Text != "只看改动附近" || !p.Items[0].Off {
+		t.Fatalf(">只看改动附近：%+v", p.Items)
 	}
 	a.Palette().AcceptPalette(0)
-	if !p.Open || a.Ws.saying.Text != "“全文 diff”现在不能用" {
+	if !p.Open || a.Ws.saying.Text != "“只看改动附近”现在不能用" {
 		t.Errorf("不能用的命令：open=%v toast=%q", p.Open, a.Ws.saying.Text)
 	}
 	p.Text = ">git"

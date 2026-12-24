@@ -249,7 +249,7 @@ func TestTermCommandsInPalette(t *testing.T) {
 	}
 }
 
-// TestRunKey：同一个键按当前标签分派。⌥⌘F 在 Diff 标签是全文 diff，文件标签上落到编辑器的替换
+// TestRunKey：同一个键按当前标签分派。⌥⌘F 在 Diff 标签是“只看改动附近”，文件标签上落到编辑器的替换
 // （菜单项走同一条路，菜单的快捷键先于焦点里的编辑器接到按键）；没标签时什么都不做。
 func TestRunKey(t *testing.T) {
 	a := Blank()
@@ -260,13 +260,13 @@ func TestRunKey(t *testing.T) {
 	a.Ws.Editor.Docs = []*docs.Doc{{Kind: docs.Diff, Document: &docs.Document{}}}
 	a.menuRun(full)
 	if !a.W.Lay.FullDiff {
-		t.Error("Diff 标签上的菜单项没切全文 diff")
+		t.Error("Diff 标签上的菜单项没切“只看改动附近”")
 	}
 	// 文件标签（还没读好，没有编辑器）：两个命令都不能用
 	a.Ws.Editor.Docs = []*docs.Doc{{Kind: docs.File, Document: &docs.Document{}}}
 	a.menuRun(full)
 	if !a.W.Lay.FullDiff || a.CanRun(Find("edit.replace")) {
-		t.Error("文件标签上 ⌥⌘F 不该切全文 diff；没读好的文件不能替换")
+		t.Error("文件标签上 ⌥⌘F 不该切“只看改动附近”；没读好的文件不能替换")
 	}
 }
 

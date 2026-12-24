@@ -19,7 +19,8 @@ func TestAlignerMatchesAlignTrim(t *testing.T) {
 			if r.IntN(6) == 0 { // 空行：缩进启发式爱停的地方
 				return ""
 			}
-			return strings.Repeat(" ", r.IntN(3)) + fmt.Sprint(r.IntN(words)) + strings.Repeat("\t", r.IntN(2))
+			name := []string{"", "", "value := load(", "return "}[r.IntN(4)] // 长一点的行才有像的，两边才会错开着对
+			return strings.Repeat(" ", r.IntN(3)) + name + fmt.Sprint(r.IntN(words)) + strings.Repeat("\t", r.IntN(2))
 		}
 		lines := func(n int) []string {
 			out := make([]string, n)

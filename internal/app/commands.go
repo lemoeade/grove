@@ -438,8 +438,9 @@ func buildCommands() []*Command {
 		{ID: "diff.unified", Title: "统一 diff", Group: "视图", Sep: true, Mods: alt | cmd, Key: ui.KeyL, Context: DiffTab,
 			Enabled: func(a *App) bool { d := a.Ed().CurrentDoc(); return d != nil && !d.DiffModel.OneSided() },
 			Checked: func(a *App) bool { return a.Ed().DiffUnified(a.Ed().CurrentDoc()) }, Run: func(a *App) { a.Ed().ToggleLayout() }},
-		{ID: "diff.full", Title: "全文 diff", Group: "视图", Mods: alt | cmd, Key: ui.KeyF, Context: DiffTab,
-			Checked: func(a *App) bool { return a.W.Lay.FullDiff }, Run: func(a *App) { a.Ed().ToggleScope() }},
+		{ID: "diff.full", Title: "只看改动附近", Group: "视图", Mods: alt | cmd, Key: ui.KeyF, Context: DiffTab,
+			Enabled: func(a *App) bool { d := a.Ed().CurrentDoc(); return d != nil && !d.DiffModel.OneSided() },
+			Checked: func(a *App) bool { return !a.W.Lay.FullDiff }, Run: func(a *App) { a.Ed().ToggleScope() }},
 		{ID: "diff.ignoreTrim", Title: "忽略行首行尾空白", Group: "视图", Context: DiffTab,
 			Enabled: func(a *App) bool { d := a.Ed().CurrentDoc(); return d != nil && d.UsingGed() },
 			Checked: func(a *App) bool { return a.W.Lay.DiffTrim }, Run: func(a *App) { a.Ed().ToggleDiffTrim() }},
@@ -566,7 +567,7 @@ func buildCommands() []*Command {
 		&Command{ID: "app.settingsReset", Title: "恢复默认设置…", Writes: true, Group: AppGroup, Run: func(a *App) { a.Prefs().ResetSettings() }},
 
 		// 编辑器：编辑器有焦点时它自己接这些键；没焦点（焦点在文件树、终端）或从命令面板来时走这里。
-		// 不进菜单栏：⌥⌘F 在菜单里是 Diff 的全文 diff，同一个键按当前标签分派（RunKey）
+		// 不进菜单栏：⌥⌘F 在菜单里是 Diff 的“只看改动附近”，同一个键按当前标签分派（RunKey）
 		// ged 画的 Diff 标签也走这两条：开它自己的查找条、跳下一处（mygo 那个 Diff 有焦点时自己接）
 		&Command{ID: "edit.find", Title: "查找…", Mods: cmd, Key: ui.KeyF, Context: Editor, Enabled: canFind, Run: findIn(text.Find, 0), ed: text.Find},
 		&Command{ID: "edit.replace", Title: "替换…", Mods: alt | cmd, Key: ui.KeyF, Context: Editor, Enabled: canReplace, Run: replaceIn, ed: text.FindReplace},
@@ -850,7 +851,7 @@ func windowKey(c *Command) bool {
 	return c.Key != 0 && c.Run != nil && !c.Local && keyDomain(c.Context) == Global
 }
 
-// RunKey 执行 mods+key 对应的、现在能用的第一个命令（如 ⌥⌘F：Diff 标签里是全文 diff，文件标签里是替换；
+// RunKey 执行 mods+key 对应的、现在能用的第一个命令（如 ⌥⌘F：Diff 标签里是“只看改动附近”，文件标签里是替换；
 // ⌘W：键盘在终端里是关掉那一格，否则关标签；⌘D：终端里是分屏，文件树里是创建副本），返回有没有执行。键盘在终端里时终端的先。
 // 编辑器按了和弦的第一个键（⌘K）、正等着第二个时先问它：菜单先接到按键，⌘K ⌘0 的 ⌘0 到这里是"实际大小"。
 func (a *App) RunKey(mods ui.Modifiers, key ui.Key) bool {

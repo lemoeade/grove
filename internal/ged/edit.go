@@ -359,6 +359,11 @@ func (d *Diff) rowOfLine(side, line int) int {
 	for {
 		i := d.diffSearch(side, line)
 		if i >= len(d.rows) {
+			if d.one && !d.last && side != d.emptySide() && line == len(d.lines[side])-1 { // 没画的末尾那行（oneSide）
+				d.last = true
+				d.refold()
+				continue
+			}
 			return -1
 		}
 		r := d.rows[i]

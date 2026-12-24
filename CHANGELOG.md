@@ -104,6 +104,16 @@ What changed in each version, newest first.
   - An empty file says so instead of showing an empty line 1, and `+1 −1` in the status bar always match the file list.
   - Two different things have their names above their sides: the paths of two files you compare, the branches of a
     conflict, and the names and titles of two commits. The Diff of a commit has the commit's title in the status bar.
+  - Lines that are alike face each other. One line inserted at the start of a change used to shift everything after it, so
+    each line stood next to a different one and all of it was marked.
+  - Within a line, only what differs is marked, in one piece. A renamed call no longer leaves unchanged brackets and
+    operators marked, and a line that was rewritten has its color without every word marked on top.
+  - A new or deleted file has one column of line numbers and no empty last line, and all of it counts as one change, blank
+    lines included.
+  - The row of folded lines is one strip across both sides with its text in the middle, and with the pointer on it it says
+    what a click does: "Expand 22 Lines", "Expand 20 Lines Down".
+  - Folding unchanged lines is called Show Only Lines Around Changes on the button, in the menus and in the Command
+    Palette, where it was Full-File Diff, the opposite of the button.
   - `⌘Z` undoes a change discarded from the keyboard when there is no caret in the file yet, and `J` after that still jumps.
 - The bars above the text and the card of a change say what their buttons do.
   - The conflict bar writes out Accept Ours, Accept Theirs and Accept Both, with a dot in the color of the side, and the two

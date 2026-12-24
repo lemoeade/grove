@@ -10,13 +10,12 @@ import (
 )
 
 // 行级暂存：Diff 标签里点行号选几行（⇧ 点扩大到那一行），只暂存 / 取消暂存 / 丢弃选中的那几行。能做的和每一块上的
-// 一样（HunkOps）。一块改动里旧的第 i 行和新的第 i 行配成一对（i 小于两边行数少的那个），改完的全文由 git.ReplaceLines 算、
-// 补丁由 git.Patch 算：
+// 一样（HunkOps）。一块改动里两边的行怎么对着放和画的一样（linediff.PairRows）：对面有行的是一对，对面空着的插在画着它的
+// 那个地方。改完的全文由 git.ReplaceLines 算、补丁由 git.Patch 算：
 //
-//   - 暂存（改旧的一边，git apply --cached）：选中新的一行，配了对的换掉对面那行，没配对的插在这一块旧的末尾；
-//     选中旧的一行，删掉它。
-//   - 取消暂存（改新的一边，git apply --cached）和丢弃（同样改新的一边，git apply，先问）：选中新的一行，配了对的
-//     换回对面那行，没配对的删掉；选中旧的一行，配了对的插回它对面那行前面，没配对的插在这一块新的末尾。
+//   - 暂存（改旧的一边，git apply --cached）：选中新的一行，换掉对面那行，对面空着的插进去；选中旧的一行，删掉它。
+//   - 取消暂存（改新的一边，git apply --cached）和丢弃（同样改新的一边，git apply，先问）：选中新的一行，换回对面那行，
+//     对面空着的删掉；选中旧的一行，插在对面那行前面，对面空着的就插在那里。
 //
 // 取消暂存和丢弃不像每一块那样反着打（-R），而是在新的一边上正着打：补丁一样能对上，也不用再算一份"去掉选中的行"的全文。
 
@@ -61,34 +60,34 @@ func ClearSelectedLines(d *docs.Doc) {
 }
 
 // linesEdits 是选中的行 sel 要套的改动：toOld 为真时改旧的一边（暂存），否则改新的一边（取消暂存、丢弃），换上去的行都来自另一边。
-// hunks 是 Diff 视图里的每一块。选中的行里不在任何一块里的（没改的上下文）什么也不做。
-func linesEdits(hunks []text.DiffHunk, sel text.DiffLineRange, toOld bool) []git.LineEdit {
+// 选中的行里不在任何一块里的（没改的上下文）什么也不做。
+func linesEdits(m *docs.DiffModel, sel text.DiffLineRange, toOld bool) []git.LineEdit {
 	var es []git.LineEdit
-	for _, h := range hunks {
-		pairs := min(h.OldEnd-h.OldStart, h.NewEnd-h.NewStart)
-		lo, hi := h.OldStart, h.OldEnd
-		if sel.Side == text.DiffNew {
-			lo, hi = h.NewStart, h.NewEnd
-		}
-		for l := max(lo, sel.Start); l < min(hi, sel.End+1); l++ {
-			i := l - lo
-			o, n := h.OldStart+i, h.NewStart+i
-			var e git.LineEdit
-			switch {
-			case toOld && sel.Side == text.DiffNew && i < pairs:
-				e = git.LineEdit{Start: o, End: o + 1, From: l, To: l + 1}
-			case toOld && sel.Side == text.DiffNew:
-				e = git.LineEdit{Start: h.OldEnd, End: h.OldEnd, From: l, To: l + 1}
-			case sel.Side == text.DiffNew && i < pairs:
-				e = git.LineEdit{Start: l, End: l + 1, From: o, To: o + 1}
-			case toOld, sel.Side == text.DiffNew: // 自己这一边的一行，删掉
-				e = git.LineEdit{Start: l, End: l + 1}
-			case i < pairs:
-				e = git.LineEdit{Start: n, End: n, From: l, To: l + 1}
-			default:
-				e = git.LineEdit{Start: h.NewEnd, End: h.NewEnd, From: l, To: l + 1}
+	for h, rows := range m.Rows() {
+		o, n := h.OldStart, h.NewStart // 两边画到了第几行：对面空着的一行就插在那里
+		for _, r := range rows {
+			own, other, line := o, n, r.Old
+			if sel.Side == text.DiffNew {
+				own, other, line = n, o, r.New
 			}
-			es = append(es, e)
+			pair := r.Old >= 0 && r.New >= 0
+			if r.Old >= 0 {
+				o++
+			}
+			if r.New >= 0 {
+				n++
+			}
+			switch {
+			case line < sel.Start || line > sel.End || line < 0:
+			case toOld == (sel.Side == text.DiffOld) && (toOld || !pair): // 改的是它自己这一边：删掉
+				es = append(es, git.LineEdit{Start: own, End: own + 1})
+			case toOld == (sel.Side == text.DiffOld): // 换回对面那行
+				es = append(es, git.LineEdit{Start: own, End: own + 1, From: other, To: other + 1})
+			case toOld && pair:
+				es = append(es, git.LineEdit{Start: other, End: other + 1, From: own, To: own + 1})
+			default:
+				es = append(es, git.LineEdit{Start: other, End: other, From: own, To: own + 1})
+			}
 		}
 	}
 	return es
@@ -104,7 +103,7 @@ func (om OpsMod) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
 	if toOld {
 		base, other = other, likeIndex(other, base)
 	}
-	to, ok := git.ReplaceLines(base, other, linesEdits(d.DiffModel.Hunks(), sel, toOld)...)
+	to, ok := git.ReplaceLines(base, other, linesEdits(d.DiffModel, sel, toOld)...)
 	if !ok {
 		om.a.SayNot(errHunkStale().Error())
 		return "", 0
@@ -160,7 +159,7 @@ func (om OpsMod) DiscardLines(d *docs.Doc) {
 	if f := diffFile(d); f != nil {
 		sel, _ := d.DiffModel.SelectedLines()
 		now := f.Buf.String()
-		to, ok := git.ReplaceLines([]byte(now), []byte(d.DiffModel.Old.String()), linesEdits(d.DiffModel.Hunks(), sel, false)...)
+		to, ok := git.ReplaceLines([]byte(now), []byte(d.DiffModel.Old.String()), linesEdits(d.DiffModel, sel, false)...)
 		ClearSelectedLines(d)
 		if !ok {
 			om.a.SayNot(errHunkStale().Error())

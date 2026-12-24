@@ -11,10 +11,14 @@ type splitter struct {
 // splitMin 是拖中间那道线时一边至少占多宽（比例）。
 const splitMin = 0.15
 
-// near 是 x 在并排时中间那道线上（左右各 3 pt 的热区）。
-func (sp *splitter) near(x float32, g geom) bool {
+// near 是 (x, y) 在并排时中间那道线上（左右各 3 pt 的热区）。折叠条横跨两边、上面不画这道线，字还正好在中间：那里归折叠条。
+func (sp *splitter) near(x, y float32, g geom) bool {
 	d := sp.d
-	return !d.unified && x >= g.paneW[0]-3 && x <= g.paneW[0]+4
+	if d.unified || x < g.paneW[0]-3 || x > g.paneW[0]+4 {
+		return false
+	}
+	i := d.vp.rowAt(y, g)
+	return i < 0 || d.row(i).Kind != Fold
 }
 
 // input 管中间那道线：按住拖改两边的宽，双击还原成一半；指针在线上时记 hover（换成左右拖的指针）。
@@ -22,7 +26,7 @@ func (sp *splitter) input(ev InputEvent, g geom, inBar bool) (took, handled bool
 	d := sp.d
 	switch ev.Kind {
 	case InputPointerDown:
-		if ev.Button != 0 || inBar || d.vp.drag || !sp.near(ev.X, g) {
+		if ev.Button != 0 || inBar || d.vp.drag || !sp.near(ev.X, ev.Y, g) {
 			return false, false
 		}
 		if ev.Clicks == 2 {
@@ -38,7 +42,7 @@ func (sp *splitter) input(ev InputEvent, g geom, inBar bool) (took, handled bool
 			}
 			return true, true
 		}
-		on := !inBar && !d.vp.drag && !d.selecting && !d.picking && sp.near(ev.X, g)
+		on := !inBar && !d.vp.drag && !d.selecting && !d.picking && sp.near(ev.X, ev.Y, g)
 		if on != sp.hover {
 			sp.hover = on
 			return true, on

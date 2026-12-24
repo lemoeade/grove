@@ -107,6 +107,15 @@ func gedStyleBase(t *wui.Theme, ct *ged.Theme, font wui.Font) ged.Style {
 		Ruler:        ct.Text.Alpha(0.02),
 		UIFont:       wui.Font{Size: capFont},
 		FoldLabel:    func(n int) string { return i18n.Tn("%d 行未修改", n) },
+		FoldHint: func(n, dir int) string {
+			switch {
+			case dir < 0:
+				return i18n.Tf("往下展开 %d 行", n)
+			case dir > 0:
+				return i18n.Tf("往上展开 %d 行", n)
+			}
+			return i18n.Tn("展开 %d 行", n)
+		},
 	}
 }
 
