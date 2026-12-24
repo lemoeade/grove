@@ -236,8 +236,8 @@ func linkAction(label, tip string, why func() string, fn func()) wui.Element {
 }
 
 // markedAction 是字前面有一个色点的 linkAction（冲突条的"用我的"）：点的颜色就是编辑器里那一段的颜色。
-func markedAction(mark style.Color, label, tip string, fn func()) wui.Element {
-	return action(label, tip, nil, theme().Text, fn).Style(wordLook(), style.Gap(wordDotGap)).Children(func() {
+func markedAction(mark style.Color, label, tip string, why func() string, fn func()) wui.Element {
+	return action(label, tip, why, theme().Text, fn).Style(wordLook(), style.Gap(wordDotGap)).Children(func() {
 		wui.Box().Style(style.Width(wordDot), style.Height(wordDot), style.Radius(pillRadius), style.Background(mark), style.NoShrink(true))
 		actionWord(label)
 	})

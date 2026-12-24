@@ -90,7 +90,7 @@ func TestReadStatusRecords(t *testing.T) {
 	}
 }
 
-// 冲突记录里看得出是哪一种：两边都有的（都改了、都加了）有标记；只有一边有的 OneSide；工作区里没有的 Gone。
+// 冲突记录里看得出是哪一种：两边都有（都改了、都加了）、只有一边有（另一边删了、改了名）、哪边都没有；工作区里没有的是 Gone。
 func TestConflictSides(t *testing.T) {
 	t.Parallel()
 	r := testutil.NewRepo(t, "sides")
@@ -114,23 +114,27 @@ func TestConflictSides(t *testing.T) {
 	r.Commit("main")
 	r.GitFails("merge", "side")
 
-	read := func() map[string][2]bool {
+	type sides struct {
+		noHead, noIn, one, gone bool
+	}
+	read := func() map[string]sides {
 		st, err := ReadStatus(context.Background(), r.Root)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := map[string][2]bool{}
+		got := map[string]sides{}
 		for _, ch := range st.Changes {
 			if ch.Kind == Conflict {
-				got[ch.Path] = [2]bool{ch.OneSide, ch.Gone}
+				got[ch.Path] = sides{ch.NoHead(), ch.NoIn(), ch.OneSide(), ch.Gone}
 			}
 		}
 		return got
 	}
-	want := map[string][2]bool{
-		"both.txt": {false, false}, "added.txt": {false, false},
-		"ours-gone.txt": {true, false}, "theirs-gone.txt": {true, false},
-		"moved.txt": {true, true}, "main.txt": {true, false}, "side.txt": {true, false},
+	want := map[string]sides{
+		"both.txt": {}, "added.txt": {},
+		"ours-gone.txt": {noHead: true, one: true}, "theirs-gone.txt": {noIn: true, one: true},
+		"moved.txt": {noHead: true, noIn: true, gone: true},
+		"main.txt":  {noIn: true, one: true}, "side.txt": {noHead: true, one: true},
 	}
 	if got := read(); !reflect.DeepEqual(got, want) {
 		t.Errorf("合并停下: %v，应为 %v", got, want)
@@ -138,8 +142,48 @@ func TestConflictSides(t *testing.T) {
 	if err := os.Remove(filepath.Join(r.Root, "both.txt")); err != nil {
 		t.Fatal(err)
 	}
-	want["both.txt"] = [2]bool{false, true}
+	want["both.txt"] = sides{gone: true}
 	if got := read(); !reflect.DeepEqual(got, want) {
 		t.Errorf("删了 both.txt: %v，应为 %v", got, want)
+	}
+}
+
+// ReadConflict 认得出工作区里现在的是哪一份：git 停下来时写的、整个换成一边的都不算手工改过；改了一个字、手工解决了的算。
+func TestReadConflict(t *testing.T) {
+	t.Parallel()
+	const file = "1 冲突:的.txt" // 名字像 pathspec、像 rev:path 的
+	r := testutil.ConflictRepo(t, "copies", file, "1\n2\n", "1\n我的\n", "1\n他们的\n")
+	read := func(when string) ConflictCopies {
+		t.Helper()
+		c, ok, err := ReadConflict(t.Context(), r.Root, file)
+		if err != nil || !ok || c.Base == "" || c.Head == "" || c.In == "" {
+			t.Fatalf("%s: %+v %v %v", when, c, ok, err)
+		}
+		return c
+	}
+	if c := read("停下时"); c.Work == "" || c.Work == c.Head || c.Work == c.In || c.Touched() {
+		t.Errorf("git 写的带标记的那份不算手工改过：%+v", c)
+	}
+	r.Git("checkout", "-q", "--ours", "--", file)
+	if c := read("用 HEAD 的"); c.Work != c.Head || c.Touched() {
+		t.Errorf("换成了 HEAD 那边的：%+v", c)
+	}
+	r.Git("checkout", "-q", "--theirs", "--", file)
+	if c := read("用合进来的"); c.Work != c.In || c.Touched() {
+		t.Errorf("换成了合进来的：%+v", c)
+	}
+	r.Write(file, "1\n手工\n")
+	if c := read("手工改了"); !c.Touched() {
+		t.Errorf("手工改过：%+v", c)
+	}
+	if err := os.Remove(filepath.Join(r.Root, file)); err != nil {
+		t.Fatal(err)
+	}
+	if c := read("删了"); c.Work != "" || c.Touched() {
+		t.Errorf("工作区里没有了：%+v", c)
+	}
+	r.Git("add", "-A")
+	if c, ok, err := ReadConflict(t.Context(), r.Root, file); ok || err != nil {
+		t.Errorf("已经不是冲突了：%+v %v", c, err)
 	}
 }

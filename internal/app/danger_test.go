@@ -12,7 +12,8 @@ import (
 )
 
 // 红的确认框（AskDanger）只给找不回来的：丢数据、改远程、改历史的那几样：
-// 删分支 / 删远程 / 删远程分支 / 丢弃改动 / 重置 --hard / 强制推送 / 移除工作树 / 放弃变基·合并·拣选 / 删除贮藏；
+// 删分支 / 删远程 / 删远程分支 / 丢弃改动 / 重置 --hard / 强制推送 / 移除工作树 / 中止变基·合并·拣选 / 删除贮藏；
+// 解决冲突时删掉一边改过的文件（DropFile）、把手工改过的冲突文件整个换成一边的（TakeSide）；
 // 还有：保存时覆盖别人在磁盘上的改动（askOverwrite：⌘S、⌥⌘S、全部保存、关标签时的保存）、换编码重新打开丢掉没保存的、撤销 / 修改 / 变基改写推送过的提交（StartRebase、RebaseOnto
 // 有推送过的才红）、跳过停住的提交（它的改动不进结果）；
 // 设置文档改过了还要换回现在的设置（写了一半的 JSON 没了；恢复默认设置、导入设置、重置全部快捷键做完能撤销，不红，
@@ -24,10 +25,10 @@ import (
 func TestConfirmDanger(t *testing.T) {
 	want := []string{
 		"AbortOngoing", "ApplyStashFiles", "ClearAllLocalHistory", "ClearLocal", "DeleteBranch", "DeleteRemote", "DeleteRemoteBranch",
-		"DiscardAll", "DiscardChanges", "DiscardHunk", "DiscardLines", "DoRemoveWorktree",
+		"DiscardAll", "DiscardChanges", "DiscardHunk", "DiscardLines", "DoRemoveWorktree", "DropFile",
 		"PushForce", "RebaseOnto", "RegenSettingsDoc", "ReopenWithEncoding", "ResetTo",
 		"RestoreDeleted", "RestoreLocal", "askOverwrite",
-		"SkipOngoing", "StartRebase", "StashDrop", "UndoCommit",
+		"SkipOngoing", "StartRebase", "StashDrop", "TakeSide", "UndoCommit",
 		"commit", "deleteBranch", "discard", "removeWorktree",
 	}
 	got, asks := funcsUsing(t, ".", "AskDanger", "Ask")

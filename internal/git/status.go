@@ -129,7 +129,7 @@ func parseStatus(out []byte) Status {
 			if f, ok := statusFields(rec, unmergedFields); ok {
 				st.Count++
 				g.add(Change{Kind: Conflict, Path: f.path, Code: 'U', Sub: f.sub, Gone: string(f.mode) == "000000",
-					OneSide: f.x != f.y || f.x == 'D'}) // 两边都有的只有 UU、AA
+					Sides: string([]byte{f.x, f.y})})
 			}
 		}
 	}

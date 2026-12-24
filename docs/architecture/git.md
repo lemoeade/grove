@@ -475,6 +475,17 @@ markers counted in the background before asking or staging.
   when the step or HEAD changes): how many conflicts are resolved, and that the file was in conflict. So the bar stays after
   Mark Resolved (`ConflictDone`) and holds the next step, the same `OngoingStep` as the banner's: open the next file, then
   continue. Saving and staging say nothing of their own there, and don't open the next change's Diff.
+- **Conflicts without markers** (`app/conflictwhole.go`, `ui/mergewhole.go`) have the same bar, also above an image, a file
+  too big to edit and a Diff. `WholeOf` says which kind it is: which sides have the file comes from the status letters
+  (`Change.Sides`, HEAD's side first), the rest is read from disk and from the index in the background (`lookWhole`). A file
+  that one side deleted has Keep (`git add`) and Delete… (`git rm`, asks): neither is the default, so neither is black, and
+  the banner's button is Keep while the file is in front. An image or binary has Accept Ours / Theirs, which puts that side's
+  version in the working tree and marks nothing; you can go back and forth and look before Mark as Resolved. The version in
+  use is known by its hash (`git.ReadConflict`), not remembered.
+- Accept Ours / Theirs for a whole file is in the context menu of every conflicted file (`takeItems`). It asks first only if
+  the file is no longer what Git left there: one of the two versions, the merge with markers (`AUTO_MERGE`), or the common
+  ancestor (`ConflictCopies.Touched`). The file stays a conflict; when it isn't in front, the message has a button that marks
+  it.
 - Shortcuts (`mergeKeys`): ⌃⌥1 / 2 / 3 accept ours / theirs / both; ⌥F7 / ⌥⇧F7 or ⌃⌥↓ / ↑ jump to the next / previous conflict.
 
 ## Operations in progress
@@ -496,9 +507,9 @@ When two of them show the same step only one is black (`PrimaryStep`): the one i
   label changes under the pointer, the second press of a double click never runs Mark as Resolved or Continue.
 - Marking a file as resolved asks first whenever Git can't tell that it was resolved (`askResolved` in `app/conflicts.go`).
   Files the editor doesn't hold as text (too big, binary) and files that aren't open are read from disk, whatever their size
-  (`docs.CountConflicts`): if conflict markers are left, the question says how many. Conflicts that never have markers get a
-  question that says what staging will keep: a file deleted in the working tree, a file that exists on one side only
-  (`Change.Gone`, `Change.OneSide`, both from `git status`), a submodule and a binary file.
+  (`docs.CountConflicts`): if conflict markers are left, the question says how many. A submodule and a file that both sides
+  changed but the working tree doesn't have also get a question, which says what staging will keep. The other conflicts
+  without markers are settled on the conflict bar, where you can see what you get, so marking them doesn't ask.
 - Skip and Abort go through `AskDanger` first; a merge has no Skip. A cherry-pick or revert whose changes are all there
   already can't be continued: Git refuses the empty commit. Its next step is Skip, which then has nothing to lose and doesn't
   ask. Both run only if the operation is still stopped at

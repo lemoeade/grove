@@ -768,6 +768,7 @@ func (c *ctxMenus) chosenChangeMenu(m menu, rows []app.ChangeRow) {
 // tree 是文件树里的：没跟踪的文件只有暂存，删掉它用"移到废纸篓"。
 func (c *ctxMenus) stageItems(m menu, r *app.Repo, ch git.Change, tree bool) {
 	if ch.Kind == git.Conflict {
+		c.takeItems(m, r, ch)
 		m.Item(i18n.T("标记为已解决")).Do(func() {
 			c.ops.MarkResolvedPath(r, ch.Path)
 		})

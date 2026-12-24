@@ -90,7 +90,7 @@ once.
 | gitpanel | `Git()` `GitMod` | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`PanelOf(r)`) |
 | editors | `Ed()` `EdMod` | `tabs.go`, `docload.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `held.go`, `mdside.go`, `mdplace.go`, `peek.go`, `autosave.go`, `edsession.go` | `EditorState` (`Workspace.Editor`) |
 | repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `repoload.go`, `ready.go`, `wtwatch.go`, `docstatus.go` | the `Repo` values themselves (`internal/repo`) |
-| gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `queue.go`, `ending.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `changeops.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `repoRebase` (`rebaseOf(r)`), `NetJobs` (`Workspace.Net`) |
+| gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `conflictwhole.go`, `queue.go`, `ending.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `changeops.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `repoRebase` (`rebaseOf(r)`), `NetJobs` (`Workspace.Net`) |
 | worktrees | `Wt()` `WtMod` | `worktrees.go` | `Repo.Wt` |
 | workspaces | `Space()` `SpaceMod` | `workspaces.go`, `session.go`, `openarg.go`, `windows.go`, `allopen.go`, `updates.go` | the `Workspace` and the window registry, `QuitState` (`Workspace.Quit`) |
 | settings | `Prefs()` `PrefsMod` | `settings.go`, `settingsfile.go`, `keybind.go` | `workspace.Settings` (state.json) |

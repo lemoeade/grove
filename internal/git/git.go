@@ -62,13 +62,21 @@ type Change struct {
 	Dir      bool // 整个未跟踪的目录：git status 不带 -uall 时折叠成一项（Path 带尾斜杠，如 "harness/"），里面的文件见 Status.DirFiles
 	Range    bool // InCommit：Parent 不是 Commit 的父提交，是"比较两个提交"的起点（DiffFiles）
 	Binary   bool
-	// 冲突（git status 的 u 记录）：OneSide 是只有一边有这个文件（另一边删了、改了名），这样的冲突没有标记；
-	// Gone 是工作区里没有这个文件。
-	OneSide, Gone bool
+	// 冲突（git status 的 u 记录）：Sides 是 git 写的两个字母，前一个是 HEAD 那边、后一个是合进来的那边：UU、AA 是两边都有，
+	// 别的见 NoHead、NoIn；Gone 是工作区里没有这个文件。
+	Sides string
+	Gone  bool
 	// Work 不空时（InCommit、Range）新的一边不是 Commit 里的那份，是这个工作树目录里磁盘上的文件：
 	// 审查工作树时有没提交改动的文件（ReadWorktreeFiles）。
 	Work string
 }
+
+// NoHead、NoIn 是冲突的文件 HEAD 那边、合进来的那边没有（删了，或者改了名）。缺一边的冲突没有标记。
+func (c Change) NoHead() bool { return c.Sides == "DU" || c.Sides == "UA" || c.Sides == "DD" }
+func (c Change) NoIn() bool   { return c.Sides == "UD" || c.Sides == "AU" || c.Sides == "DD" }
+
+// OneSide 是冲突的文件只有一边有。
+func (c Change) OneSide() bool { return c.NoHead() != c.NoIn() }
 
 // IntentToAdd 报告 c 是不是 git add -N 加进来的新文件（status.renames=copies 时可能认成复制）：暂存区里只记了名字，内容是空的，
 // git restore 会把它清空。这样加进来的整个仓库不算：它同子模块，git rm 不认。
@@ -425,6 +433,54 @@ func Unmerged(ctx context.Context, root string, rels ...string) (map[string][4]b
 		}
 	}
 	return un, nil
+}
+
+// ConflictCopies 是一个冲突文件的几份，都是 blob 的哈希，没有的为空。
+type ConflictCopies struct {
+	Base, Head, In string // 索引里的：共同的祖先、HEAD 那边、合进来的那边
+	Left           string // git 停下来时写在工作区里的（AUTO_MERGE）；说不清为空
+	Work           string // 工作区里现在的，照存进 git 的样子算
+}
+
+// Touched 是工作区里现在的这份不是 git 放的：有人手工改过。换成一边的会盖掉它。
+func (c ConflictCopies) Touched() bool {
+	return c.Work != "" && c.Work != c.Head && c.Work != c.In && c.Work != c.Left && c.Work != c.Base
+}
+
+// ReadConflict 读冲突文件 rel 的几份；已经不是冲突了的 ok 为 false。
+func ReadConflict(ctx context.Context, root, rel string) (c ConflictCopies, ok bool, err error) {
+	out, err := RunCtx(ctx, root, "--literal-pathspecs", "ls-files", "-z", "-u", "--", rel)
+	if err != nil {
+		return c, false, err
+	}
+	for _, rec := range splitZ(out) {
+		meta, p, _ := strings.Cut(rec, "\t")
+		if f := strings.Fields(meta); p == rel && len(f) == 3 { // <mode> <hash> <stage>
+			ok = true
+			switch f[2] {
+			case "1":
+				c.Base = f[1]
+			case "2":
+				c.Head = f[1]
+			case "3":
+				c.In = f[1]
+			}
+		}
+	}
+	if !ok {
+		return c, false, nil
+	}
+	if out, err := RunCtx(ctx, root, "rev-parse", "-q", "--verify", "AUTO_MERGE:"+rel); err == nil { // 老的 git、不是 ort 合的没有它
+		c.Left = strings.TrimSpace(string(out))
+	}
+	if fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel))); err == nil && fi.Mode().IsRegular() {
+		if out, err := RunCtx(ctx, root, "hash-object", "--", rel); err != nil {
+			return c, true, err
+		} else {
+			c.Work = strings.TrimSpace(string(out))
+		}
+	}
+	return c, true, nil
 }
 
 // loadStages 读冲突文件索引里的两边：:2 是 HEAD 那边，:3 是合进来的。不叫我们的、他们的：变基时是反的。一边没有（那边删了、或只有一边加了）

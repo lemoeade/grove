@@ -29,6 +29,10 @@ What changed in each version, newest first.
     you didn't ask for.
   - Only one button is black for the same step, the one in front of you, and it stays black with the commit box open as long
     as files conflict.
+  - Files that conflict without markers have the bar too. If one side deleted the file, it says which and offers Keep and
+    Delete…. For an image or another binary file you can switch between both versions and look before marking it resolved;
+    it used to say "replace the file first". Marking such a file no longer asks.
+  - Right-click a conflicted file to take one side's version of the whole file. If you have edited it, it asks first.
   - A cherry-pick or revert whose changes are all there already says so and offers Skip. Continue used to fail with Git's
     error.
 - Grove has one look. The second style (rounded cards on a window backdrop) is gone, and with it the Style, Window backdrop

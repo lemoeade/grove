@@ -90,6 +90,7 @@ const (
 	StepOpen                     // 当前标签不是冲突文件：打开第一个
 	StepNext                     // 当前标签里还有冲突标记：去下一处
 	StepResolve                  // 当前标签里没有标记了（处理完了，或者本来就没有），仓库还把它当冲突：标记为已解决，见 askResolved
+	StepKeep                     // 当前标签里的文件只有一边有（另一边删了它）：留下它（KeepFile），或者在冲突条上删掉
 	StepSkip                     // 这个提交没剩下改动，继续不了：跳过它（OngoingEmpty）
 )
 
@@ -106,6 +107,8 @@ func (om OpsMod) OngoingStep(r *Repo, d *docs.Doc) OngoingStep {
 		switch at := onConflict(d, r, ch); {
 		case at && len(d.ConflictBlocks()) > 0:
 			return OngoingStep{Kind: StepNext}
+		case at && ch.OneSide():
+			return OngoingStep{Kind: StepKeep, Path: ch.Path}
 		case at && !d.Loading:
 			return OngoingStep{Kind: StepResolve, Path: ch.Path}
 		case at:
@@ -129,8 +132,12 @@ func (om OpsMod) PrimaryStep(r *Repo, d *docs.Doc) bool {
 	cur := om.a.Ed().CurrentDoc()
 	switch {
 	case om.planFront(r):
-	case cur == nil || cur.Root != r.Root || !om.ConflictDone(cur) && om.OngoingStep(r, cur).Kind != StepResolve:
+	case cur == nil || cur.Root != r.Root:
 		cur = nil
+	case !om.ConflictDone(cur):
+		if k := om.OngoingStep(r, cur).Kind; k != StepResolve && k != StepKeep {
+			cur = nil
+		}
 	}
 	return d == cur && (r.Status.Conflicts > 0 || !CommitShown(r))
 }
@@ -154,6 +161,8 @@ func (om OpsMod) DoOngoingStep(r *Repo, st OngoingStep) {
 		}
 	case StepResolve:
 		om.MarkResolvedPath(r, st.Path)
+	case StepKeep:
+		om.KeepFile(r, st.Path)
 	case StepSkip:
 		om.SkipOngoing(r)
 	}

@@ -65,8 +65,11 @@ func (a *App) BeginFrame() {
 	}
 }
 
-// docFrame 是一个要画的标签这一帧的同步：只对画成编辑器的（读完了、不是预览、图片和专门的视图）。
+// docFrame 是一个要画的标签这一帧的同步：除了冲突，只对画成编辑器的（读完了、不是预览、图片和专门的视图）。
 func (a *App) docFrame(d *docs.Doc, focused bool) {
+	if !d.Loading {
+		a.Ops().syncConflicts(d) // 冲突条：这一次冲突里解决了几处、解决完了接着留着；图片、二进制的现在是哪一边的
+	}
 	if d.IsChangeDiff() || IsCompare(d) {
 		if d.Info == "" && d.ImgDiff == nil && !d.Loading {
 			a.Ops().BindDiffEdit(d)
@@ -83,7 +86,6 @@ func (a *App) docFrame(d *docs.Doc, focused bool) {
 	if d.Loading || d.Info != "" || d.Image != nil || d.Buf == nil || d.Previewing() {
 		return
 	}
-	a.Ops().syncConflicts(d)             // 冲突条：这一次冲突里解决了几处、解决完了接着留着
 	a.Hist().SyncInlineBlame(d, focused) // 设置里开着行内 blame：光标行末尾那一条（只在键盘所在那组的当前标签上）
 	a.Probs().SyncProblems(d)            // 检查报的问题：这个文件的变了才重设诊断
 	a.LSP().SyncLSP(d)                   // 语言服务器：开着的语言第一次看见时交过去，改了发改动

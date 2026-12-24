@@ -100,20 +100,13 @@ func conflictSidesOf(ops app.OpsMod, r *app.Repo, d *docs.Doc) conflictSides {
 	out := conflictSides{below: ops.MineBelow(d)}
 	var head, in string
 	if r != nil {
-		p := r.Extra.Progress
-		switch r.Extra.Ongoing {
-		case git.Merging:
-			head, in = r.HeadName(), p.From
-		case git.Rebasing:
-			head, in = p.Onto, cmp.Or(p.Branch, git.Short(p.Head))
-		case git.CherryPicking:
-			head, in = r.HeadName(), git.Short(p.Head)
-		case git.Reverting:
-			head, in = r.HeadName(), i18n.Tf("还原 %s", git.Short(p.Head))
+		head, in = app.ConflictNames(r)
+		switch {
+		case r.Extra.Ongoing != git.NoOp:
+		case out.below: // 放回贮藏
+			in = i18n.T("贮藏")
 		default:
-			if out.below { // 放回贮藏
-				head, in = r.HeadName(), i18n.T("贮藏")
-			}
+			head = ""
 		}
 	}
 	named := func(who, name string) string {

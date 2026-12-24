@@ -125,6 +125,8 @@ func (b stopButtons) look(op git.Ongoing) bannerLook {
 		l.label, l.tip = i18n.T("下一处冲突"), app.KeyText("merge.next")
 	case app.StepResolve:
 		l.label, l.tip = i18n.T("标记为已解决"), i18n.Tf("保存 %s 并 git add", st.Path)
+	case app.StepKeep:
+		l.label, l.tip = i18n.T("保留"), i18n.Tf("留下 %s，算解决了；要删掉它，用标签上面那一条", st.Path)
 	case app.StepSkip:
 		l.label, l.tip = i18n.T("跳过"), i18n.Tf("git %s：没剩下改动，没什么可丢", strings.Join(op.SkipArgs(), " "))
 	default:

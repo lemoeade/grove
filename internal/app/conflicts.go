@@ -6,7 +6,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
@@ -19,29 +18,14 @@ import (
 // 这个文件是三方合并：git 合并 / 变基 / 拣选留下的冲突标记，在编辑器里按块解决（界面是 ui 的 mergeBar、
 // docMenu 和状态栏）。解决一块只改缓冲区（能 ⌘Z），"标记为已解决"才保存并 git add。
 
-// Conflicted 是文件标签 d 要不要显示冲突条：blocks 是缓冲区里的冲突块，flagged 是所属仓库的状态把它列成冲突
+// Conflicted 是标签 d 要不要显示冲突条：blocks 是缓冲区里的冲突块，flagged 是所属仓库的状态把它列成冲突
 // （仓库外的文件没有这一项，只看标记）。两样都没有就不显示。
 func (om OpsMod) Conflicted(d *docs.Doc) (blocks []docs.ConflictBlock, flagged bool) {
-	if !d.IsFile() || d.Buf == nil {
-		return nil, false
+	if d.IsFile() && d.Buf != nil {
+		blocks = d.ConflictBlocks()
 	}
-	return d.ConflictBlocks(), om.repoConflict(om.a.RepoFor(d.Root), d.Rel)
-}
-
-// repoConflict 是仓库 r 的状态里 rel 是不是冲突文件（冲突排在 Changes 最前面）。
-func (om OpsMod) repoConflict(r *Repo, rel string) bool {
-	if r == nil || rel == "" {
-		return false
-	}
-	for _, ch := range r.Status.Changes {
-		if ch.Kind != git.Conflict {
-			return false
-		}
-		if ch.Path == rel {
-			return true
-		}
-	}
-	return false
+	_, _, flagged = om.conflictOf(d)
+	return blocks, flagged
 }
 
 // conflictSeen 挂在文件标签上：这一次冲突里见过它几处、见没见过它被仓库当成冲突。
@@ -49,6 +33,13 @@ type conflictSeen struct {
 	at      conflictAt
 	total   int  // 见过的最多几处：少了的就是解决掉的
 	flagged bool // 仓库把它当过冲突
+	dropped bool // 是删掉这个文件解决的（DropFile）
+
+	// 没有标记的（lookWhole）：第 gen 次读的标签问过了、有没有结果、结果是什么
+	asked, known bool
+	gen          int
+	got          wholeLook
+	looking      core.Latest
 }
 
 // conflictAt 是哪一次冲突：操作走到下一个提交、结束了，HEAD 换了，都是另一次。
@@ -79,9 +70,13 @@ func (om OpsMod) syncConflicts(d *docs.Doc) {
 	}
 	seen, at := docs.Ext(d, conflictSeenKey()), conflictAtOf(om.a.RepoFor(d.Root))
 	if seen.at != at {
-		*seen = conflictSeen{at: at}
+		seen.looking.Cancel()
+		*seen = conflictSeen{at: at, looking: seen.looking}
 	}
 	seen.total, seen.flagged = max(seen.total, len(blocks)), seen.flagged || flagged
+	if r, ch, ok := om.conflictOf(d); ok {
+		om.lookWhole(r, d, ch, seen)
+	}
 }
 
 // ConflictsSolved 是 d 的冲突里已经解决了几处（⌘Z 回来的又算没解决）。
@@ -192,7 +187,11 @@ func (om OpsMod) ResolveAll(d *docs.Doc, how docs.Take) {
 // 只读的标签（大文件、二进制）里没有要存的，也没扫过标记：照磁盘上的文件来。
 func (om OpsMod) MarkResolved(d *docs.Doc) {
 	r := om.a.RepoFor(d.Root)
-	if r == nil || d.Rel == "" || !d.IsFile() || d.Buf == nil {
+	if r == nil || d.Rel == "" {
+		return
+	}
+	if !d.IsFile() || d.Buf == nil { // 图片、打不开的、工作区里没有了的
+		om.markOnDisk(r, d.Rel)
 		return
 	}
 	if d.NeedsOverwrite() {
@@ -210,7 +209,7 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 		if d.Modified() && om.a.Ed().writeQuiet(d) != nil {
 			return
 		}
-		om.addResolved(r, d.Rel)
+		om.addResolved(r, d.Rel, om.keptSaid(r, d.Rel, leftover{}))
 	}
 	if !d.Editable() {
 		om.markOnDisk(r, d.Rel)
@@ -219,10 +218,13 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 	om.askResolved(r, d.Rel, leftover{marks: len(d.ConflictBlocks())}, mark)
 }
 
-// addResolved 是标记为已解决的 git add：就是要暂存冲突的文件，不做 Stage 那个核对。做成了不说：列表里挪走了，
-// 冲突条换成下一步（ConflictDone）。选中的行往下挪，主区留在原来的标签上。
-func (om OpsMod) addResolved(r *Repo, rel string) {
+// addResolved 是标记为已解决的 git add：就是要暂存冲突的文件，不做 Stage 那个核对。做成了只说 said（空是不说）：列表里
+// 挪走了，冲突条换成下一步（ConflictDone），只有留下了哪一边看不出来（keptSaid）。选中的行往下挪，主区留在原来的标签上。
+func (om OpsMod) addResolved(r *Repo, rel, said string) {
 	o := pathOp(i18n.T("暂存"), []string{rel}, "add", "-A")
+	if said != "" {
+		o.Then = func(string) { om.a.Say(said) }
+	}
 	om.markAndRun(r, []string{rel}, true, o)
 }
 
@@ -240,14 +242,15 @@ func (om OpsMod) MarkResolvedPath(r *Repo, rel string) {
 
 // markOnDisk 照磁盘上的文件把 rel 标记为已解决。读文件、数标记在后台（文件可能很大、卷可能很慢），回来了再问 / 暂存。
 func (om OpsMod) markOnDisk(r *Repo, rel string) {
-	mark := func() {
-		if !r.Gone() {
-			om.addResolved(r, rel)
-		}
-	}
-	abs := filepath.Join(r.Root, filepath.FromSlash(rel))
+	root, abs := r.Root, filepath.Join(r.Root, filepath.FromSlash(rel))
 	core.Go(repoScope(om.a, r), func(ctx context.Context) (leftover, error) {
-		return conflictsOnDisk(ctx, abs)
+		left, err := conflictsOnDisk(ctx, abs)
+		if err == nil && left.binary {
+			if c, _, err := git.ReadConflict(ctx, root, rel); err == nil {
+				left.now = sideOf(c)
+			}
+		}
+		return left, err
 	}, func(left leftover, err error) {
 		if r.Gone() || errors.Is(err, context.Canceled) {
 			return
@@ -256,14 +259,19 @@ func (om OpsMod) markOnDisk(r *Repo, rel string) {
 			om.a.Fail(i18n.T("标记为已解决失败"), err)
 			return
 		}
-		om.askResolved(r, rel, left, mark)
+		om.askResolved(r, rel, left, func() {
+			if !r.Gone() {
+				om.addResolved(r, rel, om.keptSaid(r, rel, left))
+			}
+		})
 	})
 }
 
 // leftover 是一个冲突文件里还剩什么没处理：几处冲突标记；没有标记可看的是哪一种，什么都不剩是零值。
 type leftover struct {
 	marks             int
-	gone, sub, binary bool // 工作区里没有它、是子模块、是二进制
+	gone, sub, binary bool         // 工作区里没有它、是子模块、是二进制
+	now               ConflictSide // 二进制的现在是哪一边的
 }
 
 // conflictsOnDisk 看磁盘上的文件 abs 还剩什么没处理，多大的文件都扫完；FIFO、套接字、设备报错，读它们会一直卡着。
@@ -285,23 +293,20 @@ func conflictsOnDisk(ctx context.Context, abs string) (left leftover, err error)
 	return left, err
 }
 
-// askResolved 把冲突文件 rel 标记为已解决（mark）之前先看还剩什么：标记没处理完，会原样进提交；从来没有标记的冲突
-// （一边删了、子模块、二进制），git 已经留了一边，标记就是选了它、另一边的改动不进结果。这两样都先问，说清留下的是什么。
+// askResolved 把冲突文件 rel 标记为已解决（mark）之前先看还剩什么，要问的有三样：标记没处理完，会原样进提交；两边都有的文件
+// 工作区里却没有了，标记就是删掉它；子模块，标记就是选了现在检出的那个提交，另一边的不进结果。一边删了的、二进制的不问：
+// 冲突条和右键菜单上写着留下的是哪一边、能换。
 func (om OpsMod) askResolved(r *Repo, rel string, left leftover, mark func()) {
-	i := slices.IndexFunc(r.Status.Changes, func(ch git.Change) bool { return ch.Kind == git.Conflict && ch.Path == rel })
+	ch, _ := conflictAtPath(r, rel)
 	var msg, button string
 	switch {
 	case left.marks > 0:
 		om.a.Ask(i18n.Tn("还有 %d 处冲突标记，标成已解决？", left.marks), i18n.T("标记（<<<<<<< 等）会原样进提交。"), i18n.T("仍然标记"), mark)
 		return
-	case left.gone:
-		msg, button = i18n.T("工作区里没有这个文件：标记以后按删除提交，另一边对它的改动不会进结果。"), i18n.T("按删除提交")
+	case left.gone && !ch.NoHead() && !ch.NoIn():
+		msg, button = i18n.T("工作区里没有这个文件：标记以后按删除提交，两边对它的改动都不会进结果。"), i18n.T("按删除提交")
 	case left.sub:
 		msg, button = i18n.T("两边把这个子模块指到了不同的提交：标记以后记下它现在检出的那个。要用别的，先在子模块里切过去。"), i18n.T("用现在的提交")
-	case i >= 0 && r.Status.Changes[i].OneSide:
-		msg, button = i18n.T("只有一边还有这个文件，另一边删了它或改了名：标记以后留下它。不想要，就先删除文件再标记。"), i18n.T("留下文件")
-	case left.binary:
-		msg, button = i18n.T("二进制文件里没有冲突标记，git 留下的是 HEAD 那边的：标记以后用工作区里现在的这一份。要用另一边的，先换掉文件再标记。"), i18n.T("用现在的文件")
 	default:
 		mark()
 		return

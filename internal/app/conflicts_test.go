@@ -310,7 +310,7 @@ func TestConflictDone(t *testing.T) {
 		d.Buf.Redo()
 		a.TakeSaid()
 		ops.MarkResolved(d)
-		wait("标记", func() bool { return idle(r)() && !ops.repoConflict(r, rel) })
+		wait("标记", func() bool { return idle(r)() && !r.HasChange(git.Conflict, rel) })
 		a.BeginFrame()
 		if said := a.Said(); said.Text != "" {
 			t.Errorf("%s 标记以后弹了 %q", rel, said.Text)
@@ -352,9 +352,10 @@ func TestMarkGoneStays(t *testing.T) {
 	d := a.Ops().OpenConflict(r, r.Status.Changes[0], false)
 	wait("Diff", func() bool { return !d.Loading })
 	a.Ops().MarkResolvedPath(r, "c.txt")
-	wait("问", func() bool { return a.Win().Confirming() != nil })
-	a.Win().Accept()
 	wait("标记", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
+	if ask := a.Win().Confirming(); ask != nil {
+		t.Errorf("一边删了的不用问：%q", ask.Title)
+	}
 	if cur := a.Ed().CurrentDoc(); cur != d {
 		t.Errorf("标记以后自己换到了 %s", cur.Title)
 	}

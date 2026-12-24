@@ -39,6 +39,9 @@ func diffViewOf(d *docs.Doc) docView {
 // diffContent 是 Diff 标签的内容。focused 同 content。
 func (m *area) diffContent(k contentKey, focused func() bool) {
 	d := k.d
+	if k.view != viewLoading && k.view != viewGone {
+		m.wholeBar(d)
+	}
 	switch k.view {
 	case viewLoading:
 		loadingSlow(d)

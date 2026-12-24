@@ -45,7 +45,15 @@ func mergeBar(actGit app.GitMod, actOps app.OpsMod, actEd app.EdMod, d *docs.Doc
 				p.icon(iconAlert)
 				when(func() bool { return p.count() > 0 }, func() {
 					remake(func() conflictSides { return conflictSidesOf(actOps, p.repo(), d) }, p.buttons)
-				}, p.mark)
+				}, func() {
+					remake(func() app.Whole { return actOps.WholeOf(d).Shape() }, func(w app.Whole) {
+						if w.Kind == app.NotWhole {
+							p.mark()
+						} else {
+							p.whole(w)
+						}
+					})
+				})
 			})
 		})
 	})
@@ -74,12 +82,17 @@ func (p mergeParts) icon(ic *wui.SVG) {
 // mark 是冲突标记都处理完了时的条：剩下的就这一步，标签在眼前时它是主按钮，横幅上的让位（app.PrimaryStep）。
 func (p mergeParts) mark() {
 	wui.Text(i18n.T("冲突标记都处理完了")).Style(s.FontSize(noteFont), oneLine(), s.Grow(1))
+	p.resolve(i18n.T("标记为已解决"))
+	p.stages()
+}
+
+// resolve 是“标记为已解决”的按钮。
+func (p mergeParts) resolve(label string) {
 	liveBannerButton(func() bannerLook {
 		r := p.repo()
-		return bannerLook{label: i18n.T("标记为已解决"), tip: i18n.T("保存并 git add：这个文件的冲突算解决了"),
+		return bannerLook{label: label, tip: i18n.T("保存并 git add：这个文件的冲突算解决了"),
 			primary: r == nil || p.ops.PrimaryStep(r, p.d)}
 	}, func() { p.ops.MarkResolved(p.d) })
-	p.stages()
 }
 
 // mergeNext 是 b.tab 这个文件标记为已解决以后的条：还有几个文件有冲突，按钮打开下一个；都解决了就是继续。
@@ -88,6 +101,9 @@ func mergeNext(b stopButtons) {
 	wui.Text(read(func() string {
 		if left() == 0 {
 			return i18n.T("冲突都解决了")
+		}
+		if b.ops.ConflictDropped(b.tab) {
+			return i18n.Tf("%s 删掉了", path.Base(b.tab.Rel))
 		}
 		return i18n.Tf("%s 已解决", path.Base(b.tab.Rel))
 	})).Style(s.FontSize(noteFont), s.FontWeight(600), oneLine())
@@ -134,14 +150,14 @@ func (p mergeParts) buttons(side conflictSides) {
 		{
 			width: func() float32 { return markedActionW(mine) }, fold: 1,
 			draw: func() {
-				markedAction(theme().Success, mine, side.tip(app.Tip(mineTip, "merge.ours"), true), one(docs.TakeOurs))
+				markedAction(theme().Success, mine, side.tip(app.Tip(mineTip, "merge.ours"), true), nil, one(docs.TakeOurs))
 			},
 			item: func(m menu) { shortcut(m.Item(mine), "merge.ours").Do(one(docs.TakeOurs)) },
 		},
 		{
 			width: func() float32 { return markedActionW(theirs) }, fold: 2,
 			draw: func() {
-				markedAction(modifiedColor(theme()), theirs, side.tip(app.Tip(theirTip, "merge.theirs"), false), one(docs.TakeTheirs))
+				markedAction(modifiedColor(theme()), theirs, side.tip(app.Tip(theirTip, "merge.theirs"), false), nil, one(docs.TakeTheirs))
 			},
 			item: func(m menu) { shortcut(m.Item(theirs), "merge.theirs").Do(one(docs.TakeTheirs)) },
 		},

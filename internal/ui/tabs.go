@@ -305,18 +305,27 @@ func (m *area) fileContent(k contentKey, focused func() bool) {
 	case viewLoading:
 		loadingSlow(d)
 	case viewInfo:
+		m.wholeBar(d)
 		message(iconAlert, k.info, d.Where())
 	case viewImage:
+		m.wholeBar(d)
 		m.imageContent(d, focused)
 	case viewSVG:
 		m.saveBars(d)
+		m.wholeBar(d)
 		svgPreview(m.md, m.focus, d, focused)
 	case viewMarkdown:
 		m.saveBars(d)
+		m.wholeBar(d)
 		markdownPreview(m.win, m.app, m.ed, m.md, m.prefs, m.focus, d, focused)
 	case viewText:
 		m.textContent(d, k.readOnly, focused)
 	}
+}
+
+// wholeBar 是不画成编辑器的标签（图片、预览、打不开的、工作区里没有了的 Diff）上的冲突条：没有标记要一处处去的时候才有。
+func (m *area) wholeBar(d *docs.Doc) {
+	when(func() bool { blocks, _ := m.ops.Conflicted(d); return len(blocks) == 0 }, func() { mergeBar(m.git, m.ops, m.ed, d) })
 }
 
 // imageContent 是图片标签；解不出来的写为什么。

@@ -369,3 +369,58 @@ func TestMergeBarRebase(t *testing.T) {
 		t.Errorf("用我的之后 %q，应留下我的提交 T", got)
 	}
 }
+
+// 没有标记的冲突也有冲突条：一边删了的给“保留”“删除…”，没有主按钮；两边都换了的来回换，现在的那边灰着，窄了收进“更多”。
+// 右键菜单上是同样的几项。
+func TestWholeBar(t *testing.T) {
+	a, r, tt, wait := mergeUI(t, "1\n2\n", "1\n我的\n", "")
+	a.Ed().OpenFile(r, "c.txt", true)
+	wait("读文件", func() bool { tt.Frame(); return shows(tt, "feature 里删掉了这个文件，main 里改过") })
+	accessCheck(t, tt, "一边删了")
+	if err := rightClickRow(tt, "c.txt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if items := shownMenu(t, tt); !slices.Contains(items, "保留文件") || !slices.Contains(items, "删除文件…") {
+		t.Errorf("右键菜单：%q", items)
+	}
+	closeMenu(t, tt)
+	mustClick(t, tt, "删除…")
+	if a.Win().Confirming() == nil {
+		t.Fatal("删除没问")
+	}
+	a.Win().Accept()
+	wait("删掉了", func() bool { return uitest.Idle(r)() && uitest.Status(r).Conflicts == 0 })
+	tt.Frame()
+	mustText(t, tt, "冲突都解决了")
+
+	a, r, tt, wait = mergeUI(t, "1\x00\n2\n", "1\x00\n我的\n", "1\x00\n他们的\n")
+	a.Ed().OpenFile(r, "c.txt", true)
+	now := func(of string) func() bool {
+		return func() bool {
+			tt.Frame()
+			return uitest.Idle(r)() && shows(tt, "两边都改了这个二进制文件，现在是 "+of+" 的")
+		}
+	}
+	wait("是我们的", now("main"))
+	mustClick(t, tt, "用他们的 · feature")
+	wait("换成他们的", now("feature"))
+	accessCheck(t, tt, "两边都改了")
+	if err := rightClickRow(tt, "c.txt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if items := shownMenu(t, tt); !slices.Contains(items, "用我的 · main") || !slices.Contains(items, "用他们的 · feature") {
+		t.Errorf("右键菜单：%q", items)
+	}
+	closeMenu(t, tt)
+	tt.Resize(760, 600)
+	tt.Frame()
+	if shows(tt, "用我的 · main") || !shows(tt, "标记为已解决") {
+		t.Error("窄了该收起选一边的，留着标记")
+	}
+	tt.Resize(1280, 800)
+	tt.Frame()
+	mustClickIn(t, tt, "标记为已解决", defaultSidebarW+40, 1280)
+	wait("标记了", func() bool { return uitest.Idle(r)() && uitest.Status(r).Conflicts == 0 })
+}
