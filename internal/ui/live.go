@@ -231,6 +231,28 @@ func boundTo[T comparable](get func() T, set func(v T)) *wui.Signal[T] {
 // theme 是建元素的这一刻的主题。换深浅、换风格时整个窗口重建，所以建的时候读一次就够；Draw 里用 p.Theme()。
 func theme() *wui.Theme { return wui.Untrack(wui.Current().Theme) }
 
+// followCursor 让多选列表 list 的光标 sel 和应用记的那一行（mine）对着走：用户挪了选中就交给 pick，应用自己挪的
+// （显示到某个文件、键盘跳过分组标题）下一次跳时给列表。
+// 列表的 OnChange 只管选中的那些行变没变：⌘点一行加上又取消，再回到原来那行，选中的没变、只有光标挪了。那也要交给应用，
+// 不然下一次跳就把光标放回去，那一下点击、按键等于没有。
+func followCursor[K comparable](list wui.Element, sel *wui.Signal[K], mine func() K, pick func(K)) {
+	last := sel.Peek() // 两边上一次对上（或交给应用）的那一行
+	moved := func() {
+		last = sel.Peek()
+		pick(last)
+	}
+	list.OnChange(moved)
+	wui.Watch(sel.Get, func(k, _ K) {
+		if k != last {
+			moved()
+		}
+	})
+	onBeat(func() {
+		last = mine()
+		sel.Set(last)
+	})
+}
+
 // listReqs 照做应用对列表 l 的请求（app.ListDo）：滚到一行、扩选到一行。
 func listReqs[T any, K comparable](take func(l app.ListID, built bool) (app.ListReq, bool), l app.ListID, list *wui.ListElement[T, K]) {
 	onBeat(func() {

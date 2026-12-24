@@ -87,7 +87,8 @@ is expanded) is read by the row itself:
 The selected row is a key on both sides, in the list and in `app` (`FileKey`, `ChangeKey`, `SearchKey`, `HistKey`):
 never a row index, which means another row as soon as one above it comes or goes. `OnChange` hands the user's choice to
 one method of the module (`PickTreeRow`, `PickGitRow`, `PickSearchRow`), an `onBeat` carries a selection the app moved to
-the list, and a key whose row isn't there selects nothing. `app` asks where the row is now only when it needs to
+the list, and a key whose row isn't there selects nothing. In the lists that select many, `followCursor` does both: their
+cursor can move while the selected rows stay the same, and `OnChange` says nothing then. `app` asks where the row is now only when it needs to
 (`TreeSelRow`, `GitSelRow`, `SelRow`). The Problems list keeps its selection in ui (`probView`): nothing in `app` asks
 for it. The Command Palette is the exception, with an index: its rows only change when the query does. `listLook` (`accent.go`) colors rows for the active and inactive
 list, see [look.md](look.md). `lookList` also leaves letters to an input inside a row (`fieldsType`): a labelled list would

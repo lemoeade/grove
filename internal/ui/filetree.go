@@ -193,13 +193,9 @@ func (t *fileTree) listView(items *wui.Memo[[]treeItem]) {
 	t.list.OnActivate(t.activate)
 	t.keys()
 
-	// 光标两边对着走：用户点、按键挪的交给应用；应用自己挪的（显示到某个文件）下一次跳时给列表。
 	mods := wui.Current().Modifiers
-	t.list.OnChange(func() { t.tree.PickTreeRow(t.sel.Peek(), mods()) })
-	onBeat(func() {
-		t.sel.Set(t.tree.TreeSel())
-		t.tree.NoteTreeFocus(t.list.Focused())
-	})
+	followCursor(t.list.Element, t.sel, t.tree.TreeSel, func(k app.FileKey) { t.tree.PickTreeRow(k, mods()) })
+	onBeat(func() { t.tree.NoteTreeFocus(t.list.Focused()) })
 	listReqs(t.focus.TakeListReq, app.ListFiles, t.list)
 	takeFocus(t.list.Element, func() bool { return t.focus.TakeFocus(app.FocusFiles) })
 }

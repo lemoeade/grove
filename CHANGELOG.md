@@ -778,6 +778,7 @@ What changed in each version, newest first.
 - Terminals that start together, such as the panes of a split when a workspace is reopened, are no longer mixed up. A pane
   could take the program and folder of the one next to it, so its tab had the wrong name, and closing it asked about a program
   running in the other pane, or didn't ask at all.
+- In the Git panel, the arrow keys no longer get stuck after `⌘`-clicking a file to add it to the selection and again to take it out.
 
 ## v0.6.1 — 2026-12-06
 

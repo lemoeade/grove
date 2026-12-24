@@ -349,6 +349,64 @@ func TestGitMultiSelect(t *testing.T) {
 	}
 }
 
+// ⌘点一行加上又取消，再按 ↑ 回到原来那行：选中的没变、只有光标挪了，也算走到了那行（预览它、接着往上走得动）。
+func TestGitCursorAlone(t *testing.T) {
+	repo := testutil.NewRepo(t, "proj")
+	names := []string{"a.txt", "b.txt", "c.txt"}
+	for _, n := range names {
+		repo.Write(n, "1\n")
+	}
+	repo.Commit("init")
+	for _, n := range names {
+		repo.Write(n, "2\n")
+	}
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	a.Exec("view.git")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.AllLoaded(a))
+	tt.Frame()
+	at := func() string {
+		if i := uitest.GitSel(a); i >= 0 {
+			return uitest.GitRowChange(a.Git().GitRows()[i]).Path
+		}
+		return "-"
+	}
+	click := func(mods wui.Modifiers, name string) {
+		t.Helper()
+		a.Exec("file.closeAll") // 标签、位置里也有文件名
+		tt.Frame()
+		tt.Advance(time.Second)
+		if err := clickRowWith(tt, mods, name); err != nil {
+			t.Fatalf("点 %q: %v", name, err)
+		}
+		tt.Frame()
+	}
+	click(0, "b.txt")
+	for range 2 {
+		if err := clickRowWith(tt, wui.Cmd, "c.txt"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Advance(time.Second)
+	}
+	var got []string
+	for range 2 {
+		tt.Key(0, wui.KeyUp)
+		tt.Frame()
+		tt.Frame()
+		got = append(got, at())
+	}
+	if want := []string{"b.txt", "a.txt"}; !slices.Equal(got, want) {
+		t.Errorf("从 c.txt 按两下 ↑ 到了 %q，应为 %q", got, want)
+	}
+	if d := a.Ed().CurrentDoc(); d == nil {
+		t.Error("没有预览")
+	} else if p := uitest.Change(d).Path; p != "a.txt" {
+		t.Errorf("预览的是 %s", p)
+	}
+}
+
 // 分支菜单的"标签"子菜单："v1 · 刚刚"，选了右栏看它的历史：胶囊"v1"，
 // 点胶囊上的 × 回到自己的历史；没有标签时是一行灰的"没有标签"。
 func TestTagsMenu(t *testing.T) {

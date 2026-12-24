@@ -118,6 +118,9 @@ traps:
 - `OnActivate` fires for both double click and Return: distinguish mouse vs keyboard via `ObserveInput` (`gitPress.keys`),
   never via hovered row (a resting pointer during `↑`/`↓` looks like a click). Clicking the sole already-selected row
   does not fire `OnChange` (only `OnClick`).
+- A list with `SelectMany` fires `OnChange` when the selected rows change, not when only its cursor moves: `⌘`-click a row
+  on and off again, then click or arrow back to the row that is still selected. Writing the app's row back to the list on
+  the next beat then undoes the move. `followCursor` (`ui/live.go`) watches the cursor too.
 - Duplicate keys in a `wui.List` silently drop the second item with no error. `RowLabel` is non-reactive (read at
   placement; replace items to update it) and backs both VoiceOver and A–Z/0–9/Space type-to-find.
 - mygo's `List` has no API to set its `⇧`-range anchor when `app` moves selection programmatically: `setTreeSel`

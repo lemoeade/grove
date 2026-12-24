@@ -480,3 +480,51 @@ func TestTreeContextMenus(t *testing.T) {
 	}
 	closeMenu(t, tt)
 }
+
+// 只有光标挪了、选中的那些没变（⌘点一行加上又取消，再回到原来那行；⌘A 之后按 ⇧↓）：光标留在新的那行，
+// 点击照样打开文件、展开收起目录，方向键接着走。
+func TestTreeCursorAlone(t *testing.T) {
+	repo := testutil.NewRepo(t, "proj")
+	for _, n := range []string{"a.txt", "b.txt", "c.txt", "d.txt", "docs/in.md"} {
+		repo.Write(n, n+"\n")
+	}
+	repo.Commit("init")
+	k := newTreeKit(t, repo.Root)
+	key := func(m wui.Modifiers, key wui.Key) string {
+		k.a.Win().RequestFocus(app.FocusFiles)
+		k.tt.Frame()
+		k.tt.Key(m, key)
+		k.tt.Frame()
+		k.tt.Frame()
+		return k.sel()
+	}
+
+	k.click(0, "b.txt")
+	k.click(wui.Cmd, "d.txt")
+	k.click(wui.Cmd, "d.txt")
+	k.click(0, "b.txt")
+	if d := k.a.Ed().CurrentDoc(); k.sel() != "b.txt" || d == nil || uitest.Rel(d) != "b.txt" {
+		t.Errorf("再点选中着的 b.txt：光标在 %s，标签 %+v", k.sel(), d)
+	}
+
+	k.click(0, "docs") // 展开
+	k.click(wui.Cmd, "b.txt")
+	k.click(wui.Cmd, "b.txt")
+	k.click(0, "docs")
+	if uitest.Files(k.repo("proj")).Open["docs"] {
+		t.Error("再点选中着的目录没收起")
+	}
+
+	k.click(0, "b.txt")
+	k.click(wui.Cmd, "c.txt")
+	k.click(wui.Cmd, "c.txt")
+	if got := []string{key(0, wui.KeyUp), key(0, wui.KeyUp)}; !slices.Equal(got, []string{"b.txt", "a.txt"}) {
+		t.Errorf("从 c.txt 按两下 ↑：%q", got)
+	}
+
+	k.click(0, "b.txt")
+	key(wui.Cmd, wui.KeyA)
+	if got := []string{key(wui.Shift, wui.KeyDown), key(wui.Shift, wui.KeyDown)}; !slices.Equal(got, []string{"c.txt", "d.txt"}) {
+		t.Errorf("⌘A 之后按两下 ⇧↓：%q", got)
+	}
+}

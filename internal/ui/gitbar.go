@@ -135,14 +135,14 @@ func (p *gitPanel) gitList() {
 			p.press = gitPress{}
 		}
 	})
-	list.OnChange(act(func() { // 用户换了选中；列表按下去就换，行的点击要到松开才报
+	followCursor(list.Element, sel, p.git.GitSel, act1(func(k app.ChangeKey) { // 用户换了选中；列表按下去就换，行的点击要到松开才报
 		p.press.chose = true
 		how := app.PickClick
 		if p.press.keys {
 			how = app.PickKeys
 		}
-		p.git.PickGitRow(sel.Peek(), how)
-		if i := p.git.GitSelRow(); i >= 0 && p.git.GitSel() != sel.Peek() { // 键盘走到分组标题上：应用挪到了能停的下一行
+		p.git.PickGitRow(k, how)
+		if i := p.git.GitSelRow(); i >= 0 && p.git.GitSel() != k { // 键盘走到分组标题上：应用挪到了能停的下一行
 			list.ScrollTo(i, 0)
 		}
 	}))
@@ -159,7 +159,6 @@ func (p *gitPanel) gitList() {
 			p.git.PickGitRow(cr.Key(), app.PickPin)
 		}
 	})
-	onBeat(func() { sel.Set(p.git.GitSel()) })
 	clearGrab(lk)
 	list.Style(s.Dynamic(func() s.Attr {
 		if p.one.Get() { // 提交框离页签那一行 8，和文件树的筛选框一样
