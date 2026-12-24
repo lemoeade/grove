@@ -44,7 +44,15 @@ func subDir(r *Repo, p string) (string, bool) {
 // SubmoduleDir 校验并返回子模块 p 在仓库 r 内的规范磁盘目录路径（供界面等调用方使用，避免直接 filepath.Join）。
 func (om OpsMod) SubmoduleDir(r *Repo, p string) (string, bool) { return subDir(r, p) }
 
-// OpenSubmodule 是文件树里子模块那一行的双击 / 回车：初始化了的问要不要添加为仓库，没初始化的问要不要初始化并更新。
+// SubmoduleRepo 是工作区里就是子模块 p 的那个仓库（已经添加过了），没有为 nil。菜单、提示里写"跳到仓库"还是"添加为仓库"看它。
+func (om OpsMod) SubmoduleRepo(r *Repo, p string) *Repo {
+	if i := slices.IndexFunc(om.a.Ws.Repos, func(x *Repo) bool { return x.IsSubmodule(r, p) }); i >= 0 {
+		return om.a.Ws.Repos[i]
+	}
+	return nil
+}
+
+// OpenSubmodule 是文件树里子模块那一行的双击 / 回车：初始化了的添加为仓库，没初始化的问要不要初始化并更新。
 func (om OpsMod) OpenSubmodule(r *Repo, p string) {
 	if s, ok := r.Submodule(p); ok && !s.Inited() {
 		om.InitSubmodule(r, p)
@@ -53,11 +61,11 @@ func (om OpsMod) OpenSubmodule(r *Repo, p string) {
 	om.AddSubmoduleRepo(r, p)
 }
 
-// AddSubmoduleRepo 把子模块添加为工作区里的仓库（只改应用自己的仓库列表）；已经在列表里的直接跳过去。先问。
+// AddSubmoduleRepo 把子模块添加为工作区里的仓库，跳过去；已经在列表里的直接跳。和打开工作树一样不问：只改应用自己的仓库列表，
+// 不要了从工作区移除就行。
 func (om OpsMod) AddSubmoduleRepo(r *Repo, p string) {
-	dir, ok := subDir(r, p)
+	dir, ok := om.subReady(r, p)
 	if !ok {
-		om.a.Fail(i18n.T("添加子模块失败"), files.ErrOutsideRoot)
 		return
 	}
 	// 加进来的仓库根是 git rev-parse 解开了符号链接的（/var → /private/var），按同一个目录比
@@ -65,32 +73,35 @@ func (om OpsMod) AddSubmoduleRepo(r *Repo, p string) {
 		om.a.JumpRepo(i)
 		return
 	}
-	om.a.Ask(i18n.Tf("把子模块 %s 添加为工作区里的仓库？", p),
-		i18n.T("添加以后它和别的仓库一样出现在文件树和 Git 栏里，可以看它里面的文件、改动和历史。"), i18n.T("添加"), func() {
-			om.a.Repos().AddRepoDirs([]string{dir}, func(errs []string) {
-				if len(errs) > 0 {
-					om.a.Fail(i18n.T("添加子模块失败"), errors.New(errs[0]))
-					return
-				}
-				if om.a.Ws.Current() != nil {
-					om.a.JumpRepo(om.a.Ws.Selected)
-				}
-			})
-		})
+	om.a.Repos().AddRepoDirs([]string{dir}, func(errs []string) {
+		if len(errs) > 0 {
+			om.a.Fail(i18n.T("添加子模块失败"), errors.New(errs[0]))
+			return
+		}
+		if om.a.Ws.Current() != nil {
+			om.a.JumpRepo(om.a.Ws.Selected)
+		}
+	})
 }
 
 // SubmoduleWindow 在新窗口里打开子模块（目录当工作区）。
 func (om OpsMod) SubmoduleWindow(r *Repo, p string) {
-	dir, ok := subDir(r, p)
-	if !ok {
+	if dir, ok := om.subReady(r, p); ok {
+		om.a.Space().openNewWindow(dir)
+	}
+}
+
+// subReady 是能打开的子模块 p 的目录；目录跑到仓库外面、还没初始化时说一句，ok 为 false。
+func (om OpsMod) subReady(r *Repo, p string) (dir string, ok bool) {
+	if dir, ok = subDir(r, p); !ok {
 		om.a.SayNot(files.ErrOutsideRoot.Error())
-		return
+		return "", false
 	}
-	if s, ok := r.Submodule(p); ok && !s.Inited() {
+	if s, known := r.Submodule(p); known && !s.Inited() {
 		om.a.SayNot(i18n.Tf("子模块 %s 还没初始化", p))
-		return
+		return "", false
 	}
-	om.a.Space().openNewWindow(dir)
+	return dir, true
 }
 
 // InitSubmodule 初始化并更新一个子模块（git submodule update --init -- p）：从它的地址克隆，检出父仓库记录的那次提交。先问。

@@ -844,8 +844,12 @@ func (f fileAct) item(m menu) menuItem {
 	return it
 }
 
-// changeMenu 是 Git 栏变更行、右栏提交文件行的右键菜单。
+// changeMenu 是 Git 栏变更行、右栏提交文件行的右键菜单。没提交的子模块有自己的（subChangeMenu）。
 func (c *ctxMenus) changeMenu(m menu, r *app.Repo, ch git.Change) {
+	if ch.Sub != "" && (ch.Kind == git.Unstaged || ch.Kind == git.Staged) {
+		c.subChangeMenu(m, r, ch)
+		return
+	}
 	full := filepath.Join(r.Root, filepath.FromSlash(ch.Path))
 	if ch.Work != "" { // 审查工作树时有没提交改动的：说的是它磁盘上的那个文件
 		full = workPath(ch)
@@ -870,7 +874,7 @@ func (c *ctxMenus) changeMenu(m menu, r *app.Repo, ch git.Change) {
 			c.ops.OpenStagesDiff(r, ch.Path)
 		})
 	} else {
-		m.Item(i18n.T("打开")).Disabled(ch.Code == 'D' || ch.Dir || ch.Sub != "").Do(func() { // 未跟踪的目录、子模块开不成文件
+		m.Item(i18n.T("打开")).Disabled(ch.Code == 'D' || ch.Dir).Do(func() { // 未跟踪的目录开不成文件
 			c.ed.OpenFile(r, ch.Path, true)
 		})
 	}
@@ -879,7 +883,7 @@ func (c *ctxMenus) changeMenu(m menu, r *app.Repo, ch git.Change) {
 	})
 	m.Separator()
 	c.stageItems(m, r, ch, false)
-	if ch.Kind != git.InCommit && ch.Kind != git.Conflict && ch.Sub == "" {
+	if ch.Kind != git.InCommit && ch.Kind != git.Conflict {
 		row := []app.ChangeRow{{Kind: app.RowChange, Repo: r, Change: ch}}
 		label := i18n.T("贮藏这个文件…")
 		if ch.Dir {

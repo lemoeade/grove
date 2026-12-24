@@ -170,12 +170,29 @@ func SubText(sub string) string {
 		parts = append(parts, i18n.T("检出的提交变了"))
 	}
 	if strings.Contains(sub, "M") {
-		parts = append(parts, i18n.T("里面有改动"))
+		parts = append(parts, i18n.T("里面有没提交的改动"))
 	}
 	if strings.Contains(sub, "U") {
 		parts = append(parts, i18n.T("里面有未跟踪的文件"))
 	}
 	return i18n.List(parts)
+}
+
+// SubWord 是子模块那一项改了什么，一个词（行里的小标签）：换了提交，或者只是里面有改动。加进来的、删掉的看行末的字母，
+// 有冲突的有自己的说法，都是空的。
+func (c Change) SubWord() string {
+	switch {
+	case c.Sub == "" || c.Kind == Conflict || c.Code == 'A' || c.Code == 'D':
+		return ""
+	case c.SubMoved():
+		return i18n.T("换了提交")
+	}
+	return i18n.T("里面有改动")
+}
+
+// SubMoved 是子模块换了提交：已暂存的、提交里的只可能是这个；没暂存的看检出的是不是父仓库记的那次。
+func (c Change) SubMoved() bool {
+	return c.Sub != "" && (c.Kind == Staged || c.Kind == InCommit || strings.Contains(c.Sub, "C"))
 }
 
 // subDiffNote 是子模块那一项的 Diff 标签里显示的话：git diff 对子模块只有两个提交（"Subproject commit"），

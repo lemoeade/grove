@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"path"
 	"slices"
 	"strings"
@@ -93,7 +94,7 @@ func changeLabel(set *workspace.Settings, ch git.Change, on func() bool, size fl
 	pathLabel(ch, on, size, name...)
 }
 
-// pathLabel 是 changeLabel 去掉图标：文件名、子模块标记、目录（或重命名前的路径）。整个未跟踪的目录
+// pathLabel 是 changeLabel 去掉图标：文件名、子模块改了什么、目录（或重命名前的路径）。整个未跟踪的目录
 // （git status 给的是 "scripts/"）名字写成 "scripts/"，后面是它的上级目录。
 func pathLabel(ch git.Change, on func() bool, size float32, name ...s.Attr) {
 	dir, base := path.Split(strings.TrimSuffix(ch.Path, "/"))
@@ -106,7 +107,7 @@ func pathLabel(ch git.Change, on func() bool, size float32, name ...s.Attr) {
 		if sub := git.SubText(ch.Sub); sub != "" {
 			tip = i18n.Tf("子模块：%s", sub)
 		}
-		pill(i18n.T("子模块"), theme().TextMuted, on).Tooltip(tip)
+		pill(cmp.Or(ch.SubWord(), i18n.T("子模块")), theme().TextMuted, on).Tooltip(tip)
 	}
 	dirLabel(func(w float32) string {
 		if ch.Orig != "" {

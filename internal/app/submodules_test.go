@@ -54,10 +54,9 @@ func TestSubmodulePaths(t *testing.T) {
 	origWs := a.Ws.WsPath
 
 	a.Ops().AddSubmoduleRepo(r, "../../outside")
-	if a.Win().Confirming() != nil || a.Win().Alerting() == nil {
-		t.Fatalf("AddSubmoduleRepo 非法路径应报错且不弹确认框：confirm=%v alert=%v", a.Win().Confirming(), a.Win().Alerting())
+	if len(a.Ws.Repos) != 3 || a.Win().Alerting() != nil || a.Ws.saying.Text == "" {
+		t.Fatalf("AddSubmoduleRepo 非法路径只在底下说一句：alert=%v toast=%q", a.Win().Alerting(), a.Ws.saying.Text)
 	}
-	a.Win().Dismiss(a.Win().Alerting())
 
 	a.Ws.saying = Saying{}
 	a.Ops().SubmoduleWindow(r, "../../outside")

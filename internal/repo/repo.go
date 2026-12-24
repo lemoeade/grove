@@ -67,6 +67,15 @@ func (r *Repo) IsWorktree(w Worktree) bool {
 	return r.Root == w.Path || r.real != "" && (r.real == w.Real || strings.EqualFold(r.real, w.Real))
 }
 
+// IsSubmodule 是这个仓库就是 in 里的子模块 p（仓库内路径）。只比路径、不碰磁盘，画菜单时能问。
+func (r *Repo) IsSubmodule(in *Repo, p string) bool {
+	at := func(root string) bool {
+		dir := filepath.Join(root, filepath.FromSlash(p))
+		return r.Root == dir || r.real != "" && strings.EqualFold(r.real, dir)
+	}
+	return at(in.Root) || in.real != "" && at(in.real)
+}
+
 // HasDir 是目录 d（绝对路径，"" 为仓库根）在这个仓库里、不在套着的别的工作树里。
 // 遇到符号链接（如 macOS 的 /var ↔ /private/var）或大小写不同时按解开链接与大小写折叠后的路径比。
 func (r *Repo) HasDir(d string) bool {

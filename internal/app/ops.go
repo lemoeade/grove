@@ -268,7 +268,7 @@ func discardWayOf(ch git.Change) discardWay {
 		return discardClean
 	case ch.Kind != git.Unstaged:
 		return discardNone
-	case strings.Contains(ch.Sub, "C"):
+	case ch.SubMoved():
 		return discardCheckout
 	case ch.Sub != "":
 		return discardInner
@@ -352,8 +352,8 @@ func cleanOps(paths []string) (os []*Op) {
 	return os
 }
 
-// discardSub 是子模块那一项的丢弃：git restore 管不到子模块里面，换成 git submodule update，把子模块检出回
-// 父仓库记录的那次提交；子模块里没提交的改动和未跟踪的文件不动（要丢它们得在子模块自己里，把它添加为仓库）。先问。
+// discardSub 是子模块那一项的丢弃：git restore 管不到子模块里面，换成 UpdateSubmodule，把子模块检出回父仓库记录的
+// 那次提交（先问）；子模块里没提交的改动和未跟踪的文件不动（要丢它们得在子模块自己里，把它添加为仓库）。
 func (om OpsMod) discardSub(r *Repo, ch git.Change) {
 	if _, ok := subDir(r, ch.Path); !ok {
 		return
@@ -362,12 +362,7 @@ func (om OpsMod) discardSub(r *Repo, ch git.Change) {
 		om.a.SayNot(i18n.Tf("子模块 %s 检出的还是记录的提交；里面的改动要在子模块自己里丢弃（把它添加为仓库）", ch.Path))
 		return
 	}
-	s, _ := r.Submodule(ch.Path)
-	om.a.Ask(i18n.Tf("把子模块 %s 检出回记录的提交？", ch.Path),
-		i18n.Tf("会在子模块里检出父仓库记录的 %s（git submodule update），子模块的 HEAD 变成分离的；里面没提交的改动和未跟踪的文件不动。", git.Short(s.Head)),
-		i18n.T("检出"), func() {
-			om.RunOp(r, i18n.Tf("更新子模块 %s", ch.Path), onPaths([]string{ch.Path}, "submodule", "update")...)
-		})
+	om.UpdateSubmodule(r, ch.Path)
 }
 
 // DiscardAll 丢掉所有未暂存的改动；先问，只丢问的时候列着的那些：git restore . 会连问着的时候才改的一起丢，有冲突的

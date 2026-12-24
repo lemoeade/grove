@@ -398,7 +398,7 @@ func (p *gitPanel) changeActions(cr app.ChangeRow) {
 		rowButton(iconCheck, i18n.T("标记为已解决"), i18n.T("标记为已解决（git add）"), func() { p.ops.MarkResolvedPath(r, ch.Path) })
 		return
 	}
-	if ch.Code != 'D' && !ch.Dir && ch.Sub == "" { // 子模块是个目录，开不成文件（它在文件树里那一行能添加为仓库）
+	if ch.Code != 'D' && !ch.Dir && ch.Sub == "" { // 子模块是个目录，开不成文件（右键能把它添加为仓库）
 		rowButton(iconFile, i18n.T("在编辑器中打开"), i18n.T("在编辑器中打开"), func() { p.ed.OpenFile(r, ch.Path, true) })
 	}
 	p.stageActions(cr)
@@ -425,6 +425,8 @@ func (p *gitPanel) stageActions(cr app.ChangeRow) {
 				return i18n.Tn("丢弃 %d 项改动…", n), i18n.Tn("丢弃 %d 项改动…（未暂存的 git restore，未跟踪的 git clean，会先问）", n)
 			case kind == git.Untracked:
 				return i18n.T("删除文件…"), i18n.T("删除文件…（git clean，会先问）")
+			case cr.Change.SubMoved():
+				return i18n.T("更新到父仓库记录的提交…"), i18n.T("更新到父仓库记录的提交…（git submodule update，会先问）")
 			}
 			return i18n.T("丢弃改动…"), i18n.T("丢弃改动…（git restore，会先问）")
 		}, "changes.discard", p.git.DiscardRows)

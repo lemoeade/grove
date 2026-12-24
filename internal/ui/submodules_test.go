@@ -6,17 +6,15 @@ import (
 	"slices"
 	"testing"
 
-	wui "github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// 子模块走一遍：文件树里两行（右边灰的"子模块" / "未初始化"），回车初始化了的那行问添加为仓库、确认后加进来跳过去，
-// 再回车直接跳；仓库菜单的"子模块"列着两个、点了在树里选中；子模块检出了别的提交时 Git 栏那一项带"子模块"胶囊，
-// Diff 写两次提交、有两个按钮；丢弃它先问、确认后检出回记录的；没初始化的回车问初始化，确认后检出来。
+// 子模块走一遍：文件树里两行（右边灰的"子模块" / "未初始化"），回车初始化了的那行就加进来、跳过去，不问；
+// 再回车直接跳，菜单里写的是"跳到仓库"；仓库菜单的"子模块"列着两个、点了在树里选中；子模块检出了别的提交时 Git 栏那一项写"换了提交"，
+// Diff 写两次提交、有三个按钮；丢弃它先问、确认后检出回记录的；没初始化的回车问初始化，确认后检出来。
 func TestSubmodules(t *testing.T) {
 	// 子模块从本机路径克隆：git 2.38 起要 protocol.file.allow（只在测试的环境里开，应用里不加）
 	t.Setenv("GIT_CONFIG_COUNT", "1")
@@ -58,13 +56,12 @@ func TestSubmodules(t *testing.T) {
 	closeMenu(t, tt)
 	tt.Frame()
 
-	// 回车：问添加为仓库，确认后加进来、跳过去；再回车直接跳，不再问
+	// 回车：和打开工作树一样，不问，加进来、跳过去；再回车直接跳
 	a.Tree().ClickTreeRow(true, false)
 	tt.Frame()
-	if a.Win().Confirming() == nil || !tt.HasText("把子模块 vendor/lib 添加为工作区里的仓库？") {
-		t.Fatalf("回车没问添加：%q", tt.Texts())
+	if a.Win().Confirming() != nil {
+		t.Fatalf("加一个仓库不该问：%q", tt.Texts())
 	}
-	mustClickRow(t, tt, "添加")
 	wait("加进来", func() bool { return len(uitest.Repos(a)) == 2 && uitest.Idle(uitest.Repos(a)[1])() })
 	if cur := a.Ws.Current(); cur == nil || !git.SamePath(uitest.RepoRoot(cur), subRoot) {
 		t.Fatalf("没跳到子模块：%v", cur)
@@ -74,6 +71,18 @@ func TestSubmodules(t *testing.T) {
 	if a.Win().Confirming() != nil || !git.SamePath(uitest.RepoRoot(a.Ws.Current()), subRoot) {
 		t.Errorf("已经加进来了还在问：%v", a.Win().Confirming())
 	}
+	a.Tree().Reveal(r, "vendor/lib")
+	tt.Frame()
+	if a.Ops().SubmoduleRepo(r, "vendor/lib") != uitest.Repos(a)[1] || a.Ops().SubmoduleRepo(r, "vendor/lib 2") != nil {
+		t.Errorf("认不出哪个子模块已经加进来了")
+	}
+	if err := rightClickRow(tt, "lib"); err != nil {
+		t.Fatal(err)
+	}
+	if m := shownMenu(t, tt); !slices.Contains(m, "跳到仓库") || slices.Contains(m, "添加为仓库") {
+		t.Errorf("已经加进来的子模块的菜单：%q", m)
+	}
+	closeMenu(t, tt)
 	removeRepo(t, a, tt, uitest.Repos(a)[1]) // 后面只看父仓库
 	tt.Frame()
 
@@ -105,7 +114,9 @@ func TestSubmodules(t *testing.T) {
 	if ch.Sub != "C.." {
 		t.Fatalf("那一项是 %+v", ch)
 	}
-	mustText(t, tt, "子模块") // Git 栏的胶囊
+	a.Exec("view.git")
+	tt.Frame()
+	mustText(t, tt, "换了提交") // Git 栏里那一行
 	a.Ed().OpenDiff(r, ch, true)
 	note := "子模块 vendor/lib：" + git.Short(head) + " → " + git.Short(prev)
 	wait("子模块的 Diff", func() bool { d := a.Ed().CurrentDoc(); return d != nil && !uitest.Loading(d) && uitest.Info(d) != "" })
@@ -113,23 +124,34 @@ func TestSubmodules(t *testing.T) {
 		t.Errorf("Diff：%v %q，要 %q", uitest.Submodule(d), uitest.Info(d), note)
 	}
 	tt.Frame()
-	if !shows(tt, note) || !shows(tt, "添加为仓库…") || !shows(tt, "在新窗口中打开子模块") {
-		t.Errorf("子模块的 Diff 标签里：%q", tt.Texts())
+	for _, s := range []string{note, "添加为仓库", "在新窗口中打开子模块", "更新到父仓库记录的提交…"} {
+		if !shows(tt, s) {
+			t.Errorf("子模块的 Diff 标签里没有 %q：%q", s, tt.Texts())
+		}
 	}
+	mustClick(t, tt, "更新到父仓库记录的提交…")
+	tt.Frame()
+	if c := a.Win().Confirming(); c == nil || !tt.HasText("把子模块 vendor/lib 更新到父仓库记录的提交？") {
+		t.Fatalf("更新没问：%q", tt.Texts())
+	} else {
+		a.Win().Cancel()
+	}
+	tt.Frame()
 
 	// 丢弃：先问，确认后检出回记录的那次
 	a.Ops().Discard(r, ch)
 	tt.Frame()
-	if a.Win().Confirming() == nil || !tt.HasText("把子模块 vendor/lib 检出回记录的提交？") {
+	if a.Win().Confirming() == nil || !tt.HasText("把子模块 vendor/lib 更新到父仓库记录的提交？") {
 		t.Fatalf("丢弃没问：%q", tt.Texts())
 	}
-	mustClickRow(t, tt, "检出")
+	mustClickRow(t, tt, "更新")
 	wait("检出回来", func() bool { return uitest.Idle(r)() && uitest.Status(r).Count == 0 })
 	if got := m.In(subRoot).Git("rev-parse", "HEAD"); got != head {
 		t.Errorf("子模块的 HEAD 是 %s，要 %s", got, head)
 	}
 
 	// 没初始化的：回车问初始化，确认后检出来
+	a.Exec("view.files")
 	a.Tree().Reveal(r, "vendor/lib 2")
 	a.Tree().ClickTreeRow(true, false)
 	tt.Frame()
@@ -151,7 +173,7 @@ func TestSubmodules(t *testing.T) {
 }
 
 // Git 栏里子模块那一项（检出了别的提交）：它是个目录，行内没有"在编辑器中打开"（开了只是一个读失败的标签），
-// 右键的"打开"灰着；丢弃、暂存照常有。
+// 右键是文件树里子模块的那一套加上暂存；只是里面有改动的，暂存和更新灰着说原因。
 func TestSubmoduleChangeRowActions(t *testing.T) {
 	t.Setenv("GIT_CONFIG_COUNT", "1")
 	t.Setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
@@ -180,13 +202,49 @@ func TestSubmoduleChangeRowActions(t *testing.T) {
 	if _, ok := tt.Find("在编辑器中打开"); ok {
 		t.Error("子模块那一项不该有\"在编辑器中打开\"")
 	}
-	if err := rightClickRow(tt, "vendor/lib"); err != nil {
+	if err := rightClickRow(tt, "lib"); err != nil {
 		t.Fatal(err)
 	}
-	if !menuDisabled(t, tt, "打开") {
-		t.Error("子模块那一项右键的\"打开\"该灰着")
+	want := []string{"添加为仓库", "在新窗口中打开", "查看文件历史", "暂存", "更新到父仓库记录的提交…", "在 Finder 中显示", "复制 URL", "复制仓库内路径"}
+	if got := menuWithWhy(t, tt); !slices.Equal(got, want) {
+		t.Errorf("子模块那一项的菜单\n  有 %q\n  该 %q", got, want)
 	}
-	tt.Key(0, wui.KeyEscape)
+	closeMenu(t, tt)
+
+	// 检出回记录的提交、只改里面的一个文件：写"里面有改动"，暂存和更新都灰着说原因，那一行也没有"更新"
+	inner := m.In(filepath.Join(m.Root, "vendor", "lib"))
+	head := m.Git("rev-parse", "HEAD:vendor/lib")
+	inner.Git("checkout", "-q", head)
+	inner.Write("a.txt", "改了\n")
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("只剩里面的改动", func() bool {
+		tt.Frame()
+		return uitest.Idle(r)() && uitest.Status(r).Unstaged == 1 && uitest.Status(r).Changes[0].Sub == ".M."
+	})
+	mustText(t, tt, "里面有改动")
+	if err := rightClickRow(tt, "lib"); err != nil {
+		t.Fatal(err)
+	}
+	why := "（检出的就是记录的提交，里面的改动要到子模块自己里处理）"
+	if got := menuWithWhy(t, tt); !slices.Contains(got, "暂存"+why) || !slices.Contains(got, "更新到父仓库记录的提交"+why) {
+		t.Errorf("只有里面改动的子模块的菜单：%q", got)
+	}
+	closeMenu(t, tt)
+
+	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" { // 最窄的侧栏里那一行，右边是它的 Diff
+		inner.Git("checkout", "-q", "-f", "HEAD~1")
+		a.Repos().RefreshRepo(r, app.WhyManual)
+		wait("又换了提交", func() bool {
+			tt.Frame()
+			return uitest.Idle(r)() && uitest.Status(r).Unstaged == 1 && uitest.Status(r).Changes[0].SubMoved()
+		})
+		a.Ed().OpenDiff(r, uitest.Status(r).Changes[0], true)
+		wait("子模块的 Diff", func() bool { tt.Frame(); return tt.HasText("在新窗口中打开子模块") })
+		uitest.Layout(a).SidebarW = 200
+		tt.Frame()
+		tt.Frame()
+		writeShot(t, tt, dir, "submodule-narrow.png")
+	}
 
 	// 它的 Diff 标签右端也没有；提交里加子模块的那一项一样认得出来
 	h := m.Git("rev-parse", "HEAD")
@@ -200,7 +258,7 @@ func TestSubmoduleChangeRowActions(t *testing.T) {
 	}
 	for _, ch := range []git.Change{uitest.Status(r).Changes[0], files[i]} {
 		a.Ed().OpenDiff(r, ch, true)
-		wait("子模块的 Diff", func() bool { tt.Frame(); return tt.HasText("添加为仓库…") })
+		wait("子模块的 Diff", func() bool { tt.Frame(); return tt.HasText("在新窗口中打开子模块") })
 		for _, tip := range []string{"在编辑器中打开", "在编辑器里查看此版本"} {
 			if _, ok := tt.Find(tip); ok {
 				t.Errorf("%c 子模块的 Diff 不该有%q", ch.Code, tip)

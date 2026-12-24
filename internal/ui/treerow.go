@@ -284,7 +284,7 @@ func (t *fileTree) rowTip(v *treeRowVM, name wui.Element) treeTipText {
 	case v.Sub == '-':
 		tip.text = i18n.T("子模块还没初始化：双击初始化并更新")
 	case v.Sub != 0:
-		tip.text = subTip(v.Repo, v.Path)
+		tip.text = subTip(t.ops, v.Repo, v.Path)
 	default:
 		tip.text = t.tree.RowTip(v.TreeRow)
 	}

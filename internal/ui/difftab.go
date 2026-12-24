@@ -48,7 +48,7 @@ func (m *area) diffContent(k contentKey, focused func() bool) {
 	case viewGone:
 		m.diffGone(d, k.info)
 	case viewSubmodule:
-		subDiff(m.ops.AddSubmoduleRepo, m.ed.RepoOf, m.ops.SubmoduleWindow, d)
+		subDiff(m.ops, m.ed.RepoOf, d)
 	case viewInfo:
 		m.unseenBar(d)
 		message(iconAlert, k.info, d.Where())
