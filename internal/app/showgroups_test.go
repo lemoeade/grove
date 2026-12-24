@@ -46,8 +46,8 @@ func TestGitBarGroupsSetting(t *testing.T) {
 		t.Error("干净、只有工作树的仓库不该自动展开")
 	case len(rows) != 2:
 		t.Errorf("关着时只该有段头：%+v", rows)
-	case a.Git().WtShown(r) || wtTracked(r, &a.W.Shared.Settings) || r.Wt.Watched() != 0 || r.Wt.Info != nil || r.Wt.Loading:
-		t.Errorf("关着时不该算、不该盯：shown=%v tracked=%v watch=%v info=%v", a.Git().WtShown(r), wtTracked(r, &a.W.Shared.Settings), r.Wt.WatchedPaths(), r.Wt.Info)
+	case a.Git().WtShown(r) || a.Git().wtTracked(r) || r.Wt.Watched() != 0 || r.Wt.Info != nil || r.Wt.Loading:
+		t.Errorf("关着时不该算、不该盯：shown=%v tracked=%v watch=%v info=%v", a.Git().WtShown(r), a.Git().wtTracked(r), r.Wt.WatchedPaths(), r.Wt.Info)
 	}
 	PanelOf(r).Fold = FoldOpen
 	if rows := a.Git().GitRows(); hasRow(rows, r, RowWorktrees) || hasRow(rows, r, RowStashes) {

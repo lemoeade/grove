@@ -320,7 +320,7 @@ func (gm GitMod) GitOpen(r *Repo) bool {
 	case FoldClosed:
 		return false
 	}
-	return r.Err != nil || r.Status.Count > 0 || (gm.a.W.Shared.Settings.ShowWorktrees && r.HasWorktrees()) || r.Extra.Ongoing != git.NoOp // 合并都用了我的、干净了也要看得见横幅
+	return r.Err != nil || r.Status.Count > 0 || gm.WtListed(r) || r.Extra.Ongoing != git.NoOp // 合并都用了我的、干净了也要看得见横幅
 }
 
 // ToggleGitRepo 展开 / 收起 Git 栏里的一个仓库段，记进 state.json。
@@ -407,7 +407,7 @@ func (gm GitMod) rowsDeps() []any {
 	for _, r := range gm.a.Ws.Repos {
 		deps = append(deps, r, PanelOf(r).ver, gm.GitOpen(r), CommitShown(r), r.Loaded, r.LoadedAt, fmt.Sprint(r.Err),
 			unsafe.SliceData(r.Status.Changes), r.Status.Count, unsafe.SliceData(r.Extra.Stashes), r.Extra.StashMore, fmt.Sprint(r.Extra.StashErr), r.Extra.Ongoing, r.Extra.Progress,
-			unsafe.SliceData(r.Wt.List))
+			unsafe.SliceData(r.Wt.List), gm.WtListed(r))
 		if gm.WtShown(r) {
 			for _, w := range gm.SortedWorktrees(r) { // 顺序跟着各工作树的状态变
 				deps = append(deps, w.Path, gm.a.Term().agentHasPane(gm.WtAgent(r, w)))
@@ -447,9 +447,6 @@ func (gm GitMod) appendRepo(rows []ChangeRow, r *Repo) []ChangeRow {
 	if r.Extra.Ongoing != git.NoOp {
 		rows = append(rows, ChangeRow{Kind: RowOngoing, Repo: r, Title: OngoingTitle(r)})
 	}
-	if set.ShowWorktrees && r.HasWorktrees() {
-		rows = gm.appendWorktrees(rows, r)
-	}
 	// 提交框在改动上面：文件多时不用滚到段底才够得着。
 	// 干净的仓库也能修改上一次提交（只改信息）
 	if CommitShown(r) || r.Status.Count > 0 && r.Extra.Ongoing == git.NoOp {
@@ -458,8 +455,13 @@ func (gm GitMod) appendRepo(rows []ChangeRow, r *Repo) []ChangeRow {
 	if r.Status.Count > 0 {
 		rows = appendChanges(rows, r)
 	}
-	if len(rows) == 0 { // 只有一个仓库又干净：没有段头，不写一句就是一片空白
+	if gm.a.Ws.OneRepo() != nil && r.Status.Count == 0 && r.Extra.Ongoing == git.NoOp && !CommitShown(r) {
+		// 只有一个仓库又干净：没有段头，不写一句就是一片空白；下面有没有工作树、贮藏都写
 		rows = append(rows, ChangeRow{Kind: RowNote, Repo: r, Title: i18n.T("没有未提交的改动")})
+	}
+	// 工作树、贮藏是仓库里别的地方的东西，都在改动下面，不把提交框和改动往下挤
+	if gm.WtListed(r) {
+		rows = gm.appendWorktrees(rows, r)
 	}
 	return appendStashes(rows, r, set)
 }

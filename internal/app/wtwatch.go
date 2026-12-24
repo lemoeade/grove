@@ -24,7 +24,7 @@ const WtWatchMax = 16
 // syncWtWatch 让 r 的工作树监听和现在该看的对上（主线程）：展开状态、列表、工作区里开着哪些仓库变了之后调。
 func (rm ReposMod) syncWtWatch(r *Repo) {
 	want := map[string]bool{}
-	if rm.a.Ws.life.watching && wtTracked(r, &rm.a.W.Shared.Settings) && !r.Gone() && slices.Contains(rm.a.Ws.Repos, r) {
+	if rm.a.Ws.life.watching && rm.a.Git().wtTracked(r) && !r.Gone() && slices.Contains(rm.a.Ws.Repos, r) {
 		for _, w := range r.Wt.List {
 			if len(want) >= WtWatchMax {
 				break
@@ -79,7 +79,7 @@ func (rm ReposMod) wtReposChanged() {
 // 不再算状态了、整块重算了（wtGen 变了）就扔掉。整块还在算（可能是变之前开始的）就整块重来。
 func (rm ReposMod) reloadWtInfo(r *Repo, path string) {
 	i := slices.IndexFunc(r.Wt.List, func(w Worktree) bool { return w.Path == path })
-	if !wtTracked(r, &rm.a.W.Shared.Settings) || r.Gone() || i < 0 {
+	if !rm.a.Git().wtTracked(r) || r.Gone() || i < 0 {
 		return
 	}
 	if r.Wt.Loading || r.Wt.Info == nil {
@@ -112,7 +112,7 @@ func (rm ReposMod) reloadWtInfo(r *Repo, path string) {
 // 那一条的状态跟着重算（这种工作树不另开监听）。
 func (rm ReposMod) wtTouched(o *Repo) {
 	for _, r := range rm.a.Ws.Repos {
-		if r == o || !wtTracked(r, &rm.a.W.Shared.Settings) || len(r.Wt.List) == 0 {
+		if r == o || !rm.a.Git().wtTracked(r) || len(r.Wt.List) == 0 {
 			continue
 		}
 		for _, w := range r.Wt.List {

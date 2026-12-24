@@ -100,7 +100,7 @@ func (wm WtMod) setWorktrees(r *Repo, x git.Extra, l wtList) {
 	}
 	wm.a.Hist().syncRefHistory(r) // 右栏在看的工作树删了就回到自己的历史，换了分支、HEAD 动了就跟着重读
 	wm.a.Git().syncWtExpand(r)    // Git 栏展开着的工作树 HEAD 动了：摘要和文件跟着重读
-	if wtTracked(r, &wm.a.W.Shared.Settings) && len(r.Wt.List) > 0 {
+	if wm.a.Git().wtTracked(r) && len(r.Wt.List) > 0 {
 		wm.loadWtInfo(r)
 	} else {
 		r.Wt.Info, r.Wt.Loading = nil, false // 在算的那轮作废了，不会再来清 Loading

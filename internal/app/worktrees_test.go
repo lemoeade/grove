@@ -79,11 +79,14 @@ func TestRepoWorktrees(t *testing.T) {
 		t.Errorf("文件树：%v", FilesOf(mr).Paths)
 	}
 
-	// Git 栏：段头下面一行"工作树 3"，默认收着；干净的另一个仓库还是收成一行
+	// Git 栏：改动下面一行"工作树 3"，默认收着；干净的另一个仓库还是收成一行，链接的工作树那一段不再列一遍（主仓库也开着）
 	rows := a.Git().GitRows()
 	i := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Repo == mr && cr.Kind == RowWorktrees })
-	if i != 1 || rows[i].Count != 3 || slices.ContainsFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowWorktree }) {
+	if i < 2 || rows[i-1].Kind != RowChange || rows[i].Count != 3 || slices.ContainsFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowWorktree }) {
 		t.Fatalf("工作树块：%d %+v", i, rows[max(i, 0)])
+	}
+	if a.Git().WtListed(lr) || a.Git().GitOpen(lr) || hasRow(rows, lr, RowWorktrees) {
+		t.Error("主仓库也开着，链接的工作树那一段又列了一遍")
 	}
 	if a.Git().GitOpen(or) {
 		t.Error("干净、没有工作树的仓库应收着")

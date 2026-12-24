@@ -5,8 +5,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lemoeade/grove/internal/workspace"
-
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -171,36 +169,46 @@ func (gm GitMod) SortedWorktrees(r *Repo) []Worktree {
 	return ws
 }
 
-// WtShown 是 Git 栏里仓库段的工作树组展开着（列出各工作树的行）：只有用户点开的（WtOpen，记在会话里）。
-// 在跑、可合并也不自动展开，收着的组头右边有状态符号（WtGroupTop）。
-// 设置里没开"在 Git 栏显示工作树"时总是假（WtOpen 留着，再打开时恢复）。
-func (gm GitMod) WtShown(r *Repo) bool {
-	return PanelOf(r).WtOpen && gm.a.W.Shared.Settings.ShowWorktrees
+// WtListed 是 Git 栏里仓库 r 这一段有工作树组：设置里开着，有别的工作树，而且它不是一个主仓库也开着的链接的工作树——
+// 那样同一批工作树主仓库那一段已经列着了，不再列一遍。
+func (gm GitMod) WtListed(r *Repo) bool {
+	return gm.a.W.Shared.Settings.ShowWorktrees && r.HasWorktrees() && !gm.wtMainOpen(r)
 }
 
-// WtTracked 是各工作树的状态在算、目录在盯（loadWtInfo、syncWtWatch）：组展开着，或者收着但有工作树
+// wtMainOpen 是 r 是链接的工作树，它的主仓库也是工作区里的一段。
+func (gm GitMod) wtMainOpen(r *Repo) bool {
+	i := slices.IndexFunc(r.Wt.List, func(w Worktree) bool { return w.Main })
+	return r.Wt.Linked && i >= 0 && gm.a.Wt().WtRepo(r.Wt.List[i]) != nil
+}
+
+// WtShown 是 Git 栏里仓库段的工作树组展开着（列出各工作树的行）：只有用户点开的（WtOpen，记在会话里）。
+// 在跑、可合并也不自动展开，收着的组头右边有状态符号（WtGroupTop）。
+// 没有这一组（WtListed）时总是假（WtOpen 留着，再有时恢复）。
+func (gm GitMod) WtShown(r *Repo) bool { return PanelOf(r).WtOpen && gm.WtListed(r) }
+
+// wtTracked 是各工作树的状态在算、目录在盯（loadWtInfo、syncWtWatch）：组展开着，或者收着但有工作树
 // 在跑、可合并（wtAuto）。和 WtShown 分开：组收着时组头的状态符号也要跟得上（可合并要有 WtInfo 才认得出）。
-// 设置里没开"在 Git 栏显示工作树"时总是假：不算、不盯。
-func wtTracked(r *Repo, s *workspace.Settings) bool {
-	return s.ShowWorktrees && (PanelOf(r).WtOpen || PanelOf(r).wtAuto)
+// 没有这一组（WtListed）时总是假：不算、不盯。
+func (gm GitMod) wtTracked(r *Repo) bool {
+	return (PanelOf(r).WtOpen || PanelOf(r).wtAuto) && gm.WtListed(r)
 }
 
 // SyncWtAuto 每帧画 Git 栏前对一次各仓库的 wtAuto：有工作树在跑或可合并就接着算状态（组不展开）；
 // 刚开始算时懒算各工作树的状态、盯着它们的目录（和点开一样），不用再算了就停掉监听。
 func (gm GitMod) SyncWtAuto() {
 	for _, r := range gm.a.Ws.Repos {
-		was := wtTracked(r, &gm.a.W.Shared.Settings)
-		if len(r.Wt.List) == 0 || !gm.a.W.Shared.Settings.ShowWorktrees {
+		was := gm.wtTracked(r)
+		if len(r.Wt.List) == 0 || !gm.WtListed(r) {
 			PanelOf(r).wtAuto = false
 		} else {
 			_, auto := gm.WtGroupTop(r)
 			PanelOf(r).wtAuto = auto || r.Wt.Info == nil && gm.idleAgentIn(r)
 		}
-		switch now := wtTracked(r, &gm.a.W.Shared.Settings); {
-		case !was && now:
+		switch now := gm.wtTracked(r); {
+		case !was && now, now && r.Wt.Info == nil && !r.Wt.Loading && len(r.Wt.List) > 0: // 后一种是主仓库刚移除，这一段又有了
 			gm.a.Wt().loadWtInfo(r)
 			gm.a.Repos().syncWtWatch(r)
-		case was && !now:
+		case was && !now, !now && r.Wt.Watched() > 0: // 后一种是主仓库刚打开，这一段不列了
 			gm.a.Repos().syncWtWatch(r)
 		}
 	}
@@ -435,7 +443,7 @@ func (gm GitMod) syncShownGroups() {
 			case !s.ShowWorktrees:
 				PanelOf(r).wtAuto, r.Wt.Info, r.Wt.Loading = false, nil, false
 				r.Wt.Gen().Cancel() // 在算的那轮算完也不放进来
-			case wtTracked(r, &gm.a.W.Shared.Settings) && len(r.Wt.List) > 0:
+			case gm.wtTracked(r) && len(r.Wt.List) > 0:
 				gm.a.Wt().loadWtInfo(r)
 			}
 			gm.a.Repos().syncWtWatch(r)
