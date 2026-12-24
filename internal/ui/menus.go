@@ -51,9 +51,12 @@ func (c *ctxMenus) wsMenu(m menu) {
 	})
 	m.Separator()
 	m.Item(i18n.T("最近的工作区")).Disabled(true)
-	for _, p := range c.space.RecentWorkspaces() {
-		m.Item(app.WsLabel(p)).Do(func() {
-			c.space.OpenWorkspace(p)
+	for _, w := range c.space.RecentWorkspaces() {
+		if w.Gone {
+			continue
+		}
+		m.Item(app.WsLabel(w.Path)).Do(func() {
+			c.space.OpenWorkspace(w.Path)
 		})
 	}
 	m.Item(i18n.T("清除最近工作区")).Disabled(len(c.win.Shared.RecentWs) == 0).Do(func() {

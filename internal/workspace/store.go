@@ -57,7 +57,7 @@ func (st State) Clone() State {
 	sh.SearchHistory, sh.TaskHistory = slices.Clone(sh.SearchHistory), slices.Clone(sh.TaskHistory)
 	sh.FindHistory, sh.RecentCommands = slices.Clone(sh.FindHistory), slices.Clone(sh.RecentCommands)
 	st.Shared = &sh
-	st.Windows = slices.Clone(st.Windows)
+	st.Windows, st.Loose = slices.Clone(st.Windows), slices.Clone(st.Loose)
 	st.Sessions = maps.Clone(st.Sessions)
 	return st
 }

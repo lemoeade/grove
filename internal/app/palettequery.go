@@ -141,8 +141,11 @@ func inFileList(t *files.Tree, rel string) bool {
 	return t.Has(rel) && !ignored
 }
 
-// recentItems 是最近打开过的文件，当前标签的除外。
+// recentItems 是最近打开过的文件，当前标签的除外；空工作区里没有仓库，列最近的工作区。
 func (pa PaletteMod) recentItems() (items []PaletteItem) {
+	if pa.FindsWorkspaces() {
+		return pa.workspaceItems("")
+	}
 	cur := ""
 	if d := pa.a.Ed().CurrentDoc(); d != nil && d.IsFile() {
 		cur = d.Abs

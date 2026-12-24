@@ -180,7 +180,8 @@ Logs are not here but in `~/Library/Logs/Grove/` (changeable with `WORKBENCH_LOG
  "sidebar":true,"rightBar":true,"bottomBar":true,"sidebarMode":"files",
  "sidebarW":280,"rightW":320,"bottomH":240,"termW":420,"unified":false,"fullDiff":false,"diffTrim":false,
  "histAll":true,"histBranches":false,"histNoGraph":false,"openEditorsFolded":false,
- "recentWs":["/abs/x.code-workspace","/abs/dir"],"windows":["/abs/x.code-workspace",""],"cloneDir":"/abs/src",
+ "recentWs":["/abs/x.code-workspace","/abs/dir"],"windows":["/abs/x.code-workspace",""],
+ "loose":[{"tabs":[{"path":"/tmp/note.txt"}],"active":0}],"cloneDir":"/abs/src",
  "recent":["/abs/repo/a.go"],"commitMsgs":["Fix login","…"],
  "searchHistory":[{"text":"TODO(","case":true,"word":false,"regexp":true,"include":"*.go","exclude":"vendor/","ignored":false,"big":false}],
  "findHistory":[{"text":"foo","case":false,"word":true,"regexp":false}],
@@ -237,7 +238,9 @@ appears in the example above (`settings` is not checked).
   - `recentCommands`: the IDs of the commands last run from the Command Palette, at most 5;
   - `recentWs`: at most 10.
 - `windows`: the workspaces of the windows open at quit (by slot; an empty workspace is `""`), reopened one by one at the next
-  startup; not recorded when there is only one window and it is empty or shows the most recent workspace.
+  startup; not recorded when there is only one window and it shows the most recent workspace, or is empty with no files open.
+- `loose`: the files open in empty workspaces, as sessions; the n-th entry belongs to the n-th `""` in `windows` (an empty window
+  without files has an entry without tabs; no entries at all when none of them has files). They have no workspace to be recorded under.
 - Top-level `added` / `hidden` come from older versions (not per workspace) and are empty when saved; when read, they are assigned
   to the first workspace opened. They now live in the session.
 - In the session:
@@ -267,12 +270,12 @@ read as `noInlineBlame`); the old `softWrap` switch (written by v0.1.0) is read 
 
 - Empty session keys and `null` sessions are dropped.
 - Relative paths where absolute paths are expected are dropped: `recentWs`, `recent`, `windows` (`""` is kept), the
-  repository in `taskHistory`, `added` / `hidden`; in sessions, tabs by their `path`, `repo` (cleared), `open` and
+  repository in `taskHistory`, `added` / `hidden`; in sessions (those in `loose` too), tabs by their `path`, `repo` (cleared), `open` and
   `wtOpen`, the repository-root keys of `dirs` / `git` / `groups` / `terms`, a terminal tab's `dir` (the whole tab is
   dropped) and a split pane's `dir` (cleared). Folders in `dirs` are paths within the repository, so absolute ones are
   dropped; `git` accepts only `open` / `closed`.
 - Deduplicate and truncate to the limits: `recentWs` 10, `recent` 50, `commitMsgs` 30 (empty ones dropped), `searchHistory` and `findHistory` 20
-  (entries without text dropped), `taskHistory` 20 (commands containing newlines dropped), `recentCommands` 5 (empty ones dropped), `windows` 100, session `tabs` 50 (with
+  (entries without text dropped), `taskHistory` 20 (commands containing newlines dropped), `recentCommands` 5 (empty ones dropped), `windows` and `loose` 100, session `tabs` 50 (with
   negative line, column or scroll dropped), 200 terminal tabs per repository (far more than anyone opens:
   a background shell whose tab isn't recorded keeps running in termd with no way back to it). A split tree that is malformed or
   has more than 8 panes is discarded entirely, an invalid ratio becomes one half, and a `hist` that isn't a `.vt` file name is cleared.

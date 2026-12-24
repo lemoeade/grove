@@ -35,7 +35,8 @@ about 79 MiB of memory when idle.
 - Grove first opens with just the sidebar and the editor. `⌥⌘B` opens the history panel, `⌘J` the terminals, and each
   workspace keeps the layout you leave it in.
 - With no tabs open, the editor area shows a keyboard-navigable start page (`↑↓ ⏎`): Quick Open, Search and New File with
-  their shortcuts, recently opened files, and changed files across all repos.
+  their shortcuts, recently opened files, and changed files across all repos. A window without a workspace lists your
+  recent workspaces instead, and so does Quick Open (`⌘P`) there; `⌘⏎` opens one in a new window.
 - Multi-select and drag files across repos in the file tree, undo the last file operation (`⌘Z`), and press `Space` to
   peek with macOS Quick Look (images and PDFs included).
 

@@ -35,6 +35,7 @@ type area struct {
 	prefs   app.PrefsMod
 	repos   app.ReposMod
 	search  app.SearchMod
+	space   app.SpaceMod
 	term    app.TermMod
 	tree    app.TreeMod
 	focus   app.WinMod
@@ -270,7 +271,7 @@ func (m *area) content(g *app.Group, focused func() bool, swapping func()) {
 		d := k.d
 		switch k.view {
 		case viewNoWorkspace:
-			noWorkspace(m.app, m.ops)
+			emptyPage(m.app, m.space)
 		case viewNoRepos:
 			message(iconLayers, i18n.T("没有仓库"), app.KeyHint("repo.add", "用侧栏的 + 或 %s 添加一个 Git 仓库", "用侧栏的 + 添加一个 Git 仓库"))
 		case viewStart:

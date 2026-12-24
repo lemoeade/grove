@@ -8,6 +8,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/repo"
@@ -34,13 +35,21 @@ var startCommands = []startCmd{
 	{"view.bottom", iconTerminal},
 }
 
+// emptyCommands 是空工作区的主区里那几种打开的办法，也是命令。
+var emptyCommands = []startCmd{
+	{"file.openFolder", iconFolder},
+	{"file.openWsFile", iconLayers},
+	{"file.open", iconFilePen},
+	{"repo.clone", iconPull},
+}
+
 // startItem 是起始页上能点的一行，也是它的键，只认是哪一行：会变的（状态字母、还有几个、快捷键）画的时候现读，
 // 不放进来，不然刷新一次整行重做，键盘就不在上面了。
 type startItem struct {
 	kind  startKind
 	r     *app.Repo
 	group git.Kind // 有改动的文件在哪一组：同一个文件可以既有暂存又有未暂存的改动
-	rel   string   // 文件；命令的 id
+	rel   string   // 文件；命令的 id；最近的工作区的路径
 }
 
 type startKind uint8
@@ -51,6 +60,7 @@ const (
 	startMore
 	startFileRow
 	startCommand
+	startSpace
 )
 
 // startPage 是没打开文件时编辑区的起始页。顶上工作区名和所有仓库的总况；下面三块：打开、搜索、新建这几个命令（右边是快捷键）、
@@ -59,11 +69,36 @@ const (
 // 行是按钮：Tab 进来，↑↓ 在行间走（到头停住），⏎ / 空格打开。
 func startPage(win *app.Window, wsp *app.Workspace, actApp areaActs, actEd app.EdMod, actPalette app.PaletteMod) {
 	when(func() bool { return winOf(win).bareStart }, func() { wui.Box().Style(s.Grow(1)) }, func() {
-		p := &startView{set: win.Settings, wsp: wsp, app: actApp, ed: actEd, focus: wui.NewSignal(startItem{})}
+		p := &startView{set: win.Settings, wsp: wsp, app: actApp, ed: actEd, ids: startCommands, focus: wui.NewSignal(startItem{})}
 		p.cmds = readList(func() []startItem { return startCommandsOf(win.Lay.BottomBar) })
 		p.recent = readList(func() []startItem { return startRecentOf(actPalette.RecentFiles()) })
 		p.changes = readList(func() []startItem { return startChangesOf(wsp.Repos) })
 		p.page()
+	})
+}
+
+// emptyPage 是空工作区（第一次用、⌥⌘N 新开的窗口，或最近的都打不开了）的主区，和起始页一个样子：几种打开的办法、最近的工作区。
+// 整个窗口只有这里写"没有打开的工作区"。磁盘上找不到的工作区也列着，灰的，写着在哪：硬盘接回来就能点。
+func emptyPage(actApp areaActs, actSpace app.SpaceMod) {
+	p := &startView{app: actApp, space: actSpace, ids: emptyCommands, focus: wui.NewSignal(startItem{})}
+	p.cmds = readList(func() (out []startItem) {
+		for _, c := range emptyCommands {
+			out = append(out, startItem{kind: startCommand, rel: c.id})
+		}
+		return out
+	})
+	p.recent = readList(func() (out []startItem) {
+		for _, w := range actSpace.RecentWorkspaces() {
+			out = append(out, startItem{kind: startSpace, rel: w.Path})
+		}
+		return out
+	})
+	p.changes = readList(func() []startItem { return nil })
+	p.frame(func() {
+		wui.Text(i18n.T("没有打开的工作区")).Style(s.FontSize(headFont), s.FontWeight(600), s.SingleLine(true))
+		startSection(i18n.T("打开"), p.cmds, func() { p.rows(p.cmds) })
+		startSection(i18n.T("最近的工作区"), p.recent, func() { p.rows(p.recent) })
+		wui.Text(i18n.T("也可以把文件夹拖进来")).Style(s.FontSize(noteFont), s.TextColor(faintInk(theme())))
 	})
 }
 
@@ -73,6 +108,8 @@ type startView struct {
 	wsp                   *app.Workspace
 	app                   areaActs
 	ed                    app.EdMod
+	space                 app.SpaceMod // 空工作区的才有
+	ids                   []startCmd
 	cmds, recent, changes *wui.Memo[[]startItem]
 	focus                 *wui.Signal[startItem]
 }
@@ -82,19 +119,24 @@ func (p *startView) many() bool { return len(p.wsp.Repos) > 1 }
 
 func (p *startView) page() {
 	muted := theme().TextMuted
+	p.frame(func() {
+		wui.Column().Style(s.Gap(4)).Children(func() {
+			wui.Text(read(p.wsp.WsName)).Style(s.FontSize(headFont), s.FontWeight(600), s.SingleLine(true))
+			wui.Text(read(func() string { return reposSummary(p.wsp.Repos).line() })).Style(s.FontSize(noteFont), s.TextColor(muted), s.SingleLine(true))
+		})
+		startSection(i18n.T("开始"), p.cmds, func() { p.rows(p.cmds) })
+		startSection(i18n.T("最近打开"), p.recent, func() { p.rows(p.recent) })
+		startSection(i18n.T("有改动的文件"), p.changes, p.changesOfRepos)
+	})
+}
+
+// frame 是页的样子：居中的一栏，能滚，↑↓ 在行间走。
+func (p *startView) frame(body func()) {
 	page := wui.ScrollView().Style(s.Grow(1), s.MinHeight(0))
 	page.OnShortcut(0, wui.KeyDown, func() { p.step(1) }).OnShortcut(0, wui.KeyUp, func() { p.step(-1) })
 	page.Children(func() {
 		wui.Row().Style(s.Justify(s.Center), s.Padding(24)).Children(func() {
-			wui.Column().Style(s.Gap(24), s.MaxWidth(620), s.Grow(1), s.MinWidth(0)).Children(func() {
-				wui.Column().Style(s.Gap(4)).Children(func() {
-					wui.Text(read(p.wsp.WsName)).Style(s.FontSize(headFont), s.FontWeight(600), s.SingleLine(true))
-					wui.Text(read(func() string { return reposSummary(p.wsp.Repos).line() })).Style(s.FontSize(noteFont), s.TextColor(muted), s.SingleLine(true))
-				})
-				startSection(i18n.T("开始"), p.cmds, func() { p.rows(p.cmds) })
-				startSection(i18n.T("最近打开"), p.recent, func() { p.rows(p.recent) })
-				startSection(i18n.T("有改动的文件"), p.changes, p.changesOfRepos)
-			})
+			wui.Column().Style(s.Gap(24), s.MaxWidth(620), s.Grow(1), s.MinWidth(0)).Children(body)
 		})
 	})
 }
@@ -211,6 +253,8 @@ func (p *startView) label(it startItem) string {
 		return i18n.Tn("还有 %d 个…", len(it.r.Status.Changes)-startChangesMax)
 	case startCommand:
 		return i18n.T(app.Find(it.rel).Title)
+	case startSpace:
+		return i18n.Tf("打开工作区 %s", app.WsName(it.rel))
 	}
 	return repo.Path(p.wsp.Repos, it.r.Name, it.rel)
 }
@@ -239,7 +283,16 @@ func (p *startView) open(it startItem) {
 		p.ed.OpenFile(it.r, it.rel, true)
 	case startCommand:
 		p.app.Exec(it.rel)
+	case startSpace:
+		if !p.gone(it) {
+			p.space.OpenWorkspace(it.rel)
+		}
 	}
+}
+
+// gone 是最近的工作区那一行现在磁盘上找不到。
+func (p *startView) gone(it startItem) bool {
+	return slices.Contains(p.space.RecentWorkspaces(), app.RecentWorkspace{Path: it.rel, Gone: true})
 }
 
 func (p *startView) row(it startItem) {
@@ -262,14 +315,42 @@ func (p *startView) row(it startItem) {
 		startFile(p.set(), it.rel)
 		when(p.many, func() { wui.Text(it.r.Name).Style(small, s.NoShrink(true)) })
 	case startCommand:
-		i := slices.IndexFunc(startCommands, func(c startCmd) bool { return c.id == it.rel })
-		wui.Row().Style(s.Width(iconTool), s.NoShrink(true), s.Justify(s.Center)).Children(func() { // 和文件图标一样宽，字对齐
-			wui.Icon(startCommands[i].ic).Style(s.FontSize(iconRow), s.TextColor(t.TextMuted))
-		})
+		startGlyph(p.ids[slices.IndexFunc(p.ids, func(c startCmd) bool { return c.id == it.rel })].ic)
 		wui.Text(p.label(it)).Style(s.FontSize(bodyFont), s.SingleLine(true), s.NoShrink(true))
 		wui.Spacer()
 		wui.Text(read(func() string { return app.KeyText(it.rel) })).Style(small)
+	case startSpace:
+		gone := read(func() bool { return p.gone(it) })
+		startGlyph(spaceIcon(it.rel))
+		wui.Text(app.WsName(it.rel)).Style(s.FontSize(bodyFont), s.SingleLine(true), s.NoShrink(true), s.Dynamic(func() s.Attr {
+			if gone.Get() {
+				return s.TextColor(offInk(t))
+			}
+			return s.TextColor(t.Text)
+		}))
+		wui.Text(read(func() string {
+			if p.gone(it) {
+				return i18n.Tf("找不到 %s", files.Tilde(it.rel))
+			}
+			return app.WsDir(it.rel)
+		})).Style(small, oneLine())
+		wui.Spacer()
 	}
+}
+
+// startGlyph 是一行前面的图标，占的地方和文件图标一样宽，字对齐。
+func startGlyph(ic *wui.SVG) {
+	wui.Row().Style(s.Width(iconTool), s.NoShrink(true), s.Justify(s.Center)).Children(func() {
+		wui.Icon(ic).Style(s.FontSize(iconRow), s.TextColor(theme().TextMuted))
+	})
+}
+
+// spaceIcon 是工作区 p 的图标：工作区文件，或者就是一个文件夹。
+func spaceIcon(p string) *wui.SVG {
+	if path.Ext(p) == ".code-workspace" {
+		return iconLayers
+	}
+	return iconFolder
 }
 
 // indent 是有改动的文件前面空的那一格：写着仓库标题时，文件比标题缩进一点。

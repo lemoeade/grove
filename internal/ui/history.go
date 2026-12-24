@@ -41,7 +41,7 @@ func rightBar(a *app.App, mn *ctxMenus) {
 		})
 		type page struct {
 			local, title string // 本地历史的路径模式盖过别的；title 是空着时的那句话
-			none, all    bool
+			all          bool
 			r            *app.Repo
 		}
 		remake(func() page {
@@ -50,7 +50,7 @@ func rightBar(a *app.App, mn *ctxMenus) {
 			case local() != "":
 				return page{local: local()}
 			case r == nil && a.Ws.WsPath == "":
-				return page{none: true} // 中间写着，还有打开的按钮
+				return page{title: i18n.T("还没有打开文件夹")}
 			case r == nil:
 				return page{title: i18n.T("没有仓库")}
 			case p.hist.All():
@@ -61,7 +61,6 @@ func rightBar(a *app.App, mn *ctxMenus) {
 			return page{r: r}
 		}, func(v page) {
 			switch {
-			case v.none:
 			case v.local != "":
 				p.localPathView(v.local)
 			case v.title != "" && v.r != nil:

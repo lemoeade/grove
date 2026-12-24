@@ -39,6 +39,7 @@ type searchPage struct {
 	repos app.ReposMod
 	act   app.SearchMod
 	focus app.WinMod
+	none  emptySide
 	width *wui.Memo[float32] // 侧栏多宽
 	given bool               // 显示的是找到的引用、实现（places.go），没有搜索框、不能替换
 
@@ -79,7 +80,7 @@ func (p *searchPage) pageTools() []pageTool {
 
 // view 建这一页。
 func (p *searchPage) view() {
-	when(func() bool { return len(p.wsp.Repos) == 0 }, func() { noRepos(p.wsp.WsPath, p.wsp.Hidden, p.repos, p.ops) }, func() {
+	when(func() bool { return len(p.wsp.Repos) == 0 }, p.none.view, func() {
 		when(p.act.PlacesOpen, p.places, p.own)
 	})
 }

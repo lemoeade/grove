@@ -150,7 +150,7 @@ func (a *App) BuildMenu() *mygo.Menu {
 // recentMenu 是文件菜单里的"最近的工作区"：点了换过去，最后是"清除最近工作区"。
 func (a *App) recentMenu() *mygo.MenuItem {
 	var items []*mygo.MenuItem
-	for _, p := range a.Space().RecentWorkspaces() {
+	for _, p := range a.Space().openable() {
 		items = append(items, &mygo.MenuItem{Label: WsLabel(p), ToolTip: p,
 			Click: func(_ *mygo.MenuItem, win *mygo.Window) {
 				t := a.Space().target(win)
@@ -168,7 +168,7 @@ func (a *App) recentMenu() *mygo.MenuItem {
 // （和从访达交进来的一样走 Route），再是"新建窗口"。
 func (a *App) DockMenu() *mygo.Menu {
 	var items []*mygo.MenuItem
-	for _, p := range a.Space().RecentWorkspaces() {
+	for _, p := range a.Space().openable() {
 		if slices.ContainsFunc(a.Space().peers(), func(o *App) bool { return o.Ws.WsPath == p }) {
 			continue
 		}

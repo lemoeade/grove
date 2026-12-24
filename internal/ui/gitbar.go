@@ -26,6 +26,7 @@ type gitPanel struct {
 	focus app.WinMod
 	wt    app.WtMod
 	menus *ctxMenus
+	none  emptySide
 
 	lk    *listLook
 	press gitPress
@@ -54,9 +55,7 @@ const (
 // "在 Git 栏显示贮藏"才有，默认收着）；每组点标题收起。点一项在主区的预览 Diff 标签里看（当前仓库切到它），双击 / 回车固定。
 func (p *gitPanel) view() {
 	p.one = read(func() bool { return p.wsp.OneRepo() != nil })
-	when(func() bool { return len(p.wsp.Repos) == 0 }, func() {
-		noRepos(p.wsp.WsPath, p.wsp.Hidden, p.repos, p.ops)
-	}, func() {
+	when(func() bool { return len(p.wsp.Repos) == 0 }, p.none.view, func() {
 		wui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 			oneRepoBad(p.wsp)
 			onBeat(p.git.SyncWtAuto)

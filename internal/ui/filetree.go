@@ -29,9 +29,7 @@ func (t *fileTree) filesView() {
 			wui.Show(func() bool { return bad.Get() != "" }, func() { noticeBar(barBad, iconAlert, bad, nil) })
 			oneRepoBad(t.wsp)
 			t.view()
-		}, func() {
-			remake(func() bool { return len(t.wsp.Hidden) > 0 }, func(bool) { noRepos(t.wsp.WsPath, t.wsp.Hidden, t.repos, t.ops) })
-		})
+		}, t.none.view)
 	})
 }
 
@@ -75,6 +73,7 @@ type fileTree struct {
 	tree  app.TreeMod
 	focus app.WinMod
 	menus *ctxMenus
+	none  emptySide
 
 	list     *wui.ListElement[treeItem, app.FileKey]
 	lk       *listLook

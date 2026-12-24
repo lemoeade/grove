@@ -139,7 +139,6 @@ type Workspace struct {
 	Selected int
 	// Added、Hidden 是这个工作区用"添加仓库"加进来的仓库根、从列表移除的工作区仓库（存在它的会话里）
 	Added, Hidden []string
-	saved         *workspace.Session // 打开时 state.json 里这个工作区的会话（restoreTabs 照它重开标签）；没有为 nil
 
 	Editor EditorState // 编辑器模块（tabs.go）：标签、编辑器组、走过的位置、就地看的改动、自动保存
 
@@ -164,9 +163,10 @@ type Workspace struct {
 	// 禅模式（zen.go）
 
 	// 底栏的终端（terminals.go）
-	Zen  ZenMode   // 禅模式（zen.go）
-	Quit QuitState // 退出或换工作区之前在问的（workspaces.go）
-	Net  NetJobs   // 全部抓取 / 拉取、记住的凭据、正在跑的克隆
+	Zen   ZenMode    // 禅模式（zen.go）
+	Quit  QuitState  // 退出或换工作区之前在问的（workspaces.go）
+	Space SpaceState // 最近的工作区还在不在、空工作区里的文件在哪个仓库（recentws.go、emptyws.go）
+	Net   NetJobs    // 全部抓取 / 拉取、记住的凭据、正在跑的克隆
 
 	Term Terminals // 终端模块的（terminals.go）
 
@@ -278,7 +278,7 @@ func keepScope(a *App) core.Scope { return core.Scope{Up: a.W.Update} }
 
 // newApp 是窗口 w 里工作区 wsPath（仓库 roots）刚打开的样子：仓库列表、上次的当前仓库和展开状态、布局。
 // 加进来和移除的仓库按工作区记在会话里；会话里没有的（老版本的 state.json）用 st 顶层的。
-// wsPath 为空是空工作区：没有仓库，也没有会话。
+// wsPath 为空是空工作区：没有仓库，会话是 st.Loose 的第一份（上次开着的文件和布局）。
 func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 	a := &App{W: w, Ws: newWorkspace()}
 	a.Ws.WsPath, a.Ws.WsRoots = wsPath, roots
@@ -291,17 +291,17 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 	a.Ws.Git.init(st.Settings.ShowWorktrees, st.Settings.ShowStashes)
 	a.Ws.Tree.init(st.Settings.Exclude)
 	a.Ed().Editors()
+	s := a.Space().readSession(st)
+	if s != nil && s.Panels != nil {
+		a.W.Lay = *s.Panels // 这个工作区自己的布局；没记过的沿用 st 顶层的（最近一次的）
+		a.W.Lay.Clamp()
+	}
 	if wsPath == "" {
 		return a
 	}
 	a.Tree().loadWsSettings()
-	a.Ws.saved = st.Sessions[a.Space().sessionKey()]
-	if s := a.Ws.saved; s != nil && (s.Added != nil || s.Hidden != nil) {
+	if s != nil && (s.Added != nil || s.Hidden != nil) {
 		a.Ws.Added, a.Ws.Hidden = slices.Clone(s.Added), slices.Clone(s.Hidden)
-	}
-	if s := a.Ws.saved; s != nil && s.Panels != nil {
-		a.W.Lay = *s.Panels // 这个工作区自己的布局；没记过的沿用 st 顶层的（最近一次的）
-		a.W.Lay.Clamp()
 	}
 	for _, root := range roots {
 		if !slices.Contains(a.Ws.Hidden, root) {
@@ -313,7 +313,7 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 			a.Ws.Repos = append(a.Ws.Repos, repo.New(root))
 		}
 	}
-	if s := a.Ws.saved; s != nil {
+	if s != nil {
 		a.Space().restoreTree(s)
 	} else if r := a.Ws.Current(); r != nil {
 		a.Tree().expandRepo(r)
@@ -376,6 +376,8 @@ func (ws *Workspace) IsFolder() bool {
 type saveState struct {
 	queued bool      // MarkDirty 排了一次 Flush 还没跑
 	at     time.Time // 上一次 Flush 的时刻：每拍的兜底存盘按它隔开（SpaceMod.saveTick，session.go）
+	// loose 是空工作区里开着的文件，上一次存盘时的样子（Windows.list 记进 state.json）；有工作区、没开着文件是 nil
+	loose *workspace.Session
 }
 
 // MarkDirty 记下 state.json 要重写：同一帧里改多少次只存一次（排进 a.Update，主线程下一轮跑到时 Flush）。
@@ -410,7 +412,8 @@ func (a *App) Flush() {
 	}
 	_, err := a.store().Save(func(st *workspace.State) {
 		n := a.state()
-		n.Sessions, n.Windows = st.Sessions, st.Windows
+		n.Sessions, n.Windows, n.Loose = st.Sessions, st.Windows, st.Loose
+		a.W.save.loose = a.Space().looseFiles()
 		if a.Ws.WsPath != "" {
 			if n.Sessions == nil {
 				n.Sessions = map[string]*workspace.Session{}
@@ -419,7 +422,7 @@ func (a *App) Flush() {
 			n.Added, n.Hidden = nil, nil // 记在会话里了（空工作区没有会话，老版本顶层的留着）
 		}
 		if a.W.Windows != nil {
-			n.Windows = a.W.Windows.list(n.RecentWs)
+			n.Windows, n.Loose = a.W.Windows.list(n.RecentWs)
 		}
 		*st = n
 	})
@@ -453,7 +456,7 @@ func (a *App) store() *workspace.Store {
 		seed := a.state()
 		if a.W.ownStore != nil {
 			prev := a.W.ownStore.State()
-			seed.Sessions, seed.Windows = prev.Sessions, prev.Windows
+			seed.Sessions, seed.Windows, seed.Loose = prev.Sessions, prev.Windows, prev.Loose
 		}
 		a.W.ownStore = workspace.NewStore(a.W.StateDir, seed)
 	}

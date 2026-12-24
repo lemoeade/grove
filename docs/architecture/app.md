@@ -92,7 +92,7 @@ once.
 | repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `repoload.go`, `ready.go`, `wtwatch.go`, `docstatus.go` | the `Repo` values themselves (`internal/repo`) |
 | gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `conflictwhole.go`, `queue.go`, `ending.go`, `landed.go`, `putback.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `changeops.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `repoRebase` (`rebaseOf(r)`), `putBack` (`putBackOf(r)`), `wtMerge` (`wtMergeOf(r)`), `NetJobs` (`Workspace.Net`) |
 | worktrees | `Wt()` `WtMod` | `worktrees.go` | `Repo.Wt` |
-| workspaces | `Space()` `SpaceMod` | `workspaces.go`, `session.go`, `openarg.go`, `windows.go`, `allopen.go`, `updates.go` | the `Workspace` and the window registry, `QuitState` (`Workspace.Quit`) |
+| workspaces | `Space()` `SpaceMod` | `workspaces.go`, `session.go`, `openarg.go`, `windows.go`, `recentws.go`, `emptyws.go`, `allopen.go`, `updates.go` | the `Workspace` and the window registry, `QuitState` (`Workspace.Quit`), `SpaceState` (`Workspace.Space`) |
 | settings | `Prefs()` `PrefsMod` | `settings.go`, `settingsfile.go`, `keybind.go` | `workspace.Settings` (state.json) |
 | markdown | `MD()` `MDMod` | `markdown.go`, `mdimages.go`, `mdimagenet.go`, `render.go`, `image.go`, `links.go` | the renderer (`Window.Rend`) |
 | window | `Win()` `WinMod` | `dialogs.go`, `focus.go`, `lists.go`, `zen.go`, `bottommax.go` | the dialog stack, focus request and list requests on `Window`, `ZenMode` (`Workspace.Zen`), `Workspace.BottomMax` |
@@ -566,6 +566,16 @@ can't tell these apart; those collected during a cold start are dispatched toget
 Items dropped into a window (`OnFileDrop`) skip `Route` and go straight to that window's `OpenArgs`. How `OpenArg` treats folders:
 a repository already in the workspace jumps to its section; one that isn't asks whether to add it (recorded only in the session,
 the `.code-workspace` is not changed); in a window with an empty workspace, the folder is opened as the workspace.
+
+**Files in an empty workspace** (`emptyws.go`). They have no session of their own, so each window keeps them in
+`saveState.loose` and `Windows.list` writes them next to its `""` in `windows` (`loose` in [state.md](state.md)). On every beat
+`syncAround` looks at the folder of the current file and, when it changed, asks Git in the background which repository it is
+in; the sidebar then offers to open that repository (`AroundRepo`, `OpenAround`). Whatever workspace an empty window switches
+to, the open files that lie in its repositories stay open (`keepOpen`); the others close, as with any switch.
+
+**Recent workspaces** (`recentws.go`). `RecentWorkspaces` is the one list behind the empty window's page, the menus and Quick
+Open. A workspace that isn't on disk stays in it with `Gone` set, since its disk may only be unplugged. Whether they are there
+is looked up in the background at most every 2 seconds: a `stat` on a lost network volume can take long.
 
 ### Startup
 

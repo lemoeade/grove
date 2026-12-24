@@ -662,7 +662,8 @@ func (pa PaletteMod) snippetItems(q string) ([]PaletteItem, string) {
 // 选最近跑过的 git 命令只是把它填回输入框，再回车才跑。
 func (pa PaletteMod) AcceptPalette(i int) { pa.acceptPalette(i, false) }
 
-// AcceptPaletteSide 是面板里的 ⌥回车、一行右边的“在侧边打开”（Side）：文件项在侧边打开（OpenFileSide，带行号的再跳过去），别的项和回车一样。
+// AcceptPaletteSide 是面板里的 ⌥回车、一行右边的“在侧边打开”（Side）：文件项在侧边打开（OpenFileSide，带行号的再跳过去），
+// 工作区在新窗口里打开，别的项和回车一样。
 func (pa PaletteMod) AcceptPaletteSide(i int) { pa.acceptPalette(i, true) }
 
 func (pa PaletteMod) acceptPalette(i int, side bool) {
@@ -688,6 +689,10 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 	case it.run != nil:
 		if !it.stay {
 			pa.ClosePalette()
+		}
+		if side && it.beside != nil {
+			it.beside()
+			return
 		}
 		it.run()
 	case !it.stay:

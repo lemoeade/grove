@@ -200,7 +200,7 @@ func center(a *app.App, mn *ctxMenus) {
 			col.Children(func() {
 				when(func() bool { return !maxed() }, func() {
 					m := &area{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), hist: a.Hist(), lsp: a.LSP(), md: a.MD(), ops: a.Ops(),
-						palette: a.Palette(), prefs: a.Prefs(), repos: a.Repos(), search: a.Search(), term: a.Term(), tree: a.Tree(), focus: a.Win(), menus: mn}
+						palette: a.Palette(), prefs: a.Prefs(), repos: a.Repos(), search: a.Search(), space: a.Space(), term: a.Term(), tree: a.Tree(), focus: a.Win(), menus: mn}
 					m.view()
 				})
 				when(func() bool { return lay().BottomBar && !right() }, func() {

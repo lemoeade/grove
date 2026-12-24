@@ -28,6 +28,7 @@ const (
 	ItemSearch                        // 在搜索页里搜输入的字（什么都没找到时）
 	ItemSetting                       // 打开设置窗口，停在这一项
 	ItemFinder                        // 换到这种找法（"?" 里的一行）
+	ItemWorkspace                     // 打开最近的一个工作区
 )
 
 // PaletteItem 是面板列表的一项。
@@ -54,6 +55,8 @@ type PaletteItem struct {
 	// 做这件事，列它的模块给的；stay 是先不关面板（要不要关由 run 定），为 nil 是现在做不了
 	run  func()
 	stay bool
+	// beside 是 ⌘回车、⌥回车做的，没有的和回车一样：最近的工作区在新窗口里打开
+	beside func()
 	// 都没有的是去一个地方（goTo）：仓库里的文件（repo、path）、仓库外的文件（abs），都没有是当前文件里的 jump
 	repo   *Repo
 	path   string
@@ -64,13 +67,16 @@ type PaletteItem struct {
 	opened func()    // 去了以后还做什么（记进最近跳过的符号）；nil 是没有
 }
 
-// Side 是这一项能在侧边打开（AcceptPaletteSide）：仓库里的文件，和别的文件里的符号。
+// Side 是这一项能在旁边打开（AcceptPaletteSide）：仓库里的文件，和别的文件里的符号；工作区是开在新窗口里。
 func (it PaletteItem) Side() bool {
-	return it.repo != nil && (it.Kind == ItemFile || it.Kind == ItemSymbol)
+	return it.beside != nil || it.repo != nil && (it.Kind == ItemFile || it.Kind == ItemSymbol)
 }
 
 // Plain 是这一项是个仓库、但只是普通文件夹（不是 Git 仓库）：图标不一样。
 func (it *PaletteItem) Plain() bool { return it.Kind == ItemRepo && it.repo.Plain }
+
+// Path 是最近的工作区那一项的路径。
+func (it *PaletteItem) Path() string { return it.abs }
 
 // same 报 o 是不是同一样东西（列表重算前后）：命中的字、说明这些会变的不看。
 func (it *PaletteItem) same(o PaletteItem) bool {

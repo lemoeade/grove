@@ -45,6 +45,7 @@ func (a *App) BeginFrame() {
 	a.SyncMenu()
 	a.Ed().AutoSaveTick()
 	a.Ed().syncTabPick()
+	a.Space().syncAround()
 	a.Ws.Tree.beginFrame()
 	a.Ws.Term.beginFrame()
 	a.Ws.Hist.beginFrame()

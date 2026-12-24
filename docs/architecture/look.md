@@ -233,7 +233,9 @@ Sizes and controls come from a short list; a number or a second copy in a view f
 - **Chips** (`pill`, `chipLook`): a count or a word, and labels with an icon (a branch, a tag, a filter), 18 high, `grayOn`,
   `capFont`. Anything else is plain text; only what has stopped gets a block (`alertBlock`).
 - **An empty area** (`message` / `messageBad`): a large faint icon, a title, one line that says what to do, and buttons if there
-  is something to press. An empty workspace says so once, in the middle of the window.
+  is something to press. An empty workspace says so once, in the middle of the window, on a page built like the start page
+  (`emptyPage`): the ways to open something with their shortcuts, then the recent workspaces, gray where the disk doesn't have
+  them. The pages of the sidebar and the history panel only say that no folder is open yet (`emptySide`).
 - **Bars** (`ui/bars.go`): every strip across a panel is `barLook(tone, under)`, at least 28 high. The tone says what it is about:
   `barNote` (gray: read-only, a snapshot, how to use it), `barAlert` (amber: needs a decision, e.g. changed on disk, a merge
   stopped halfway, conflicts to resolve) and `barBad` (red: an error, can't be applied). Text is body-colored on the

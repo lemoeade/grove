@@ -258,7 +258,7 @@ func TestEditorLayoutRoundTrip(t *testing.T) {
 	old := &workspace.Session{Tabs: []workspace.Tab{{Path: at.Abs}}, Active: 0}
 	d, _ := newTestApp(t, ws)
 	t.Cleanup(d.Close)
-	d.Ws.saved = old
+	d.Ws.Space.saved = old
 	d.Space().restoreTabs()
 	if d.Ed().Split() || len(d.Ws.Editor.Docs) != 1 {
 		t.Fatalf("老会话：%q", groupTitles(d))

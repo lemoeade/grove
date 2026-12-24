@@ -20,6 +20,8 @@ import (
 // 敲的正好是仓库的名字时，只有目录对得上的文件排到仓库后面：那个仓库里每个文件都对得上，不该把它挤下去。
 // 命令和仓库按词对（fuzzy.Words），零零散散凑得齐几个字的不算，不然敲文件名时老是冒出不相干的命令。
 //
+// 最近的工作区（recentws.go）在有工作区时排在最后，空工作区里排在最前。
+//
 // 会改东西的命令（Command.Writes）排在第一个也不预选：在这个框里敲完名字就回车是打开文件的习惯，不能因为没有这个文件就推了出去。
 // 文件列表没读完时，排在第一个的命令、仓库同样不预选——下一刻读完了，那里可能就是要找的文件。
 
@@ -35,16 +37,21 @@ func (pa PaletteMod) mixItems(q string) ([]PaletteItem, string) {
 	pat := fuzzy.New(q)
 	top, total, loading := pa.bestFiles(pat)
 	files := pa.fileRows(pat, top, docs.Jump{}, false)
-	var extra []PaletteItem
-	if namesRow(q) {
-		extra = slices.Concat(pa.repoItems(q), pa.mixCommands(q), pa.mixSettings(q))
-	} else {
-		extra = pa.repoItems(q)
+	extra, spaces := pa.repoItems(q), pa.workspaceItems(q)
+	if pa.FindsWorkspaces() { // 空工作区：先是最近的工作区
+		extra, spaces = spaces, nil
 	}
+	if namesRow(q) {
+		extra = slices.Concat(extra, pa.mixCommands(q), pa.mixSettings(q))
+	}
+	extra = append(extra, spaces...)
 	note := filesNote(total, loading)
 	if len(extra) == 0 {
 		if total == 0 && !loading {
 			why := i18n.T("没有匹配的文件和命令")
+			if pa.FindsWorkspaces() {
+				return nil, i18n.T("没有匹配的工作区和命令")
+			}
 			if pa.FindsRepos() {
 				why = i18n.T("没有匹配的文件、命令和仓库")
 			}
@@ -69,6 +76,8 @@ func (pa PaletteMod) mixItems(q string) ([]PaletteItem, string) {
 	case it.Kind == ItemFile:
 	case loading:
 		pa.st().hold, note = true, i18n.T("正在读文件列表…")
+	case it.Kind == ItemWorkspace && !pa.FindsWorkspaces(): // 敲的多半是文件名：没有这个文件，不能就把整个工作区换掉
+		pa.st().hold, note = true, i18n.T("会换掉现在的工作区，按 ↓ 再回车")
 	case it.Kind == ItemCommand && it.cmd.Writes:
 		pa.st().hold = true
 		if slices.ContainsFunc(extra, func(it PaletteItem) bool { return it.Kind == ItemCommand && !it.Off }) { // 都不能用时，各行写着为什么
@@ -204,3 +213,37 @@ func (pa PaletteMod) paletteCommands() []paletteCommand {
 	}
 	return out
 }
+
+// mixSpaces 是和文件混着列时最多几个最近的工作区；空工作区里没有别的可找，都列。
+const mixSpaces = 3
+
+// workspaceItems 是名字对得上 q 的最近工作区，q 为空时全列。磁盘上找不到的不列：点不了。
+// 回车在这个窗口打开，⌘回车在新窗口打开（PaletteItem.beside）。
+func (pa PaletteMod) workspaceItems(q string) []PaletteItem {
+	var items []PaletteItem
+	score := map[string]int{}
+	for _, p := range pa.a.Space().openable() {
+		name := wsName(p)
+		it := PaletteItem{Kind: ItemWorkspace, Text: name, Detail: WsDir(p), abs: p,
+			run:    func() { pa.a.Space().OpenWorkspace(p) },
+			beside: func() { pa.a.Space().openNewWindow(p) }}
+		if q == "" {
+			it.Recent = len(items) == 0
+		} else {
+			sc, hits, ok := fuzzy.Words(q, name)
+			if !ok {
+				continue
+			}
+			it.Hits, score[p] = hits, sc
+		}
+		items = append(items, it)
+	}
+	slices.SortStableFunc(items, func(x, y PaletteItem) int { return score[y.abs] - score[x.abs] })
+	if pa.a.Ws.WsPath != "" {
+		items = items[:min(len(items), mixSpaces)]
+	}
+	return items
+}
+
+// FindsWorkspaces 报面板里是不是主要找最近的工作区：空工作区里没有文件可找。
+func (pa PaletteMod) FindsWorkspaces() bool { return pa.a.Ws.WsPath == "" }

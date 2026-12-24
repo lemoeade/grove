@@ -8,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -75,7 +74,7 @@ func wsName(p string) string { return strings.TrimSuffix(filepath.Base(p), ".cod
 
 // WsLabel 是菜单里最近工作区的一项：名字，后面是它所在的目录（~ 开头）。
 func WsLabel(p string) string {
-	return wsName(p) + "  —  " + files.Tilde(filepath.Dir(p))
+	return wsName(p) + "  —  " + WsDir(p)
 }
 
 // untilde 把开头的 ~（~ 或 ~/…）换成家目录（files.Tilde 反过来）；别的路径、取不到家目录时原样返回。
@@ -94,20 +93,6 @@ func absPath(p string) string {
 		return abs
 	}
 	return filepath.Clean(p)
-}
-
-// RecentWorkspaces 是最近打开过的别的工作区，最近的在前；磁盘上已经没有的不列。
-func (sp SpaceMod) RecentWorkspaces() []string {
-	var out []string
-	for _, p := range sp.a.W.Shared.RecentWs {
-		if p == sp.a.Ws.WsPath {
-			continue
-		}
-		if _, err := os.Stat(p); err == nil {
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 // noteWs 把现在的工作区记成最近打开的（放到最前；文件菜单和程序坞菜单里列）。
@@ -408,7 +393,8 @@ func (sp SpaceMod) writesStopped() {
 func (sp SpaceMod) switchTo(p string, roots []string) {
 	sp.a.Term().SaveTermHist()
 	sp.a.Flush()
-	sp.a.Close() // 也作废了标签还在后台读的结果
+	open := sp.looseFiles() // 空工作区里开着的文件：是这个工作区里的就接着开着
+	sp.a.Close()            // 也作废了标签还在后台读的结果
 	// 新的应用不在禅模式：没记过布局的工作区接着用进禅模式之前的三个面板（keptPanels）
 	st := sp.a.state()
 	st.Shared = sp.a.W.Shared                   // 还是同一份，不要拷贝
@@ -428,5 +414,6 @@ func (sp SpaceMod) switchTo(p string, roots []string) {
 		sp.a.W.Win.SetTitle(sp.Title())
 	}
 	sp.a.Start()
+	sp.keepOpen(open)
 	sp.a.Say(i18n.Tf("已打开工作区 %s", sp.a.Ws.WsName()))
 }

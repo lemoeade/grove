@@ -55,6 +55,15 @@ What changed in each version, newest first.
   - The keys of an interactive rebase are in the right column of its menu, like everywhere else.
   - Merging a worktree asks with the number of commits and files it brings in, and the message afterwards offers Remove
     Worktree….
+- **A window without a workspace says what you can do next**, and keeps the files you open in it.
+  - It lists the ways to open something, with their shortcuts, and your recent workspaces below. It used to have three buttons;
+    recent workspaces were only in menus. `↑↓ ⏎` work as on the start page.
+  - A recent workspace that can't be found stays in that list in gray, with its path. Plug the disk in and it can be opened.
+  - Quick Open (`⌘P`) in such a window lists recent workspaces, and typing filters them. With a workspace open they come up
+    while you type, after files. `⏎` opens one in this window, `⌘⏎` in a new one.
+  - The sidebar and the history panel say that no folder is open yet, where they were blank.
+  - Open a file on its own and the sidebar names the repository it is in, with a button that opens it. The file stays open.
+  - The files are there again after you quit and reopen Grove.
 - Grove has one look. The second style (rounded cards on a window backdrop) is gone, and with it the Style, Window backdrop
   and Material settings; if you had picked it, Grove now opens in the look everyone else had. Python docstrings are always
   colored as strings.

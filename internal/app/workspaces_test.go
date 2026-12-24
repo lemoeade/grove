@@ -56,7 +56,7 @@ func TestSwitchWorkspace(t *testing.T) {
 	if a.Ws.saying.Text != "已打开工作区 乙" || len(a.Ws.Added) != 0 {
 		t.Errorf("toast=%q added=%v", a.Ws.saying.Text, a.Ws.Added)
 	}
-	if !slices.Equal(a.W.Shared.RecentWs, []string{wsB, wsA}) || !slices.Equal(a.Space().RecentWorkspaces(), []string{wsA}) {
+	if !slices.Equal(a.W.Shared.RecentWs, []string{wsB, wsA}) || !slices.Equal(a.Space().RecentWorkspaces(), []RecentWorkspace{{Path: wsA}}) {
 		t.Errorf("最近的工作区：%v / %v", a.W.Shared.RecentWs, a.Space().RecentWorkspaces())
 	}
 	st, err := loadState(stateDir)
@@ -100,8 +100,8 @@ func TestSwitchWorkspace(t *testing.T) {
 	// 不是仓库、下面一层也没有仓库：当普通文件夹打开
 	empty := t.TempDir()
 	a.W.Shared.RecentWs = append(a.W.Shared.RecentWs, filepath.Join(empty, "没有了.code-workspace"))
-	if slices.Contains(a.Space().RecentWorkspaces(), filepath.Join(empty, "没有了.code-workspace")) {
-		t.Error("磁盘上没有的也列出来了")
+	if !slices.Contains(a.Space().RecentWorkspaces(), RecentWorkspace{Path: filepath.Join(empty, "没有了.code-workspace"), Gone: true}) {
+		t.Errorf("磁盘上没有的该标着：%+v", a.Space().RecentWorkspaces())
 	}
 	a.Space().OpenWorkspace(empty)
 	if a.Win().Alerting() != nil || a.Ws.WsPath != empty || !slices.Equal(repoRoots(a), []string{empty}) {

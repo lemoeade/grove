@@ -13,7 +13,7 @@ import (
 // 同一个工作区文件时 New（展开状态）和 Start（标签）里放回去。历史版本和 Diff 标签也记（按提交的 SHA
 // 重开；提交不在了、改动不在了的不再记），终端输出和变基向导的不记。
 
-// sessionKey 是这个工作区在 state.json 里的键：工作区文件的绝对路径；空工作区没有会话，是 ""
+// sessionKey 是这个工作区在 state.json 里的键：工作区文件的绝对路径；空工作区没有路径，是 ""，它的会话记在 loose 里（looseFiles）
 // （filepath.Abs("") 是当前目录，会撞上把它当工作区打开过的会话）。
 func (sp SpaceMod) sessionKey() string {
 	if sp.a.Ws.WsPath == "" {
@@ -59,8 +59,19 @@ func (sp SpaceMod) restoreTree(s *workspace.Session) {
 	}
 }
 
+// readSession 取出 st 里这个工作区的会话，记着给 restoreTabs 用；空工作区的是 st.Loose 的第一份。没有时是 nil。
+func (sp SpaceMod) readSession(st workspace.State) *workspace.Session {
+	s := &sp.st().saved
+	if sp.a.Ws.WsPath != "" {
+		*s = st.Sessions[sp.sessionKey()]
+	} else if len(st.Loose) > 0 {
+		*s = st.Loose[0]
+	}
+	return *s
+}
+
 // restoreTabs 重新打开上次的标签（Start 里）：照这个工作区的会话交给编辑器模块（EdMod.restoreTabs）。
-func (sp SpaceMod) restoreTabs() { sp.a.Ed().restoreTabs(sp.a.Ws.saved) }
+func (sp SpaceMod) restoreTabs() { sp.a.Ed().restoreTabs(sp.st().saved) }
 
 // sessionSaveGap 是会话隔多久兜底存一次。
 const sessionSaveGap = 2 * time.Second

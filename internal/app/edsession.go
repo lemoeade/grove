@@ -126,9 +126,29 @@ func (em EdMod) restoreTabs(s *workspace.Session) {
 	if s == nil || len(s.Tabs) == 0 {
 		return
 	}
+	opened, active := em.openTabs(s)
+	em.restoreLayout(s.Layout, opened)
+	em.st().restored(active)
+	if d := em.CurrentDoc(); d != nil {
+		em.visit(d.Key())
+		em.a.Git().syncChangeSel()
+	}
+}
+
+// addTabs 把会话 s 里的标签开在现在的后面，选中 s 里选中的那个：从空工作区带过来的文件（SpaceMod.keepOpen）。
+func (em EdMod) addTabs(s *workspace.Session) {
+	if len(s.Tabs) == 0 {
+		return
+	}
+	if _, active := em.openTabs(s); active != nil {
+		em.SelectDoc(em.st().index(active))
+	}
+}
+
+// openTabs 照 s 里记的一个个打开，"最近打开"的顺序不变；opened 和 s.Tabs 一一对着，没开成的是 nil。
+func (em EdMod) openTabs(s *workspace.Session) (opened []*docs.Doc, active *docs.Doc) {
 	recent := slices.Clone(em.a.W.Shared.Recent)
-	var active *docs.Doc
-	opened := make([]*docs.Doc, len(s.Tabs))
+	opened = make([]*docs.Doc, len(s.Tabs))
 	seen := map[string]*docs.Doc{} // 文件标签的路径 → 第一次开的那份：再出现就是它的镜像
 	for i, t := range s.Tabs {
 		var d *docs.Doc
@@ -176,10 +196,5 @@ func (em EdMod) restoreTabs(s *workspace.Session) {
 		}
 	}
 	em.a.W.Shared.Recent = recent
-	em.restoreLayout(s.Layout, opened)
-	em.st().restored(active)
-	if d := em.CurrentDoc(); d != nil {
-		em.visit(d.Key())
-		em.a.Git().syncChangeSel()
-	}
+	return opened, active
 }

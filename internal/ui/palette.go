@@ -75,6 +75,9 @@ func paletteField(p *app.PaletteState, actPalette app.PaletteMod) wui.Element {
 	wui.Row().Style(s.Padding(2, palettePadX), s.Gap(paletteGap), s.Align(s.Center)).Children(func() {
 		wui.Icon(iconSearch).Style(s.FontSize(iconTool), s.TextColor(s.Palette.TextMuted))
 		in = skipHeldReturn(wui.TextInputBase(text)).Placeholder(func() string {
+			if actPalette.FindsWorkspaces() {
+				return i18n.T("找最近的工作区和命令，? 看全部找法")
+			}
 			if actPalette.FindsRepos() {
 				return i18n.T("找文件、命令和仓库，? 看全部找法")
 			}
@@ -184,6 +187,8 @@ func paletteLabel(v paletteItem) string {
 		return i18n.Tf("设置 %s", it.Text)
 	case app.ItemRepo:
 		return i18n.Tf("切到仓库 %s", it.Text)
+	case app.ItemWorkspace:
+		return i18n.Tf("打开工作区 %s", it.Text)
 	case app.ItemFinder:
 		return it.Text[:it.Name-1] + i18n.Comma() + it.Text[it.Name:]
 	case app.ItemProfile:
@@ -239,6 +244,10 @@ func paletteRow(set *workspace.Settings, v paletteItem, on, picked func() bool, 
 		if it.Side() {
 			wui.Box().Style(s.Width(rowToolSize), s.Height(rowToolSize), s.NoShrink(true), s.MarginRight(-float32(rowToolSize-iconRow+1)/2)).Children(func() {
 				wui.Show(picked, func() {
+					if it.Kind == app.ItemWorkspace {
+						rowButton(iconExternal, i18n.T("在新窗口中打开"), i18n.T("在新窗口中打开")+" "+keys.Label(wui.Cmd, wui.KeyEnter), openSide)
+						return
+					}
 					rowButton(iconColumns, i18n.T("在侧边打开"), i18n.T("在侧边打开")+" "+keys.Label(wui.Cmd, wui.KeyEnter), openSide)
 				}, func() {})
 			})
@@ -278,6 +287,12 @@ func paletteRow(set *workspace.Settings, v paletteItem, on, picked func() bool, 
 			if it.Keys != "" {
 				tail(it.Keys, s.FontSize(noteFont))
 			}
+		case app.ItemWorkspace: // 名字后面是它所在的目录；选中时右边有“在新窗口中打开”
+			icon(spaceIcon(it.Path()))
+			name(bodyFont, keepW(360))
+			tail(v.detail, cutW())
+			wui.Spacer()
+			side()
 		case app.ItemSetting:
 			icon(iconSettings)
 			name(13, cutW())

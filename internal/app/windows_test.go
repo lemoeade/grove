@@ -144,7 +144,12 @@ func winWorkspaces(t *testing.T, names ...string) (ws, roots []string) {
 	return ws, roots
 }
 
-func winPaths(w *Windows) []string { return w.paths() }
+func winPaths(w *Windows) (ps []string) {
+	for _, o := range w.windows() {
+		ps = append(ps, o.ws)
+	}
+	return ps
+}
 
 // openPaths 是真开着的窗口（winPaths 在还原中还带着没开的）。
 func openPaths(w *Windows) []string {
@@ -510,7 +515,7 @@ func TestWindowsQuitWhileSwitching(t *testing.T) {
 	h.wait("换到乙", func() bool { return a.Ws.WsPath == ws[1] })
 	h.idle()
 	if h.w.quitting != nil || h.w.keep != nil {
-		t.Errorf("换过去以后还算在退出：%q", h.w.keep)
+		t.Errorf("换过去以后还算在退出：%v", h.w.keep)
 	}
 
 	h.open(a).Buf.Set("改了\n")

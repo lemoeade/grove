@@ -42,10 +42,10 @@ type Windows struct {
 	Later     func(d time.Duration, fn func()) // 过 d 之后在主线程上跑 fn（还原时错开开窗口；main 里给，测试里是桩）；nil 时还原的窗口一次开完
 	Restored  func()                           // 还原的窗口都开完了（main 里把这期间攒着的路径派出去）
 
-	focused  *App     // 最后到前台的窗口
-	quitting *App     // 退出时正在问的窗口；nil 为不在问
-	ending   bool     // 问完了、要退出了：不再拦，最后一个窗口关掉时不再退一次
-	keep     []string // 退出（或关最后一个窗口）时开着的窗口，存进 state.json 的 windows；nil 为按现在开着的算
+	focused  *App      // 最后到前台的窗口
+	quitting *App      // 退出时正在问的窗口；nil 为不在问
+	ending   bool      // 问完了、要退出了：不再拦，最后一个窗口关掉时不再退一次
+	keep     []openWin // 退出（或关最后一个窗口）时开着的窗口，存进 state.json 的 windows；nil 为按现在开着的算
 	store    *workspace.Store
 	shared   *workspace.Shared // 所有窗口的 Shared 指着它：最近的表、设置一处改各窗口都看到
 	lspHub   *langclient.Hub   // 所有窗口共用的语言服务器（langclient）
@@ -58,12 +58,28 @@ type Windows struct {
 	failed  error       // 命令行给的工作区打不开：还原完报在前台窗口上
 }
 
+// openWin 是记进 state.json 的一个窗口：开着的工作区；空工作区的还有里面开着的文件，在 win.loose 里（窗口存一次更新一次），
+// 还原时还没开的在 loose 里。
+type openWin struct {
+	ws    string
+	win   *Window
+	loose *workspace.Session
+}
+
+func (o openWin) files() *workspace.Session {
+	if o.win != nil {
+		return o.win.save.loose
+	}
+	return o.loose
+}
+
 // restoring 是还原时排着的一个窗口。
 type restoring struct {
 	ws      string
 	roots   []string
-	cascade bool // 命令行给的：错开前台窗口放
-	gone    bool // 最近的工作区都打不开了，开的是空工作区：提示一声
+	loose   *workspace.Session // 空工作区里上次开着的文件
+	cascade bool               // 命令行给的：错开前台窗口放
+	gone    bool               // 最近的工作区都打不开了，开的是空工作区：提示一声
 }
 
 // NewWindows 读 stateDir 里的 state.json（stateDir 为空就不保存）。窗口由 Restore、Open 开。
@@ -98,12 +114,21 @@ func (w *Windows) Restore(ws string) {
 	st := w.store.State()
 	var todo []restoring
 	has := func(p string) bool { return slices.ContainsFunc(todo, func(r restoring) bool { return r.ws == p }) }
+	loose := st.Loose
 	for _, p := range st.Windows {
-		if p != "" && has(p) {
+		if p == "" { // 空工作区：第几个空的对着第几份开着的文件
+			r := restoring{}
+			if len(loose) > 0 {
+				r.loose, loose = loose[0], loose[1:]
+			}
+			todo = append(todo, r)
+			continue
+		}
+		if has(p) {
 			continue
 		}
 		roots, err := workspaceRoots(p)
-		if p != "" && err != nil {
+		if err != nil {
 			log.Printf("开回窗口 %s: %v", p, err)
 			continue
 		}
@@ -149,7 +174,7 @@ func (w *Windows) next() {
 		if r.cascade {
 			from = w.Focused()
 		}
-		a := w.open(r.ws, r.roots, from)
+		a := w.open(r.ws, r.roots, r.loose, from)
 		if r.gone {
 			a.SayNot(i18n.T("最近的工作区都打不开了"))
 		}
@@ -193,7 +218,7 @@ func (w *Windows) after() {
 func (w *Windows) Open(ws string, from *App) *App {
 	from = cmp.Or(from, w.Focused())
 	if ws == "" {
-		return w.open("", nil, from)
+		return w.open("", nil, nil, from)
 	}
 	ws = absPath(ws)
 	if o := w.Find(ws); o != nil {
@@ -210,14 +235,20 @@ func (w *Windows) Open(ws string, from *App) *App {
 		}
 		return nil
 	}
-	return w.open(ws, roots, from)
+	return w.open(ws, roots, nil, from)
 }
 
 // open 建工作区 ws（仓库 roots）的 App，占最小的空槽位，建窗口，再启动（终端、状态读取要等窗口建好）。
-func (w *Windows) open(ws string, roots []string, from *App) *App {
+// loose 是空工作区里要重开的文件。
+func (w *Windows) open(ws string, roots []string, loose *workspace.Session, from *App) *App {
 	win := newWindow()
 	win.Windows = w
-	a := newApp(ws, roots, w.state(), win)
+	st := w.state()
+	st.Loose = nil
+	if loose != nil {
+		st.Loose = []*workspace.Session{loose}
+	}
+	a := newApp(ws, roots, st, win)
 	a.W.StateDir = w.store.Dir()
 	a.defaults()
 	if w.Setup != nil {
@@ -405,28 +436,40 @@ func (w *Windows) Show(a *App) {
 	}
 }
 
-// list 是存进 state.json 的 windows：退出时冻结的，或者现在开着的（按槽位）。只有一个窗口、开的是最近的工作区
-// （或空工作区）时不记——下次启动本来就开最近的，和以前的文件一样。
-func (w *Windows) list(recent []string) []string {
-	l := w.keep
-	if l == nil {
-		l = w.paths()
+// list 是存进 state.json 的 windows 和 loose：退出时冻结的，或者现在开着的（按槽位）。只有一个窗口、开的是最近的工作区
+// （或空工作区、里面没开着文件）时不记——下次启动本来就开最近的，和以前的文件一样。
+func (w *Windows) list(recent []string) (ws []string, loose []*workspace.Session) {
+	open := w.keep
+	if open == nil {
+		open = w.windows()
 	}
-	if len(l) == 1 && (l[0] == "" || len(recent) > 0 && l[0] == recent[0]) {
-		return nil
+	files := false // 有哪个空工作区开着文件
+	for _, o := range open {
+		ws = append(ws, o.ws)
+		if o.ws == "" {
+			f := o.files()
+			files = files || f != nil
+			loose = append(loose, cmp.Or(f, workspace.NoFiles()))
+		}
 	}
-	return slices.Clone(l)
+	if !files {
+		loose = nil
+	}
+	if len(ws) == 1 && (ws[0] == "" && !files || len(recent) > 0 && ws[0] == recent[0]) {
+		return nil, nil
+	}
+	return ws, loose
 }
 
-// paths 是开着的窗口（按槽位），还原时后面再跟着还没开的（按 state.json 的顺序）：还原到一半退出，下次照样都回来。
-func (w *Windows) paths() []string {
-	l := make([]string, 0, len(w.Apps)+len(w.queue))
+// windows 是开着的窗口（按槽位），还原时后面再跟着还没开的（按 state.json 的顺序）：还原到一半退出，下次照样都回来。
+func (w *Windows) windows() []openWin {
+	l := make([]openWin, 0, len(w.Apps)+len(w.queue))
 	for _, a := range w.Apps {
-		l = append(l, a.Ws.WsPath)
+		l = append(l, openWin{ws: a.Ws.WsPath, win: a.W})
 	}
 	for _, r := range w.queue {
-		if r.ws == "" || !slices.Contains(l, r.ws) {
-			l = append(l, r.ws)
+		if r.ws == "" || !slices.ContainsFunc(l, func(o openWin) bool { return o.ws == r.ws }) {
+			l = append(l, openWin{ws: r.ws, loose: r.loose})
 		}
 	}
 	return l
@@ -435,7 +478,7 @@ func (w *Windows) paths() []string {
 // freeze 记下现在开着的窗口（退出、关最后一个窗口时；还原时连同还没开的），之后一个个关掉也照这个存。
 func (w *Windows) freeze() {
 	if w.keep == nil {
-		w.keep = w.paths()
+		w.keep = w.windows()
 	}
 }
 

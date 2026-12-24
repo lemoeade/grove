@@ -56,8 +56,11 @@ type State struct {
 	Sessions map[string]*Session `json:"sessions,omitempty"`
 
 	// Windows 是退出时开着的窗口的工作区（按槽位，空工作区的窗口是 ""），下次启动一个个开回来。
-	// 只有一个窗口、开的就是最近的工作区（或空工作区）时不记，和以前的文件一样。
+	// 只有一个窗口、开的就是最近的工作区（或空工作区、里面没开着文件）时不记，和以前的文件一样。
 	Windows []string `json:"windows,omitempty"`
+	// Loose 是空工作区的窗口里开着的文件：第几个对着 Windows 里的第几个 ""。空工作区没有路径，记不进 Sessions。
+	// 哪个窗口都没开着文件时不记。
+	Loose []*Session `json:"loose,omitempty"`
 }
 
 // Shared 是 state.json 里跟着进程走、几个窗口共用的：版本、最近的表、设置。State 嵌着它的指针，
@@ -446,6 +449,14 @@ func (st *State) clamp() {
 	}
 	st.Windows = slices.DeleteFunc(st.Windows, func(p string) bool { return p != "" && !filepath.IsAbs(p) }) // "" 是空工作区的窗口
 	st.Windows = st.Windows[:min(len(st.Windows), MaxWindows)]
+	st.Loose = st.Loose[:min(len(st.Loose), MaxWindows)]
+	for i, s := range st.Loose { // 坏掉的换成空的，不删：后面的还对着自己的窗口
+		if s == nil {
+			s = NoFiles()
+			st.Loose[i] = s
+		}
+		s.clamp()
+	}
 	st.Added, st.Hidden = slices.DeleteFunc(st.Added, rel), slices.DeleteFunc(st.Hidden, rel)
 	for k, s := range st.Sessions {
 		if s == nil || k == "" {
@@ -455,6 +466,9 @@ func (st *State) clamp() {
 		s.clamp()
 	}
 }
+
+// NoFiles 是一个标签都没有的会话。
+func NoFiles() *Session { return &Session{Active: -1} }
 
 func (s *Session) clamp() {
 	rel := func(p string) bool { return !filepath.IsAbs(p) }
