@@ -44,7 +44,7 @@ Terms in quotes are exact UI strings; the rest are the words to use in prose.
 |---|---|---|
 | "Sidebar", right panel ("Right Panel (History)"), bottom panel ("Bottom Panel") | 侧栏、右栏（历史）、底栏 | The three panels; the bottom panel holds Problems / Output / Terminal, below the editor or on its right. Avoid: left bar, panel area; 左边栏、面板区 |
 | "File Tree", "Search", Git panel ("Git Sidebar"), "Outline"; "Open Editors" above the file tree | 文件树、搜索、Git 栏、大纲；文件树上面一段“打开的编辑器” | Sidebar pages. In prose, say "Git panel" (the UI also uses "Git view" / "Git Sidebar"). Avoid: Explorer, Source Control; 资源管理器、源代码管理 |
-| editor area; "Split Right" / "Split Down" | 编辑器区；左右分屏 / 上下分屏 | The main area. Avoid: 编辑区 (the Chinese README has used both; the UI says 编辑器区) |
+| editor area; "Split Right" / "Split Down" | 编辑器区；向右拆分 / 向下拆分 | The main area; the same two names in the editor and in terminals. Avoid: 编辑区 (the Chinese README has used both; the UI says 编辑器区), 左右分屏 / 上下分屏 |
 | preview tab / pinned tab ("Pin Tab", "Open File (Pinned)") | 预览标签 / 固定标签（“固定打开文件”） | A tab opened with a single click that the next one replaces / a tab kept after double-clicking or editing. Avoid: temporary tab; 临时标签. Note: a bare "Preview" (预览) in the UI means the Markdown / SVG preview |
 | "Preview", "Locked Preview" (after a tab's name); "Go to Source Line"; "Open Image" | 预览、锁定的预览；转到这一行源码；打开图片 | The Markdown preview, in place or to the side, and the first items of its context menu. "The source" (源码) is the text the preview is made from. Avoid: raw, code view; 原文、代码视图 |
 | "Command Palette…", "Quick Open", "Go to Symbol…" | 命令面板、快速打开、跳到符号 | Command palette and quick open. Avoid: 命令选项板 |

@@ -398,12 +398,14 @@ file (`termKeyCommands` / `termMenuCommands`, `lspEditorCommands`, `searchMenuCo
 menus. The terminal's key commands come first so that, with the keyboard in a terminal, they win `RunKey` over global and
 editor commands on the same key. A command has:
 
-- The id (e.g. `view.sidebar`), the name `Title`, the menu `Group`, and `Sep` for a separator above it
+- The id (e.g. `view.sidebar`), the name `Title`, the menu `Group`, `Sub` for the submenu it is in there, and `Sep` for a
+  separator above it. `Short` is its name where the menu already says what it acts on ("Discard Changes…" on a file's row for
+  "Discard Changes to the Selected File…"); `MenuLabel(id)` is the one a menu writes
 - The shortcut `Mods` / `Key` and the focus context it applies in, `Context`: global / editor / Diff / file tree / terminal /
   commit box / search results / Git panel
 - `Enabled` (preconditions, such as whether there is a current repository), `Why` (the reason a Git operation can't run
   right now, `app/gitwhy.go`; a non-empty value also counts as disabled, the command palette shows it after the
-  grayed-out command, and clicking it from the menu bar shows it as a message), `Run`, `Checked`. The palette's list is
+  grayed-out command, and pressing its key shows it as a message), `Run`, `Checked`. The palette's list is
   only rebuilt when what it was made from (`paletteSeen`: input, file lists, …) changes, which leaves out availability, so `UpdatePalette`
   refreshes each command row's detail and gray state in place on every beat (`commandState`; the selection stays put),
   and Return re-checks `CanRun`
@@ -412,6 +414,8 @@ editor commands on the same key. A command has:
 - `Writes`: running it changes files, a repository or a remote, or stops or clears something; ⌘P never preselects such a
   command (see [Navigation and the Command Palette](editor.md#navigation-and-the-command-palette)). `commandState` writes the
   repository and branch a Git command acts on after its group ("Git · web · main"; without the repository when there is one)
+- `Danger`: red in context and button menus. Exactly the commands whose `Run` asks through `AskDanger` every time
+  (`TestCommandDanger`); a menu asks `IsDanger(id)` and never decides by itself
 - `Section`: the second half of the command palette grouping (the "Fold" in "Editor · Fold"); `Hint`: the key shown in the command
   palette when `Key` is 0 (a default key the editor handles itself; displayed only, not registered)
 - `Local`: has a `Run`, but the key isn't registered on the window; a UI element handles it itself (the editor's ⇧⌥F, the editor's
@@ -427,21 +431,28 @@ Generated from the registry:
   UI language, the shortcuts' revision and whether a key is being recorded, plus the workspaces open in windows (for the
   Dock menu). The menu bar belongs to the whole app (`mygo.App.SetMenu`), and only the frontmost window's `App` syncs
   it, together with the Dock icon's menu (`DockMenu`: recent workspaces not already open, then New Window); a menu
-  item's Click finds the `App` from the window passed in (`Windows.For(win)`). Menu items are never grayed out; clicking
-  a command that can't run does nothing, or says why when the command has a `Why`.
-  A key written in the menu belongs to the menu, whatever has the keyboard. The terminal's items therefore show theirs only while
-  the keyboard is in a terminal (`menuAccel`): elsewhere ⌘D is the editor's Add Next Occurrence and the file tree's
-  Duplicate. `syncTermKeys` changes just those items, on every beat and again in `EndFrame`, because the beat in which the
-  keyboard leaves may be the last one for a while. A key another item already has (⌘W, Close Tab) isn't written twice. Clicking
-  such an item runs it wherever the keyboard is.
+  item's Click finds the `App` from the window passed in (`Windows.For(win)`).
+  - The menus are `Menus`: File, Edit, View, Go, Terminal, Git, Repositories, then macOS's Window, and Help. Edit starts with
+    the system's items (Undo, Cut…) and Help with the system's search field, which finds every item of the menu bar by name.
+  - **Gray and keys** (`itemState`) follow the current state without a rebuild: `syncItems` compares about 170 items (12 µs) on
+    every beat and again in `EndFrame`, because the beat in which the keyboard leaves a terminal may be the last one for a while,
+    and changes only the items that differ. An item is gray when `CanRun` says no, unless its command `Tells`.
+  - **An item shows its key only while pressing it runs that item** (`keyInMenu`, `keyOwner`). The menu bar gets keys before
+    whatever has the keyboard, and AppKit swallows the key of a gray item too (see
+    [pitfalls](../pitfalls.md#keyboard-and-shortcuts)). So a gray item has no key, and a key several commands share is on the one
+    it means right now: ⌘W on Close Terminal while the keyboard is in a terminal and on Close Tab elsewhere, ⌘D on Split Right
+    only in a terminal. In the Settings window the editor's keys are on none. Clicking an item runs it wherever the keyboard is.
 - **Window shortcuts**. The UI registers `WindowKeys` (the global, Diff and editor commands' keys, each once) on the
   window root. With a menu bar, the menu receives key presses first, so menu shortcuts take precedence over the editor's
   shortcuts for the same key; without one (tests, `WORKBENCH_PLAIN`), the window-root registration catches them. The
   same key can mean different commands in different contexts (⌥⌘F is Show Only Lines Around Changes in a Diff and Replace in a file tab;
-  ⌘D splits in the terminal and duplicates in the file tree). Both key presses and menu items go through
-  `RunKey(mods, key)`, which picks the first command, in registration order, that can currently run. `RunKey` only
+  ⌘D splits in the terminal and duplicates in the file tree). A key pressed on an item of the menu bar goes through
+  `RunKey(mods, key)`, which picks the first command, in registration order, that can currently run (`keyOwner`). `RunKey` only
   dispatches commands that have a `Run`: the global / Diff / editor ones without `Local` (`windowKey`), plus those for
-  the terminal and file tree.
+  the terminal and file tree. The window root and the terminal use `PressKey`: when nothing can run and the key belongs to an
+  item of the menu bar (`menuKey`), it says why if the command knows, and takes the key either way, so ⌥J doesn't type ∆ into a
+  file outside a Diff and ⌃- doesn't reach the shell. The few of these keys the editor widget has a default for, such as ⇧⌘U, are
+  taken from it (`editorBindings`).
 - **Tooltips**: `Tip(text, id)` appends the key in parentheses at the end of a sentence; `KeyText` / `KeyHint` give
   keys for use mid-sentence. The UI writes them when it builds an element; changing a shortcut changes
   `KeysRev`, which rebuilds the window's content.
@@ -703,8 +714,8 @@ mygo's updater plugin (`plugins/updater/native`, with a native update window) is
 The UI doesn't reference the plugin directly: `Process.Updates` in `internal/app/updates.go` (`UpdateHooks`: whether updating is
 possible, check, the two switches, last check, the version found) is filled in by main, and is nil in tests and under `go run`.
 
-- "Check for Updates…" in the menu / command palette is the command `app.checkUpdates` (grayed out in the command palette when
-  `Updates` is nil; the menu bar item is never grayed out but does nothing when clicked), which opens the plugin's update window.
+- "Check for Updates…" in the menu / command palette is the command `app.checkUpdates` (gray in both when `Updates` is nil),
+  which opens the plugin's update window.
 - The "Update" page of the settings window has two switches and a "Version" row; when the plugin's state changes
   (`updater.OnChange`), the settings window gets a beat (`ui.ChangedAll`).
 - The switches are stored in the plugin's own `updater.json` (in the user data folder), not in state.json.

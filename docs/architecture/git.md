@@ -570,10 +570,11 @@ All in `app/gitwhy.go`: one `XxxWhy` per kind of Git operation (`FetchWhy`, `Pul
 `RemoveWorktreeWhy`, `UndoWhy`, `PickWhy`, `ResetWhy`, `RebaseWhy`…). An empty string means the action is allowed;
 otherwise exactly one reason is reported, in a fixed "most fundamental first" order. They are used in:
 
-- Menus: `whyItem` disables the item and puts the reason in its hover tooltip (`PopoverMenus`); submenus and labels that
-  still format reasons inline use `withWhy`;
+- Menus: `cmdItem` / `whyItem` disable the item and put the reason in its hover tooltip (`PopoverMenus`); submenus have it in
+  parentheses (`withWhy`);
 - Buttons: in the tooltip (`syncOf`);
-- The command registry's `Command.Why`: for the Command Palette (shown after the grayed-out command) and the menu bar (clicking shows the reason);
+- The command registry's `Command.Why`: for the Command Palette (shown after the grayed-out command) and the menu bar (the item is gray, pressing its key shows
+  the reason);
 - The action itself checks again at the start (`a.Ops().Blocked(XxxWhy(…))`: if non-empty, show a toast and don't run), so a
   state change while a menu is open can't make it go ahead anyway.
 
@@ -614,7 +615,7 @@ the next one. A search is read from the top again for every page (`searchLog`), 
 from the top, because with `--follow` `--skip` counts the commits walked, not the ones shown. A refresh after the
 repository changed reads the same view again with as many pages as were loaded (rounded up to whole pages), so pages
 read by scrolling and a selected commit on them survive staging or committing; changing the search, filter or
-ref reads only the first page. "Agent commits only" is part of the query (`LogQuery.Agent`): git looks for the trailers in
+ref reads only the first page. "Agent Commits Only" is part of the query (`LogQuery.Agent`): git looks for the trailers in
 the whole history with `agentGrep`, which lets through a little more than `AgentOf`, and what it finds is checked with
 `AgentOf`.
 
@@ -701,7 +702,7 @@ dates in `ui/histwhen.go` and local history in `ui/localhist.go`. There is one r
   measures against what the title and the end of the row leave), and only then does the title give way. Two labels that
   both shrink to an icon say nothing.
 - The header (`histHeader`) has one title, "History", with what is shown after it in gray (`histTitle`: the repository when
-  there are several, "All branches"), then search, "Display" (`histShow`: a menu with the graph, all branches and agent
+  there are several, "All Branches"), then search, "Display" (`histShow`: a menu with the graph, all branches and agent
   commits only), All Repositories, and Close after a line. Only what can be taken away is a pill, in a row under the
   header (`histPills`): a worktree, a tag, a file, agent commits only. Nothing in it is written in the title as well.
 - The search box (`histSearch`) is there while `HistMod.HistFinding` says so: opened (`HistPanel.Finding`) or with text in it.
@@ -720,7 +721,7 @@ dates in `ui/histwhen.go` and local history in `ui/localhist.go`. There is one r
 matching the `agentPats` table) and fills in `Commit.Agent` while reading the log. List rows don't draw the marker; it goes
 on the info line of the expanded commit (`commitMeta`).
 
-"Agent commits only" (`HistPanel.Agent`, not saved to state.json) has git look for the trailers (`agentGrep`) and checks what
+"Agent Commits Only" (`HistPanel.Agent`, not saved to state.json) has git look for the trailers (`agentGrep`) and checks what
 it finds with `AgentOf`; `histSrc.read` records how many commits git log has read, and the next page continues from there.
 
 ### Blame

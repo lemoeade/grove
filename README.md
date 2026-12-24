@@ -118,9 +118,9 @@ about 79 MiB of memory when idle.
   into sticky date sections (Today, Yesterday, This week, Last week, This month, earlier months).
 - Click a commit to expand it inline (several can stay open at once) for its full message, metadata and changed files.
   Commits co-authored by coding agents via `Co-Authored-By` show the agent name. The **Display** menu in the header has
-  **Agent commits only**, **All branches** and the graph.
+  **Agent Commits Only**, **All Branches** and the graph.
 - Rest the pointer on a commit for its full title, author, time and branches. `⌘F` in the panel, or **Search History** in the
-  View menu, finds commits by message, author or hash. Older commits load as you scroll.
+  Go menu, finds commits by message, author or hash. Older commits load as you scroll.
 - **Blame**: the end of the caret line and the status bar show the line's author and time (hover for the commit card,
   click to locate it in history), and `⌃⌘B` opens the full blame column.
 - **Local history**: every save keeps a snapshot. **View File History** interleaves a file's Git commits and saved
@@ -133,8 +133,8 @@ about 79 MiB of memory when idle.
   its output in a tab or close it.
 - A tab is named after the command running in it, unless you name it yourself. When a shell ends with an error, its output
   stays, with **Restart** and **Close** below it.
-- The bottom panel holds Problems, Output and the terminals. **Move to the Right** in its **More** menu puts it beside the
-  editor.
+- The bottom panel holds Problems, Output and the terminals. **Bottom Panel on the Right** in its **More** menu puts it
+  beside the editor.
 - An optional background process (`termd`, under Settings → Terminal) keeps terminal shells running after you close the
   window and reattaches when you reopen the workspace.
 

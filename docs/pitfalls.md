@@ -191,9 +191,13 @@ traps:
   element has only one `OnTextKey` slot (later calls overwrite earlier ones).
 - Clicking a toolbar button moves focus onto the button so subsequent canvas keys (`=`, `-`, `0`) miss the canvas; set
   `KeepFocus()` on non-focusable toolbars or restore focus after click.
-- Never hard-code shortcuts in tooltips or menus: use `shortcut(it, id)`, `onKey` / `app.KeyOf(id)`, `app.Tip`,
+- Never hard-code shortcuts in tooltips or menus: use `cmdItem(m, id, why)`, `onKey` / `app.KeyOf(id)`, `app.Tip`,
   `app.KeyHint` (both branches as complete literals for `TestCatalog`), and include keymap `rev` and
   `recording` in `menuSignature`.
+- A gray item of the menu bar still takes its key: AppKit's `performKeyEquivalent:` returns true for a disabled item with a
+  matching key equivalent, so whatever has the keyboard never sees it. Take the key off an item that is gray (`itemState` in
+  `app/menu.go`). The key then arrives at the focused widget first, whose own default for it runs: give it up there
+  (`editorBindings`). Headless tests have no menu bar, so none of this shows in them.
 
 ## Editor
 

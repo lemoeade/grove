@@ -99,7 +99,7 @@ microseconds, so it is asked for when it is needed, on the main thread too; noth
 
 - Terminal commands go through the registry: those in the Terminal context (split ⌘D / ⇧⌘D, find ⌘F, clear ⌘K, close pane ⌘W, ...)
   and the global New Terminal ⌃⇧`. `termKey` (`Options.OnKey`) runs those, the zoom keys and the window's other shortcuts;
-  all other keys go to the shell. In the menu bar their keys come and go with the keyboard, see
+  all other keys go to the shell, except those of the menu bar (`PressKey`). In the menu bar their keys come and go with the keyboard, see
   [app.md](app.md#command-registry).
 - The settings include "Use ⌥ as Meta key", "Copy on select", "Cursor blink", and colors (follow appearance, light / dark, or a
   Ghostty theme name).

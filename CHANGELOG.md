@@ -16,6 +16,26 @@ What changed in each version, newest first.
     agent works, and worktrees (off by default) still show their state.
 - **Menus say the same thing everywhere.**
   - Deleting one local history version asks first, as clearing a file's history already did. There is no copy of it elsewhere.
+  - Red in a menu means the question that follows is red too: something is lost, a remote changes or history is rewritten.
+    Move to Trash and Remove from List aren't red anymore, Delete Remote Branch, Clear This File's Local History and Skip are.
+  - One action has one name, whichever menu it is in: Unstage All, Open File, Mark as Compare Base, Reveal in File Tree,
+    Refresh All Repositories (`⌘R`) and Refresh This Repository, Split Right and Split Down, also in terminals.
+  - Items show their shortcut wherever they have one, and follow the shortcuts you change.
+  - Rest the pointer on a gray item to read why it can't be used.
+  - The items for a path are always in the same order: Reveal in Finder, Copy Path, Copy Relative Path, Open on GitHub. What a
+    click does comes first: comparing for a local history version, the Diff for a changed file.
+  - A changed file in the Git panel can also be opened, opened to the side and revealed in the file tree. Untracked files can
+    be added to `.gitignore` there. Several files selected in the file tree can be staged, unstaged and discarded.
+  - Problems and the entries of Output have a context menu, and files in the search results can be opened, revealed in Finder
+    and copied as a relative path.
+  - All of them have the background and edge of the other panels that float; in the dark theme most had the editor's.
+  - The status bar's language menu has the current language at the top.
+- **The menu bar is sorted by what you want to do.** All shortcuts are the same.
+  - There is a Go menu for files, tabs, definitions, problems and history, and a Help menu, whose search field finds any item
+    by name. The View menu went from 49 items to 30, with Diff and Markdown in submenus.
+  - Edit has Find, Replace and the workspace replacements, Terminal has Find and Clear, and Git has Commit, Refresh and Run Git
+    Command…. Comparing files moved to File.
+  - What can't be done right now is gray, without its shortcut. Pressing the shortcut still says why.
 - **Merging, rebasing and resolving conflicts read as one flow**, from the command that stops to the push that follows.
   - The tab of an interactive rebase has the buttons of the banner in the Git panel: the next step, Skip and Abort. It used to
     send you to the banner. The buttons stay in one row, and what doesn't fit is under More.
@@ -194,7 +214,7 @@ What changed in each version, newest first.
   - The line under a diff is gone. Which change you are at, how many lines were added and deleted and what is compared are
     in the status bar, which says "read-only" only when you can't edit the diff.
   - A bar that hides unchanged lines says so once instead of on both sides, and runs of fewer than four lines aren't hidden.
-  - The file tree follows a diff of uncommitted changes like it follows a file, and "Reveal Current File" works there.
+  - The file tree follows a diff of uncommitted changes like it follows a file, and "Reveal Current File in File Tree" works there.
   - A diff of two images has only the buttons that do something for images.
 - Going through a Diff:
   - What you are looking at stays where it is. Staging a hunk, typing next to unchanged lines that are folded, staging
@@ -288,16 +308,16 @@ What changed in each version, newest first.
 - The history panel shows more commits and says things once:
   - It has the lines of the sidebar: rows reach both edges, and titles, dates and files start where they do in the file tree.
   - The title is always "History", with the repository after it when there are several. It used to turn into a branch, a tag
-    or a worktree. What you can take away again is a pill with an ×, now "Agent commits only" too.
+    or a worktree. What you can take away again is a pill with an ×, now "Agent Commits Only" too.
   - The filter button is called "Display" and also has the commit graph, which was hidden in a right-click menu.
   - Rest the pointer on a commit for a card with its full title, author, time, branches, tags and hash. Blame shows the same
     card in its column, at the end of the line and in the status bar.
   - Older commits load as you scroll. The "Load 200 More" strip under the list is gone.
   - Expanding a commit leaves its branches where they were, and there is a gap after its last file.
-  - "Agent commits only" looks through the whole history instead of the commits loaded so far.
+  - "Agent Commits Only" looks through the whole history instead of the commits loaded so far.
   - "Uncommitted changes" is only listed when you look at the whole history, not in a search or the history of a file.
   - A saved version of a file is one row like a commit, under the same dates, with a clock and its time.
-  - `⌘F` searches the history when the keyboard is in it, and "Search History" in the View menu opens the panel too. The help on
+  - `⌘F` searches the history when the keyboard is in it, and "Search History" in the Go menu opens the panel too. The help on
     what you can type is inside the box.
   - When nothing matches, a button clears the search or the filters, and a history that couldn't be read has "Try Again".
   - What you picked stays picked. In All Repositories the highlight used to slide to another commit when new ones came in,
@@ -317,14 +337,14 @@ What changed in each version, newest first.
     that can't start says which program is missing.
   - Closing the last terminal closes the panel and puts the keyboard back in the editor. `⌘J` opens it again with a new
     terminal, not with an empty page.
-  - "More" → "Move to the Right" puts the panel beside the editor and back; it is in the View menu and the Command Palette too.
+  - "More" → "Bottom Panel on the Right" puts the panel beside the editor and back; it is in the View menu and the Command Palette too.
     Dragged narrow, its header keeps the tabs and moves the rest into "More".
   - The area above, below and beside the panel meets it in one thin line, without the gaps there used to be.
   - Split Right, Split Down and closing a pane were each twice in the Terminal menu, once without a key. They are there once,
     with `⌘D` and `⇧⌘D` while the keyboard is in a terminal; in the editor `⌘D` still selects the next occurrence.
     Clear and Find in Terminal are in the Command Palette. Shortcuts you set for the entries that are gone keep working,
     in a terminal.
-  - Problems has "Errors only", and an empty list offers to lint the current file. In Output only the command that failed
+  - Problems has "Errors Only", and an empty list offers to lint the current file. In Output only the command that failed
     is red, not all of its text, and a button copies a command with its output.
 - The title bar and the status bar:
   - In a narrow window or at a large zoom the title bar gives up its buttons first and the names last. Quick Open gets

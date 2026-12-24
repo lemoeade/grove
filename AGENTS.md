@@ -250,6 +250,12 @@ comparisons" in [docs/testing.md](docs/testing.md#random-comparisons).
 **New actions** are registered as a `Command` first (menus, shortcuts, hover tooltips and `docs/shortcuts.md` all come
 from the registry), then the UI calls them. "A new action" under [Recipes](#recipes) says which file it goes in.
 
+**Menu items.** The item of a command is `cmdItem(m, id, why)` (`cmdItemAs` / `cmdItemFor` / `cmdItemHere`, `ui/gmenu.go`): its
+name, key and red come from the command, never from the view (`TestMenuItemsFromCommands`). Anything else is `whyItem` or
+`m.Item`. Red is only for what asks through `AskDanger` (`TestMenuRed`). What can't be done now is gray with the reason, what makes
+no sense for the thing that was clicked is left out. The order is what a click does, other ways to open it, what changes it,
+where it is (Finder, Copy Path, Copy Relative Path, GitHub), and what loses data last in its group.
+
 ## Recipes
 
 How the common changes are put together. Pages under [docs/architecture/](docs/architecture/) explain why; `internal/arch`
@@ -258,7 +264,9 @@ How the common changes are put together. Pages under [docs/architecture/](docs/a
 **A new action.** Add a `Command` (ID, Chinese `Title`, `Group`, optional `Mods` / `Key`, `Enabled`, `Run`) to the list
 returned by the owning module's `xxxCommands()` function in that module's file (`blameCommands` in `histcommands.go`,
 `termMenuCommands` in `termcommands.go`, …), or to `buildCommands` in `commands.go` for general menu items; the position in
-`buildCommands` is the position in the menu. `Run` calls a module method (`a.Hist().ToggleBlame()`), and the UI calls
+`buildCommands` is the position in the menu, `Sub` puts it in a submenu, `Short` is its name where the menu already says what it
+acts on, and `Danger` makes it red. Its item in the menu bar is gray, and has no key, while `Enabled` or `Why` says no, on every
+beat: both only look at state that is already there. `Run` calls a module method (`a.Hist().ToggleBlame()`), and the UI calls
 `a.Exec(id)`. If it writes,
 it runs only from that command; if it loses data, changes a remote or rewrites history, `Run` goes through `a.AskDanger`.
 Then run `TestShortcutConflicts`, `TestShortcutDoc -update` and `TestCatalog` (it lists what `en.json` is missing or

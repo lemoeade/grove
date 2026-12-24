@@ -265,7 +265,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   the name is composed (`files.GitName`), as git reports it.
 - A rename or move in the app takes along what refers to the file by path (`followMove`): its tabs in every window, their place in
   Back / Forward and the ⌃Tab order (`rekey`), saved view positions, Quick Open's recent files, and compare tabs and
-  "Select for Compare" (`compareMoved`).
+  "Mark as Compare Base" (`compareMoved`).
 - The Move to Trash confirmation names the workspace repositories inside the folder, which the outer repository's tree doesn't list, and
   counts their unsaved tabs too (`trashAlso`; undoing a copy or a new folder asks with the same words).
 - A workspace knows its repositories by path. Renaming or moving a folder around one of them (`innerRepos`) therefore asks first
