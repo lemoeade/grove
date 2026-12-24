@@ -85,20 +85,29 @@ func (st *viewState) codeBlock(r *blockRow) {
 	}
 }
 
-// DefaultCodeBlock builds a code block as views do without hooks: a box
-// with the language and a copy button above the highlighted code.
+// DefaultCodeBlock 画没有钩子接手的代码块：一个框，里面是上了色的代码；语言在右上角，指针在块里时换成复制按钮。
+// 框和字一样宽，最长的一行放不下才跟着变宽（Fit）。
 func DefaultCodeBlock(b *CodeBlockView) wui.Element {
 	th := &b.st.th
 	tx := &b.st.o.Strings
-	box := wui.Column().Style(codeBoxLook(th), s.Radius(th.CodeBlockRadius)).
-		Role(wui.RoleGroup).Label(codeLabel(tx.or(tx.Code, "Code"), b.Language))
-	return box.Children(func() {
-		wui.Row().Style(s.Align(s.Center), s.Padding(em(th, 0.35), em(th, 0.4), 0, em(th, th.CodeBlockPadding))).Children(func() {
-			wui.Text(b.Language).Style(s.FontSize(em(th, 0.8)), s.TextColor(th.Muted)).Unselectable()
-			wui.Spacer()
-			b.CopyButton()
+	return b.Fit(func() {
+		wui.Column().Style(codeBoxLook(th), s.Radius(th.CodeBlockRadius)).Group().
+			Role(wui.RoleGroup).Label(codeLabel(tx.or(tx.Code, "Code"), b.Language)).Children(func() {
+			b.Body()
+			b.corner()
 		})
-		b.Body()
+	})
+}
+
+// Fit 是一栏靠左的东西：至少和字一样宽，里面的更宽时跟着宽，最多占满。字不限宽（Options.TextWidth 是 0）时占满。
+func (b *CodeBlockView) Fit(fill func()) wui.Element {
+	st, r := b.st, b.r
+	if st.o.TextWidth <= 0 {
+		return wui.Column().Style(s.AlignSelf(s.Stretch)).Children(fill)
+	}
+	return wui.Column().Style(s.AlignSelf(s.Start), s.MaxWidth(s.Percent(100))).Children(func() {
+		wui.Box().Style(s.Height(0), s.Width(func() float32 { return st.o.TextWidth - st.inset(r) }), s.MaxWidth(s.Percent(100)))
+		fill()
 	})
 }
 
@@ -123,9 +132,41 @@ var (
 	checkIcon = wui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>`))
 )
 
-// CopyButton builds a button copying the block's code, which shows that
-// it did for two seconds.
-func (b *CodeBlockView) CopyButton() wui.Element {
+// corner 是代码块的右上角：平时是语言名，指针移进来、键盘停在里面时换成复制按钮。按钮一直在，读屏的随时找得到。
+// 它盖在代码上面，所以有不透明的底；代码右边留出这么宽（cornerWidth），滚到头什么都不挡。
+func (b *CodeBlockView) corner() {
+	st := b.st
+	th := &st.th
+	line := em(th, th.CodeSize) * th.CodeLineHeight
+	size := em(th, cornerSize)
+	top := em(th, th.CodeBlockPadding) + (line-size)/2
+	bg := th.CodeBlockBackground.Over(st.backdrop())
+	place := s.Of(s.Position(s.Absolute), s.Top(top), s.Right(em(th, 0.45)), s.Height(size), s.Background(bg), s.Radius(5))
+	fade := func(rest, over float32) s.Attr {
+		return s.Of(s.Opacity(rest), s.GroupHover(s.Opacity(over)), s.GroupFocusWithin(s.Opacity(over)))
+	}
+	if b.Language != "" {
+		wui.Row().Style(place, fade(1, 0), s.Align(s.Center), s.Padding(0, em(th, 0.45))).Children(func() {
+			wui.Text(b.Language).Style(s.FontSize(em(th, 0.8)), s.TextColor(th.Muted)).Unselectable()
+		})
+	}
+	b.copyButton().Style(place, fade(0, 1), s.Width(size), s.Align(s.Center), s.Justify(s.Center))
+}
+
+const cornerSize = 1.6 // 右上角复制按钮的边长，em
+
+// cornerWidth 是右上角占多宽。
+func (b *CodeBlockView) cornerWidth() float32 {
+	th := &b.st.th
+	w := em(th, cornerSize)
+	if b.Language != "" {
+		w = max(w, b.st.measure([]span{{b.Language, look{font: th.Font, size: em(th, 0.8)}}}, "")+em(th, 0.9))
+	}
+	return w + em(th, 0.45)
+}
+
+// copyButton 是复制这一块代码的按钮，点了打两秒钟的勾。
+func (b *CodeBlockView) copyButton() wui.Element {
 	c := wui.Current()
 	th := &b.st.th
 	cs := b.cs
@@ -137,8 +178,13 @@ func (b *CodeBlockView) CopyButton() wui.Element {
 		}
 	}
 	wui.OnCleanup(stop)
-	btn := wui.ButtonBase().Label(tx.or(tx.CopyCode, "Copy code")).
-		Style(s.Padding(em(th, 0.2), em(th, 0.45)), s.Radius(5), s.Gap(em(th, 0.3)), s.Hover(s.Background(th.Text.Alpha(0.08))))
+	label := func() string {
+		if cs.copied.Get() {
+			return tx.or(tx.Copied, "Copied")
+		}
+		return tx.or(tx.CopyCode, "Copy code")
+	}
+	btn := wui.ButtonBase().Label(label).Tooltip(label)
 	btn.OnClick(func() {
 		c.WriteClipboard(cs.text.Peek())
 		cs.copied.Set(true)
@@ -147,18 +193,14 @@ func (b *CodeBlockView) CopyButton() wui.Element {
 	})
 	return btn.Children(func() {
 		size := em(th, 0.95)
-		wui.Icon(func() *wui.SVG {
-			if cs.copied.Get() {
-				return checkIcon
-			}
-			return copyIcon
-		}).Style(s.Width(size), s.Height(size), s.TextColor(th.Muted))
-		wui.Text(func() string {
-			if cs.copied.Get() {
-				return tx.or(tx.Copied, "Copied")
-			}
-			return tx.or(tx.Copy, "Copy")
-		}).Style(s.FontSize(em(th, 0.8)), s.TextColor(th.Muted))
+		wui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(5), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(th.Text.Alpha(0.08)))).Children(func() {
+			wui.Icon(func() *wui.SVG {
+				if cs.copied.Get() {
+					return checkIcon
+				}
+				return copyIcon
+			}).Style(s.Width(size), s.Height(size), s.TextColor(th.Muted))
+		})
 	})
 }
 
@@ -168,7 +210,7 @@ func (b *CodeBlockView) Body() wui.Element {
 	st := b.st
 	th := &st.th
 	pad := em(th, th.CodeBlockPadding)
-	return codeScroller(th, s.Padding(em(th, 0.25), pad, pad, pad), func() {
+	return codeScroller(th, s.Padding(pad, max(pad, b.cornerWidth()), pad, pad), func() {
 		wui.For(b.cs.list, func(ch *codeChunk) *codeChunk { return ch }, func(ch *codeChunk) {
 			st.note(wui.Spans(ch.spans).Style(s.NoWrap(true)), b.r, ch.first)
 		})

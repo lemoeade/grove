@@ -786,7 +786,8 @@ func TestPreAuthorBox(t *testing.T) {
 	}
 }
 
-// 字最宽排到 Options.TextWidth，靠左；表格、图片、代码块、排了版的 HTML 照旧用满一栏。引用、列表里的也一样。
+// 字最宽排到 Options.TextWidth，靠左；引用、列表里的往右缩了，右边线还是同一条。表格、图片、排了版的 HTML 用满一栏，
+// 代码块放不下最长的一行才变宽（TestCodeBoxSize）。
 func TestTextWidth(t *testing.T) {
 	long := strings.Repeat("word ", 60)
 	src := "# " + long + "\n\n" + long + "\n\n> quoted " + long + "\n\n- item " + long + "\n\n  ```\n  in list\n  ```\n\n<p>html " + long + "</p>\n\n" +
@@ -810,8 +811,8 @@ func TestTextWidth(t *testing.T) {
 	const limit = 400
 	free, capped := boxes(0), boxes(limit)
 	for i, h := range heads {
-		if f, c := free[h], capped[h]; i < 4 && (c.W > limit || f.W < limit*1.5 || c.X != f.X) {
-			t.Errorf("%q 不限时 %v，限了是 %v，应靠左、最宽 %v", h, f, c, limit)
+		if f, c, edge := free[h], capped[h], capped[heads[0]].X+limit; i < 4 && (c.X+c.W > edge+0.5 || c.X+c.W < edge-60 || f.W < limit*1.5 || c.X != f.X) {
+			t.Errorf("%q 不限时 %v，限了是 %v，应靠左、右边到 %v", h, f, c, edge)
 		} else if i >= 4 && (c.W != f.W || c.X != f.X) {
 			t.Errorf("%q 不限时 %v，限了是 %v，应一样宽", h, f, c)
 		}

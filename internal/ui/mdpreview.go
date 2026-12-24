@@ -349,7 +349,7 @@ func (m *mdPane) tail(viewH float32) float32 { return max(mdBottom, viewH-mdEm(m
 
 // chunk 画一段。
 func (m *mdPane) chunk(ch *mdChunk) wui.Element {
-	e := m.env(func() *mdprep.Doc { return m.v.prep }, 0, 0)
+	e := m.env(func() *mdprep.Doc { return m.v.prep }, 0, 0, mdTextW)
 	e.chunk = ch
 	e.o.ShareSelection = m.v.big.Peek() // 分段的由列表管选区，一段接着一段
 	el, bs := gmd.ViewBlocks(ch.src, e.o)

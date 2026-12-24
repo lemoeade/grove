@@ -20,7 +20,7 @@ func (e *mdEnv) imageTable(doc *parser.Document, i int) {
 	cells := map[style.Alignment]*mdEnv{} // 单元格里的视图用的选项，一种对齐一份
 	for _, a := range doc.Block(i).Align {
 		if a := mdCellAlign(a); cells[a] == nil {
-			cells[a] = e.env(e.prep, e.depth+1, a)
+			cells[a] = e.env(e.prep, e.depth+1, a, e.textW)
 		}
 	}
 	box := wui.Column().Style(style.AlignSelf(style.Stretch), style.BorderWidth(1), style.BorderColor(th.TableBorder), style.Radius(e.em(0.3)), style.Overflow(style.Clip))

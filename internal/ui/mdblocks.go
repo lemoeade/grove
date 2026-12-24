@@ -27,13 +27,14 @@ type mdEnv struct {
 	chunk *mdChunk           // 顶层的那段，嵌套的是 nil
 	depth int
 	align style.Alignment // 外面的 <div align> / <p align>：图片一行靠哪边
+	textW float32         // 字最宽排到多少（gmd.Options.TextWidth）：<details>、引用里的扣掉它们的边
 }
 
 // env 建一个视图的选项。在建这个视图的地方调：它跟着的那些（全文的 <style>、渲染器、网上图片的开关）和视图一起没。
-func (m *mdPane) env(prep func() *mdprep.Doc, depth int, align style.Alignment) *mdEnv {
-	e := &mdEnv{mdPane: m, prep: prep, depth: depth, align: align}
+func (m *mdPane) env(prep func() *mdprep.Doc, depth int, align style.Alignment, textW float32) *mdEnv {
+	e := &mdEnv{mdPane: m, prep: prep, depth: depth, align: align, textW: textW}
 	o := &gmd.Options{
-		Theme: m.th, Strings: m.strings, ShareSelection: true, TextWidth: mdTextW,
+		Theme: m.th, Strings: m.strings, ShareSelection: true, TextWidth: textW, Backdrop: editorBg(theme()),
 		Image: m.md.ImageSource(m.d), ImageVer: m.h.pulse.Follow, ImageError: mdImageError,
 		OnLink:   m.openLink,
 		LinkMenu: m.linkMenu,
@@ -149,11 +150,11 @@ func openState(open map[mdprep.Kind]*wui.Signal[bool], k mdprep.Kind, first func
 	return open[k]
 }
 
-// frontMatter 是文件开头的元数据：一张淡底的卡片，标题行点了收起；读出了键值的一行一项，没读出的照原样等宽显示。
+// frontMatter 是文件开头的元数据：平时只有一行（是什么格式、几项），点了展开；读出了键值的一行一项，没读出的照原样等宽显示。
 func (e *mdEnv) frontMatter(region func() mdprep.Region, open map[mdprep.Kind]*wui.Signal[bool]) {
 	th := e.th
-	isOpen := openState(open, mdprep.FrontMatter, func() bool { return len(region().Meta) <= 12 })
-	card := wui.Column().Style(style.AlignSelf(style.Stretch), style.Background(th.CodeBlockBackground), style.BorderWidth(1), style.BorderColor(th.CodeBlockBorder),
+	isOpen := openState(open, mdprep.FrontMatter, func() bool { return false })
+	card := wui.Column().Style(style.AlignSelf(style.Stretch), style.MaxWidth(e.textW), style.Background(th.CodeBlockBackground), style.BorderWidth(1), style.BorderColor(th.CodeBlockBorder),
 		style.Radius(th.CodeBlockRadius), style.Overflow(style.Clip), style.FontSize(e.em(0.86)))
 	card.Role(wui.RoleGroup).Label(i18n.T("元数据")).Children(func() {
 		p := wui.CollapsibleBase(isOpen)
@@ -172,18 +173,21 @@ func (e *mdEnv) frontMatter(region func() mdprep.Region, open map[mdprep.Kind]*w
 			}).Style(style.TextColor(faintInk(theme()))).Unselectable()
 		})
 		p.Panel(func(body wui.Element) {
-			body.Style(style.AlignSelf(style.Stretch), style.Padding(0, e.em(0.85), e.em(0.6)), style.Gap(e.em(0.3)))
+			body.Style(style.AlignSelf(style.Stretch), style.Padding(0, e.em(0.85), e.em(0.6)))
 			wui.DynamicOn(func() string { return region().Code }, func(code string) {
 				meta := wui.Untrack(func() []mdprep.KV { return region().Meta })
 				if len(meta) == 0 {
 					wui.Text(strings.TrimRight(code, "\n")).Style(style.Font(th.CodeFont), style.TextColor(th.Text)).Selectable()
+					return
 				}
-				for _, kv := range meta {
-					wui.Row().Style(style.AlignSelf(style.Stretch), style.Gap(e.em(0.8)), style.Align(style.Start)).Children(func() {
-						wui.Text(kv.Key).Style(style.Font(th.CodeFont), style.TextColor(th.Muted), style.Width(e.em(9)), style.NoShrink(true), style.SingleLine(true), style.Ellipsis("…"))
-						wui.Text(kv.Value).Style(style.TextColor(th.Text), style.Grow(1), style.MinWidth(0))
-					})
-				}
+				// 名字一栏照最长的那个，太长的截断；值占剩下的
+				wui.Box().Style(style.AlignSelf(style.Stretch), style.Columns(style.Tracks(style.FitContent(), style.Fr(1))),
+					style.GapY(e.em(0.3)), style.GapX(e.em(1.2)), style.Align(style.Start)).Children(func() {
+					for _, kv := range meta {
+						wui.Text(kv.Key).Style(style.Font(th.CodeFont), style.TextColor(th.Muted), style.MaxWidth(e.em(18)), style.SingleLine(true), style.Ellipsis("…"))
+						wui.Text(kv.Value).Style(style.TextColor(th.Text), style.MinWidth(0))
+					}
+				})
 			})
 		})
 	})
@@ -243,21 +247,23 @@ func (e *mdEnv) container(region func() mdprep.Region, open map[mdprep.Kind]*wui
 					b.summary = e.strings.Details
 				}
 				isOpen := openState(open, mdprep.Container, func() bool { return b.open })
-				e.details(b.summary, isOpen, func(panel wui.Element) { e.containerBody(panel, b, body) })
+				e.details(b.summary, isOpen, func(panel wui.Element) { e.containerBody(panel, b, body, 2*e.em(mdDetailsPad)+2) })
 			case "blockquote":
 				e.containerBody(wui.Column().Style(style.AlignSelf(style.Stretch), style.BorderWidth(0, 0, 0, th.QuoteBarWidth), style.BorderColor(th.QuoteBar),
-					style.PaddingLeft(e.em(0.85)), style.TextColor(th.QuoteText)), b, body)
+					style.PaddingLeft(e.em(0.85)), style.TextColor(th.QuoteText)), b, body, th.QuoteBarWidth+e.em(0.85))
 			default:
-				e.containerBody(wui.Column().Style(style.AlignSelf(style.Stretch)), b, body)
+				e.containerBody(wui.Column().Style(style.AlignSelf(style.Stretch)), b, body, 0)
 			}
 		})
 	})
 }
 
-// details 画跨块 <details> 的折叠卡片。
+const mdDetailsPad = 0.9 // <details> 展开以后左右的空白，em
+
+// details 画跨块 <details> 的折叠卡片，和字一样宽。
 func (e *mdEnv) details(summary string, open *wui.Signal[bool], panel func(body wui.Element)) {
 	th := e.th
-	card := wui.Column().Style(style.AlignSelf(style.Stretch), style.BorderWidth(1), style.BorderColor(th.CodeBlockBorder), style.Radius(th.CodeBlockRadius), style.Overflow(style.Clip))
+	card := wui.Column().Style(style.AlignSelf(style.Stretch), style.MaxWidth(e.textW), style.BorderWidth(1), style.BorderColor(th.CodeBlockBorder), style.Radius(th.CodeBlockRadius), style.Overflow(style.Clip))
 	later := gmd.Later()
 	card.Role(wui.RoleGroup).Label(summary).Children(func() {
 		p := wui.CollapsibleBase(open)
@@ -273,16 +279,18 @@ func (e *mdEnv) details(summary string, open *wui.Signal[bool], panel func(body 
 			wui.Text(summary).Style(style.FontWeight(th.StrongWeight), style.Grow(1), style.MinWidth(0))
 		})
 		p.Panel(func(wui.Element) {
-			later(func() { panel(wui.Column().Style(style.AlignSelf(style.Stretch), style.Padding(e.em(0.7), e.em(0.9)))) })
+			later(func() {
+				panel(wui.Column().Style(style.AlignSelf(style.Stretch), style.Padding(e.em(0.7), e.em(mdDetailsPad))))
+			})
 		})
 	})
 }
 
-// containerBody 画容器里的：开标签那个块里剩下的 HTML 在前，正文的 Markdown 在后，按 b.align 对齐。
-func (e *mdEnv) containerBody(el wui.Element, b mdBoxOf, body func() string) {
+// containerBody 画容器里的：开标签那个块里剩下的 HTML 在前，正文的 Markdown 在后，按 b.align 对齐；inset 是容器自己的边占了多宽。
+func (e *mdEnv) containerBody(el wui.Element, b mdBoxOf, body func() string, inset float32) {
 	a := mdAlignName(b.align)
 	if a != "" {
-		el.Style(style.TextAlign(b.align), style.Align(b.align), style.MaxWidth(mdTextW)) // 居中是在字的那一栏里居中，图片也是
+		el.Style(style.TextAlign(b.align), style.Align(b.align), style.MaxWidth(e.textW)) // 居中是在字的那一栏里居中，图片也是
 	}
 	el.Children(func() {
 		if b.head != "" {
@@ -292,19 +300,19 @@ func (e *mdEnv) containerBody(el wui.Element, b mdBoxOf, body func() string) {
 			}
 			e.o.HTMLView(head)
 		}
-		wui.Column().Style(style.AlignSelf(style.Stretch)).Children(func() { e.nested(body, b.align) })
+		wui.Column().Style(style.AlignSelf(style.Stretch)).Children(func() { e.nested(body, b.align, e.textW-inset) })
 	})
 }
 
 // nested 画一段嵌套的 Markdown（<details> 的正文、<div align> 里的内容），和外面共用选区。
-func (e *mdEnv) nested(body func() string, align style.Alignment) {
+func (e *mdEnv) nested(body func() string, align style.Alignment, textW float32) {
 	var prep *mdprep.Doc
 	text := wui.NewMemo(body)
 	src := wui.NewMemo(func() string { // 正文变了才重新整理
 		prep = prep.Next(text.Get())
 		return prep.Src
 	})
-	n := e.env(func() *mdprep.Doc { return prep }, e.depth+1, align)
+	n := e.env(func() *mdprep.Doc { return prep }, e.depth+1, align, textW)
 	_, bs := gmd.ViewBlocks(src, n.o)
 	e.keepNested(bs)
 }

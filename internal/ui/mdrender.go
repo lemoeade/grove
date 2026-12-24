@@ -60,9 +60,11 @@ func (m *mdPane) renderHooks(o *gmd.Options) {
 	o.Extensions = parser.Default | parser.ExtDollarMath
 	o.Code = map[string]func(*gmd.CodeBlockView){
 		"mermaid": func(b *gmd.CodeBlockView) {
-			m.rendered(func() render.Request {
-				return render.Request{Kind: render.Mermaid, Src: b.Code(), Dark: m.ink.dark, Scale: m.rend.Get().scale, Palette: m.ink.palette}
-			}, i18n.T("Mermaid 图"), func() { gmd.DefaultCodeBlock(b) })
+			b.Fit(func() { // 在字的那一栏里居中，图比它宽才往右多占
+				m.rendered(func() render.Request {
+					return render.Request{Kind: render.Mermaid, Src: b.Code(), Dark: m.ink.dark, Scale: m.rend.Get().scale, Palette: m.ink.palette}
+				}, i18n.T("Mermaid 图"), func() { gmd.DefaultCodeBlock(b) })
+			})
 		},
 	}
 	o.Math = func(tex string) {
@@ -117,7 +119,7 @@ type mdRenderErr string
 
 func (e mdRenderErr) Error() string { return string(e) }
 
-// rendered 是块级的一张：好了居中画图（超宽时按比例缩到预览宽）；在渲染时先显示 fallback（代码块 / TeX）和一行淡字；
+// rendered 是块级的一张：好了居中画图（比外面宽时按比例缩小）；在渲染时先显示 fallback（代码块 / TeX）和一行淡字；
 // 坏了显示 fallback，上面一行红字（错误信息）。req 在绑定里读，变了（改了源码、换了像素密度）重新要。
 func (m *mdPane) rendered(req func() render.Request, label string, fallback func()) {
 	pic := gmd.NewPicture(gmd.PictureSource{
@@ -149,7 +151,7 @@ func (m *mdPane) rendered(req func() render.Request, label string, fallback func
 					wui.Text(msg).Style(style.FontSize(noteFont), style.TextColor(style.Palette.Danger)).Selectable()
 					fallback()
 				case im.OK:
-					pic.Box(label).Style(style.AlignSelf(style.Center), style.Width(style.Fill), style.MaxWidth(im.W), style.AspectRatio(im.W/im.H), style.NoShrink(true)).
+					pic.Box(label).Style(style.AlignSelf(style.Center), style.Width(im.W), style.MaxWidth(style.Percent(100)), style.AspectRatio(im.W/im.H), style.NoShrink(true)).
 						DrawOver(func(p *wui.Painter, _ wui.Rect) { m.seenScale(p) })
 				default:
 					fallback()

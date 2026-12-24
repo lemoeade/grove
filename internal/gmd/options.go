@@ -63,9 +63,12 @@ type Options struct {
 	// 自己不再 Selectable、不接复制。
 	ShareSelection bool
 
-	// TextWidth 是字最宽排到多少，靠左：段落、标题、分隔线、公式、没排版的 HTML；表格、图片、代码块和用了表格、grid、flex 的 HTML
-	// 照旧用满一栏。0 不限。
+	// TextWidth 是字最宽排到多少，靠左：段落、标题、分隔线、公式、没排版的 HTML；列表、引用里的字扣掉缩进，右边线是同一条。
+	// 代码块也是这么宽，最长的一行放不下才跟着变宽；表格、图片和用了表格、grid、flex 的 HTML 用满一栏。0 不限。
 	TextWidth float32
+
+	// Backdrop 是视图底下的颜色，盖在代码上面的语言名要用；零值是窗口主题的 Background。
+	Backdrop Color
 
 	// CSS 是全文的样式表（DocCSS 收的 HTML 块里所有的 <style>）：HTML 块按它、再加上块里自己的 <style> 排。
 	CSS string

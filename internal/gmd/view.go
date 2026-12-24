@@ -267,7 +267,8 @@ const (
 
 // blockRow 是一块在视图里的一行：它的元素跟着这里的信号走。
 type blockRow struct {
-	key blockKey
+	key   blockKey
+	outer *blockRow // 外面那一行，顶层的是 root
 	// i 是它现在是第几块，pass 是上次见到它的那次同步。
 	i, pass int
 	top     *wui.Signal[float32] // 上面空多少
@@ -398,6 +399,7 @@ func (st *viewState) rowOf(r *blockRow, j int) *blockRow {
 	row := r.kidMap[k]
 	if row == nil || row.pass == st.pass {
 		row = newRow(k)
+		row.outer = r
 		r.kidMap[k] = row
 	}
 	row.i, row.pass = j, st.pass
@@ -622,7 +624,7 @@ func (st *viewState) block(r *blockRow) {
 	})
 }
 
-// column 把 r 限在 Options.TextWidth 里。引用、列表自己不限，限的是里面的字：它们里面也有表格、代码块。
+// column 把 r 限在 Options.TextWidth 里。引用、列表自己不限，限的是里面的字：它们里面也有表格；代码块自己算（Fit）。
 func (st *viewState) column(r *blockRow) s.Attr {
 	w := st.o.TextWidth
 	if w <= 0 {
@@ -636,9 +638,37 @@ func (st *viewState) column(r *blockRow) s.Attr {
 			return s.Attr{}
 		}
 	case parser.HTMLBlock:
-		return htmlColumn(r, w)
+		return htmlColumn(r, func() float32 { return w - st.inset(r) })
 	}
-	return s.MaxWidth(w)
+	return s.MaxWidth(func() float32 { return w - st.inset(r) })
+}
+
+// inset 是 r 外面的列表、引用把它往右缩了多少：里面的字和外面的段落排到同一条右边线。
+func (st *viewState) inset(r *blockRow) float32 {
+	th := &st.th
+	in := float32(0)
+	for p := r.outer; p != nil; p = p.outer {
+		switch p.key.kind {
+		case parser.List:
+			if p.width != nil {
+				in += p.width.Get()
+			}
+		case parser.Quote:
+			in += quoteInset(th)
+		}
+	}
+	return in
+}
+
+// quoteInset 是引用、提示块的竖条和它右边的空白一共多宽。
+func quoteInset(th *Theme) float32 { return th.QuoteBarWidth + em(th, 0.85) }
+
+// backdrop 是视图底下的颜色。
+func (st *viewState) backdrop() Color {
+	if st.o.Backdrop.A > 0 {
+		return st.o.Backdrop
+	}
+	return st.uiTh.Background
 }
 
 // content 画块里的东西。
@@ -687,7 +717,7 @@ func (st *viewState) content(r *blockRow) {
 }
 
 func quoteBar(th *Theme, c Color) s.Attr {
-	return s.Of(s.BorderWidth(0, 0, 0, th.QuoteBarWidth), s.BorderColor(c), s.PaddingLeft(em(th, 0.85)))
+	return s.Of(s.BorderWidth(0, 0, 0, th.QuoteBarWidth), s.BorderColor(c), s.PaddingLeft(quoteInset(th)-th.QuoteBarWidth))
 }
 
 // alert 是 GitHub 的提示块：竖条、图标和标题用它那一种的颜色，字照正文的颜色。

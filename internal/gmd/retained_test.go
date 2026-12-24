@@ -184,7 +184,7 @@ func TestLastTableShrinks(t *testing.T) {
 func TestCopyLastCodeBlock(t *testing.T) {
 	for _, src := range []string{"段落\n\n    code\n", "```go\ncode\n", "```go\ncode\n```\n"} {
 		tt := show(t, src, nil, testW, 300, false)
-		tt.ClickAt(find(t, tt, "Copy").Center())
+		tt.ClickAt(find(t, tt, "Copy code").Center())
 		tt.Frame()
 		if got := tt.Clipboard(); got != "code\n" {
 			t.Errorf("%q：复制成 %q", src, got)

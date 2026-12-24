@@ -71,7 +71,9 @@ func TestMarkdownRichPreview(t *testing.T) {
 	a.Exec("view.markdownPreview")
 	wait("预览", func() bool { return uitest.Previewing(guide) && tt.HasText("点开看细节") })
 
-	// front matter：卡片，不是一条线加一段文字
+	// front matter：平时一行，展开是名字和值，不是一条线加一段文字
+	mustClick(t, tt, "YAML · 2 项")
+	wait("展开元数据", func() bool { return tt.HasText("title") })
 	for _, s := range []string{"元数据", "title", "指南标题", "owner", "小组"} {
 		mustText(t, tt, s)
 	}

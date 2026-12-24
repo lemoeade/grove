@@ -282,12 +282,12 @@ func (st *viewState) htmlContent(r *blockRow) {
 }
 
 // htmlColumn 把 r 的 HTML 限在 w 宽里，里面排了版的（htmlState.laid）不限。
-func htmlColumn(r *blockRow, w float32) style.Attr {
+func htmlColumn(r *blockRow, w func() float32) style.Attr {
 	return style.Dynamic(func() style.Attr {
 		if hs := r.html.Get(); hs == nil || hs.laid {
 			return style.Attr{}
 		}
-		return style.MaxWidth(w)
+		return style.MaxWidth(w())
 	})
 }
 
@@ -302,7 +302,7 @@ func (st *viewState) htmlView(src func() string) ui.Element {
 	r.html = ui.NewSignal[*htmlState](nil)
 	box := ui.Column().Style(st.rootLook())
 	if w := st.o.TextWidth; w > 0 {
-		box.Style(htmlColumn(r, w))
+		box.Style(htmlColumn(r, func() float32 { return w }))
 	}
 	box.Children(func() {
 		ui.DynamicOn(r.html.Get, func(hs *htmlState) {
