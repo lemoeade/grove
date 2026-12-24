@@ -346,7 +346,7 @@ func TestPaletteFindFiles(t *testing.T) {
 
 	// 没找到：回车到搜索页里搜这几个字，搜索范围和别的条件不带过去
 	a.Search().SearchIn(a.Ws.Repos[0], "src")
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	s.Query.Text, s.Query.Regexp, s.Query.Include = "old", true, "*.go"
 	for _, q := range []string{"zz (x", "zz (x:3"} {
 		if got := ask(q); len(got) != 1 || p.Items[0].Kind != ItemSearch || p.Items[0].Keys != "⇧⌘F" {

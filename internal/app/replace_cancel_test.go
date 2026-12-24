@@ -26,7 +26,7 @@ func TestReplaceCancelNoFalseFailure(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
 	searchFor(t, a, wait, search.Query{Text: "needle"})
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	if len(s.Res.Matches) != n {
 		t.Fatalf("搜到 %d 处，想要 %d", len(s.Res.Matches), n)
 	}
@@ -101,7 +101,7 @@ func TestSwitchDropsReplaceAndRestore(t *testing.T) {
 		origUp(fn)
 	}
 
-	oldSearch := &a.Ws.Search
+	oldSearch := &a.Ws.Search.SearchState
 	a.Search().ReplaceMatches([]int{0, 1})
 	if oldSearch.replaceRun == nil {
 		t.Fatal("应启动后台磁盘替换")

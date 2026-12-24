@@ -132,12 +132,14 @@ func (lm Mod) definitionAt(d *docs.Doc, off int, nowhere func()) {
 	}
 }
 
-// GoToImplementation 跳到 d 光标处那个名字的实现（接口、抽象方法的；几处时开面板）。
-func (lm Mod) GoToImplementation(d *docs.Doc) {
+// GoToImplementation 跳到 d 光标处那个名字的实现（接口、抽象方法的）；不止一处时列在侧栏的搜索页。
+func (lm Mod) GoToImplementation(d *docs.Doc) { lm.implementationAt(d, d.Caret()) }
+
+func (lm Mod) implementationAt(d *docs.Doc, off int) {
 	if lm.refuse(d, needImplementation()) {
 		return
 	}
-	lm.locateOnly(lsp.AtImplementation, d, i18n.T("没查到实现：%s"), i18n.T("%s 没找到光标处的实现"))
+	lm.locateOnly(lsp.AtImplementation, d, off, i18n.T("没查到实现：%s"), i18n.T("%s 没找到光标处的实现"))
 }
 
 // GoToTypeDefinition 跳到 d 光标处那个名字的类型的定义。
@@ -145,13 +147,13 @@ func (lm Mod) GoToTypeDefinition(d *docs.Doc) {
 	if lm.refuse(d, needTypeDefinition()) {
 		return
 	}
-	lm.locateOnly(lsp.AtTypeDefinition, d, i18n.T("没查到类型定义：%s"), i18n.T("%s 没找到光标处的类型定义"))
+	lm.locateOnly(lsp.AtTypeDefinition, d, d.Caret(), i18n.T("没查到类型定义：%s"), i18n.T("%s 没找到光标处的类型定义"))
 }
 
 // locateOnly 问只有语言服务器知道的位置：没有按名字找可退，等得久一些（LSPRefTimeout）；出错、超时说没查到和为什么（failed），
 // 服务器说没有才说没找到（none）——两句话差得远，超时了说"没有实现"是骗人。
-func (lm Mod) locateOnly(at lsp.Place, d *docs.Doc, failed, none string) {
-	lm.lspLocate(at, d, d.Caret(), LSPRefTimeout, func(server string, err error) {
+func (lm Mod) locateOnly(at lsp.Place, d *docs.Doc, off int, failed, none string) {
+	lm.lspLocate(at, d, off, LSPRefTimeout, func(server string, err error) {
 		if err != nil {
 			lm.h.SayFailed(fmt.Sprintf(failed, lspErrText(err)))
 			return
@@ -196,16 +198,20 @@ func (lm Mod) defPending() bool {
 	return false
 }
 
-// FilesLoaded 是一个仓库的文件列表读到了（LoadFiles）：有等着的跳转就把它加进索引。
+// FilesLoaded 是一个仓库的文件列表读到了（LoadFiles）：有等着的跳转、等着标定义的引用就把它加进索引。
 func (lm Mod) FilesLoaded() {
-	if lm.st().defWait != nil {
+	if lm.st().defWait != nil || lm.st().declWait != nil {
 		lm.refreshSymbols()
 		lm.defIndexed()
 	}
 }
 
-// defIndexed 是索引建完一批、或文件列表读到时调：有等着的跳转、索引全了、而且标签和光标都没动，就接着找。
+// defIndexed 是索引建完一批、或文件列表读到时调：有等着的跳转、索引全了、而且标签和光标都没动，就接着找；按名字搜的引用标上定义。
 func (lm Mod) defIndexed() {
+	if pl := lm.st().declWait; pl != nil && !lm.defPending() {
+		lm.st().declWait = nil
+		lm.markIndexed(pl)
+	}
 	w := lm.st().defWait
 	if w == nil || lm.defPending() {
 		return

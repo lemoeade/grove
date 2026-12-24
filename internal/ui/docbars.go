@@ -143,8 +143,11 @@ func searchDocBar(act app.SearchMod, d *docs.Doc) {
 		})
 		wui.Show(running, func() { spinner(iconRow) })
 		linkAction(i18n.T("重新搜索"), i18n.T("按这个标签的条件和范围再搜一遍，重写内容"), func() string {
-			if running.Get() {
+			switch by := app.SearchDocGiven(d); {
+			case running.Get():
 				return i18n.T("等搜索完成")
+			case by != "":
+				return i18n.Tf("这里列的是 %s 给的，不是搜出来的：在文件里再找一次", by)
 			}
 			return ""
 		}, func() { act.ResearchSearchDoc(d) })

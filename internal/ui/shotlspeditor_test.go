@@ -159,7 +159,7 @@ func indexShotExt(t *testing.T, srv *lsptest.Server) {
 // TestScreenshotLSPPanels 是语言服务器在状态栏和命令面板里的截图（WORKBENCH_SHOT=目录 时才跑）：
 //
 //	lsp-status-progress-{zh,en}           状态栏：服务器在报进度（转圈）
-//	lsp-refs-{zh,en}                      查找引用：服务器给的（"N 处引用 · gopls"）
+//	lsp-refs-{zh,en}                      查找引用：列在侧栏的搜索页里，标着定义、谁给的
 //	lsp-symbols-{zh,en}                   ⌘T：服务器给的符号（种类、所在的包）
 func TestScreenshotLSPPanels(t *testing.T) {
 	dir := shotDir(t)
@@ -197,9 +197,10 @@ func shotLSPPanels(t *testing.T, dir, lang string) {
 	off := strings.Index(uitest.Text(d), "\tfoobar()") + 2
 	uitest.Select(d, off, off)
 	a.LSP().FindReferences(d, off)
-	wait("引用", func() bool { tt.Frame(); return uitest.PaletteOpen(a) && tt.HasText(" · "+langserver.Gopls) })
-	paletteShot(t, tt, dir, "lsp-refs-"+lang+".png")
-	a.Palette().ClosePalette()
+	wait("引用", func() bool { tt.Frame(); return uitest.PlacesDone(a) && tt.HasText(" · "+langserver.Gopls) })
+	pause(wait, tt, 200*time.Millisecond) // 哪一处是定义晚一点来
+	sidebarShot(t, tt, dir, "lsp-refs-"+lang+".png")
+	a.Search().BackToSearch()
 	tt.Frame()
 
 	// ⌘T：服务器给的符号
@@ -208,6 +209,23 @@ func shotLSPPanels(t *testing.T, dir, lang string) {
 	paletteShot(t, tt, dir, "lsp-symbols-"+lang+".png")
 	a.Palette().ClosePalette()
 	tt.Frame()
+}
+
+// sidebarShot 存窗口左边那一半（侧栏和编辑器的左边）。
+func sidebarShot(t *testing.T, tt *uitest.Tester, dir, name string) {
+	t.Helper()
+	tt.Frame()
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	img := tt.Image()
+	b := img.Bounds()
+	savePNG(t, filepath.Join(dir, name), img.SubImage(image.Rect(b.Min.X, b.Min.Y, b.Min.X+b.Dx()/2, b.Min.Y+b.Dy()*2/3)))
+}
+
+// pause 是等 d 这么久，一边画。
+func pause(wait func(string, func() bool), tt *uitest.Tester, d time.Duration) {
+	until := time.Now().Add(d)
+	wait("等一会儿", func() bool { tt.Frame(); return time.Now().After(until) })
 }
 
 // paletteShot 存窗口上面那一半（面板在那）。

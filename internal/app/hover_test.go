@@ -83,7 +83,8 @@ func TestHoverAt(t *testing.T) {
 	}
 }
 
-// 查找引用（三个仓库）：整词、区分大小写、只搜同一种语言的文件，所有仓库的都在结果里；搜索页打开。
+// 查找引用（三个仓库）：整词、区分大小写、只搜同一种语言的文件，所有仓库的都在结果里；侧栏翻到搜索页，写着是按名字搜的、标出定义，
+// 不进最近搜索。
 func TestFindReferences(t *testing.T) {
 	alpha, beta, gamma, ws := testutil.ThreeRepos(t)
 	alpha.Write("main.go", "package main\n\nfunc main() {\n\thelper()\n}\n\nfunc helper() {}\n")
@@ -100,28 +101,39 @@ func TestFindReferences(t *testing.T) {
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
 
 	a.LSP().FindReferences(d, d.Buf.Offset(text.Pos{Line: 3, Col: 2}))
-	q := a.Ws.Search.Query
+	q := a.Ws.Search.places.found.Query
 	if q.Text != "helper" || !q.WholeWord || !q.CaseSensitive || q.Include != "*.go" || a.W.Lay.SidebarMode != "search" {
 		t.Fatalf("查询：%+v，侧栏 %q", q, a.W.Lay.SidebarMode)
 	}
-	wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
+	wait("搜索", func() bool { return a.Ws.Search.places.found.Done && !a.Ws.Search.places.found.Running })
 	var got []string
-	for _, m := range a.Ws.Search.Res.Matches {
+	for _, m := range a.Ws.Search.places.found.Res.Matches {
 		got = append(got, m.Repo+"/"+m.Path)
 	}
 	if !slices.Equal(got, []string{"alpha/main.go", "alpha/main.go", "beta/use.go"}) {
 		t.Errorf("结果：%q", got)
 	}
 
+	if sum, _ := a.Search().Places().SearchSummary(); a.Search().PlacesTitle() != "helper 的引用" || !strings.HasSuffix(sum, " · 按名字搜的") {
+		t.Errorf("标题 %q，下面写着 %q", a.Search().PlacesTitle(), sum)
+	}
+	wait("标出定义", func() bool { return a.Search().Places().IsDecl(1) })
+	if a.Search().Places().IsDecl(0) || a.Search().Places().IsDecl(2) {
+		t.Error("用的那几处标成了定义")
+	}
+	if len(a.W.Shared.SearchHistory) != 0 {
+		t.Errorf("进了最近搜索：%+v", a.W.Shared.SearchHistory)
+	}
+
 	// TypeScript：js 那一家的扩展名都搜
 	ts := a.Ed().OpenFile(a.RepoFor(gamma.Root), "web/app.ts", true)
 	wait("读好 app.ts", func() bool { return ts.Buf != nil && !ts.Loading })
 	a.Exec("editor.findReferences")
-	if !strings.Contains(a.Ws.Search.Query.Include, "*.tsx") {
-		t.Errorf("ts 的包含：%q", a.Ws.Search.Query.Include)
+	if !strings.Contains(a.Ws.Search.places.found.Query.Include, "*.tsx") {
+		t.Errorf("ts 的包含：%q", a.Ws.Search.places.found.Query.Include)
 	}
-	wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
-	if n := len(a.Ws.Search.Res.Matches); n != 2 {
+	wait("搜索", func() bool { return a.Ws.Search.places.found.Done && !a.Ws.Search.places.found.Running })
+	if n := len(a.Ws.Search.places.found.Res.Matches); n != 2 {
 		t.Errorf("ts 应找到 2 处，%d", n)
 	}
 

@@ -26,8 +26,13 @@ type searchTouch struct {
 }
 
 // SearchFilesChanged 是仓库 r 里 dirs 底下（仓库内路径，文件或目录；full 是整个仓库）的文件变了：
-// 结果里有的这些文件记下来，FollowDelay 后重搜。正在搜的等搜完再看（变的时候可能已经读过了）；出错了、还没搜的不管。
+// 结果里有的这些文件记下来，FollowDelay 后重搜。正在搜的等搜完再看（变的时候可能已经读过了）；出错了、还没搜的、不是搜出来的（服务器给的引用）不管。
 func (sm SearchMod) SearchFilesChanged(r *Repo, dirs []string, full bool) {
+	sm.filesChanged(r, dirs, full)
+	sm.Places().filesChanged(r, dirs, full)
+}
+
+func (sm SearchMod) filesChanged(r *Repo, dirs []string, full bool) {
 	s := sm.st()
 	if s.Running {
 		s.touched = append(s.touched, searchTouch{r, dirs, full})

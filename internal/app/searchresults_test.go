@@ -25,7 +25,7 @@ func TestContinueSearch(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	done := func() bool { return s.Done && !s.Running }
 	s.Query.Text = "hit"
 	a.Search().SearchNow()
@@ -105,7 +105,7 @@ func TestSearchFollowsDisk(t *testing.T) {
 	wait("读状态", idle(repo))
 	a.Repos().StartWatching()
 	wait("监听开了", repo.Watching)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	s.Query.Text = "foo"
 	a.Search().SearchNow()
 	wait("搜", func() bool { return s.Done && !s.Running })
@@ -191,7 +191,7 @@ func TestSearchFollowsSave(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
 	repo := a.Ws.Current()
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	s.Query.Text = "foo"
 	a.Search().SearchNow()
 	wait("搜", func() bool { return s.Done && !s.Running })
@@ -236,7 +236,7 @@ func TestUndoReplaceOnDisk(t *testing.T) {
 	}
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	dirty, clean := openReplaceDocs(t, a, wait, one)
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	before := where(s)
@@ -318,7 +318,7 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
 	repo := a.Ws.Current()
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	read := func(rel string) string { b, _ := os.ReadFile(filepath.Join(r.Root, rel)); return string(b) }
 	searchFor(t, a, wait, search.Query{Text: "foo", Exclude: "d.txt"})
 	s.Replace = "bar"
@@ -452,7 +452,7 @@ func TestDismissedFollowsEdits(t *testing.T) {
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
 	repo := a.Ws.Current()
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	dismissHit(s, matchAt(t, s, "a.txt", 2, 0))
 	dismissHit(s, matchAt(t, s, "a.txt", 4, 0))
@@ -494,7 +494,7 @@ func TestUndoReplaceKeepsDismissed(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	dismissHit(s, matchAt(t, s, "cr.txt", 3, 4))
 	dismissHit(s, matchAt(t, s, "lf.txt", 1, 4))
@@ -519,7 +519,7 @@ func TestSearchFollowsWhileRunning(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	s.Query.Text = "foo"
 	a.Search().SearchNow()
 	time.Sleep(300 * time.Millisecond) // 后台读完了，结果还排在主线程的队列里
@@ -544,7 +544,7 @@ func TestSearchSelKeepsMatch(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	s.Query.Text = "hit"
 	a.Search().SearchNow()
 	wait("搜", func() bool { return s.Done && !s.Running })

@@ -17,7 +17,7 @@ func TestReplacePreviewText(t *testing.T) {
 	one, _, ws := replaceRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	dirty, _ := openReplaceDocs(t, a, wait, one)
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "bar"
@@ -79,7 +79,7 @@ func TestReplacePreviewRegexp(t *testing.T) {
 	p.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, p.Root))
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	searchFor(t, a, wait, search.Query{Text: `f(o+)`, Regexp: true})
 	s.Replace = "<$1>"
 	a.Search().PreviewReplace(matchAt(t, s, "far.txt", 26, 2), true)
@@ -98,7 +98,7 @@ func TestReplacePreviewFollows(t *testing.T) {
 	_, _, ws := replaceRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s, m := &a.Ws.Search, a.Search()
+	s, m := &a.Ws.Search.SearchState, a.Search()
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "bar"
 	m.PreviewReplace(matchAt(t, s, "disk.txt", 1, 2), true)
@@ -148,7 +148,7 @@ func TestReplacePreviewWalk(t *testing.T) {
 	one, _, ws := replaceRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s, m := &a.Ws.Search, a.Search()
+	s, m := &a.Ws.Search.SearchState, a.Search()
 	a.Ed().OpenFile(a.Ws.Repos[0], "disk.txt", true)
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "bar"

@@ -15,6 +15,7 @@ import (
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/repo"
+	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -28,6 +29,7 @@ type Host interface {
 	Opener
 	Saver
 	Palette
+	Places
 	Problems() Problems
 }
 
@@ -93,7 +95,7 @@ type Saver interface {
 	Refactored(title string, done []Refactored) error   // 有没写成的弹错误并返回它
 }
 
-// Palette 是借命令面板问用户、列结果，和没有服务器时把引用列进侧栏搜索。
+// Palette 是借命令面板问用户、列结果。
 type Palette interface {
 	ShowDefs(word string, from *docs.Doc, qual string, items []Item, note string) // items 为空时列按名字找的（DefinitionItems）
 	AskRename(ask *RenameAsk, old, server string)
@@ -102,7 +104,15 @@ type Palette interface {
 	ActionBusy(ask *ActionAsk, pick int, note string)
 	ClosePalette()
 	SymbolsChanged()
-	FindByName(word, include string) // 在侧栏搜索里整词找 word，include 是“包含”那一栏（哪些文件）
+}
+
+// Places 是把找到的几处（引用、实现）列进侧栏的搜索页。pl 是哪一次：又找了一次、用户回到自己的搜索以后，旧的那次说什么都不理。
+type Places interface {
+	FindingPlaces(pl *PlacesAsk)                            // 开始找：打开搜索页，写着正在找
+	ShowPlaces(pl *PlacesAsk, ms []search.Match, more bool) // 列出来；more 是还有、没列全
+	FindByName(pl *PlacesAsk)                               // 没有服务器：在工作区里整词搜 pl.Word
+	PlacesStale(pl *PlacesAsk, why string)                  // 列不出来了，为什么
+	MarkDecls(pl *PlacesAsk, lines []PlaceLine)             // 哪几行是定义
 }
 
 // Problems 是问题模块（internal/app/problems）里放服务器报的问题的那几个方法。
@@ -118,7 +128,7 @@ type Problems interface {
 type ItemKind int
 
 const (
-	ItemSymbol     ItemKind = iota // 一处符号、定义、引用：选了打开它
+	ItemSymbol     ItemKind = iota // 一处符号、定义：选了打开它
 	ItemRename                     // 用输入的名字改名
 	ItemCodeAction                 // 执行这个代码操作
 )
@@ -138,7 +148,6 @@ type Item struct {
 	Path string
 	Abs  string
 	Jump docs.Jump
-	Ref  bool // 查找引用的一处（不记进最近跳过的符号）
 
 	Run func() // 改名、代码操作：选了做什么，面板由它来关；nil 是不做
 

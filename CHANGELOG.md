@@ -353,6 +353,9 @@ What changed in each version, newest first.
     to enable it, or copy its install command when it isn't on this Mac. The Command Palette names it too ("gopls is turned
     off"), a server that is still starting says so, and so does a language that has no built-in server.
   - `F12` says when the caret isn't on a name.
+  - References are always listed in the sidebar's Search page, by file, whether a language server or a search by name found
+    them; the line above says which. `↑` / `↓` show each one in the editor, the definition is marked, and **Back to Search**
+    brings back the search you had. Several implementations are listed the same way.
 - The editor tells you more without a click:
   - The problem on the line you're on is written after the line; Settings → Editor → "Problems at line end" also has
     all lines or none. `F8` / `⇧F8` go to the next / previous problem, across files and repositories.

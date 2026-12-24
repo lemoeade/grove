@@ -869,8 +869,17 @@ func TestLSPWorkspaceSymbols(t *testing.T) {
 	}
 }
 
-// 查找引用：先问服务器，三个仓库和仓库外的都列在面板里（这个文件的在前），预览取开着的缓冲区（没存的改动也算）、
-// 没开的读磁盘；仓库外的只读打开；出错、太慢时按名字搜。
+// placeLocs 是列出来的引用、实现：在哪、那一行的字。
+func placeLocs(a *App) []string {
+	var out []string
+	for _, m := range a.Ws.Search.places.found.Res.Matches {
+		out = append(out, fmt.Sprintf("%s:%d %s", MatchPath(a.Ws.Repos, m), m.Line+1, m.Preview))
+	}
+	return out
+}
+
+// 查找引用：先问服务器，三个仓库和仓库外的都列在侧栏的搜索页里（这个文件的在前、按下的那一处选中），那一行取开着的缓冲区
+// （没存的改动也算）、没开的读磁盘；仓库外的只读打开；出错、太慢时按名字搜。用户自己的搜索原样放着。
 func TestLSPReferences(t *testing.T) {
 	alpha, beta, gamma, ws := testutil.ThreeRepos(t)
 	alpha.Write("main.go", "package main\n\nfunc main() {\n\tHelper()\n}\n")
@@ -888,72 +897,124 @@ func TestLSPReferences(t *testing.T) {
 	srv := sp.Live()[0]
 	srv.Index(lsp.FileURI(filepath.Join(beta.Root, "helper.go")), "package beta\n\nfunc Helper() {}\n")
 	srv.Index(lsp.FileURI(ext), extSrc)
-	// gamma 的改动没存：预览按缓冲区
+	// gamma 的改动没存：按缓冲区
 	i := strings.Index(g.Buf.String(), "Helper")
 	g.Buf.Edit(text.Edit{Start: i + len("Helper"), End: i + len("Helper"), Text: " // 改了"})
 	a.LSP().SyncLSP(g)
 
-	a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
+	// 用户自己搜着别的
+	a.Ws.Search.Query.Text = "package"
+	a.Search().SearchNow()
+	wait("自己的搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
+	a.Search().SelectSearchRow(3)
+	own, ownRow, recent := slices.Clone(a.Ws.Search.Res.Matches), a.Ws.Search.SelRow(), len(a.W.Shared.SearchHistory)
+
+	places, st := a.Search().Places(), &a.Ws.Search.places.found
+	main := func() { a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true) }
+	main()
+	srv.SetSlow(lsp.MethodReferences, 50*time.Millisecond)
 	a.LSP().FindReferences(d, cursorAt(t, d, "Helper()", 2))
-	wait("面板", func() bool { return a.Ws.Palette.Open && len(a.Ws.Palette.lspDefs) > 0 })
-	a.Palette().UpdatePalette()
-	want := []string{"Helper alpha/main.go:4", "Helper beta/helper.go:3", "Helper gamma/use.go:3", "Helper " + files.Tilde(ext) + ":3"}
-	if got := symLocs(a.Ws.Palette.Items); !slices.Equal(got, want) {
+	if !a.Search().PlacesOpen() || !st.Running || st.Done || a.W.Lay.SidebarMode != "search" {
+		t.Errorf("等的时候该已经翻到那一页：开着 %v，在等 %v，侧栏 %q", a.Search().PlacesOpen(), st.Running, a.W.Lay.SidebarMode)
+	}
+	wait("列出来", func() bool { return st.Done })
+	srv.SetSlow(lsp.MethodReferences, 0)
+	want := []string{"alpha/main.go:4 Helper()", "beta/helper.go:3 func Helper() {}", "gamma/use.go:3 var _ = Helper // 改了", files.Tilde(ext) + ":3 var x = Helper"}
+	if got := placeLocs(a); !slices.Equal(got, want) {
 		t.Fatalf("引用：%q", got)
 	}
-	if it := a.Ws.Palette.Items[2]; it.Detail != "var _ = Helper // 改了" {
-		t.Errorf("开着的文件预览按缓冲区：%q", it.Detail)
+	if sum, _ := places.SearchSummary(); places.PlacesTitle() != "Helper 的引用" || sum != "4 处，4 个文件 · gopls" {
+		t.Errorf("标题 %q，下面写着 %q", places.PlacesTitle(), sum)
 	}
-	if it := a.Ws.Palette.Items[1]; it.Detail != "func Helper() {}" {
-		t.Errorf("没开的读磁盘：%q", it.Detail)
+	if r, ok := st.CurRow(); !ok || r.File || r.Match != 0 {
+		t.Errorf("该选中按下的那一处：%+v", r)
 	}
-	if a.Ws.Palette.Note != i18n.Tn("%d 处引用", 4)+" · "+langserver.Gopls {
-		t.Errorf("提示：%q", a.Ws.Palette.Note)
+	wait("标出定义", func() bool { return places.IsDecl(1) })
+	if places.IsDecl(0) || places.IsDecl(2) || places.IsDecl(3) {
+		t.Error("用的那几处标成了定义")
 	}
-	if a.Ws.Search.Query.Text != "" {
-		t.Error("服务器给了就不该按名字搜")
-	}
-	a.Palette().AcceptPalette(3)
+
+	// 走到哪一处，编辑器就到哪一处；仓库外的只读打开
+	places.SelectSearchRow(3)
+	places.OnSearchRow(false, false)
+	wait("跟到 beta", func() bool {
+		c := a.Ed().CurrentDoc()
+		return c != nil && c.Rel == "helper.go" && c.Buf != nil && c.CaretPos().Line == 2
+	})
+	places.OpenSearchMatch(3, false)
 	wait("开仓库外的", func() bool { c := a.Ed().CurrentDoc(); return c != nil && c.Abs == ext && c.Buf != nil && !c.Loading })
 	if o := a.Ed().CurrentDoc(); !o.Locked || o.Editable() || o.CaretPos().Line != 2 {
 		t.Errorf("仓库外的应只读打开：locked=%v line=%d", o.Locked, o.CaretPos().Line)
 	}
 
-	// 等的时候光标挪了：照样列（查的是按下时那个名字）；内容改了：不列，但说一声（以前两样都悄悄没了下文）
+	// 在编辑器里打开：写着谁给的，不能按条件重搜；仓库外的那一处照样打得开
+	places.OpenSearchEditor()
+	var sd *docs.Doc
+	wait("搜索编辑器", func() bool { sd = a.Ed().CurrentDoc(); return SearchDocGiven(sd) != "" && sd.Buf != nil })
+	if head, _, _ := strings.Cut(sd.Buf.String(), "\n"); head != "# 4 处，4 个文件 · “Helper” · gopls" || SearchDocGiven(sd) != langserver.Gopls {
+		t.Errorf("第一行是 %q", head)
+	}
+	main()
+	a.Search().OpenSearchHit(sd, strings.Index(sd.Buf.String(), "var x = Helper"))
+	wait("从搜索编辑器开仓库外的", func() bool { return a.Ed().CurrentDoc().Abs == ext })
+
+	// 自己的搜索一点没动，回去就是它
+	if got := a.Ws.Search.Res.Matches; !slices.Equal(got, own) || a.Ws.Search.SelRow() != ownRow || len(a.W.Shared.SearchHistory) != recent {
+		t.Error("自己的搜索变了")
+	}
+	a.Search().BackToSearch()
+	if a.Search().PlacesOpen() || a.Ws.Search.Query.Text != "package" {
+		t.Error("没回到自己的搜索")
+	}
+
+	// 等的时候光标挪了：照样列（查的是按下时那个名字）；内容改了：不列，说为什么，能再找一次
 	srv.SetSlow(lsp.MethodReferences, 200*time.Millisecond)
-	a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
+	main()
 	a.LSP().FindReferences(d, cursorAt(t, d, "Helper()", 2))
 	d.Select(0, 0)
-	wait("挪了光标照样列", func() bool { return a.Ws.Palette.Open && len(a.Ws.Palette.lspDefs) == 4 })
-	a.Palette().ClosePalette()
-	a.Ws.saying = Saying{}
+	wait("挪了光标照样列", func() bool { return st.Done && len(st.Res.Matches) == 4 })
 	a.LSP().FindReferences(d, cursorAt(t, d, "Helper()", 2))
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
-	wait("改了内容说一声", func() bool { return strings.Contains(a.Ws.saying.Text, "main.go") })
-	if a.Ws.Palette.Open || a.Ws.Search.Query.Text != "" {
+	wait("改了内容说一声", func() bool { return strings.Contains(places.PlacesStale(), "main.go") })
+	if st.Done || st.Running {
 		t.Error("内容改了还列了引用")
+	}
+	srv.SetSlow(lsp.MethodReferences, 0)
+	places.FindPlacesAgain()
+	wait("再找一次", func() bool { return st.Done && len(st.Res.Matches) == 4 })
+	if got := placeLocs(a)[0]; got != "alpha/main.go:5 Helper()" {
+		t.Errorf("再找一次，第一处是 %q", got)
 	}
 	d.Buf.Edit(text.Edit{Start: 0, End: len("// x\n")})
 	a.LSP().SyncLSP(d)
+
+	// 等的时候回去了：晚来的不管
+	srv.SetSlow(lsp.MethodReferences, 100*time.Millisecond)
+	a.LSP().FindReferences(d, cursorAt(t, d, "Helper()", 2))
+	a.Search().BackToSearch()
+	pause(wait, 200*time.Millisecond)
+	if a.Search().PlacesOpen() {
+		t.Error("回到搜索以后又翻回去了")
+	}
 	srv.SetSlow(lsp.MethodReferences, 0)
 
 	// 出错：按名字搜
 	srv.SetFail(lsp.MethodReferences, true)
-	a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
+	main()
 	a.LSP().FindReferences(d, cursorAt(t, d, "Helper()", 2))
-	wait("按名字搜", func() bool { return a.Ws.Search.Query.Text == "Helper" && a.W.Lay.SidebarMode == "search" })
-	if !strings.Contains(a.Ws.saying.Text, langserver.Gopls) {
-		t.Errorf("退回按名字搜应提示：%q", a.Ws.saying.Text)
+	wait("按名字搜", func() bool { return st.Done && !st.Running })
+	if sum, _ := places.SearchSummary(); !strings.HasSuffix(sum, " · 按名字搜的") || !strings.Contains(a.Ws.saying.Text, langserver.Gopls) {
+		t.Errorf("退回按名字搜：%q，提示 %q", sum, a.Ws.saying.Text)
 	}
 	srv.SetFail(lsp.MethodReferences, false)
+	a.Search().BackToSearch()
 
 	// 太慢：按名字搜
-	a.Ws.Search.Query.Text = ""
 	setFor(t, &langclient.LSPRefTimeout, 100*time.Millisecond)
 	srv.SetSlow(lsp.MethodReferences, 3*time.Second)
 	start := time.Now()
 	a.LSP().FindReferences(d, cursorAt(t, d, "Helper()", 2))
-	wait("超时后按名字搜", func() bool { return a.Ws.Search.Query.Text == "Helper" })
+	wait("超时后按名字搜", func() bool { return st.Query.Text == "Helper" })
 	if el := time.Since(start); el > testutil.Budget(time.Second) {
 		t.Errorf("超时用了 %v", el)
 	}

@@ -28,7 +28,7 @@ func TestFoundInEditor(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
-	repo, s := a.Ws.Current(), &a.Ws.Search
+	repo, s := a.Ws.Current(), &a.Ws.Search.SearchState
 	d, b := a.Ed().OpenFile(repo, "a.txt", true), a.Ed().OpenFile(repo, "b.txt", true)
 	wait("读文件", func() bool { return d.Buf != nil && b.Buf != nil })
 	want := func(when, w string) {
@@ -83,7 +83,7 @@ func TestStepResult(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
-	repo, s := a.Ws.Current(), &a.Ws.Search
+	repo, s := a.Ws.Current(), &a.Ws.Search.SearchState
 	at := func() string {
 		d := a.Ed().CurrentDoc()
 		wait("读文件", func() bool { return d.Buf != nil })
@@ -149,7 +149,7 @@ func TestStepResultWhileLoading(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	s.Query.Text = "foo"
 	a.Search().SearchNow()
 	wait("搜", func() bool { return s.Done && !s.Running })

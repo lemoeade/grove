@@ -32,7 +32,7 @@ func TestSearchFlow(t *testing.T) {
 	one, two, ws := searchRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 
 	// 敲字：停 150 ms 才搜，中间再敲只搜最后一次
 	s.Query.Text = "nee"
@@ -182,7 +182,7 @@ func TestSearchCancelsPrevious(t *testing.T) {
 	_, _, ws := searchRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	s.Query.Text = "filler"
 	a.Search().SearchNow()
 	first := s.cancel
@@ -227,7 +227,7 @@ func TestShowSearchKeepsHit(t *testing.T) {
 	r.Commit("1")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	d := a.Ed().OpenFile(a.Ws.Repos[0], "a.txt", true)
 	wait("读文件", func() bool { return d.Buf != nil })
 	searchFor(t, a, wait, search.Query{Text: `foo\d`, Regexp: true})
@@ -291,7 +291,7 @@ func TestShowSearchEscapesSelection(t *testing.T) {
 // TestSearchSummaryCounts 验证 SearchSummary / Count / Dismissed 缓存与变更一致，且 close 停掉 followTimer。
 func TestSearchSummaryCounts(t *testing.T) {
 	a := Blank()
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	ms := []search.Match{
 		{Repo: "one", Root: "/r", Path: "a.go", Line: 1, Col: 0, Len: 3},
 		{Repo: "one", Root: "/r", Path: "a.go", Line: 2, Col: 0, Len: 3},

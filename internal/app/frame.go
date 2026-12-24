@@ -88,7 +88,7 @@ func (a *App) docFrame(d *docs.Doc, focused bool) {
 	a.LSP().SnipTick(d)                  // 代码片段：补全里选了的认出来开始跳位，跳位会话跟着改动挪
 	a.LSP().CompleteTick(d)              // 词补全：敲完一个整词时列表里拿掉它，回车好换行
 	a.LSP().LSPTick(d)                   // 语言服务器：补全不全时接着问、签名帮助跟着打字、大纲换成服务器的（没开时什么都不做）
-	a.Search().syncHits(d)               // 搜索结果在这个文件里的几处跟着字挪（搜索页没开着也挪：F4 照它跳）
+	a.Search().Shown().syncHits(d)       // 搜索结果在这个文件里的几处跟着字挪（搜索页没开着也挪：F4 照它跳）
 	a.Ed().SyncPeek(d)                   // 就地卡跟上光标，块没了就关
 }
 

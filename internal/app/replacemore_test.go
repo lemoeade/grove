@@ -24,7 +24,7 @@ func TestReplaceKeepCase(t *testing.T) {
 	t.Cleanup(a.Close)
 	b := a.Ed().OpenFile(a.Ws.Current(), "b.txt", true)
 	wait("读文件", func() bool { return b.Buf != nil })
-	s, m := &a.Ws.Search, a.Search()
+	s, m := &a.Ws.Search.SearchState, a.Search()
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "new name"
 	if m.KeepCase() || m.Preview(matchAt(t, s, "a.txt", 1, 4)) != "new name" {
@@ -76,7 +76,7 @@ func TestUndoReplaceStack(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	t.Cleanup(a.Close)
-	s, m := &a.Ws.Search, a.Search()
+	s, m := &a.Ws.Search.SearchState, a.Search()
 	abs := filepath.Join(r.Root, "a.txt")
 	read := func() string { return testutil.ReadFile(t, abs) }
 	swap := func(from, to string) func() {
@@ -156,7 +156,7 @@ func TestReplaceChanged(t *testing.T) {
 	t.Cleanup(a.Close)
 	clean := a.Ed().OpenFile(a.Ws.Repos[0], "clean.go", true)
 	wait("读文件", func() bool { return clean.Buf != nil })
-	s, m := &a.Ws.Search, a.Search()
+	s, m := &a.Ws.Search.SearchState, a.Search()
 	list := func() string {
 		var out []string
 		for _, f := range s.Changed() {

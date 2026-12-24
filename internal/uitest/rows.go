@@ -71,6 +71,9 @@ func ItemDetail(it app.PaletteItem) string { return it.Detail }
 // SearchRowOpen 是搜索结果里这一个文件行展开着。
 func SearchRowOpen(row app.SearchRow) bool { return row.Open }
 
+// SearchRowFile 是搜索结果这一行是文件，不是里面的一处。
+func SearchRowFile(row app.SearchRow) bool { return row.File }
+
 // SearchRowMatch 是搜索结果这一行对着的那一处（SearchResult 的下标）。
 func SearchRowMatch(row app.SearchRow) int { return row.Match }
 

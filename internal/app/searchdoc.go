@@ -12,7 +12,6 @@ import (
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
-	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/search"
 )
 
@@ -34,10 +33,24 @@ type searchSrc struct {
 	q         search.Query
 	scope     *SearchScope // nil 是全部仓库
 	res       search.Result
-	dismissed int // 开的时候在搜索页排除了几处（表头写上；重搜之后清零）
+	dismissed int    // 开的时候在搜索页排除了几处（表头写上；重搜之后清零）
+	given     string // 列出来的是哪个语言服务器给的引用、实现；空的是搜出来的
 	running   bool
 	cancel    context.CancelFunc
 	gen       core.Latest
+}
+
+// SearchDocGiven 是搜索编辑器 d 里的引用、实现是哪个语言服务器给的；空的是搜出来的，可以重新搜。
+func SearchDocGiven(d *docs.Doc) string {
+	if src := searchSrcOf(d); src != nil {
+		return src.given
+	}
+	return ""
+}
+
+// outside 是结果里 root 本来就在工作区外面（引用列到了依赖里的文件），不是后来移除的仓库。
+func (src *searchSrc) outside(root string) bool {
+	return slices.ContainsFunc(src.res.Matches, func(m search.Match) bool { return m.Repo == "" && m.Root == root })
 }
 
 func (src *searchSrc) stop() {
@@ -123,11 +136,18 @@ func (sm SearchMod) openSearchEditor() {
 	res := s.Res
 	res.Matches = s.keptMatches()
 	src := &searchSrc{q: s.resQ, res: res, dismissed: s.Dismissed()}
+	if pl := sm.a.Ws.Search.places.ask; sm.places && pl != nil {
+		src.given = pl.Server
+	}
 	if sc := s.Scope; sc != nil {
 		cp := *sc
 		src.scope = &cp
 	}
-	d := docs.NewSearchDoc(searchDocTitle(src.q))
+	title := searchDocTitle(src.q)
+	if sm.places { // 名字和自己搜这个词开的不一样：两个标签各是各的
+		title = sm.PlacesTitle()
+	}
+	d := docs.NewSearchDoc(title)
 	if old := sm.a.Ed().reuse(d.Key(), true); old != nil {
 		d = old
 		if o := searchSrcOf(d); o != nil {
@@ -213,17 +233,21 @@ func (sm SearchMod) fillSearchDoc(d *docs.Doc) {
 		d.Loading = true
 	}
 	d.Gen.Cancel()
-	gen, res, q, dismissed, n := d.Gen.Count(), src.res, src.q, src.dismissed, d.Search.Lines
+	gen, res, q, n := d.Gen.Count(), src.res, src.q, d.Search.Lines
 	scope, repos := "", slices.Clone(sm.a.Ws.Repos)
 	if src.scope != nil {
 		scope = src.scope.Label(repos)
+	}
+	head := searchHeader(res, q, scope, src.dismissed)
+	if src.given != "" { // 不是按条件搜出来的，不写条件
+		head = searchHeader(res, search.Query{Text: q.Text}, "", src.dismissed) + " · " + src.given
 	}
 	type docText struct {
 		text string
 		hits []docs.SearchHit
 	}
 	core.Go(wsScope(sm.a), func(context.Context) (docText, error) {
-		text, hits := SearchEditorText(res, q, repos, scope, dismissed, n, diskLines(q))
+		text, hits := searchEditorText(res, head, repos, n, diskLines(q))
 		return docText{text, hits}, nil
 	}, func(t docText, err error) {
 		if err == nil && d.Gen.Is(gen) { // 换工作区时 d.Gen 也作废了，err 只是提前认出来
@@ -249,7 +273,7 @@ func diskLines(q search.Query) func(root, rel string) []string {
 // 范围那个仓库已经不在列表里了就改成搜全部。
 func (sm SearchMod) ResearchSearchDoc(d *docs.Doc) {
 	src := searchSrcOf(d)
-	if src == nil || src.running {
+	if src == nil || src.running || src.given != "" {
 		return
 	}
 	roots, fill, gone := sm.rootsIn(src.scope)
@@ -303,14 +327,18 @@ func (sm SearchMod) OpenSearchHit(d *docs.Doc, offset int) {
 	if !ok {
 		return
 	}
-	r := sm.a.RepoFor(h.Root)
-	if r == nil {
-		sm.a.SayNot(i18n.Tf("%s 已经不在列表里了", filepath.Base(h.Root)))
-		return
-	}
 	j := docs.Jump{Line: h.Line}
 	if m != nil {
 		j.Col, j.Len = m.Col, m.Len
+	}
+	r := sm.a.RepoFor(h.Root)
+	if src := searchSrcOf(d); r == nil && src != nil && src.outside(h.Root) {
+		sm.a.Ed().openOutside(filepath.Join(h.Root, filepath.FromSlash(h.Path)), j, false)
+		return
+	}
+	if r == nil {
+		sm.a.SayNot(i18n.Tf("%s 已经不在列表里了", filepath.Base(h.Root)))
+		return
 	}
 	sm.a.Ed().OpenAt(r, h.Path, j, false)
 }
@@ -329,8 +357,12 @@ func (sm SearchMod) OpenSearchHit(d *docs.Doc, offset int) {
 //
 // 重叠、挨着的上下文合并；跨行的匹配只标它开始的那一行（到行尾）；行号的宽度每个文件按它最大的那个。
 func SearchEditorText(res search.Result, q search.Query, repos []*Repo, scope string, dismissed, ctx int, lines func(root, rel string) []string) (string, []docs.SearchHit) {
+	return searchEditorText(res, searchHeader(res, q, scope, dismissed), repos, ctx, lines)
+}
+
+func searchEditorText(res search.Result, head string, repos []*Repo, ctx int, lines func(root, rel string) []string) (string, []docs.SearchHit) {
 	w := &searchWriter{repos: repos, hits: make([]docs.SearchHit, 0, min(len(res.Matches)*2+8, 16384))}
-	w.line(searchHeader(res, q, scope, dismissed), docs.SearchHit{})
+	w.line(head, docs.SearchHit{})
 	w.files(res.Matches, ctx, lines)
 	return w.b.String(), w.hits
 }
@@ -417,7 +449,7 @@ func (w *searchWriter) line(s string, h docs.SearchHit) {
 func (w *searchWriter) file(ms []search.Match, ls []string, ctx int) {
 	m0 := ms[0]
 	w.nextLine()
-	w.b.WriteString(strings.ReplaceAll(repo.Path(w.repos, m0.Repo, m0.Path), "\n", "⏎")) // 一个文件名占一行，后面的行才对得上 hits
+	w.b.WriteString(strings.ReplaceAll(MatchPath(w.repos, m0), "\n", "⏎")) // 一个文件名占一行，后面的行才对得上 hits
 	w.b.WriteByte(':')
 	w.hits = append(w.hits, docs.SearchHit{Root: m0.Root, Path: m0.Path, Line: m0.Line})
 	type span struct{ lo, hi int }

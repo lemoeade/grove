@@ -79,7 +79,7 @@ func TestSaveUnencodable(t *testing.T) {
 	sj := testutil.Encode(t, japanese.ShiftJIS, line+"foo\n")
 	q := filepath.Join(root, "sj.txt")
 	os.WriteFile(q, sj, 0o644)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "😀"
 	a.Search().ReplaceMatches([]int{matchAt(t, s, "sj.txt", 1, len(line))})

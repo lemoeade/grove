@@ -152,7 +152,7 @@ type Workspace struct {
 	listReqs map[ListID]listReq // 等着界面做的列表请求（lists.go）
 
 	// 侧栏搜索页；快速打开和命令面板
-	Search  SearchState
+	Search  SearchPages
 	Palette PaletteState
 
 	Hist HistPanel // 右栏历史（history.go）：搜索框、"所有仓库"视图的选中、本地历史路径模式

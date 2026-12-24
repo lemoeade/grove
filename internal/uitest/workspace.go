@@ -71,6 +71,21 @@ func SearchSel(a *app.App) int { return a.Ws.SearchView().SelRow() }
 // SetSearchSel 选中结果列表里的第 i 行。
 func SetSearchSel(a *app.App, i int) { a.Search().SelectSearchRow(i) }
 
+// PlacesRunning 是正在找引用、实现；PlacesDone 是列出来了；PlacesRows、PlacesSel、PlacesResult 是列的那些。
+func PlacesRunning(a *app.App) bool { return a.Ws.PlacesView().Running }
+
+// PlacesDone 见 PlacesRunning。
+func PlacesDone(a *app.App) bool { s := a.Ws.PlacesView(); return s.Done && !s.Running }
+
+// PlacesRows 见 PlacesRunning。
+func PlacesRows(a *app.App) []app.SearchRow { return a.Ws.PlacesView().Rows }
+
+// PlacesSel 见 PlacesRunning。
+func PlacesSel(a *app.App) int { return a.Ws.PlacesView().SelRow() }
+
+// PlacesResult 见 PlacesRunning。
+func PlacesResult(a *app.App) search.Result { return a.Ws.PlacesView().Res }
+
 // SearchScope 是搜索限定的范围，nil 为整个工作区。
 func SearchScope(a *app.App) *app.SearchScope { return a.Ws.SearchView().Scope }
 

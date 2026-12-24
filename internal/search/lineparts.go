@@ -42,6 +42,13 @@ func between(after, pre string, gap int) string {
 	return after + "…" + pre
 }
 
+// LineMatch 把第 line 行 text（不带换行）的 [s, e) 写成一处结果：不是搜出来的位置（语言服务器给的引用）也列成结果的样子。
+// 仓库和路径由调用的填。
+func LineMatch(text []byte, line, s, e int) Match {
+	p, pc := preview(text, s, e)
+	return Match{Line: line, Col: s, Len: e - s, Span: e - s, Preview: p, PreviewCol: pc}
+}
+
 // Parts 把一处的预览切成命中前、命中的字、命中后三段。
 func (m Match) Parts() (before, hit, after string) {
 	p := m.Preview

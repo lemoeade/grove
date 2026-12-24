@@ -188,14 +188,14 @@ func langKind(k langclient.ItemKind) PaletteKind {
 	return ItemSymbol
 }
 
-// langRows 把语言功能给的行换成面板的：符号、定义选了打开那里，记进最近跳过的（引用的一处不记）。
+// langRows 把语言功能给的行换成面板的：符号、定义选了打开那里，记进最近跳过的。
 func (pa PaletteMod) langRows(items []langclient.Item) []PaletteItem {
 	out := make([]PaletteItem, len(items))
 	for i, it := range items {
 		out[i] = PaletteItem{Kind: langKind(it.Kind), Text: it.Text, Hits: it.Hits, Detail: it.Detail, Off: it.Off,
 			Sym: it.Sym, Loc: it.Loc, repo: it.Repo, path: it.Path, abs: it.Abs, locked: it.Abs != "", jump: it.Jump, at: it.Kind == langclient.ItemSymbol,
 			pick: it.Pick, Group: it.Group, Preferred: it.Preferred, run: it.Run, stay: it.Kind != langclient.ItemSymbol}
-		if it.Repo != nil && !it.Ref {
+		if it.Repo != nil {
 			out[i].opened = func() { pa.a.LSP().NoteSymbol(it) }
 		}
 	}

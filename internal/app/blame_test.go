@@ -74,7 +74,7 @@ func TestInlineBlamePreviewPlaceAndChangedIn(t *testing.T) {
 	}
 
 	// 16b. PreviewPlace 计数准确且零分配
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	s.Res.Matches = []search.Match{
 		{Root: alpha.Root, Path: "a.txt", Line: 1, Col: 0},
 		{Root: alpha.Root, Path: "a.txt", Line: 2, Col: 0},

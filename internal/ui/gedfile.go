@@ -240,7 +240,7 @@ func (w *edWire) state() edState {
 		return edState{}
 	}
 	set := w.win.Settings()
-	hs, ds, fs, in := w.ed.DocHunks(d), d.Diagnostics(), w.search.Found(d), app.BlameOf(d).Inlay
+	hs, ds, fs, in := w.ed.DocHunks(d), d.Diagnostics(), w.search.Shown().Found(d), app.BlameOf(d).Inlay
 	st := edState{buf: d.Buf, lang: d.Buf.Language(), font: w.md.EditorFont(), label: d.EditLabel(), indent: w.repos.DocIndent(d), whitespace: set.Whitespace,
 		readOnly: !edWritable(d), wrap: w.md.WrapOf(d), hex: d.Hex, sticky: stickyOn(set, d), def: langclient.CanGoToDefinition(d), search: app.IsSearchDoc(d),
 		snippet:   langclient.SnippetsOf(d).Active != nil,
@@ -294,7 +294,7 @@ func (w *edWire) style() func() ged.Style {
 			s.GutterClick = nil
 		}
 		if st.founds > 0 {
-			s.Found = found.get(st.found, func() []ged.Range { return edFound(w.search.Found(d)) })
+			s.Found = found.get(st.found, func() []ged.Range { return edFound(w.search.Shown().Found(d)) })
 		}
 		if st.diags > 0 {
 			key := diagKey{unsafe.SliceData(d.Diagnostics()), w.seen}

@@ -83,7 +83,7 @@ once.
 | Module | Facade | Files | State (where it hangs) |
 |---|---|---|---|
 | terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`TermsOf(r)`) |
-| search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `searchhits.go`, `searchrecent.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `replacechanged.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
+| search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `searchhits.go`, `places.go`, `searchrecent.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `replacechanged.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
 | history | `Hist()` `HistMod` | `history.go`, `histrows.go`, `histload.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`HistOf(r)`) |
 | palette | `Palette()` `PaletteMod` | `palette.go`, `palettefind.go`, `palettemix.go`, `palettenames.go`, `palettepeek.go`, `palettequery.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
 | filetree | `Tree()` `TreeMod` | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treeload.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `emptylazy.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`), `RepoTree` (`TreeOf(r)`) |
@@ -199,7 +199,7 @@ calls into two more interfaces, each wider than any of the host's groups.
 - The host groups are `Space` (`LSPState()`, the workspace's background `Scope`, repositories, their file lists, the other
   windows), `Process` (settings, the state folder, `Env`, the shared `Hub`), `Notices` (toast, Output, Finder), `Tabs`,
   `Opener`, `Saver` (writing files, local history, reporting a refactoring), `Palette` (the Command Palette it borrows to
-  ask and to list, and the sidebar search for name-based references) and `Problems()`, the five methods of `problems.Mod` that
+  ask and to list), `Places` (the references and implementations the sidebar's Search page lists) and `Problems()`, the five methods of `problems.Mod` that
   take a server's diagnostics.
 - It doesn't know the palette's row type: it returns `langclient.Item`s and `PaletteMod.langRows` turns them into `PaletteItem`s.
   What a refactoring changed goes back as `[]Refactored`; the toast, the Output entries and the undo record are written by

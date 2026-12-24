@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/core"
@@ -20,7 +19,6 @@ import (
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/text"
-	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -252,7 +250,7 @@ func (lm Mod) LSPDetach() {
 	lm.LSPCancelSymbols()
 	lm.st().ticks, lm.st().outline = nil, nil
 	lm.st().words = wordCache{}
-	lm.st().refSeq.Cancel()
+	lm.DropPlaces()
 	lm.cancelRefactor("窗口换了工作区")
 	lm.st().edit.cmdBy = nil
 	lm.st().edit.seq.Cancel()
@@ -441,20 +439,30 @@ func ask[T any](lm Mod, l *core.Latest, timeout time.Duration, work func(ctx con
 	}, apply)
 }
 
-// lspLocate 问语言服务器 d 里 off 处的定义、实现或类型定义，开过去：服务器没就绪返回 false。
+// lspLocate 问语言服务器 d 里 off 处的定义、实现或类型定义，开过去（不止一处的实现列在侧栏）：服务器没就绪返回 false。
 // 回来时工作区、标签、内容、光标有一样变了就丢掉；出错、超时（timeout）、空的叫 none，err 是哪种错（空的为 nil）。
 func (lm Mod) lspLocate(at lsp.Place, d *docs.Doc, off int, timeout time.Duration, none func(server string, err error)) bool {
 	reg := lm.lspReady(d)
 	if reg == nil {
 		return false
 	}
-	doc, open := lm.lspDoc(d, reg), lm.openTexts()
+	doc, open, near := lm.lspDoc(d, reg), lm.openTexts(), lm.nearness(d)
 	srv, asked, cur, root := reg.srv, d.Stamp(), d.Caret(), d.Root
 	r := lm.h.RepoFor(root)
-	ask(lm, &lm.st().defSeq, timeout, func(ctx context.Context) ([]lspTarget, error) {
+	word, from, _ := identAt(d.Buf, off)
+	type found struct {
+		ts     []lspTarget
+		places foundPlaces // 不止一处的实现
+	}
+	ask(lm, &lm.st().defSeq, timeout, func(ctx context.Context) (out found, err error) {
 		res, err := srv.Locate(ctx, at, doc, off)
-		return resolveLSPLocations(srv.Name(), res.Locations, res.Encoding, open, lspMaxTargets), err
-	}, func(ts []lspTarget, err error) {
+		out.ts = resolveLSPLocations(srv.Name(), res.Locations, res.Encoding, open, lspMaxTargets)
+		if at == lsp.AtImplementation && len(out.ts) > 1 && word != "" {
+			out.places = resolvePlaces(&locReader{server: srv.Name(), enc: res.Encoding, open: open}, word, res.Locations, near, lspMaxRefs)
+		}
+		return out, err
+	}, func(f found, err error) {
+		ts := f.ts
 		// ⌘点的时候编辑器先叫这里、输入处理完才把光标（点的那个位置）交给标签：光标到了 off 也是没移走
 		moved := d.Caret() != cur && d.Caret() != off
 		if !asked.Same() || moved || root != "" && lm.h.RepoFor(root) != r {
@@ -464,11 +472,16 @@ func (lm Mod) lspLocate(at lsp.Place, d *docs.Doc, off int, timeout time.Duratio
 			none(srv.Name(), err)
 			return
 		}
+		if len(f.places.ms) > 0 {
+			pl := lm.placesAsk(Implementations, d, off, word, from, func(off int) { lm.implementationAt(d, off) })
+			pl.Server = srv.Name()
+			lm.DropPlaces()
+			lm.h.FindingPlaces(pl)
+			lm.h.ShowPlaces(pl, lm.settlePlaces(f.places.ms), f.places.more)
+			return
+		}
 		note := ""
-		switch at {
-		case lsp.AtImplementation:
-			note = i18n.Tf("%s · %s", i18n.Tn("%d 处实现", len(ts)), srv.Name())
-		case lsp.AtTypeDefinition:
+		if at == lsp.AtTypeDefinition {
 			note = i18n.Tf("%s · %s", i18n.Tn("%d 处类型定义", len(ts)), srv.Name())
 		}
 		lm.lspJump(d, off, ts, note)
@@ -488,16 +501,13 @@ func (lm Mod) openTexts() map[string]lsp.Text {
 }
 
 // resolveLSPLocations 把语言服务器 server 给的一批位置（定义、引用）读成编辑器里的行列和那一行预览（后台）：
-// 开着的文件优先用 open 里的快照，没开的以普通文件安全读盘（同一个文件只读一次，超过 lspMaxBytes 不读，列按字符数近似）；
-// 按（文件, 行）去重，最多 limit 处。
+// 怎么读见 locReader（读不了的文件，列按字符数近似）；按（文件, 行）去重，最多 limit 处。
 func resolveLSPLocations(server string, locs []lsp.Location, enc lsp.Encoding, open map[string]lsp.Text, limit int) []lspTarget {
 	type locKey struct {
 		abs  string
 		line int
 	}
-	texts := map[string]lsp.Text{}
-	boms := map[string]bool{} // 没开着的、开头有 BOM 的（texts 里去掉了）
-	mappers := map[string]*lsp.PosMapper{}
+	lr := &locReader{server: server, enc: enc, open: open}
 	var out []lspTarget
 	seen := map[locKey]bool{}
 	for _, loc := range locs {
@@ -506,34 +516,17 @@ func resolveLSPLocations(server string, locs []lsp.Location, enc lsp.Encoding, o
 			continue
 		}
 		abs = filepath.Clean(abs)
-		t, ok := texts[abs]
-		if !ok {
-			if ot, hasOpen := open[abs]; hasOpen {
-				t = ot
-			} else if b, _, err := files.ReadRegular(abs, lspMaxBytes); err == nil && utf8.Valid(b) {
-				var s string
-				s, boms[abs] = strings.CutPrefix(string(b), textenc.BOM)
-				t = lsp.TextOf(textenc.LF(s)) // 同打开后的缓冲区
-			}
-			texts[abs] = t
-			if t != nil {
-				mappers[abs] = lsp.NewPosMapper(t, enc)
-			}
-		}
+		f := lr.file(abs)
 		tg := lspTarget{abs: abs, line: loc.Range.Start.Line, col: loc.Range.Start.Character}
-		if t != nil {
-			pos := loc.Range.Start
-			if boms[abs] {
-				pos = lsp.TrimBOM(server, pos, enc)
-			}
-			_, tg.line, tg.col = mappers[abs].ToOffLineCol(pos)
+		if f.text != nil {
+			_, tg.line, tg.col = lr.at(f, loc.Range.Start)
 		}
 		k := locKey{abs, tg.line}
 		if seen[k] {
 			continue
 		}
 		seen[k] = true
-		if t != nil { // 这一行已经列了的不取：压成一行的文件里上万处引用，每处都拷一遍整行是处数 × 行长
+		if t := f.text; t != nil { // 这一行已经列了的不取：压成一行的文件里上万处引用，每处都拷一遍整行是处数 × 行长
 			tg.text = clip(strings.TrimSpace(t.Slice(t.LineStart(tg.line), t.LineEnd(tg.line))), 160)
 		}
 		out = append(out, tg)
@@ -544,10 +537,10 @@ func resolveLSPLocations(server string, locs []lsp.Location, enc lsp.Encoding, o
 	return out
 }
 
-// lspLocationItem 把一处解析好的定义、引用或工作区符号的位置组装成命令面板项（落在仓库内写 仓库/路径:行，否则 ~/…:行）。
-func (lm Mod) lspLocationItem(word string, hits []int, t lspTarget, isRef bool) Item {
+// lspLocationItem 把一处解析好的定义或工作区符号的位置组装成命令面板项（落在仓库内写 仓库/路径:行，否则 ~/…:行）。
+func (lm Mod) lspLocationItem(word string, hits []int, t lspTarget) Item {
 	it := Item{Kind: ItemSymbol, Text: word, Hits: hits, Detail: t.text, Sym: outline.Var,
-		Jump: docs.Jump{Line: t.line, Col: t.col}, Ref: isRef, Loc: lm.placeName(t.abs, t.line)}
+		Jump: docs.Jump{Line: t.line, Col: t.col}, Loc: lm.placeName(t.abs, t.line)}
 	if r, rel := lm.h.RepoOfPath(t.abs); r != nil {
 		it.Repo, it.Path = r, rel
 	} else {
@@ -565,7 +558,7 @@ func lspWordHits(word string) []int {
 	return hits
 }
 
-// lspJump 跳到定义、实现、类型定义的结果（主线程）：一处直接开，几处开面板，框下面写 note。
+// lspJump 跳到定义、类型定义、一处实现（主线程）：一处直接开，几处开面板，框下面写 note。
 func (lm Mod) lspJump(d *docs.Doc, off int, ts []lspTarget, note string) {
 	word, _, _ := identAt(d.Buf, off)
 	if len(ts) == 1 || word == "" {
@@ -576,7 +569,7 @@ func (lm Mod) lspJump(d *docs.Doc, off int, ts []lspTarget, note string) {
 	hits := lspWordHits(word)
 	items := make([]Item, 0, len(ts))
 	for _, t := range ts {
-		it := lm.lspLocationItem(word, hits, t, false)
+		it := lm.lspLocationItem(word, hits, t)
 		if i := slices.IndexFunc(sites, func(s defSite) bool { return s.abs == t.abs && s.line == t.line }); i >= 0 {
 			it.Sym = sites[i].kind
 			if sites[i].detail != "" {

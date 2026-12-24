@@ -23,7 +23,6 @@ import (
 //     按缓冲区和版本记着，后台去要；改着的时候先用旧的那棵（不在两种大纲之间来回跳），第一次要到之前、出错时用解析的。
 //   - ⌘T（"#"）：按名字的索引先出，停手 LSPSymbolDelay 后问服务器，结果按（文件, 行）去重接在后面，写上是哪个仓库的；
 //     输入变了作废上一次。
-//   - 查找引用（⇧F12）：先问服务器（LSPRefTimeout），没就绪、出错、空的走按名字的整词搜索（references.go）。
 //     结果在面板里，所有仓库的都在；预览开着的取缓冲区，没开的在后台读；仓库外的只读打开。
 
 // ---- 大纲 ----
@@ -363,68 +362,9 @@ func (lm Mod) lspWsymItems(syms []lsp.WorkspaceSymbol) []Item {
 		if s.HasRange {
 			t.line = s.Range.Start.Line
 		}
-		it := lm.lspLocationItem(s.Name, nil, t, false)
+		it := lm.lspLocationItem(s.Name, nil, t)
 		it.Sym = lspOutlineKind(s.Kind)
 		out = append(out, it)
 	}
 	return out
-}
-
-// ---- 查找引用 ----
-
-// LSPRefTimeout 是等服务器给引用的时限（测试改）。
-var LSPRefTimeout = 5 * time.Second
-
-const lspMaxRefs = 1000 // 引用最多列这么多处
-
-// lspReferences 问服务器 d 里 off 处的引用（FindReferences）：服务器没就绪、不支持返回 false（调用的走按名字搜）。
-// 回来时工作区换了、又查了一次就丢掉；标签、内容变了（位置对不上了）也丢掉，但说一声；只是光标挪了照样列（查的是
-// 按下时那个名字）。出错、空、超时走按名字搜。
-func (lm Mod) lspReferences(d *docs.Doc, off int, word string) bool {
-	reg := lm.lspReady(d)
-	if reg == nil || !reg.srv.Features().References {
-		return false
-	}
-	doc, open := lm.lspDoc(d, reg), lm.openTexts()
-	srv, asked := reg.srv, d.Stamp()
-	ask(lm, &lm.st().refSeq, LSPRefTimeout, func(ctx context.Context) ([]lspTarget, error) {
-		res, err := srv.References(ctx, doc, off, true)
-		return resolveLSPLocations(srv.Name(), res.Locations, res.Encoding, open, lspMaxRefs), err
-	}, func(refs []lspTarget, err error) {
-		if !asked.Same() {
-			lm.h.SayNot(i18n.Tf("等 %s 给引用时 %s 改了，没列出来；再查一次", srv.Name(), d.Title))
-			return
-		}
-		if err != nil || len(refs) == 0 {
-			lm.findByName(d, word)
-			lm.h.Say(i18n.Tf("%s 没给出引用，改为按名字搜（文本匹配）", srv.Name())) // 说清楚下面的不是服务器的结果
-			return
-		}
-		lm.lspShowRefs(d, word, refs, srv.Name())
-	})
-	return true
-}
-
-// lspShowRefs 在面板里列引用（"#名字"）：这个文件的、同一个仓库的、别的仓库的、仓库外的，再按位置。
-// 框下面的提示写几处、哪个服务器给的（"12 处引用 · gopls"）。
-func (lm Mod) lspShowRefs(d *docs.Doc, word string, refs []lspTarget, server string) {
-	hits := lspWordHits(word)
-	items := make([]Item, 0, len(refs))
-	for _, r := range refs {
-		items = append(items, lm.lspLocationItem(word, hits, r, true))
-	}
-	slices.SortStableFunc(items, func(x, y Item) int {
-		return cmp.Or(cmp.Compare(lspNear(x, d), lspNear(y, d)), refLocCmp(x, y), cmp.Compare(x.Jump.Line, y.Jump.Line))
-	})
-	lm.h.ShowDefs(word, d, "", items, i18n.Tf("%s · %s", i18n.Tn("%d 处引用", len(items)), server))
-}
-
-// refLocCmp 按文件比（Loc 去掉行号）。
-func refLocCmp(x, y Item) int {
-	fx, _, _ := strings.Cut(x.Loc, ":")
-	fy, _, _ := strings.Cut(y.Loc, ":")
-	if x.Repo != nil && y.Repo != nil {
-		fx, fy = x.Repo.Name+"/"+x.Path, y.Repo.Name+"/"+y.Path
-	}
-	return strings.Compare(fx, fy)
 }

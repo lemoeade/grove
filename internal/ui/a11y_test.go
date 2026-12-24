@@ -159,6 +159,13 @@ func TestAccessLabels(t *testing.T) {
 		return !uitest.SearchRunning(a) && strings.Contains(txt, "1")
 	})
 	accessCheck(t, tt, "搜索结果")
+	src := a.Ed().OpenFile(r, "src/a.go", false)
+	wait("读好 a.go", func() bool { return uitest.Buf(src) != nil })
+	a.LSP().FindReferences(src, strings.Index(uitest.Text(src), "A()"))
+	wait("找到的引用", func() bool { return uitest.PlacesDone(a) })
+	accessCheck(t, tt, "找到的引用")
+	a.Search().BackToSearch()
+	a.Ed().CloseDoc(src)
 
 	a.Palette().OpenPalette("")
 	tt.Frame()

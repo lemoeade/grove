@@ -105,9 +105,6 @@ func (ws *Workspace) HistState() *HistPanel { return &ws.Hist }
 // PaletteView 是命令面板的状态。
 func (ws *Workspace) PaletteView() *PaletteState { return &ws.Palette }
 
-// SearchView 是侧栏搜索的状态。
-func (ws *Workspace) SearchView() *SearchState { return &ws.Search }
-
 // NetView 是抓取 / 拉取、克隆这些网络活儿的状态。
 func (ws *Workspace) NetView() *NetJobs { return &ws.Net }
 

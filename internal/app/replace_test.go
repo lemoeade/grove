@@ -87,7 +87,7 @@ func TestReplaceOne(t *testing.T) {
 	one, _, ws := replaceRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	dirty, clean := openReplaceDocs(t, a, wait, one)
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "bar"
@@ -157,7 +157,7 @@ func TestReplaceFile(t *testing.T) {
 	one, _, ws := replaceRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	dirty, clean := openReplaceDocs(t, a, wait, one)
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "quux"
@@ -201,7 +201,7 @@ func TestReplaceAllAsks(t *testing.T) {
 	one, two, ws := replaceRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	dirty, _ := openReplaceDocs(t, a, wait, one)
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "bar"
@@ -274,7 +274,7 @@ func TestSearchLineRows(t *testing.T) {
 	t.Cleanup(a.Close)
 	var copied string
 	a.W.Proc.CopyText = func(s string) { copied = s }
-	s, m := &a.Ws.Search, a.Search()
+	s, m := &a.Ws.Search.SearchState, a.Search()
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	rows := func(want string) {
 		t.Helper()
@@ -335,7 +335,7 @@ func TestDismiss(t *testing.T) {
 	one.Write("three.txt", "foo foo foo\n")
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	s.Replace = "bazz"
 
@@ -379,7 +379,7 @@ func TestRecentSearches(t *testing.T) {
 	_, _, ws := replaceRepos(t)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	texts := func() []string {
 		var out []string
 		for _, e := range a.W.Shared.SearchHistory {
@@ -504,7 +504,7 @@ func TestSearchScope(t *testing.T) {
 	one.Write("subway.txt", "foo\n")
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	r := a.RepoFor(one.Root)
 	s.Query.Text = "foo"
 	a.Search().SearchIn(r, "sub")
@@ -572,7 +572,7 @@ func TestReplaceSymlink(t *testing.T) {
 	if d.Buf.String() != "foo outside\n" || !d.Editable() {
 		t.Fatalf("开着的链接：%q，能编辑 %v", d.Buf.String(), d.Editable())
 	}
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "link.txt,open.txt,disk.txt"})
 	inResults := func(name string) bool {
 		return slices.ContainsFunc(s.Res.Matches, func(m search.Match) bool { return m.Path == name })
@@ -641,7 +641,7 @@ func TestReplaceAllInBackground(t *testing.T) {
 	repo.Commit("init")
 	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	r := a.Ws.Current()
 	open := a.Ed().OpenFile(r, "open.txt", true)
 	wait("读文件", func() bool { return open.Buf != nil })
@@ -889,7 +889,7 @@ func TestReplaceUnsavedElsewhere(t *testing.T) {
 	}
 	hold("held.txt")
 
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	searchFor(t, a, h.wait, search.Query{Text: "foo"})
 	s.Replace = "bar"
 	a.Search().ReplaceMatches([]int{0, 1})

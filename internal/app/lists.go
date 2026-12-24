@@ -16,6 +16,7 @@ const (
 	ListAllHist                    // 右栏"所有仓库"的历史
 	ListLocal                      // 右栏的本地历史
 	ListProblems                   // 底栏的问题列表
+	ListPlaces                     // 侧栏里找到的引用、实现（places.go）
 )
 
 // ListOp 是对列表要做的事。

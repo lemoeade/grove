@@ -368,21 +368,38 @@ func (em EdMod) OpenFile(r *Repo, rel string, pin bool) *docs.Doc {
 
 // OpenPath 打开一个磁盘路径（"打开文件…"对话框）：在列表里某个仓库下的算那个仓库的文件。路径换了大小写、
 // 经过符号链接写的也认得出是哪个仓库的、是不是已经开着：同一个文件不开两份。
-func (em EdMod) OpenPath(abs string) *docs.Doc {
+func (em EdMod) OpenPath(abs string) *docs.Doc { return em.openPath(abs, true) }
+
+func (em EdMod) openPath(abs string, pin bool) *docs.Doc {
 	abs = filepath.Clean(abs)
 	if r, rel := em.a.MD().linkRepo(abs); r != nil && rel != "" {
-		return em.OpenFile(r, rel, true)
+		return em.OpenFile(r, rel, pin)
 	}
 	d := docs.NewPath(em.openAs(abs))
-	if old := em.reuse(d.Key(), true); old != nil {
+	if old := em.reuse(d.Key(), pin); old != nil {
 		return old
 	}
-	if f := em.openHeld(d.Key(), true); f != nil {
+	if f := em.openHeld(d.Key(), pin); f != nil {
 		return f
 	}
-	em.addDoc(d, true)
+	em.addDoc(d, pin)
 	em.loadDoc(d)
 	return d
+}
+
+// openOutside 只读打开仓库外的文件 abs 并跳到 j（列出来的引用、实现里仓库外的一处）；已经开着的照它原来的样子。
+func (em EdMod) openOutside(abs string, j docs.Jump, pin bool) {
+	prev, open := em.CurrentDoc(), slices.Clone(em.LiveDocs()) // 预览标签是就地换的，得抄一份
+	same := prev != nil && prev.IsFile() && prev.Abs == abs
+	if same {
+		em.markNav()
+	}
+	d := em.openPath(abs, pin)
+	if d.Root == "" && !slices.Contains(open, d) {
+		d.Locked = true
+		d.SetReadOnly(true)
+	}
+	em.jumpIn(d, j, same)
 }
 
 // openAs 是仓库外的文件 abs 开着的标签用的路径，没开着就是 abs。

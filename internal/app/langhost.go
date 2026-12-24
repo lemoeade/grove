@@ -8,6 +8,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -109,8 +110,18 @@ func (h langHost) ActionBusy(ask *langclient.ActionAsk, pick int, note string) {
 }
 func (h langHost) ClosePalette()   { h.a.Palette().ClosePalette() }
 func (h langHost) SymbolsChanged() { h.a.Palette().symbolsChanged() }
-func (h langHost) FindByName(word, include string) {
-	h.a.Search().findReferencesByName(word, include)
+
+// langclient.Places
+func (h langHost) FindingPlaces(pl *langclient.PlacesAsk) { h.a.Search().findingPlaces(pl) }
+func (h langHost) FindByName(pl *langclient.PlacesAsk)    { h.a.Search().placesByName(pl) }
+func (h langHost) ShowPlaces(pl *langclient.PlacesAsk, ms []search.Match, more bool) {
+	h.a.Search().showPlaces(pl, ms, more)
+}
+func (h langHost) PlacesStale(pl *langclient.PlacesAsk, why string) {
+	h.a.Search().placesStale(pl, why)
+}
+func (h langHost) MarkDecls(pl *langclient.PlacesAsk, lines []langclient.PlaceLine) {
+	h.a.Search().markDecls(pl, lines)
 }
 
 func (h langHost) Problems() langclient.Problems { return h.a.Probs() }

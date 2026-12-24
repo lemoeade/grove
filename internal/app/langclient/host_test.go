@@ -16,6 +16,7 @@ import (
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/repo"
+	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
@@ -197,7 +198,12 @@ func (h *fakeHost) AskingAction(*ActionAsk) bool                       { return 
 func (h *fakeHost) ActionBusy(*ActionAsk, int, string)                 {}
 func (h *fakeHost) ClosePalette()                                      {}
 func (h *fakeHost) SymbolsChanged()                                    {}
-func (h *fakeHost) FindByName(string, string)                          {}
+
+func (h *fakeHost) FindingPlaces(*PlacesAsk)                    {}
+func (h *fakeHost) ShowPlaces(*PlacesAsk, []search.Match, bool) {}
+func (h *fakeHost) FindByName(*PlacesAsk)                       {}
+func (h *fakeHost) PlacesStale(*PlacesAsk, string)              {}
+func (h *fakeHost) MarkDecls(*PlacesAsk, []PlaceLine)           {}
 
 func (h *fakeHost) Problems() Problems     { return h.problems() }
 func (h *fakeHost) problems() problems.Mod { return problems.New(probHost{h}) }

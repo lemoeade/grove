@@ -105,7 +105,7 @@ func TestReplaceGB18030(t *testing.T) {
 	if d.Enc != textenc.GB18030 || !d.Editable() {
 		t.Fatalf("应能编辑的 GB18030：%q %v", d.Enc, d.Editable())
 	}
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	searchFor(t, a, wait, search.Query{Text: "二行"})
 	a.Search().OpenSearchMatch(matchAt(t, s, "gb.txt", 2, len("第")), true)
 	if p, _ := d.Cursor(); p.Line != 1 || d.SelectedText() != "二行" {
@@ -157,7 +157,7 @@ func TestReplaceEncodedOnDisk(t *testing.T) {
 	bomPath := write("bom.txt", []byte("\xef\xbb\xbf中文 foo\n"))
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
-	s := &a.Ws.Search
+	s := &a.Ws.Search.SearchState
 	searchFor(t, a, wait, search.Query{Text: "foo"})
 	if want := "bom.txt×1 1:7 gb.txt×1 2:17 " + jaAt + " le.txt×1 1:6"; rowsOf(s) != want {
 		t.Fatalf("结果 %q，想要 %q", rowsOf(s), want)

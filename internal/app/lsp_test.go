@@ -208,7 +208,7 @@ func TestLSPDefinitionAcrossRepos(t *testing.T) {
 	}
 }
 
-// 跳到实现、跳到类型定义（⌘F12）：一处直接开，几处开面板、写几处和哪个服务器；没有时说一声，不按名字乱找；服务器不会的灰着。
+// 跳到实现、跳到类型定义（⌘F12）：一处直接开，几处列在侧栏的搜索页里、写几处和哪个服务器；没有时说一声，不按名字乱找；服务器不会的灰着。
 func TestLSPImplementation(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	alpha.Write("main.go", "package main\n\nfunc main() {\n\tvar store Store\n\tstore.Load()\n\tstore.Save()\n\tnobody()\n}\n")
@@ -235,15 +235,17 @@ func TestLSPImplementation(t *testing.T) {
 
 	from("Save()")
 	a.Exec("editor.implementation")
-	wait("开面板", func() bool { return a.Ws.Palette.Open })
-	a.Palette().UpdatePalette()
-	if got := len(a.Ws.Palette.Items); got != 2 {
-		t.Fatalf("面板里 %d 处，应为 2 处：%q", got, symLocs(a.Ws.Palette.Items))
+	wait("列出来", func() bool { return a.Ws.Search.places.found.Done })
+	if got := placeLocs(a); !slices.Equal(got, []string{"alpha/store.go:7 func (d disk) Save() {}", "alpha/store.go:9 func (m mem) Save() {}"}) {
+		t.Errorf("列的是 %q", got)
 	}
-	if note := a.Ws.Palette.lspNote; note != "2 处实现 · gopls" {
-		t.Errorf("框下面写着 %q", note)
+	if title := a.Search().PlacesTitle(); title != "Save 的实现" || a.Ws.Palette.Open || a.W.Lay.SidebarMode != workspace.ModeSearch {
+		t.Errorf("标题 %q，侧栏 %q", title, a.W.Lay.SidebarMode)
 	}
-	a.Palette().ClosePalette()
+	if sum, _ := a.Search().Places().SearchSummary(); sum != "2 处，1 个文件 · gopls" {
+		t.Errorf("下面写着 %q", sum)
+	}
+	a.Search().BackToSearch()
 
 	from("nobody()")
 	a.Exec("editor.implementation")

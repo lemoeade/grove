@@ -170,8 +170,12 @@ type State struct {
 	compl   lspCompl               // 补全：在等的请求、合并好的那批
 	sig     lspSig                 // 签名帮助
 	outline map[*text.Buffer]*lspOutline
-	wsym    lspWsym     // 命令面板 # 的工作区符号
-	refSeq  core.Latest // 查找引用的请求号：只认最后一次
+	wsym    lspWsym // 命令面板 # 的工作区符号
+
+	// 引用、实现列在侧栏里（places.go）：请求号只认最后一次
+	refSeq   core.Latest
+	declSeq  core.Latest // 哪一处是定义
+	declWait *PlacesAsk  // 按名字搜的这一次等符号索引建完了标定义
 
 	// 写操作（lspedit.go、lsprename.go、lspaction.go）
 	edit lspEdit // 改名、代码操作：等用户按“应用”的预览、在等的命令

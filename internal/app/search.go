@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -20,13 +21,21 @@ import (
 )
 
 // SearchMod 是搜索模块：侧栏的跨仓库搜索和替换、搜索编辑器。零值不能用：从 App.Search() 拿。
-type SearchMod struct{ a *App }
+type SearchMod struct {
+	a      *App
+	places bool // 管的是找到的引用、实现那一份（places.go），不是用户自己的搜索
+}
 
 // Search 是搜索模块：侧栏的跨仓库搜索和替换、搜索编辑器。
-func (a *App) Search() SearchMod { return SearchMod{a} }
+func (a *App) Search() SearchMod { return SearchMod{a: a} }
 
 // st 是这个工作区里搜索模块的状态。每次现取：换了工作区，拿到的是新的那份。
-func (sm SearchMod) st() *SearchState { return &sm.a.Ws.Search }
+func (sm SearchMod) st() *SearchState {
+	if sm.places {
+		return &sm.a.Ws.Search.places.found
+	}
+	return &sm.a.Ws.Search.SearchState
+}
 
 // 这个文件是侧栏的搜索页：在列表里所有仓库的文件里搜文字（internal/search，只读），
 // 结果按文件分组。敲字停 150 ms 后自动搜，回车立刻搜；新的一次取消还没搜完的上一次。
@@ -193,11 +202,13 @@ func keyOf(m search.Match) matchKey { return matchKey{m.Root, m.Path, m.Line, m.
 // 要找的是这几个字，开着正则时先转义（a.b(c) 不转义会配到别的，或者写错了）。
 // 选着的就是搜到的一处（从结果跳过来的，字和框里的可以不一样：大小写、正则）或正好是框里的字时，词和结果都不动。
 func (sm SearchMod) ShowSearch() {
+	shown := sm.Shown().st()
+	sm.closePlaces()
 	sm.a.Ed().ShowSidebar(workspace.ModeSearch)
 	sm.a.Win().RequestFocus(FocusSearch)
 	if d := sm.a.Ed().CurrentDoc(); d != nil && d.Buf != nil {
 		s, q := d.SelectedText(), &sm.st().Query
-		if s == "" || s == q.Text || strings.ContainsAny(s, "\r\n") || q.Text != "" && sm.st().hitAt(d) >= 0 {
+		if s == "" || s == q.Text || strings.ContainsAny(s, "\r\n") || q.Text != "" && shown.hitAt(d) >= 0 {
 			return
 		}
 		if q.Regexp {
@@ -217,8 +228,9 @@ func (s *SearchState) hitAt(d *docs.Doc) int {
 	}
 	sel := d.Selection()
 	at := d.Buf.Pos(sel.Start())
+	root, path := fileOf(d)
 	return slices.IndexFunc(s.Res.Matches, func(m search.Match) bool {
-		return m.Line == at.Line && m.Col == at.Col && m.BufLen() == sel.End()-sel.Start() && m.Root == d.Root && m.Path == d.Rel
+		return m.Line == at.Line && m.Col == at.Col && m.BufLen() == sel.End()-sel.Start() && m.Root == root && m.Path == path
 	})
 }
 
@@ -239,9 +251,9 @@ func (sm SearchMod) SearchNow() { sm.search(0, false) }
 // MoreStep 是"再读"一次多收几处。
 const MoreStep = search.MaxMatches
 
-// CanSearchMore 是结果到了上限、还能"再读"（没到 search.MaxLimit）。
+// CanSearchMore 是结果到了上限、还能"再读"（没到 search.MaxLimit；不是搜出来的没有更多可读）。
 func (s *SearchState) CanSearchMore() bool {
-	return s.Done && !s.Running && s.Res.Err == nil && s.Res.Truncated && s.resQ.MatchCap() < search.MaxLimit
+	return s.matcher != nil && s.Done && !s.Running && s.Res.Err == nil && s.Res.Truncated && s.resQ.MatchCap() < search.MaxLimit
 }
 
 // AtMaxLimit 是结果到了 search.MaxLimit，不能再读了。
@@ -266,6 +278,10 @@ func (sm SearchMod) SearchMore() {
 // Research 是页签那一行的"重新搜索"：按搜出这些结果的条件、同样的处数再搜一遍（结果跟着磁盘变只重读结果里有的文件，
 // 外面新配上的要靠它），收起的、排除的、选中的留着。框里的条件已经改了（还没搜）就是普通的重搜。
 func (sm SearchMod) Research() {
+	if sm.places {
+		sm.FindPlacesAgain()
+		return
+	}
 	s := sm.st()
 	if !s.Done || s.Running {
 		return
@@ -311,12 +327,15 @@ func (sm SearchMod) search(limit int, more bool) {
 				sm.st().showMore(res, q)
 			} else {
 				sm.st().show(res, q)
-				sm.a.Win().ListDo(ListSearch, ScrollStart, 0)
+				sm.a.Win().ListDo(sm.List(), ScrollStart, 0)
+				if sm.places {
+					sm.placesListed()
+				}
 			}
 			touched := sm.st().touched
 			sm.st().touched = nil
 			for _, c := range touched {
-				sm.SearchFilesChanged(c.r, c.dirs, c.full)
+				sm.filesChanged(c.r, c.dirs, c.full)
 			}
 			if sm.st().aux.toEditor == gen {
 				sm.st().aux.toEditor = 0
@@ -356,17 +375,9 @@ func (sm SearchMod) setQueryText(q string) { sm.st().setText(q) }
 // searchFinished 是侧栏搜索最近一次搜完的结果；还在搜、或还没搜完一次时 done 为 false。
 func (sm SearchMod) searchFinished() (res search.Result, done bool) { return sm.st().finished() }
 
-// findReferencesByName 是按名字找引用：在侧栏搜索里整词、区分大小写地搜整个工作区的 word；include 是"包含"那一栏
-// （同一种语言的文件）。
-func (sm SearchMod) findReferencesByName(word, include string) {
-	sm.st().Scope = nil
-	sm.useQuery(search.Query{Text: word, CaseSensitive: true, WholeWord: true, Include: include})
-	sm.a.Ed().ShowSidebar(workspace.ModeSearch)
-	sm.SearchSubmitted()
-}
-
 // searchFor 在侧栏搜索里从头搜 text：所有文件、别的条件都不带（快速打开没找到时的那一行）。
 func (sm SearchMod) searchFor(text string) {
+	sm.closePlaces()
 	sm.st().Scope = nil
 	sm.useQuery(search.Query{Text: text})
 	sm.a.Ed().ShowSidebar(workspace.ModeSearch)
@@ -599,7 +610,7 @@ func (sm SearchMod) UndoDismiss() {
 	s.rebuild()
 	if back >= 0 {
 		s.pickRow(s.rowOf(back))
-		sm.a.Win().ListDoAt(ListSearch, ScrollIntoView, s.SelRow)
+		sm.a.Win().ListDoAt(sm.List(), ScrollIntoView, s.SelRow)
 	}
 }
 
@@ -687,37 +698,54 @@ func (sm SearchMod) OnSearchRow(clicked, pin bool) {
 }
 
 // OpenSearchMatch 打开第 i 处结果所在的文件并选中它。
-func (sm SearchMod) OpenSearchMatch(i int, pin bool) {
-	if r, path, to := sm.matchTarget(i); r != nil {
+func (sm SearchMod) OpenSearchMatch(i int, pin bool) { sm.openMatch(i, pin) }
+
+// openMatch 同 OpenSearchMatch，开不了（没有这一处、仓库不在列表里了）返回 false。
+func (sm SearchMod) openMatch(i int, pin bool) bool {
+	r, path, to, ok := sm.matchTarget(i)
+	switch {
+	case !ok:
+		return false
+	case r == nil:
+		sm.a.Ed().openOutside(path, to, pin)
+	default:
 		sm.a.Ed().OpenAt(r, path, to, pin)
 	}
+	return true
 }
 
 // OpenSearchMatchSide 在侧边的组里打开第 i 处所在的文件并选中它（结果的右键菜单）。
 func (sm SearchMod) OpenSearchMatchSide(i int) {
-	if r, path, to := sm.matchTarget(i); r != nil {
+	if r, path, to, _ := sm.matchTarget(i); r != nil {
 		if d := sm.a.Ed().OpenFileSide(r, path); d != nil {
 			sm.a.Ed().jumpIn(d, to, false)
 		}
 	}
 }
 
-// matchTarget 是第 i 处结果在哪个仓库的哪个文件、跳到哪，这次的搜索记进最近搜索；没有这一处、仓库不在列表里了 r 为 nil。
-func (sm SearchMod) matchTarget(i int) (r *Repo, path string, to docs.Jump) {
+// matchTarget 是第 i 处结果在哪个仓库的哪个文件、跳到哪，用户自己的搜索记进最近搜索；仓库外的（引用才有）r 为 nil、path 是
+// 绝对路径。没有这一处、仓库不在列表里了 ok 为 false。
+func (sm SearchMod) matchTarget(i int) (r *Repo, path string, to docs.Jump, ok bool) {
 	if i < 0 || i >= len(sm.st().Res.Matches) {
-		return nil, "", to
+		return nil, "", to, false
 	}
 	m := sm.st().Res.Matches[i]
+	if m.Repo == "" {
+		return nil, filepath.Join(m.Root, m.Path), sm.hitNow(i), true
+	}
 	if r = sm.a.RepoFor(m.Root); r == nil {
 		sm.a.SayNot(i18n.Tf("%s 已经不在列表里了", m.Repo))
-		return nil, "", to
+		return nil, "", to, false
 	}
-	sm.noteSearch(sm.st().resQ)
-	return r, m.Path, sm.hitNow(i)
+	if !sm.places {
+		sm.noteSearch(sm.st().resQ)
+	}
+	return r, m.Path, sm.hitNow(i), true
 }
 
 // SearchIn 只在仓库 r 的目录 dir（空是整个仓库）里搜：打开搜索页、显示范围胶囊，框里有字就马上搜（树右键"在此搜索"）。
 func (sm SearchMod) SearchIn(r *Repo, dir string) {
+	sm.closePlaces()
 	sm.st().Scope = &SearchScope{Root: r.Root, Repo: r.Name, Dir: dir}
 	sm.a.Ed().ShowSidebar(workspace.ModeSearch)
 	sm.a.Win().RequestFocus(FocusSearch)
@@ -737,7 +765,7 @@ func (sm SearchMod) ClearScope() {
 func (sm SearchMod) SearchSummary() (text string, failed bool) {
 	s := sm.st()
 	switch {
-	case s.Running && !s.Done:
+	case s.Running && !s.Done && !sm.places: // 引用在列表那里写着正在找
 		return i18n.T("搜索中…"), false
 	case !s.Done:
 		return "", false
@@ -764,9 +792,10 @@ func (sm SearchMod) SearchSummary() (text string, failed bool) {
 	return text + sm.searchNotes(), false
 }
 
-// searchNotes 是这次搜索另外要说的，每条前面带 " · "：被忽略的没搜全、正则超时、用的是高级正则。范围写在搜索框下面的小标签上。
+// searchNotes 是这次搜索另外要说的，每条前面带 " · "：引用是谁给的、被忽略的没搜全、正则超时、用的是高级正则。
+// 范围写在搜索框下面的小标签上。
 func (sm SearchMod) searchNotes() string {
-	s, text := sm.st(), ""
+	s, text := sm.st(), sm.placesBy()
 	switch {
 	case s.Res.IgnoredCut && sm.a.Ws.OneRepo() != nil:
 		text += i18n.Tf(" · 被忽略的文件太多，只搜了前 %d 个", git.MaxIgnoredFiles)
@@ -790,6 +819,8 @@ func (sm SearchMod) SearchEmpty() (title, why string, bad bool) {
 		return i18n.T("搜不了"), i18n.T(s.Res.Err.Error()), true
 	case d > 0:
 		return i18n.T("结果都排除了"), i18n.Tn("一共 %d 处", d), false
+	case sm.places:
+		return sm.placesNone(), strings.TrimPrefix(sm.searchNotes(), " · "), false
 	}
 	limits := queryLimits(s.Query)
 	if s.Scope != nil {

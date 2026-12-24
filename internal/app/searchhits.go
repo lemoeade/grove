@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path/filepath"
 	"slices"
 
 	"github.com/lemoeade/grove/internal/docs"
@@ -18,7 +19,8 @@ type FoundRange struct{ A, B text.Pos }
 
 // docHits 是一个文件标签里搜到的几处。
 type docHits struct {
-	ver  int            // 照结果的哪一版（SearchState.ver）摆的
+	of   *SearchState   // 照哪一份结果的
+	ver  int            // 哪一版（SearchState.ver）摆的
 	ms   []search.Match // 这个文件的几处，排除了的也在
 	lo   int            // ms[0] 是结果的第几处
 	buf  *text.Buffer
@@ -31,6 +33,14 @@ type docHits struct {
 type docHit struct{ start, end int }
 
 func docHitsKey() docs.ExtKey[docHits] { return docs.ExtKey[docHits]{Name: "app.docHits", Path: true} }
+
+// fileOf 是标签 d 在结果里写成哪个根、哪个路径：仓库外的文件，根是它所在的目录（langclient 的 PlaceLine 也是）。
+func fileOf(d *docs.Doc) (root, path string) {
+	if d.Root == "" {
+		return filepath.Dir(d.Abs), filepath.Base(d.Abs)
+	}
+	return d.Root, d.Rel
+}
 
 // inFile 是结果里 root/rel 这个文件的几处 [lo, hi)，没有时 lo == hi。
 func (s *SearchState) inFile(root, rel string) (lo, hi int) {
@@ -50,7 +60,8 @@ func (sm SearchMod) syncHits(d *docs.Doc) *docHits {
 	}
 	s, h, snap := sm.st(), docs.Ext(d, docHitsKey()), d.Buf.Snapshot()
 	fresh := h.buf != d.Buf
-	if !fresh && h.ver == s.ver && h.at.Version() == snap.Version() {
+	same := h.of == s && h.ver == s.ver
+	if !fresh && same && h.at.Version() == snap.Version() {
 		return h.some()
 	}
 	if fresh {
@@ -59,11 +70,11 @@ func (sm SearchMod) syncHits(d *docs.Doc) *docHits {
 	if !d.Modified() {
 		h.disk = snap
 	}
-	if fresh || h.ver != s.ver {
-		lo, hi := s.inFile(d.Root, d.Rel)
+	if fresh || !same {
+		lo, hi := s.inFile(fileOf(d))
 		ms := s.Res.Matches[lo:hi]
 		fresh = fresh || !slices.Equal(h.ms, ms)
-		h.ms, h.lo, h.ver = ms, lo, s.ver
+		h.ms, h.lo, h.of, h.ver = ms, lo, s, s.ver
 	}
 	if fresh {
 		h.place(snap)
@@ -180,13 +191,11 @@ func (sm SearchMod) StepResult(dir int) {
 		return
 	}
 	i := sm.nextHit(dir, keep)
-	r, rel, to := sm.matchTarget(i)
-	if r == nil {
+	if !sm.openMatch(i, false) {
 		return
 	}
 	s.aux.stepped = keyOf(s.Res.Matches[i])
 	s.pickRow(s.rowOf(i))
-	sm.a.Ed().OpenAt(r, rel, to, false)
 	sm.a.Win().RequestFocus(FocusEditor)
 }
 
@@ -195,7 +204,7 @@ func (sm SearchMod) nextHit(dir int, keep []int) int {
 	s := sm.st()
 	lo, hi := -1, -1 // 从结果的哪几处往外数
 	if d := sm.a.Ed().CurrentDoc(); d != nil && d.IsFile() {
-		if a, b := s.inFile(d.Root, d.Rel); a < b {
+		if a, b := s.inFile(fileOf(d)); a < b {
 			if i, ok := sm.hitFrom(d, dir); ok {
 				return i
 			}

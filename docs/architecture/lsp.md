@@ -232,9 +232,13 @@ under their type), keeping the last server tree while typing and falling back to
 ### Implementation, type definition and references
 
 `Server.Locate` asks for a definition, an implementation or a type definition; `lspLocate` runs the three the same way (one
-place opens, several are listed in the Command Palette with `"N implementations · <server>"`). Only a definition falls back
-to names; `F12` with the caret on no name says so (`GoToDefinitionHere`), a `⌘`-click there stays quiet. Go to
+place opens; several implementations are listed in the sidebar's Search page, several definitions in the Command Palette).
+Only a definition falls back to names; `F12` with the caret on no name says so (`GoToDefinitionHere`), a `⌘`-click there stays quiet. Go to
 Implementation (`⌘F12`) and Go to Type Definition need a server, and say so when it finds nothing.
+
+`FindReferences` (`⇧F12`, `LSPRefTimeout` 5 s) lists up to 1,000 server references in the sidebar's Search page, with the
+server's name in the line above them, and falls back to searching by name there (with a toast on empty/error/timeout). See
+[References and implementations in the Search page](editor.md#references-and-implementations-in-the-search-page).
 
 ### When no server can answer
 
@@ -249,8 +253,6 @@ set, so `Run` does the telling and `RunKey` runs them for a key that would other
 After **Enable** (`State.wants`), a program that can't be found is reported at once instead of at the next key press. Once the
 install command has been copied, the next press looks for the program again (`LSPRestart`).
 
-`FindReferences` (`⇧F12`, `LSPRefTimeout` 5 s) lists up to 1,000 server references in the Command Palette
-(`"N references · <server>"`). Falls back to sidebar name-based search (with a toast on empty/error/timeout).
 
 ### Watched files
 

@@ -316,9 +316,10 @@ name-based paths below (`ui/gedfile.go` wires `Style.Definition`, `Style.Hover`,
   with the document's language, or the one the server's code fence names. `CompletionInfo.Decl` puts a completion's name and
   type together the way the language writes them. The card next to the list (`complCard`) is left out when the row already
   says all of it; while the server is asked for the selected item, a card that is open stays, no lower than it was.
-- **Find References** (`app/langclient/references.go`, `⇧F12`): without a server answer, runs a whole-word,
-  case-sensitive sidebar search scoped to the language family's extensions (`referenceGlobs`, unrestricted for
-  extensionless files / dotfiles).
+- **Find References** (`app/langclient/references.go`, `⇧F12`) lists what it finds in the sidebar's Search page (see
+  [below](#references-and-implementations-in-the-search-page)). Without a server answer it runs a whole-word,
+  case-sensitive search scoped to the language family's extensions (`referenceGlobs`, unrestricted for extensionless
+  files / dotfiles), and the page says "searched by name".
 - **Rename Symbol (`F2`) and Code Actions (`⌘.`)**: language-server-only; see [lsp.md](lsp.md#write-operations). Without
   one, the key says which server it needs, with a button that enables it (see [lsp.md](lsp.md#when-no-server-can-answer)).
 
@@ -375,6 +376,25 @@ Command Palette…), looking up displayed shortcuts from `EdMod.EditorBindings()
 (`edMenuKeys`).
 
 ## Search and replace
+
+### References and implementations in the Search page
+
+`app/places.go` keeps the references or implementations being shown as a second `SearchState` next to the user's own
+search (`SearchPages`). `SearchMod` works on either: `a.Search()` is the user's search, `.Places()` the found places and
+`.Shown()` whichever of them the page shows, which is what `F4`, the marks in open files and the page's buttons act on. So
+rows, dismissing, folding and opening in the editor are the same for both, while the query, results, scope and recent
+searches of the user's own search stay as they are. **Back to Search**, `⇧⌘F` or a new search close the found places.
+
+- `langclient` asks and says what it is doing through its `Places` interface, with one `*PlacesAsk` per question: calls about
+  another question than the one shown are dropped. `FindingPlaces` opens the page before the answer is there,
+  `ShowPlaces` fills it, `FindByName` searches instead, `PlacesStale` says that a file changed while waiting.
+- `resolvePlaces` (`langclient/places.go`) turns the server's locations into search matches in the background: the text of
+  open files comes from their buffers, other files are read once. The file the question came from is first, then its
+  repository. Files outside the workspace have no repository (`Match.Repo` is empty) and open read-only.
+- `MarkDecls` marks the rows that are the definition: the server's own answer to "where is this defined", or the symbol
+  index when the places were searched by name. It comes a little later and never holds up the list.
+- The list gets the keyboard only if the caret is still where the question was asked, and starts at that place.
+- A list that came from a server isn't searched again when files change; **Find Again** in the row of tabs asks again.
 
 ### Search
 

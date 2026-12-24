@@ -140,7 +140,7 @@ func TestSearchEditor(t *testing.T) {
 	r.Commit("初始")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	searchFor(t, a, wait, search.Query{Text: "foo"})
-	a.Search().DismissFile(matchAt(t, &a.Ws.Search, "b.txt", 1, 0))
+	a.Search().DismissFile(matchAt(t, &a.Ws.Search.SearchState, "b.txt", 1, 0))
 	if !a.Ws.Search.CanOpenSearchEditor() {
 		t.Fatal("开不了")
 	}
