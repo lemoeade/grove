@@ -762,16 +762,16 @@ func TestLSPWriteCommandsDisabled(t *testing.T) {
 		t.Cleanup(a.Close)
 		d := a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
 		wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-		if a.CanRun(ren) || a.WhyNot(ren) != "这种文件没有开着的语言服务器" || a.CanRun(act) {
+		if a.CanRun(ren) || a.WhyNot(ren) != "gopls 还没启用" || a.CanRun(act) {
 			t.Errorf("没开：%v %q", a.CanRun(ren), a.WhyNot(ren))
 		}
 		txt := a.Ed().OpenFile(a.Ws.Repos[0], "alpha.txt", true)
 		wait("读好", func() bool { return txt.Buf != nil && !txt.Loading })
-		if a.WhyNot(act) != "这种文件没有开着的语言服务器" {
+		if a.WhyNot(act) != "这种文件没有内置的语言服务器" {
 			t.Errorf("文本文件：%q", a.WhyNot(act))
 		}
 		a.LSP().RenameSymbol(txt)
-		if a.Ws.saying.Text != "这种文件没有开着的语言服务器" || a.Ws.Palette.Open {
+		if a.Ws.saying.Text != "这种文件没有内置的语言服务器，可以在设置里加一个" || a.Ws.Palette.Open {
 			t.Errorf("灰着还按：%q", a.Ws.saying.Text)
 		}
 	})
@@ -790,7 +790,7 @@ func TestLSPWriteCommandsDisabled(t *testing.T) {
 		sp, _ := useFakeLSP(t, lsptest.Config{Slow: map[string]time.Duration{lsp.MethodInitialize: 1500 * time.Millisecond}}, false)
 		a, wait := lspApp(t, ws)
 		d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
-		if a.WhyNot(ren) != "gopls 还没就绪" {
+		if a.WhyNot(ren) != "gopls 正在启动" {
 			t.Errorf("没就绪：%q", a.WhyNot(ren))
 		}
 		readyIn(t, a, wait, sp, d, d.Abs)
@@ -836,7 +836,7 @@ func TestFormatLSP(t *testing.T) {
 	t.Run("没就绪", func(t *testing.T) {
 		a, wait, d, sp := setup(t, lsptest.Config{Slow: map[string]time.Duration{lsp.MethodInitialize: 1500 * time.Millisecond}}, true)
 		run(t, a, wait, d)
-		if a.Ws.saying.Text != "gopls 还没就绪，没有格式化" || d.Buf.String() != src {
+		if a.Ws.saying.Text != "gopls 正在启动，没有格式化" || d.Buf.String() != src {
 			t.Errorf("没就绪：%q", a.Ws.saying.Text)
 		}
 		readyIn(t, a, wait, sp, d, d.Abs)
@@ -1187,7 +1187,7 @@ func TestFormatLSPInDiff(t *testing.T) {
 	f.Buf.Edit(text.Edit{Start: f.Buf.Len(), End: f.Buf.Len(), Text: "var y = 3  \n"})
 	a.Ed().Save(d)
 	c.wait("存好", func() bool { return !langclient.FormatOf(f).Running && !f.Modified() })
-	if a.Ws.saying.Text != "已保存 f.go · gopls 还没就绪，没有格式化" {
+	if a.Ws.saying.Text != "已保存 f.go · gopls 正在启动，没有格式化" {
 		t.Errorf("服务器在起：%q", a.Ws.saying.Text)
 	}
 	c.wait("服务器就绪", func() bool {

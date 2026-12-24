@@ -57,31 +57,6 @@ func (lm Mod) lspActionServers(d *docs.Doc) []*lsp.Server {
 	return out
 }
 
-// CodeActionWhy 是 d 现在不能要代码操作的原因（空 = 能）：主服务器、附加的服务器有一个能问就能。
-func (lm Mod) CodeActionWhy(d *docs.Doc) string {
-	why := lm.lspWriteWhy(d, func(f lsp.Features) bool { return f.CodeActions },
-		func(name string) string { return i18n.Tf("%s 不支持代码操作", name) })
-	if why == "" || d == nil || d.Buf == nil || !d.Editable() || len(lm.lspExtrasOf(d)) == 0 {
-		return why
-	}
-	lm.SyncLSP(d)
-	if len(lm.lspActionServers(d)) > 0 {
-		return ""
-	}
-	if _, ok := lm.lspSpecOf(d); ok {
-		return why // 主服务器的原因（还没就绪、不支持……）
-	}
-	reg := lm.st().docs[d.Buf]
-	if reg == nil || len(reg.extras) == 0 {
-		return why
-	}
-	e := reg.extras[0]
-	if e.srv.State() != lsp.Ready {
-		return i18n.Tf("%s 还没就绪", e.spec.Name)
-	}
-	return i18n.Tf("%s 不支持代码操作", e.spec.Name)
-}
-
 // CodeAction 是 ⌘.：问光标处（有选区时问选区）的代码操作。
 func (lm Mod) CodeAction(d *docs.Doc) {
 	if d == nil {
@@ -94,8 +69,8 @@ func (lm Mod) CodeAction(d *docs.Doc) {
 
 // CodeActionAt 问 d 里 [from, to) 的代码操作，有就开命令面板列出来，没有提示一声。
 func (lm Mod) CodeActionAt(d *docs.Doc, from, to int) {
-	if why := lm.CodeActionWhy(d); why != "" {
-		lm.h.SayNot(why)
+	if l := lm.actionLack(d); l.any() {
+		lm.sayLack(needAction().name, l)
 		return
 	}
 	srvs := lm.lspActionServers(d)

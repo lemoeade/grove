@@ -105,34 +105,36 @@ func CanGoToDefinition(d *docs.Doc) bool {
 	return d != nil && d.IsFile() && d.Buf != nil && d.Abs != "" && !d.Hex && !d.Big
 }
 
-// GoToDefinition 跳到 d 里 off 处那个名字的定义（编辑器的 OnDefinition）。
-func (lm Mod) GoToDefinition(d *docs.Doc, off int) {
+// GoToDefinition 跳到 d 里 off 处那个名字的定义（⌘-点击，编辑器的 OnDefinition）：点在空处什么都不说，没点到东西而已。
+func (lm Mod) GoToDefinition(d *docs.Doc, off int) { lm.definitionAt(d, off, func() {}) }
+
+// GoToDefinitionHere 是 F12：跳到光标处那个名字的定义，光标不在名字上时说一声。
+func (lm Mod) GoToDefinitionHere(d *docs.Doc) {
+	if d != nil {
+		lm.definitionAt(d, d.Caret(), func() { lm.h.SayNot(i18n.T("光标不在名字上")) })
+	}
+}
+
+// definitionAt 跳到 d 里 off 处的定义；off 不在名字上、服务器也没给出来时调 nowhere。
+func (lm Mod) definitionAt(d *docs.Doc, off int, nowhere func()) {
 	lm.st().defWait = nil
 	if !CanGoToDefinition(d) {
 		return
 	}
-	// 语言服务器就绪：先问它，回来再定（出错、空、超时按名字找）
-	if !lm.lspLocate(lsp.AtDefinition, d, off, lm.h.Env().LSPTimeout, func(string, error) { lm.goToDefinitionByName(d, off) }) {
-		lm.goToDefinitionByName(d, off)
+	byName := func() {
+		if !lm.goToDefinitionByName(d, off) {
+			nowhere()
+		}
 	}
-}
-
-// ImplementationWhy、TypeDefinitionWhy 是跳到实现、跳到类型定义在 d 上不能用的原因（空 = 能用）：两样只有语言服务器知道，
-// 按名字找不出来，所以没有退路。
-func (lm Mod) ImplementationWhy(d *docs.Doc) string {
-	return lm.lspWhy(d, func(f lsp.Features) bool { return f.Implementation },
-		func(name string) string { return i18n.Tf("%s 不支持跳到实现", name) })
-}
-
-func (lm Mod) TypeDefinitionWhy(d *docs.Doc) string {
-	return lm.lspWhy(d, func(f lsp.Features) bool { return f.TypeDefinition },
-		func(name string) string { return i18n.Tf("%s 不支持跳到类型定义", name) })
+	// 语言服务器就绪：先问它，回来再定（出错、空、超时按名字找）
+	if !lm.lspLocate(lsp.AtDefinition, d, off, lm.h.Env().LSPTimeout, func(string, error) { byName() }) {
+		byName()
+	}
 }
 
 // GoToImplementation 跳到 d 光标处那个名字的实现（接口、抽象方法的；几处时开面板）。
 func (lm Mod) GoToImplementation(d *docs.Doc) {
-	if why := lm.ImplementationWhy(d); why != "" {
-		lm.h.SayNot(why)
+	if lm.refuse(d, needImplementation()) {
 		return
 	}
 	lm.locateOnly(lsp.AtImplementation, d, i18n.T("没查到实现：%s"), i18n.T("%s 没找到光标处的实现"))
@@ -140,8 +142,7 @@ func (lm Mod) GoToImplementation(d *docs.Doc) {
 
 // GoToTypeDefinition 跳到 d 光标处那个名字的类型的定义。
 func (lm Mod) GoToTypeDefinition(d *docs.Doc) {
-	if why := lm.TypeDefinitionWhy(d); why != "" {
-		lm.h.SayNot(why)
+	if lm.refuse(d, needTypeDefinition()) {
 		return
 	}
 	lm.locateOnly(lsp.AtTypeDefinition, d, i18n.T("没查到类型定义：%s"), i18n.T("%s 没找到光标处的类型定义"))
@@ -159,15 +160,15 @@ func (lm Mod) locateOnly(at lsp.Place, d *docs.Doc, failed, none string) {
 	})
 }
 
-// goToDefinitionByName 按名字找定义（没有语言服务器、或它没给出结果时）。
-func (lm Mod) goToDefinitionByName(d *docs.Doc, off int) {
+// goToDefinitionByName 按名字找定义（没有语言服务器、或它没给出结果时）；off 不在名字上返回 false。
+func (lm Mod) goToDefinitionByName(d *docs.Doc, off int) bool {
 	lm.st().defWait = nil
 	if !CanGoToDefinition(d) {
-		return
+		return true
 	}
 	word, _, qual := identAt(d.Buf, off)
 	if word == "" {
-		return
+		return false
 	}
 	for _, r := range lm.h.Repos() {
 		lm.h.EnsureFiles(r)
@@ -176,9 +177,10 @@ func (lm Mod) goToDefinitionByName(d *docs.Doc, off int) {
 	if lm.defPending() {
 		lm.st().defWait = &defWait{d: d, word: word, qual: qual, ver: d.Buf.Version(), off: off}
 		lm.h.Say(i18n.Tf("正在建符号索引，建好了跳到 %s 的定义…", word))
-		return
+		return true
 	}
 	lm.resolveDefinition(d, word, qual, off)
+	return true
 }
 
 // defPending 是索引还不全：还在建，或者有仓库的文件列表还在读（读完了才能往索引里加）。

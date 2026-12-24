@@ -319,8 +319,8 @@ name-based paths below (`ui/gedfile.go` wires `Style.Definition`, `Style.Hover`,
 - **Find References** (`app/langclient/references.go`, `⇧F12`): without a server answer, runs a whole-word,
   case-sensitive sidebar search scoped to the language family's extensions (`referenceGlobs`, unrestricted for
   extensionless files / dotfiles).
-- **Rename Symbol (`F2`) and Code Actions (`⌘.`)**: language-server-only (greyed out with a reason when no server is
-  ready); see [lsp.md](lsp.md#write-operations).
+- **Rename Symbol (`F2`) and Code Actions (`⌘.`)**: language-server-only; see [lsp.md](lsp.md#write-operations). Without
+  one, the key says which server it needs, with a button that enables it (see [lsp.md](lsp.md#when-no-server-can-answer)).
 
 ### Other
 

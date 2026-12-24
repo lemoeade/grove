@@ -228,7 +228,8 @@ Settings and sessions are saved in `~/Library/Application Support/Grove/`, logs 
   short allow-list (none for `gopls`, `rust-analyzer`, `ty`, `ruff` or custom servers); there is no range or on-type
   formatting.
 - **Without a language server**: navigation and completion work by name without understanding types or scopes, so
-  identically named symbols mix together. Rename Symbol, Code Actions and `lsp` formatting require a language server.
+  identically named symbols mix together. Rename Symbol, Code Actions and `lsp` formatting require a language server; press
+  their shortcut without one and Grove says which it needs, with a button to enable it.
 - **Platform and plugins**: designed and tested for macOS on Apple Silicon (macOS 13+); Linux and Windows builds are
   previews. No plugin system.
 

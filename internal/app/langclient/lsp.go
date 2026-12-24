@@ -176,6 +176,10 @@ type State struct {
 	// 写操作（lspedit.go、lsprename.go、lspaction.go）
 	edit lspEdit // 改名、代码操作：等用户按“应用”的预览、在等的命令
 
+	// 没有服务器能答时说的话（lspwhy.go）
+	wants  lspWants // 用户刚让它起来的服务器
+	copied string   // 刚复制了它的安装命令
+
 	syms      symIndex      // 工作区符号的索引（"#"，symindex.go）
 	defWait   *defWait      // 跳到定义在等索引建完（definition.go）
 	words     wordCache     // 补全用的词，按标签记着（wordcomplete.go）

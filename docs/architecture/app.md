@@ -292,8 +292,8 @@ Everything `app` tells the user goes through `app/feedback.go`, by whether they 
   Output" after a batch that partly failed). A toast with a button stays 8 s; `fn` does nothing once another workspace is open.
 - `SayMore` appends to the sentence said in the same beat. A later `Say…` in one beat replaces an earlier one.
 - The pending sentence (`Saying`) is unexported on `Workspace`; ui takes it with `TakeSaid` and draws it in `ui/saying.go`, the
-  only place that adds toasts. The Host interface of `langclient` has the same four methods, that of `problems` the first
-  three (no `SayMore`).
+  only place that adds toasts. The Host interface of `langclient` has the same four methods and `Offer`, that of `problems`
+  the first three (no `SayMore`).
 - Titles of failures read "X failed", from the command's name.
 - An error alert replaces the previous one about the same repository (`Alert.repo`, nil for anything else). Alerts about
   different repositories queue up, and `Dialogs` shows the oldest: two commits whose hooks both failed are two alerts, one
@@ -404,6 +404,8 @@ editor commands on the same key. A command has:
   only rebuilt when what it was made from (`paletteSeen`: input, file lists, …) changes, which leaves out availability, so `UpdatePalette`
   refreshes each command row's detail and gray state in place on every beat (`commandState`; the selection stays put),
   and Return re-checks `CanRun`
+- `Tells`: with a `Why`, `Run` says it itself, in full and with a button that helps (what needs a language server); such a
+  command also runs from its key and the palette while it can't do its work
 - `Writes`: running it changes files, a repository or a remote, or stops or clears something; ⌘P never preselects such a
   command (see [Navigation and the Command Palette](editor.md#navigation-and-the-command-palette)). `commandState` writes the
   repository and branch a Git command acts on after its group ("Git · web · main"; without the repository when there is one)

@@ -664,7 +664,7 @@ func TestLSPSignatureDisabled(t *testing.T) {
 		a, wait := newTestApp(t, ws)
 		t.Cleanup(a.Close)
 		md := openSynced(t, a, wait, a.Ws.Repos[0], "notes.md")
-		if why := a.LSP().SignatureWhy(md); why != i18n.T("这种文件没有开着的语言服务器") {
+		if why := a.LSP().SignatureWhy(md); why != "Markdown 没有内置的语言服务器" {
 			t.Errorf("Markdown：%q", why)
 		}
 		if why := a.LSP().SignatureWhy(nil); why != i18n.T("不是代码文件") {
@@ -672,8 +672,8 @@ func TestLSPSignatureDisabled(t *testing.T) {
 		}
 		d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
 		c := Find("editor.signatureHelp")
-		if c == nil || c.Enabled(a) || c.Why(a) != i18n.T("这种文件没有开着的语言服务器") {
-			t.Fatalf("没开时命令应灰着：%v", c != nil && c.Enabled(a))
+		if c == nil || a.CanRun(c) || a.WhyNot(c) != "gopls 还没启用" {
+			t.Fatalf("没开时命令应灰着：%v", c != nil && a.CanRun(c))
 		}
 		cursorAt(t, d, "{\n\t\n}", 3)
 		a.LSP().LSPTick(d)

@@ -89,16 +89,9 @@ func callOpen(b *text.Buffer, cur int) int {
 	return -1
 }
 
-// SignatureWhy 是 d 现在不能问签名帮助的原因（空 = 能问）：命令灰着时写在后面。
-func (lm Mod) SignatureWhy(d *docs.Doc) string {
-	return lm.lspWhy(d, func(f lsp.Features) bool { return f.SignatureHelp },
-		func(name string) string { return i18n.Tf("%s 不支持签名帮助", name) })
-}
-
 // SignatureHelp 是 ⇧⌘Space：问 d 光标处的签名帮助。
 func (lm Mod) SignatureHelp(d *docs.Doc) {
-	if why := lm.SignatureWhy(d); why != "" {
-		lm.h.SayNot(why)
+	if lm.refuse(d, needSignature()) {
 		return
 	}
 	reg := lm.lspReady(d)

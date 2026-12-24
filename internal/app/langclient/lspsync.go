@@ -352,6 +352,7 @@ func (lm Mod) lspChanged(st lsp.Status) {
 		// 的进程，它的状态只管仓库外的文件，不能把所有仓库的都清掉
 		lm.h.Problems().LSPDrop(st.Name, st.Root, st.Shared)
 	}
+	lm.wantedChanged(st.Name, st.State)
 }
 
 // ---- 问题 ----

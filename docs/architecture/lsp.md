@@ -18,7 +18,7 @@ Server edits change files only after an explicit user action and never touch fil
 | `internal/langserver/` | Leaf catalog (stdlib only): built-in server names (`Builtins`) and custom-server validation rules, shared by `workspace` and `lsp` |
 | `internal/lsp/` | UI-free client: `jsonrpc.go` (Content-Length framing, `Conn`, `$/cancelRequest`, 16 MB cap), `proto.go`, `capabilities.json` (what Grove tells a server it can do, sent as it is), `pos.go` (UTF-8/UTF-16 positions over `text.Snapshot`), `diff.go` (incremental `didChange`), `requests.go` / `results.go`, `watch.go` (watched-file globs and `ReloadRoot`), `progress.go` (`$/progress`), `env.go` (login-shell `PATH`), `proc.go` (direct `exec`, own process group, `EarlyExitError`), `orphan.go` (`CleanOrphans`), `server.go`, `manager.go`, `spec.go` (`Specs`, `CustomSpec`, `Resolve`, `Extras`), `edits.go` (`WorkspaceEdit` parsing and `ResolveEdits`), `write.go` (rename, code actions, formatting, `ExecuteCommand` and the `workspace/applyEdit` gate). Never modifies files or buffers itself |
 | `internal/lsp/lsptest/` | Fake language server (`fake.go`, `features.go`, `write.go`), fake `Env` and manual `Clock` for tests |
-| `internal/app/langclient/` | Editor language features with or without a server (subpackage via `Host` in `app/langhost.go`, see [app.md](app.md#modules-as-subpackages)): `mod.go`, `env.go` (`Env` embedded in `app.Process`), `lsp.go` / `lspsync.go` (shared `Hub`, settings, document sync, definition, hover, diagnostics), `lspmem.go` (`LSPSetCommand`, `LSPMemory`), `lspcustom.go`, `lsporphan.go`, `lspcomplete.go` (`LSPTick`), `lspsig.go`, `lspsym.go`, `lspwatch.go`, `lspedit.go` (validated `WorkspaceEdit` path & refactor preview), `lsprename.go` / `lspaction.go` / `lspformat.go`, plus name-based `definition.go`, `hover.go`, `references.go`, `wordcomplete.go`, `symindex.go`, `snippets.go`, `format.go` |
+| `internal/app/langclient/` | Editor language features with or without a server (subpackage via `Host` in `app/langhost.go`, see [app.md](app.md#modules-as-subpackages)): `mod.go`, `env.go` (`Env` embedded in `app.Process`), `lsp.go` / `lspsync.go` (shared `Hub`, settings, document sync, definition, hover, diagnostics), `lspmem.go` (`LSPSetCommand`, `LSPMemory`), `lspcustom.go`, `lsporphan.go`, `lspcomplete.go` (`LSPTick`), `lspwhy.go` (why nothing can answer), `lspsig.go`, `lspsym.go`, `lspwatch.go`, `lspedit.go` (validated `WorkspaceEdit` path & refactor preview), `lsprename.go` / `lspaction.go` / `lspformat.go`, plus name-based `definition.go`, `hover.go`, `references.go`, `wordcomplete.go`, `symindex.go`, `snippets.go`, `format.go` |
 | `internal/ui/` | `lspstatus.go` (status bar item & menu), `lspsettings.go` (Settings → Language Servers), `lspcompl.go` (completion rows & docs panel), `lspsig.go` (Signature Help card), `refactor.go` (refactor preview tab) |
 
 ## Ownership and the multi-repository model
@@ -233,8 +233,21 @@ under their type), keeping the last server tree while typing and falling back to
 
 `Server.Locate` asks for a definition, an implementation or a type definition; `lspLocate` runs the three the same way (one
 place opens, several are listed in the Command Palette with `"N implementations · <server>"`). Only a definition falls back
-to names. Go to Implementation (`⌘F12`) and Go to Type Definition are dimmed with a reason while no server can answer
-(`lspWhy`), and say so when the server finds nothing.
+to names; `F12` with the caret on no name says so (`GoToDefinitionHere`), a `⌘`-click there stays quiet. Go to
+Implementation (`⌘F12`) and Go to Type Definition need a server, and say so when it finds nothing.
+
+### When no server can answer
+
+Rename Symbol, Code Actions, Go to Implementation, Go to Type Definition and Signature Help have nothing to fall back to.
+`lspwhy.go` works out why one of them can't run (`lack`) and words it twice: short after the dimmed command in the Command
+Palette and the context menu (`XxxWhy`: "gopls is turned off"), and in full when its key is pressed or it is picked (`sayLack`:
+"Rename needs gopls, which is turned off"), with the button that helps. That is **Enable** for a server that is off, **Copy Install
+Command** for one that isn't on this Mac and **Restart** for one that failed or was stopped; one that is starting only says so. A
+language no built-in server handles (`lspCouldUse` looks at every known server, on or off) says that too. The commands have `Tells`
+set, so `Run` does the telling and `RunKey` runs them for a key that would otherwise do nothing.
+
+After **Enable** (`State.wants`), a program that can't be found is reported at once instead of at the next key press. Once the
+install command has been copied, the next press looks for the program again (`LSPRestart`).
 
 `FindReferences` (`⇧F12`, `LSPRefTimeout` 5 s) lists up to 1,000 server references in the Command Palette
 (`"N references · <server>"`). Falls back to sidebar name-based search (with a toast on empty/error/timeout).

@@ -760,6 +760,11 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 	switch {
 	case it.cmd != nil:
 		if !pa.a.CanRun(it.cmd) { // 按现在的状态判，不按列表上次算的
+			if it.cmd.Tells && pa.a.WhyNot(it.cmd) != "" {
+				pa.ClosePalette() // 提示上有按钮，别让面板挡着
+				pa.a.run(it.cmd)
+				return
+			}
 			pa.a.SayNot(cmp.Or(pa.a.WhyNot(it.cmd), i18n.Tf("“%s”现在不能用", it.Text)))
 			return
 		}

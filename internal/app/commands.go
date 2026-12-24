@@ -75,7 +75,9 @@ type Command struct {
 	Enabled func(a *App) bool // nil = 总能用
 	// Why 是 Git 操作、作用在源码上的命令现在不能做的原因（gitwhy.go、sourceWhy，空 = 能做）：不空时也算不能用，命令面板把它写在灰着的命令后面，
 	// 从菜单栏点了提示它。Enabled 管"有没有当前仓库"这种前提，Why 管仓库的状态。
-	Why     func(a *App) string
+	Why func(a *App) string
+	// Tells 是 Why 不空时 Run 自己说为什么、配上能当场解决的按钮（langclient 的 lspwhy.go）：按了键、点了命令都照样跑它。
+	Tells   bool
 	Checked func(a *App) bool // 非 nil = 菜单里是勾选项
 	Run     func(a *App)      // nil = 由界面元素自己处理（如提交框的 ⌘↩），这里只登记快捷键
 	// Writes 是一跑就改文件、仓库、远程，或者停掉在跑的东西、清掉存着的记录和设置：和文件混着列时排第一也不预选（palettemix.go）。
@@ -821,7 +823,9 @@ func (a *App) run(c *Command) {
 	}
 	defer a.W.Changed() // 菜单栏来的命令不经过窗口里的输入事件
 	if !a.CanRun(c) {
-		if why := a.WhyNot(c); why != "" { // 菜单栏不置灰：点了不能做的 Git 操作说为什么
+		if why := a.WhyNot(c); why != "" && c.Tells {
+			c.Run(a)
+		} else if why != "" { // 菜单栏不置灰：点了不能做的 Git 操作说为什么
 			a.SayNot(why)
 		}
 		return
@@ -871,6 +875,22 @@ func (a *App) RunKey(mods ui.Modifiers, key ui.Key) bool {
 	}
 	for _, c := range Commands {
 		if (windowKey(c) || c.Context == FileTree && c.Run != nil) && c.Mods == mods && c.Key == key && a.CanRun(c) {
+			c.Run(a)
+			a.W.Changed()
+			return true
+		}
+	}
+	return a.tellWhy(mods, key)
+}
+
+// tellWhy 是按了 mods+key、没有命令接：开着文件时，这个键是现在做不了的语言功能的就说为什么（Tells），返回说了没有。
+// 键盘在终端、文件树、历史里的不算，键是按给它们的。
+func (a *App) tellWhy(mods ui.Modifiers, key ui.Key) bool {
+	if d := a.Ed().CurrentDoc(); d == nil || !d.IsFile() || a.Term().TermHasFocus() || a.Tree().TreeHasFocus() || a.Hist().HistHasFocus() {
+		return false
+	}
+	for _, c := range Commands {
+		if c.Tells && windowKey(c) && c.Mods == mods && c.Key == key && a.WhyNot(c) != "" {
 			c.Run(a)
 			a.W.Changed()
 			return true

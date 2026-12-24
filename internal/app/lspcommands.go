@@ -13,11 +13,12 @@ import (
 func lspEditorCommands() []*Command {
 	cmd, shift, alt := ui.Cmd, ui.Shift, ui.Alt
 	return []*Command{
-		// 跳到实现、类型定义（langclient 的 definition.go）：只有语言服务器知道，没有时灰着，后面写原因
-		{ID: "editor.implementation", Title: "跳到实现", Mods: cmd, Key: ui.KeyF12, Context: Editor,
+		// 跳到实现、类型定义（langclient 的 definition.go）：只有语言服务器知道，没有时灰着，后面写原因；按了键弹的那句
+		// 带着能当场解决的按钮（Tells，lspwhy.go），下面几个一样
+		{ID: "editor.implementation", Title: "跳到实现", Mods: cmd, Key: ui.KeyF12, Context: Editor, Tells: true,
 			Why: func(a *App) string { return a.LSP().ImplementationWhy(a.Ed().CurrentDoc()) },
 			Run: func(a *App) { a.LSP().GoToImplementation(a.Ed().CurrentDoc()) }},
-		{ID: "editor.typeDefinition", Title: "跳到类型定义", Context: Editor,
+		{ID: "editor.typeDefinition", Title: "跳到类型定义", Context: Editor, Tells: true,
 			Why: func(a *App) string { return a.LSP().TypeDefinitionWhy(a.Ed().CurrentDoc()) },
 			Run: func(a *App) { a.LSP().GoToTypeDefinition(a.Ed().CurrentDoc()) }},
 		// 查找引用（langclient 的 references.go，下面的文件也在那里）：光标处的名字在侧栏搜索里整词搜整个工作区
@@ -25,16 +26,15 @@ func lspEditorCommands() []*Command {
 			Enabled: func(a *App) bool { return langclient.CanGoToDefinition(a.Ed().CurrentDoc()) },
 			Run:     func(a *App) { d := a.Ed().CurrentDoc(); a.LSP().FindReferences(d, d.Caret()) }},
 		// 签名帮助（lspsig.go）：语言服务器开着、就绪时；不然灰着，后面写原因
-		{ID: "editor.signatureHelp", Title: "签名帮助", Mods: shift | cmd, Key: ui.KeySpace, Context: Editor,
-			Enabled: func(a *App) bool { return a.LSP().SignatureWhy(a.Ed().CurrentDoc()) == "" },
-			Why:     func(a *App) string { return a.LSP().SignatureWhy(a.Ed().CurrentDoc()) },
-			Run:     func(a *App) { a.LSP().SignatureHelp(a.Ed().CurrentDoc()) }},
+		{ID: "editor.signatureHelp", Title: "签名帮助", Mods: shift | cmd, Key: ui.KeySpace, Context: Editor, Tells: true,
+			Why: func(a *App) string { return a.LSP().SignatureWhy(a.Ed().CurrentDoc()) },
+			Run: func(a *App) { a.LSP().SignatureHelp(a.Ed().CurrentDoc()) }},
 		// 语言服务器的写操作（lsprename.go、lspaction.go）：开着、就绪、支持时；不然灰着，后面写原因。改到别的文件先开预览，
 		// 按“应用”才写（lspedit.go）。F2 在文件树里是重命名文件：键盘在文件树时文件树自己先接
-		{ID: "editor.rename", Title: "重命名符号…", Key: ui.KeyF2, Context: Editor,
+		{ID: "editor.rename", Title: "重命名符号…", Key: ui.KeyF2, Context: Editor, Tells: true,
 			Why: func(a *App) string { return a.LSP().RenameSymbolWhy(a.Ed().CurrentDoc()) },
 			Run: func(a *App) { a.LSP().RenameSymbol(a.Ed().CurrentDoc()) }},
-		{ID: "editor.codeAction", Title: "代码操作…", Mods: cmd, Key: ui.KeyPeriod, Context: Editor,
+		{ID: "editor.codeAction", Title: "代码操作…", Mods: cmd, Key: ui.KeyPeriod, Context: Editor, Tells: true,
 			Why: func(a *App) string { return a.LSP().CodeActionWhy(a.Ed().CurrentDoc()) },
 			Run: func(a *App) { a.LSP().CodeAction(a.Ed().CurrentDoc()) }},
 		// 外部命令（format.go）；这种语言没有命令时照样能按，提示里说为什么。键由编辑器自己接（ui.docKeys）：

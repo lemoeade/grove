@@ -575,9 +575,7 @@ func (w *edWire) fallback(cmd text.Command) bool {
 		edComplete(w.lsp.Complete, d, true)
 		return true
 	case text.GoToDefinition:
-		if langclient.CanGoToDefinition(d) {
-			w.lsp.GoToDefinition(d, d.Caret())
-		}
+		w.lsp.GoToDefinitionHere(d)
 		return true
 	case text.ShowHover:
 		if langclient.CanGoToDefinition(d) {
@@ -716,7 +714,7 @@ func (w *edWire) menu(m menu) {
 	}
 	mergeMenu(w.ops, m, d)
 	if langclient.CanGoToDefinition(d) {
-		edKey(m.Item(i18n.T("跳到定义")), text.GoToDefinition).Do(func() { w.lsp.GoToDefinition(d, d.Caret()) })
+		edKey(m.Item(i18n.T("跳到定义")), text.GoToDefinition).Do(func() { w.lsp.GoToDefinitionHere(d) })
 		if w.lsp.HasLSP(d) {
 			key(whyItem(m, i18n.T("跳到实现"), w.lsp.ImplementationWhy(d)), "editor.implementation").Do(func() { w.lsp.GoToImplementation(d) })
 			key(whyItem(m, i18n.T("跳到类型定义"), w.lsp.TypeDefinitionWhy(d)), "editor.typeDefinition").Do(func() { w.lsp.GoToTypeDefinition(d) })

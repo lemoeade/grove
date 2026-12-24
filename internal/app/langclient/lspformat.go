@@ -34,11 +34,11 @@ func (lm Mod) lspFormat(d *docs.Doc, lang string, done func(res formatOutcome, m
 		return
 	}
 	var srv *lsp.Server
-	var waiting, cant []string
+	var waiting, cant []string // 没就绪的为什么；不支持的名字
 	for _, s := range reg.servers() {
 		switch {
 		case s.State() != lsp.Ready:
-			waiting = append(waiting, s.Name())
+			waiting = append(waiting, stateWhy(s.Name(), s.State()))
 		case s.Features().Formatting:
 			srv = s
 		default:
@@ -50,7 +50,7 @@ func (lm Mod) lspFormat(d *docs.Doc, lang string, done func(res formatOutcome, m
 	}
 	if srv == nil {
 		if len(waiting) > 0 {
-			then(formatFailed, i18n.Tf("%s 还没就绪，没有格式化", strings.Join(waiting, ", ")))
+			then(formatFailed, i18n.Tf("%s，没有格式化", strings.Join(waiting, ", ")))
 		} else {
 			then(formatFailed, i18n.Tf("%s 不支持格式化", strings.Join(cant, ", ")))
 		}

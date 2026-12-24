@@ -482,8 +482,8 @@ func TestLSPExtraToggle(t *testing.T) {
 	if !a.LSP().HasLSP(d) || a.LSP().CodeActionWhy(d) != "" {
 		t.Fatalf("只有 ruff 也能问代码操作：%q", a.LSP().CodeActionWhy(d))
 	}
-	if why := a.LSP().RenameSymbolWhy(d); why != "ruff 不支持重命名" {
-		t.Fatalf("改名只问主服务器：%q", why)
+	if why := a.LSP().RenameSymbolWhy(d); why != "ty 还没启用" {
+		t.Fatalf("改名只问主服务器，它关着：%q", why)
 	}
 	ask := func() {
 		a.Palette().ClosePalette()

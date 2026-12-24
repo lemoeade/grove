@@ -349,6 +349,10 @@ What changed in each version, newest first.
   - The card next to the completion list shows only when it has something to add: documentation, or a name or type that
     didn't fit in its row. It can be scrolled, and keeps its height while the next one's documentation is on its way.
   - In Signature Help, `↑` / `↓` go through the overloads (`2/3`); with a single one, or after `Esc`, they move the caret.
+  - `F2`, `⌘.`, `⌘F12` and `⇧⌘Space` no longer do nothing without a language server: they say which one they need and offer
+    to enable it, or copy its install command when it isn't on this Mac. The Command Palette names it too ("gopls is turned
+    off"), a server that is still starting says so, and so does a language that has no built-in server.
+  - `F12` says when the caret isn't on a name.
 - The editor tells you more without a click:
   - The problem on the line you're on is written after the line; Settings → Editor → "Problems at line end" also has
     all lines or none. `F8` / `⇧F8` go to the next / previous problem, across files and repositories.

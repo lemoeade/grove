@@ -22,36 +22,6 @@ type RenameAsk struct {
 	srv string // 语言服务器的名字（输入框上面的标题写它）
 }
 
-// lspWriteWhy 是写操作（改名、代码操作）在 d 上不能用的原因（空 = 能用），别的同 lspWhy。
-func (lm Mod) lspWriteWhy(d *docs.Doc, has func(lsp.Features) bool, unsup func(name string) string) string {
-	if CanGoToDefinition(d) && !d.Editable() {
-		return i18n.T("文件是只读的")
-	}
-	return lm.lspWhy(d, has, unsup)
-}
-
-// lspWhy 是主语言服务器的一项功能在 d 上不能用的原因（空 = 能用）：has 看服务器支不支持，unsup 是不支持时的话。
-func (lm Mod) lspWhy(d *docs.Doc, has func(lsp.Features) bool, unsup func(name string) string) string {
-	if !CanGoToDefinition(d) {
-		return i18n.T("不是代码文件")
-	}
-	sp, ok := lm.lspSpecOf(d)
-	if !ok {
-		if ex := lm.lspExtrasOf(d); len(ex) > 0 {
-			return unsup(ex[0].Name) // 只有附加的服务器（ruff）：这些只问主服务器
-		}
-		return i18n.T("这种文件没有开着的语言服务器")
-	}
-	reg := lm.st().docs[d.Buf]
-	if reg == nil || reg.srv == nil || reg.srv.State() != lsp.Ready {
-		return i18n.Tf("%s 还没就绪", sp.Name)
-	}
-	if !has(reg.srv.Features()) {
-		return unsup(sp.Name)
-	}
-	return ""
-}
-
 // HasLSP 是 d 这种文件开着语言服务器（设置里打开了、能交给它；主服务器或附加的都算）：编辑器右键菜单按它列不列
 // 重命名符号、代码操作，语言服务器都关着时菜单和以前一样。
 func (lm Mod) HasLSP(d *docs.Doc) bool {
@@ -61,16 +31,9 @@ func (lm Mod) HasLSP(d *docs.Doc) bool {
 	return len(lm.lspExtrasOf(d)) > 0
 }
 
-// RenameSymbolWhy 是 d 现在不能改名符号的原因（空 = 能）：命令灰着时写在后面。
-func (lm Mod) RenameSymbolWhy(d *docs.Doc) string {
-	return lm.lspWriteWhy(d, func(f lsp.Features) bool { return f.Rename },
-		func(name string) string { return i18n.Tf("%s 不支持重命名", name) })
-}
-
 // RenameSymbol 是 F2：问光标处能不能改名，能就开输入框。回来时标签、内容、光标变了就作废（不提示）。
 func (lm Mod) RenameSymbol(d *docs.Doc) {
-	if why := lm.RenameSymbolWhy(d); why != "" {
-		lm.h.SayNot(why)
+	if lm.refuse(d, needRename()) {
 		return
 	}
 	reg := lm.lspReady(d)
@@ -165,8 +128,7 @@ func (lm Mod) AcceptRename(ra *RenameAsk, name string) {
 		lm.h.SayNot(i18n.T("文件在问名字的时候改了，没有重命名"))
 		return
 	}
-	if why := lm.RenameSymbolWhy(d); why != "" {
-		lm.h.SayNot(why)
+	if lm.refuse(d, needRename()) {
 		return
 	}
 	reg := lm.lspReady(d)

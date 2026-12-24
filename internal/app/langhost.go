@@ -38,6 +38,8 @@ func (h langHost) Say(s string)                                 { h.a.Say(s) }
 func (h langHost) SayNot(s string)                              { h.a.SayNot(s) }
 func (h langHost) SayFailed(s string)                           { h.a.SayFailed(s) }
 func (h langHost) SayMore(s string)                             { h.a.SayMore(s) }
+func (h langHost) Offer(label string, fn func())                { h.a.Offer(label, fn) }
+func (h langHost) Copy(s string)                                { h.a.W.Proc.CopyText(s) }
 func (h langHost) Log(r *Repo, title, text string, failed bool) { h.a.Log(r, title, text, failed) }
 func (h langHost) ShowPath(path string) error                   { return h.a.W.Host.ShowPath(path) }
 func (h langHost) ShowOutput()                                  { h.a.Win().ShowOutput() }

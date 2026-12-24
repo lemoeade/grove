@@ -38,6 +38,9 @@ type fakeHost struct {
 	stop  context.CancelFunc
 	probs problems.State
 	said  string
+	offer string // 提示上的按钮
+	click func()
+	clip  string // 复制了什么
 	state string // 状态目录，空为不保存
 }
 
@@ -162,6 +165,8 @@ func (h *fakeHost) Say(s string)                         { h.said = s }
 func (h *fakeHost) SayNot(s string)                      { h.said = s }
 func (h *fakeHost) SayFailed(s string)                   { h.said = s }
 func (h *fakeHost) SayMore(s string)                     { h.said += s }
+func (h *fakeHost) Offer(label string, fn func())        { h.offer, h.click = label, fn }
+func (h *fakeHost) Copy(s string)                        { h.clip = s }
 func (h *fakeHost) Log(*repo.Repo, string, string, bool) {}
 func (h *fakeHost) ShowOutput()                          {}
 func (h *fakeHost) ShowPath(string) error                { return nil }
