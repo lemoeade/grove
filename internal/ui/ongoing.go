@@ -28,14 +28,9 @@ func (p *gitPanel) ongoingRow(r *app.Repo) {
 			wui.Text(read(func() string { return app.OngoingTitle(r) })).Style(s.FontSize(bodyFont), s.FontWeight(600), oneLine(), s.Grow(1))
 		})
 		wui.Row().Style(s.Gap(6), s.Wrap(true), s.Padding(0, 0, 0, indent)).Children(func() {
-			onto := read(func() string {
-				if at := r.Extra.Progress; r.Extra.Ongoing == git.Rebasing && at.Branch != "" && at.Onto != "" {
-					return at.Branch + " → " + at.Onto
-				}
-				return ""
-			})
-			wui.Show(func() bool { return onto.Get() != "" }, func() {
-				wui.Text(onto).Style(sub, s.SingleLine(true), s.NoShrink(true))
+			where := read(func() string { return app.OngoingWhere(r) })
+			wui.Show(func() bool { return where.Get() != "" }, func() {
+				wui.Text(where).Style(sub, oneLine())
 			})
 			wui.Text(read(func() string { return app.OngoingNote(r) })).Style(sub, s.MinWidth(0))
 		})

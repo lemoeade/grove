@@ -297,23 +297,13 @@ func (p *gitPanel) gitRow(row wui.ListRow, cr app.ChangeRow) {
 }
 
 // groupRow 是段里的分组标题：箭头、组名、条数，点标题收起 / 展开这一组。
-// 暂存、取消暂存、丢弃是这一组的动作：指针在这一行上才出来，右键也有；中止合并一直在。
+// 暂存、取消暂存、丢弃是这一组的动作：指针在这一行上才出来，右键也有。冲突那一组没有：怎么办都在横幅上。
 func (p *gitPanel) groupRow(row wui.ListRow, cr app.ChangeRow) {
 	r, kind := cr.Repo, cr.Change.Kind
 	el := row.Element()
 	switch kind {
 	case git.Conflict:
-		p.groupHeader(el, cr, func() int { return r.Status.Conflicts }, func() {
-			remake(func() git.Ongoing { return r.Extra.Ongoing }, func(op git.Ongoing) {
-				if op != git.NoOp {
-					rowTools(p.lk, func() {
-						rowButton(iconCircleX, op.AbortLabel(), i18n.Tf("%s（git %s，会先问）", op.AbortLabel(), strings.Join(op.AbortArgs(), " ")),
-							func() { p.ops.AbortOngoing(r) })
-					})
-				}
-			})
-		})
-		return
+		p.groupHeader(el, cr, func() int { return r.Status.Conflicts }, nil)
 	case git.Staged:
 		hot := rowHot(row)
 		p.groupHeader(el, cr, func() int { return r.Status.Staged }, func() {

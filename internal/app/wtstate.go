@@ -385,15 +385,34 @@ func MergeWorktreeWhy(r *Repo, w Worktree) string {
 	return MergeWhy(r, MergeWtBranch(w))
 }
 
-// MergeWorktree 是"合并到 main…"：先问，点了再把工作树的分支合并进这一段的当前分支（App.Merge，git merge 分支）。
+// MergeWorktree 是"合并到 main…"：在后台数出合进来几个提交、几个文件，再问，点了才把工作树的分支合并进这一段的当前分支
+// （OpsMod.merge，git merge 分支）。
 func (gm GitMod) MergeWorktree(r *Repo, w Worktree) {
 	if gm.a.Ops().Blocked(MergeWorktreeWhy(r, w)) {
 		return
 	}
-	into := r.HeadName()
-	gm.a.Ask(gm.a.inRepo(r, i18n.Tf("把 %s 合并到 %s？", w.Branch, into)),
-		i18n.Tf("会跑 git merge %s。停在冲突上时有横幅，可以中止。", w.Branch),
-		i18n.T("合并"), func() { gm.a.Ops().Merge(r, MergeWtBranch(w)) })
+	type brings struct{ commits, files int }
+	b := MergeWtBranch(w)
+	root, rev := r.Root, branchRev(r, b)
+	core.Go(repoScope(gm.a, r), func(ctx context.Context) (brings, error) {
+		_, files, commits, err := git.BranchFiles(ctx, root, "HEAD", rev)
+		return brings{commits: commits, files: len(files)}, err
+	}, func(in brings, err error) {
+		into := r.HeadName()
+		switch {
+		case r.Gone():
+			return
+		case err != nil:
+			gm.a.Fail(i18n.T("数提交失败"), err)
+			return
+		case in.commits == 0:
+			gm.a.SayNot(i18n.Tf("%s 的提交 %s 里都有了", w.Branch, into))
+			return
+		}
+		gm.a.Ask(gm.a.inRepo(r, i18n.Tf("把 %s 合并到 %s？", w.Branch, into)),
+			i18n.Sentences(i18n.Tn("合进来 %d 个提交，改了 %d 个文件。", in.commits, in.files), i18n.T("有冲突时会停下来，可以中止。")),
+			i18n.T("合并进来"), func() { gm.a.Ops().merge(r, b, w.Path) })
+	})
 }
 
 // Now 是现在（界面算"跑了多久"用；测试里是可拨的钟）。

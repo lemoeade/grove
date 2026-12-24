@@ -186,8 +186,9 @@ func TestWtExpandAndMerge(t *testing.T) {
 		t.Fatalf("feat 应能合并：%s", why)
 	}
 	a.Git().MergeWorktree(r, feat)
-	if a.Win().Confirming() == nil {
-		t.Fatal("合并前应先问")
+	wait("合并前先问", func() bool { return a.Win().Confirming() != nil })
+	if q := a.Win().Confirming(); q.Title != "把 feat 合并到 main？" || q.Message != "合进来 1 个提交，改了 1 个文件。有冲突时会停下来，可以中止。" {
+		t.Errorf("问的是 %q %q", q.Title, q.Message)
 	}
 	a.Win().Accept()
 	wait("合并完", func() bool {
@@ -199,6 +200,56 @@ func TestWtExpandAndMerge(t *testing.T) {
 	}
 	if s := a.Git().WtState(r, feat); s != WtMerged {
 		t.Errorf("合并后 feat 应是已合并：%v", s)
+	}
+
+	// 合并完的提示上能接着移除那个工作树，照旧先问
+	got := a.Said()
+	if got.Text != "feat 合并进了 main" || got.Action != "移除工作树…" {
+		t.Fatalf("说的是 %+v", got)
+	}
+	got.Run()
+	if d := a.Wt().WtDlg(); d == nil || d.Kind != WtRemove || d.Wt.Path != feat.Path {
+		t.Fatalf("该打开移除工作树的对话框：%+v", d)
+	}
+	a.Win().Cancel()
+
+	// 从分支菜单里合并的没有这个按钮
+	a.Ops().Merge(r, branchNamed(t, r, "fix"))
+	wait("合并 fix", func() bool { return idle(r)() && a.Said().Text == "fix 合并进了 main" })
+	if got := a.Said(); got.Action != "" {
+		t.Errorf("从分支菜单合并的：%+v", got)
+	}
+}
+
+// 工作树的分支合并停在冲突上，解决完继续：提示照样带“移除工作树…”。里面的提交主分支都有了的不问，说一声。
+func TestMergeWorktreeConflict(t *testing.T) {
+	m := testutil.NewRepo(t, "proj")
+	m.Write("a.txt", "一\n")
+	m.Commit("初始")
+	dir := filepath.Join(filepath.Dir(m.Root), "proj-feat")
+	m.Git("worktree", "add", "-q", "-b", "feat", dir)
+	m.In(dir).Write("a.txt", "分支的\n")
+	m.In(dir).Commit("分支的提交")
+	m.Write("a.txt", "主分支的\n")
+	m.Commit("主分支的提交")
+	a, r, wait := dailyApp(t, m)
+	w := wtAt(t, r, dir)
+	a.Git().MergeWorktree(r, w)
+	confirm(t, a, wait, "把 feat 合并到 main？")
+	wait("停在冲突上", func() bool { return idle(r)() && r.Status.Conflicts == 1 })
+	m.Write("a.txt", "合起来的\n")
+	m.Git("add", "-A")
+	refresh(a, r, wait)
+	a.Ops().ContinueOngoing(r)
+	wait("继续合并", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
+	if got := a.Said(); got.Text != "feat 合并进了 main" || got.Action != "移除工作树…" {
+		t.Errorf("说的是 %+v", got)
+	}
+
+	a.Git().MergeWorktree(r, w)
+	wait("没有要合的", func() bool { return a.Said().Kind == SayingNot })
+	if got := a.Said(); got.Text != "feat 的提交 main 里都有了" || a.Win().Confirming() != nil {
+		t.Errorf("说的是 %+v，问了 %v", got, a.Win().Confirming())
 	}
 }
 

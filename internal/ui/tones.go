@@ -48,7 +48,7 @@ func applyTones(t *wui.Theme) {
 	t.Success, t.Danger = pick(t, s.Hex("#146B34"), s.Hex("#5DBB7B")), pick(t, s.Hex("#B3261E"), s.Hex("#F5857B"))
 }
 
-// alertBlock 是要处理的实心块：琥珀底、深褐的字。写着是什么（“合并中”“2 个冲突”）。
+// alertBlock 是要处理的实心块：琥珀底、深褐的字。写着是什么（“合并中”“有冲突”）。
 func alertBlock[V wui.StringValue](text V) wui.Element {
 	return wui.Box().Style(s.Padding(2, 4), s.Radius(tinyRadius), s.NoShrink(true), s.Background(alertFill(theme())), s.TextColor(alertInk)).Children(func() {
 		wui.Text(text).Style(s.FontSize(capFont), s.FontWeight(600), s.SingleLine(true))

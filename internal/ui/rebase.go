@@ -27,9 +27,6 @@ var rebaseKeys = []struct {
 	{wui.KeyF, docs.RebaseFixup}, {wui.KeyD, docs.RebaseDrop}, {wui.KeyE, docs.RebaseEdit},
 }
 
-// rebaseKeyNames 是菜单里每个动作后面括的键。
-var rebaseKeyNames = [...]string{"P", "R", "S", "F", "D", "E"}
-
 // rebaseContent 是交互式变基向导标签的内容；focused 是它在有键盘的那组。
 func rebaseContent(set *workspace.Settings, actEd app.EdMod, actOps app.OpsMod, actGit app.GitMod, actWin app.WinMod, d *docs.Doc, focused func() bool) {
 	remake(func() *docs.RebasePlan { return d.Rebase }, func(p *docs.RebasePlan) { // 从历史里重新开一次会换成新的计划
@@ -228,8 +225,9 @@ func (l rebaseRows) action(hash string, st *wui.Memo[rebaseStep]) {
 		if i < 0 {
 			return
 		}
-		for k, x := range docs.RebaseActions {
-			m.Item(i18n.Tf("%s — %s（按 %s）", x, x.Text(), rebaseKeyNames[k])).Checked(p.Steps[i].Action == x).
+		for _, k := range rebaseKeys {
+			x := k.x
+			m.Item(x.String()+" — "+x.Text()).Shortcut(0, k.key).Checked(p.Steps[i].Action == x).
 				Disabled(x.Melds() && !app.CanMeld(p, i)).Do(func() { l.ops.SetRebaseAction(p, rebaseIndex(p, hash), x) })
 		}
 	})

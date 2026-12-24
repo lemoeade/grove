@@ -15,7 +15,8 @@ import (
 // 这个文件是进行到一半的合并 / 变基 / 拣选 / 还原：Git 栏仓库段头下面的横幅（ui 的 ongoingRow）、
 // Git 菜单和仓库右键上的继续 / 跳过 / 中止。停在哪一步是 git.ReadProgress 读的（Extra.Progress）。
 
-// OngoingTitle 是横幅的第一行："变基中（1 / 2）：topic one"、"合并中：Merge branch 'feature'"；没有进行中为空。
+// OngoingTitle 是横幅的第一行："合并 feature"、"变基中（1 / 2）：topic one"；没有进行中为空。合并认不出合进来的是哪个分支时
+// 写提交信息的第一行。合到哪、变到哪是第二行的（OngoingWhere）。
 func OngoingTitle(r *Repo) string {
 	p := r.Extra.Progress
 	what := p.Subject
@@ -24,6 +25,9 @@ func OngoingTitle(r *Repo) string {
 	}
 	switch r.Extra.Ongoing {
 	case git.Merging:
+		if p.From != "" && p.From != git.Short(p.Head) {
+			return i18n.Tf("合并 %s", p.From)
+		}
 		return i18n.Tf("合并中：%s", what)
 	case git.Rebasing:
 		if p.Total > 0 {
@@ -36,6 +40,20 @@ func OngoingTitle(r *Repo) string {
 		return i18n.Tf("还原中：%s", what)
 	}
 	return ""
+}
+
+// OngoingWhere 是横幅第二行开头的："到 main"（合并）、"topic → main"（变基），在自己的历史上改的变基只有分支名；拣选、还原没有。
+func OngoingWhere(r *Repo) string {
+	p := r.Extra.Progress
+	switch {
+	case r.Extra.Ongoing == git.Merging && r.HeadName() != "":
+		return i18n.Tf("到 %s", r.HeadName())
+	case r.Extra.Ongoing != git.Rebasing || p.Branch == "":
+		return ""
+	case p.Onto == "":
+		return p.Branch
+	}
+	return p.Branch + " → " + p.Onto
 }
 
 // OngoingNote 是停着的操作现在怎样，横幅第一行下面和变基标签的条里写的都是它：还有几个文件有冲突、停在 edit 等人改，

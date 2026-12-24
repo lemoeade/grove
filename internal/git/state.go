@@ -77,9 +77,9 @@ type Progress struct {
 	Left        int    // 拣选 / 还原好几个提交时，停的这个后面还排着几个（sequencer/todo）
 	Subject     string // 停在的那个提交的标题；合并是 MERGE_MSG 的第一行（"Merge branch 'feature'"）
 	Head        string // 停在的那个提交（完整哈希）；合并是 MERGE_HEAD 的第一个
-	Onto        string // 变基：变到哪（分支名，解不出是短哈希）
+	Onto        string // 变基：变到哪（本地分支名、远程的 origin/main，都不是就短哈希）；在自己的历史上改（rebase -i HEAD~4）时为空
 	Branch      string // 变基：正在变基的分支（head-name 去掉 refs/heads/）
-	From        string // 合并：合进来的是哪（分支、标签的名字，MERGE_MSG 上写的；认不出是短哈希）
+	From        string // 合并：合进来的是哪（分支、标签的名字，MERGE_MSG 上写的，拉取的是 origin/main；认不出是短哈希）
 }
 
 // ReadProgress 读 op 停在哪：只读 git 目录里的文件，Subject 读不到时再跑一条 git log，变基时一条 name-rev。
@@ -118,12 +118,20 @@ func ReadProgress(ctx context.Context, root, gitDir string, op Ongoing) Progress
 			p.Head = first(read("REBASE_HEAD"))
 		}
 		p.Subject = first(read(dir + msg))
-		if onto := read(dir + "onto"); onto != "" {
+		if onto := read(dir + "onto"); onto != "" && !contains(ctx, root, read(dir+"orig-head"), onto) {
 			p.Onto = refName(ctx, root, onto)
 		}
 	case Merging:
 		p.Head, p.Subject = first(read("MERGE_HEAD")), first(read("MERGE_MSG"))
 		p.From = mergedName(p.Subject, p.Head)
+		if strings.Contains(p.Subject, "' of ") { // 拉取的写的是远程仓库的地址："Merge branch 'main' of github.com:me/app"
+			for _, at := range remotesAt(ctx, root, p.Head) {
+				if strings.HasSuffix(at, "/"+p.From) {
+					p.From = at
+					break
+				}
+			}
+		}
 	case CherryPicking, Reverting:
 		head := "CHERRY_PICK_HEAD"
 		if op == Reverting {
@@ -197,8 +205,35 @@ func mergedName(msg, head string) string {
 	return Short(head)
 }
 
-// refName 是提交 hash 的本地分支名（git name-rev，可能带 ~n），解不出就短哈希。
+// contains 是提交 of 的历史里有没有 hash（也算它自己）；读不了算没有。
+func contains(ctx context.Context, root, of, hash string) bool {
+	if of == "" {
+		return false
+	}
+	_, err := RunCtx(ctx, root, "merge-base", "--is-ancestor", hash, of)
+	return err == nil
+}
+
+// remotesAt 是正指着提交 hash 的远程分支（"origin/main"），读不了是空的。
+func remotesAt(ctx context.Context, root, hash string) []string {
+	out, err := RunCtx(ctx, root, "for-each-ref", "--points-at="+hash, "--format=%(refname:lstrip=2)", "refs/remotes")
+	if err != nil {
+		return nil
+	}
+	return slices.DeleteFunc(strings.Fields(string(out)), func(s string) bool { return strings.HasSuffix(s, "/HEAD") })
+}
+
+// refName 是提交 hash 的分支名：正指着它的本地分支、远程分支（拉取时的 origin/main），再是 git name-rev 从本地分支数过去的
+// （main~2），都没有就短哈希。
 func refName(ctx context.Context, root, hash string) string {
+	if out, err := RunCtx(ctx, root, "for-each-ref", "--points-at="+hash, "--count=1", "--format=%(refname:lstrip=2)", "refs/heads"); err == nil {
+		if name := strings.TrimSpace(string(out)); name != "" {
+			return name
+		}
+	}
+	if at := remotesAt(ctx, root, hash); len(at) > 0 {
+		return at[0]
+	}
 	out, err := RunCtx(ctx, root, "name-rev", "--name-only", "--no-undefined", "--refs=refs/heads/*", "--end-of-options", hash)
 	if name := strings.TrimSpace(string(out)); err == nil && name != "" {
 		return name

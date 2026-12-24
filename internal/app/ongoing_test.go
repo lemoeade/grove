@@ -30,6 +30,9 @@ func TestContinueRebase(t *testing.T) {
 	if got := OngoingTitle(r); got != "变基中（1 / 2）：topic one" {
 		t.Errorf("标题 %q", got)
 	}
+	if got := OngoingWhere(r); got != "topic → main" {
+		t.Errorf("变到哪 %q", got)
+	}
 	if got := OngoingNote(r); !strings.HasPrefix(got, "还有 1 个文件有冲突") {
 		t.Errorf("小字 %q", got)
 	}
@@ -147,9 +150,15 @@ func TestSkipRebase(t *testing.T) {
 func TestContinueMerge(t *testing.T) {
 	repo := testutil.ConflictRepo(t, "merge", "c.txt", "1\n2\n", "1\n我的\n", "1\n他们的\n")
 	a, r, wait := ongoingApp(t, repo, git.Merging)
-	if got := OngoingTitle(r); got != "合并中：Merge branch 'feature'" {
-		t.Errorf("标题 %q", got)
+	if got, where := OngoingTitle(r), OngoingWhere(r); got != "合并 feature" || where != "到 main" {
+		t.Errorf("标题 %q，%q", got, where)
 	}
+	p := &r.Extra.Progress
+	from := p.From
+	if p.From, p.Subject = git.Short(p.Head), "Take the new pager"; OngoingTitle(r) != "合并中：Take the new pager" {
+		t.Errorf("认不出是哪个分支的：%q", OngoingTitle(r))
+	}
+	p.From = from
 	a.Ops().SkipOngoing(r)
 	if a.Win().Confirming() != nil {
 		t.Fatal("合并不该有跳过")

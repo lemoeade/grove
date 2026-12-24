@@ -49,12 +49,18 @@ What changed in each version, newest first.
   - When uncommitted changes conflict on their way back, after a pull or rebase or from a stash, one message says so and opens
     the file. They stay unstaged, also after you resolve them, and then a message says the stash is still there.
   - Aborting names the files with unsaved edits that would be lost, and their tabs show the old content afterwards.
+  - The banner says "Merge paging", "into main", where it had Git's message. A pull names the remote branch, `origin/main`.
+    The second Abort, on the header of the conflicts, is gone.
+  - A folded repository has one amber mark and one number: "merging", or "conflicts" when nothing else is going on.
+  - The keys of an interactive rebase are in the right column of its menu, like everywhere else.
+  - Merging a worktree asks with the number of commits and files it brings in, and the message afterwards offers Remove
+    Worktree….
 - Grove has one look. The second style (rounded cards on a window backdrop) is gone, and with it the Style, Window backdrop
   and Material settings; if you had picked it, Grove now opens in the look everyone else had. Python docstrings are always
   colored as strings.
 - Colors now say two things only: how the code changed, and what has stopped until you decide.
   - Amber is kept for the second: a merge or rebase that stopped, conflicts, a file changed on disk. It is always a block
-    with words in it ("merging", "2 conflicts"), never a small dot. Terminal tabs and worktrees write "Running" where they
+    with words in it ("merging", "conflicts"), never a small dot. Terminal tabs and worktrees write "Running" where they
     had a spinner.
   - Modified is blue instead of yellow, in the file tree, the Git panel and history; added is green, deleted and errors are
     red. Counts, "Ready to merge" and the like are gray.

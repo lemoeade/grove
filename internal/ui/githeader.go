@@ -80,9 +80,21 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 		}))
 		wui.Show(func() bool { return h.Get().ready }, func() { p.headBranch(r) })
 		wui.Show(func() bool { return h.Get().linked }, func() { linkedTag(r, nil) })
-		wui.DynamicOn(func() git.Ongoing { return h.Get().ongoing }, func(op git.Ongoing) {
-			if op != git.NoOp {
-				alertBlock(op.Badge()).Tooltip(i18n.Tf("正在%s：看下面的横幅", op.String()))
+		// 琥珀的记号只有一个：停在一半的写停在什么上，没有停着的操作、又收着看不到冲突组的写有冲突；几个写在右边的数里
+		type mark struct{ text, tip string }
+		remake(func() mark {
+			switch h := h.Get(); {
+			case h.ongoing != git.NoOp && h.open:
+				return mark{h.ongoing.Badge(), i18n.Tf("正在%s：看下面的横幅", h.ongoing.String())}
+			case h.ongoing != git.NoOp: // 收着时横幅也收着
+				return mark{h.ongoing.Badge(), app.OngoingTitle(r) + "\n" + app.OngoingNote(r)}
+			case h.ready && !h.open && r.Status.Conflicts > 0:
+				return mark{i18n.T("有冲突"), i18n.Tn("%d 个文件有冲突", r.Status.Conflicts)}
+			}
+			return mark{}
+		}, func(m mark) {
+			if m.text != "" {
+				alertBlock(m.text).Tooltip(m.tip)
 			}
 		})
 		headCount(iconArchive, "%s 条贮藏", func() int { return h.Get().stashes })
@@ -126,13 +138,13 @@ func headCount(ic *wui.SVG, tip string, n func() int) {
 	})
 }
 
-// headStatus 是段头右边的一小块：在读的转圈、出错的"!"、收着时有几个冲突（琥珀的实心块）和改动数（一个灰的数，各组几条写在
-// 悬停提示里）。干净的什么都不画。
+// headStatus 是段头右边的一小块：在读的转圈、出错的"!"、收着时的改动数（一个灰的数，各组几条写在悬停提示里）。
+// 干净的什么都不画。
 func headStatus(r *app.Repo, open func() bool) {
 	type status struct {
 		reading, plain bool
 		err            string
-		n, conflicts   int
+		n              int
 		sum            string
 	}
 	t := theme()
@@ -147,7 +159,7 @@ func headStatus(r *app.Repo, open func() bool) {
 		case r.Plain:
 			return status{plain: true}
 		case !open():
-			return status{n: st.Count, conflicts: st.Conflicts, sum: changeSummary(st)}
+			return status{n: st.Count, sum: changeSummary(st)}
 		}
 		return status{}
 	}, func(st status) {
@@ -159,9 +171,6 @@ func headStatus(r *app.Repo, open func() bool) {
 		case st.plain:
 			wui.Text(i18n.T("不是 Git 仓库")).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.SingleLine(true))
 		case st.n > 0:
-			if st.conflicts > 0 {
-				alertBlock(i18n.Tn("%d 个冲突", st.conflicts)).Tooltip(st.sum)
-			}
 			pill(strconv.Itoa(st.n), t.TextMuted, nil).Tooltip(st.sum).Label(st.sum)
 		}
 	})

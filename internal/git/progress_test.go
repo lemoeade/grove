@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -79,6 +80,53 @@ func TestReadProgress(t *testing.T) {
 	rv.Git("revert", "--abort")
 	if p := extra(rv, NoOp); p != (Progress{}) {
 		t.Errorf("没有进行中: %+v", p)
+	}
+}
+
+// 停着的拉取说的是远程分支，不是地址里的"main"、也不是哈希；在自己的历史上改的变基没有"变到哪"。临时仓库。
+func TestProgressNames(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := testutil.NewRepo(t, "pull")
+	for _, s := range []string{"1\n", "2\n", "3\n"} {
+		r.Write("f.txt", s)
+		r.Commit("f " + s)
+	}
+	remote := filepath.Join(t.TempDir(), "origin.git")
+	r.Git("init", "-q", "--bare", "-b", "main", remote)
+	r.Git("remote", "add", "origin", remote)
+	r.Git("push", "-q", "-u", "origin", "main")
+	r.Git("remote", "set-head", "origin", "main") // origin/HEAD 也指着它，不能挑中
+	r.Git("switch", "-q", "-c", "others")
+	r.Write("f.txt", "别人的\n")
+	r.Commit("others")
+	r.Git("push", "-q", "origin", "others:main")
+	r.Git("switch", "-q", "main")
+	r.Git("branch", "-q", "-D", "others")
+	r.Write("f.txt", "我的\n")
+	r.Commit("mine")
+
+	at := func(want Ongoing) Progress {
+		t.Helper()
+		res, err := ReadRefresh(ctx, r.Root, true, nil)
+		if err != nil || res.Extra.Ongoing != want {
+			t.Fatalf("应是 %v: %v (%v)", want, res.Extra.Ongoing, err)
+		}
+		return res.Extra.Progress
+	}
+	r.GitFails("pull", "-q", "--no-rebase")
+	if p := at(Merging); p.From != "origin/main" {
+		t.Errorf("拉取（合并）合进来的是 %q：%+v", p.From, p)
+	}
+	r.Git("merge", "--abort")
+	r.GitFails("pull", "-q", "--rebase")
+	if p := at(Rebasing); p.Branch != "main" || p.Onto != "origin/main" {
+		t.Errorf("拉取（变基）%q → %q", p.Branch, p.Onto)
+	}
+	r.Git("rebase", "--abort")
+	r.GitFails("rebase", "--exec", "false", "HEAD~2")
+	if p := at(Rebasing); p.Branch != "main" || p.Onto != "" {
+		t.Errorf("在自己的历史上改 %q → %q", p.Branch, p.Onto)
 	}
 }
 

@@ -151,16 +151,17 @@ func TestAbortMerge(t *testing.T) {
 	if !a.CanRun(app.Find("git.abort")) {
 		t.Error("Git 菜单里的中止合并应能点")
 	}
-	mustClick(t, tt, "中止合并")
+	mustClick(t, tt, "中止")
 	mustText(t, tt, "中止进行到一半的合并？")
 	mustClick(t, tt, "取消")
 	if _, err := os.Stat(filepath.Join(repo.Root, ".git", "MERGE_HEAD")); err != nil {
 		t.Fatal("取消后应还在合并")
 	}
-	mustClick(t, tt, "中止合并")
 	mustClick(t, tt, "中止")
+	mustText(t, tt, "中止进行到一半的合并？")
+	mustClickIn(t, tt, "中止", defaultSidebarW, 4000) // 对话框里的，不是横幅上的
 	wait("中止完成", func() bool { return uitest.Idle(r)() && uitest.Extra(r).Ongoing == git.NoOp })
-	if uitest.Status(r).Count != 0 || shows(tt, "合并中") || shows(tt, "中止合并") {
+	if uitest.Status(r).Count != 0 || shows(tt, "合并中") || shows(tt, "中止") {
 		t.Errorf("中止后应干净: %+v", uitest.Status(r))
 	}
 	if got, _ := os.ReadFile(filepath.Join(repo.Root, "c.txt")); string(got) != "主线上改的\n" {

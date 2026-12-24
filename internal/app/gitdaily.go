@@ -40,10 +40,14 @@ func branchRev(r *Repo, b git.Branch) string {
 }
 
 // Merge 把分支 b 合并进当前分支（git merge b），不问：停在冲突上有横幅，合并的方式照用户的 git 配置。
-func (om OpsMod) Merge(r *Repo, b git.Branch) {
+func (om OpsMod) Merge(r *Repo, b git.Branch) { om.merge(r, b, "") }
+
+// merge 同 Merge，wt 是从哪个工作树那里点的（路径）：合并完的提示上带"移除工作树…"。
+func (om OpsMod) merge(r *Repo, b git.Branch, wt string) {
 	if om.Blocked(MergeWhy(r, b)) {
 		return
 	}
+	*wtMergeOf(r) = wtMerge{branch: b.Name, path: wt}
 	rev := branchRev(r, b)
 	om.stopOp(r, i18n.Tf("合并 %s", b.Name), mergedInto(r, b.Name), keepsIgnored("HEAD..."+rev), "merge", "--end-of-options", rev)
 }

@@ -98,10 +98,12 @@ about 79 MiB of memory when idle.
 - **Commit box**: sits at the top of each repo as a single input line; once you type a message, the Commit button shows
   how many files it will commit (when nothing is staged, it commits all changes including untracked files), with `▾` for
   Commit and Push, Amend Last Commit and Undo Last Commit.
-- Resolve merge conflicts in the editor: while a merge or rebase is stopped, one button at the top of the repo always
-  does the next step (open the file, next conflict, mark as resolved, continue). Run merge, rebase (including
-  interactive rebase), cherry-pick, Stash, worktree and submodule operations from the UI. Worktrees and stashes in the
-  Git panel are hidden by default and can be enabled under Settings → Git (Stash and Pop Stash work either way).
+- Resolve merge conflicts in the editor: while a merge or rebase is stopped, one button at the top of the repo, and in the
+  tab you are working in, always does the next step (open the file, next conflict, mark as resolved, continue). Conflicts
+  name the branch each side comes from, images and deleted files included. After rewriting commits you had pushed, Force
+  Push is offered where Pull and Push were, and asks first. Run merge, rebase (including interactive rebase),
+  cherry-pick, Stash, worktree and submodule operations from the UI. Worktrees and stashes in the Git panel are hidden by
+  default and can be enabled under Settings → Git (Stash and Pop Stash work either way).
 - In large repos with tens of thousands of files or commits, **Optimize Repository…** (Git menu) writes Git's commit
   graph and untracked cache to speed up status and history without changing files, commits or settings.
 - Disabled Git actions explain why in their tooltips, and button tooltips show the `git` command they run.

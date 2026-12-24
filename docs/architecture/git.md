@@ -145,11 +145,11 @@ list has the keyboard, `rowHot`); right-click (`groupMenu`) offers the same acti
 #### Section header
 
 The section header (`ui/githeader.go`), left to right: the fold arrow, the repository name, the
-branch button, the linked-worktree marker, and an amber block for an operation in progress (`alertBlock`); when collapsed,
-also the stash count / worktree count. On the right, depending on the situation: the queue button / a reading spinner /
-a ! for a read failure / "Not a Git repository" / the change count, with an amber "N conflicts" block before it when
-collapsed (a clean repository shows nothing), and finally this repository's pull / push buttons, when there is something
-to pull or push (`syncPair`).
+branch button, the linked-worktree marker, and one amber block (`alertBlock`): the operation in progress, or "conflicts" when
+the header is collapsed, nothing is in progress and files conflict (after popping a stash, say). When collapsed, also the
+stash count / worktree count. On the right, depending on the situation: the queue button / a reading spinner / a ! for a
+read failure / "Not a Git repository" / the change count (a clean repository shows nothing), and finally this repository's
+pull / push buttons, when there is something to pull or push (`syncPair`).
 
 The reading spinner (here, in the panel header and Repositories header in place of the refresh button, and the status
 bar's "Refreshing…") goes through `showReading` (`ui/widgets.go`) / `anyReading` (`ui/gitbar.go`): a refresh only counts
@@ -508,6 +508,9 @@ markers counted in the background before asking or staging.
 When a merge, rebase, cherry-pick or revert stops halfway (`git/state.go` recognizes only these four), the top of the
 repository's section shows a banner (`RowOngoing`) with progress (`ReadProgress`). A rebase counts commits
 (`todoProgress`): the `exec` lines Grove adds for changed messages would otherwise make step 2 of 4 read 3 of 6.
+The title names what comes in ("Merge paging", or the commit message when Grove can't tell which branch it is), and
+`OngoingWhere` where it goes: "into main", "topic → main". A pull writes the remote branch, `origin/main`, also when Git's
+own message only has the URL, and a rebase within the branch's own history writes just the branch (`Progress.From`, `Onto`).
 `OngoingNote` says why it stands still: files in conflict, stopped at `edit` or `break` (`Progress.Stop`), an `exec` that
 failed, or nothing left of the commit (`OngoingEmpty`).
 
@@ -820,7 +823,10 @@ rows are sorted: running → to review → ready to merge → has changes → id
 - When a refresh finds the expanded worktree's HEAD (or the main branch) moved, e.g. an agent committed in it,
   `syncWtExpand` (called from `setWorktrees`) reads its summary and files again; the old file rows stay listed until the new
   ones arrive.
-- "Merge into main" goes through `OpsMod.Merge` after an `Ask`; the reason it's grayed out is `MergeWorktreeWhy`.
+- "Merge into main" first counts what it brings in, in the background (`git.BranchFiles`), and asks with those numbers; with
+  nothing to bring in it says so and doesn't ask. Then it is `OpsMod.merge`, like the branch menu's. The message at the end,
+  also after conflicts, has "Remove Worktree…" (`wtMerge`, `landed.go`), which opens the usual dialog. The reason the
+  button is grayed out is `MergeWorktreeWhy`.
 
 ### Operations
 

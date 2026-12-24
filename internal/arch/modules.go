@@ -47,7 +47,7 @@ var AppModules = []AppModule{
 	{Name: "repos", Facade: "ReposMod", Files: []string{"repos.go", "watch.go", "repoload.go", "ready.go", "wtwatch.go", "docstatus.go"}},
 	{Name: "gitops", Facade: "OpsMod", Files: []string{"ops.go", "gitrefs.go", "conflicts.go", "conflictwhole.go", "queue.go", "ending.go", "landed.go", "putback.go", "rebase.go", "clone.go", "gitdaily.go", "submodules.go",
 		"askpass.go", "gitwhy.go", "ongoing.go", "hunks.go", "lines.go", "changeops.go", "diffedit.go", "diffnav.go"},
-		State: []string{"NetJobs", "repoRebase", "putBack"}},
+		State: []string{"NetJobs", "repoRebase", "putBack", "wtMerge"}},
 	{Name: "worktrees", Facade: "WtMod", Files: []string{"worktrees.go"}},
 	{Name: "workspaces", Facade: "SpaceMod", Files: []string{"workspaces.go", "session.go", "openarg.go", "windows.go", "allopen.go", "updates.go"},
 		State: []string{"QuitState"}},

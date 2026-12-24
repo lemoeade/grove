@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 )
 
 // 这个文件是合并、变基、拣选、还原做完了怎么说：说结果（"paging 合并进了 main"），不说哪条命令跑完了。一口气做完的、
@@ -18,12 +19,25 @@ type landing struct {
 	said    string // 说的结果，空是"X完成"
 	already string // git 说什么都不用做时说的，空是照 said
 	rewrote *bool  // 变基：做完以后和推送过的不一样了，要强制推送（见 watchPushed）；别的是 nil
+	wt      string // 从工作树那里合并的：那个工作树的路径，它的提交都进来了，多半不用留着
 }
+
+// wtMerge 是最近一次点的合并合的是哪个分支、从哪个工作树那里点的（分支菜单里合并的 path 为空）：停在冲突上再继续完的，
+// 做完时照样认得出是哪个工作树的。
+type wtMerge struct{ branch, path string }
+
+func wtMergeExtKey() repo.ExtKey[wtMerge] { return repo.ExtKey[wtMerge]{Name: "app.wtmerge"} }
+
+func wtMergeOf(r *Repo) *wtMerge { return repo.Ext(r, wtMergeExtKey()) }
 
 // mergedInto、rebasedOnto 是合并、变基的结果。onto 说不出是哪个分支的（main~2、哈希）只说变基完了。
 func mergedInto(r *Repo, from string) landing {
-	return landing{said: i18n.Tf("%s 合并进了 %s", from, r.HeadName()),
+	l := landing{said: i18n.Tf("%s 合并进了 %s", from, r.HeadName()),
 		already: i18n.Tf("%s 的提交 %s 里都有了", from, r.HeadName())}
+	if m := wtMergeOf(r); m.branch == from {
+		l.wt = m.path
+	}
+	return l
 }
 
 func rebasedOnto(r *Repo, branch, onto string) landing {
@@ -44,7 +58,9 @@ func stepLanding(r *Repo, skip bool) landing {
 	p, short := r.Extra.Progress, git.Short(r.Extra.Progress.Head)
 	switch op := r.Extra.Ongoing; {
 	case op == git.Merging && p.From != "":
-		return landing{said: mergedInto(r, p.From).said}
+		l := mergedInto(r, p.From)
+		l.already = ""
+		return l
 	case op == git.Rebasing && rebaseOf(r).plan != nil:
 		return planLanding(rebaseOf(r).plan)
 	case op == git.Rebasing && p.Branch != "":
@@ -84,6 +100,8 @@ func (om OpsMod) landed(r *Repo, o *Op, out string, l landing) Ending {
 		}
 		e.Done = i18n.Tf("%s，和推送过的不一样了", e.Done)
 		e.Action, e.Do = i18n.T("强制推送…"), func() { om.PushForce(r) }
+	case l.wt != "":
+		e.Action, e.Do = i18n.T("移除工作树…"), func() { om.a.Wt().removeAt(r, l.wt) }
 	}
 	return e
 }

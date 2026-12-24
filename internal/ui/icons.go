@@ -115,7 +115,7 @@ var (
 // Git 栏分组标题、贮藏、终端分屏、侧栏分段用的图标。
 var (
 	iconMinus       = icon("minus")
-	iconCircleX     = icon("x-circle")        // 中止合并 / 变基
+	iconCircleX     = icon("x-circle")        // 出错的（问题面板、对话框）
 	iconCollapseAll = icon("stack-minus")     // 收起所有
 	iconLocate      = icon("crosshair")       // 定位当前文件
 	iconExpandAll   = icon("stack-plus")      // 展开所有

@@ -214,7 +214,7 @@ func RefWhy(r *Repo) string {
 	case r.Extra.Ongoing != git.NoOp:
 		return i18n.Tf("先处理进行中的%s", r.Extra.Ongoing.String())
 	case r.Status.Conflicts > 0:
-		return i18n.Tn("有 %d 处冲突", r.Status.Conflicts)
+		return i18n.Tn("%d 个文件有冲突", r.Status.Conflicts)
 	}
 	if _, ok := CurrentBranch(r); !ok {
 		return i18n.T("HEAD 不在分支上")

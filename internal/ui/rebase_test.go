@@ -16,7 +16,7 @@ import (
 
 // 交互式变基向导：右键历史里的提交开，推送过的有胶囊、底下说要强制推送；列表有键盘时 ↓ 选行、S / D / E 设动作、⌥↓ 挪行，
 // 动作按钮的菜单、信息框里打字；重置；开始先问，做完关掉向导、历史变了。再开一次停在 edit：上面一栏写停在第几步、只剩"关闭"，
-// 横幅里放弃以后写结束了。
+// 横幅里中止以后写结束了。
 func TestRebaseTab(t *testing.T) {
 	repo := testutil.NewRepo(t, "rebase")
 	repo.Write("f.txt", "f\n")
@@ -114,7 +114,10 @@ func TestRebaseTab(t *testing.T) {
 
 	// 动作按钮的菜单：第 2 行 reword，信息框里改
 	mustClick(t, tt, "第 2 行做什么：pick")
-	if err := chooseMenu(t, tt, "reword — 保留，改提交信息（按 R）"); err != nil {
+	if tt.HasText("（按 R）") || !tt.HasText("R") {
+		t.Errorf("键该在菜单右边那一列：%q", shownMenu(t, tt))
+	}
+	if err := chooseMenu(t, tt, "reword — 保留，改提交信息"); err != nil {
 		t.Fatalf("动作菜单：%v；菜单 %q", err, shownMenu(t, tt))
 	}
 	tt.Frame()
@@ -152,7 +155,7 @@ func TestRebaseTab(t *testing.T) {
 		t.Errorf("变基后的历史:\n%s", log)
 	}
 
-	// 停在 edit：上面一栏、只剩关闭；放弃以后写结束了
+	// 停在 edit：上面一栏、只剩关闭；中止以后写结束了
 	a.Hist().LoadHistory(r, true)
 	wait("新的历史", func() bool {
 		return uitest.HistReady(h) && len(uitest.Commits(h)) == 4 && uitest.Commits(h)[0].Hash == uitest.Extra(r).Head

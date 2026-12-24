@@ -445,6 +445,13 @@ func (wm WtMod) RemoveWorktree(r *Repo, w Worktree) {
 	wm.a.Win().ShowDialog(&WorktreeDialog{Kind: WtRemove, Repo: r, Wt: w})
 }
 
+// removeAt 是合并完的提示上的"移除工作树…"：照旧打开对话框问。提示还在时那个工作树已经没了的不做。
+func (wm WtMod) removeAt(r *Repo, path string) {
+	if i := slices.IndexFunc(r.Wt.List, func(w Worktree) bool { return w.Path == path }); i >= 0 {
+		wm.RemoveWorktree(r, r.Wt.List[i])
+	}
+}
+
 // DoRemoveWorktree 按对话框移除。它的 HEAD 不在分支上时先数有几个提交别处都没有：移除后它的 reflog 也没了，有就再问一次。
 func (wm WtMod) DoRemoveWorktree() {
 	d := wm.WtDlg()
