@@ -556,15 +556,19 @@ another case counts too; a symlink to a workspace *file* is a workspace of its o
 Command-line arguments, paths forwarded by a second instance, `open -a Grove`, and items dropped on the Dock icon (`OnOpenFile`
 can't tell these apart; those collected during a cold start are dispatched together in `Restored`) all go to `Route`:
 
-- Workspace files: open a new window (or bring it to the front if already open).
+- Workspace files go to `place`: if one is already open, bring its window forward; if the frontmost window has an empty
+  workspace, open it there (of several at once only the first: opening is queued, so the check runs again when the next one's
+  turn comes); otherwise open one new window each.
 - Folders go to `routeDir`: if it's already some window's workspace, bring that window forward; if it is (or its git root is) a
-  repository in some open window, bring that window forward and jump to that repository; if the frontmost window has an empty
-  workspace, open it there (of several folders at once only the first: opening is queued, so the check runs again when a
-  folder's turn comes); otherwise open one new window per folder.
-- Files: handed to the frontmost window's `OpenArgs`.
+  repository in some open window, bring that window forward, jump to that repository and, for a folder inside it, select the
+  folder in the file tree (`showDir`); otherwise `place`.
+- Files go to the `OpenArgs` of the window that has their repository (`homeOf`): the innermost repository when they are nested,
+  the frontmost window when several have it. A file outside every open repository goes to the window that already shows it, or
+  else to the frontmost one. The same file in two windows would be two buffers. Files handed in together can go to different
+  windows; the window of the last one ends up in front.
 - Nothing (Grove launched again without arguments): the window used last comes forward.
 
-Items dropped into a window (`OnFileDrop`) skip `Route` and go straight to that window's `OpenArgs`. How `OpenArg` treats folders:
+Items dropped into a window (`OnFileDrop`) and "Open File…" skip `Route` and stay in that window (`OpenArgs`). How `OpenArg` treats folders:
 a repository already in the workspace jumps to its section; one that isn't asks whether to add it (recorded only in the session,
 the `.code-workspace` is not changed); in a window with an empty workspace, the folder is opened as the workspace.
 
@@ -613,6 +617,10 @@ measuring and debugging are in `debug.go`):
 opening them all at once would stack up a memory peak. So the next window opens `Process.RestoreGap` (2.5 seconds, adjustable with
 `WORKBENCH_RESTORE_GAP`) after the previous one has drawn its first frame (`OnReadyToShow` → `Ready`). There is no queue when only
 one window is opened.
+
+A window whose workspace isn't there any more isn't opened, and the front window says so once all are open (`sayMissed`). When
+none of them can be opened, the most recent workspace that can is opened instead, and the message names both (`sayInstead`). What
+couldn't be opened stays in, or is added to, the recent workspaces, so it can be opened again once its disk is back.
 
 `Greet` (`app/openarg.go`) shows a one-line toast: if the app crashed last time, where the crash log is; on
 first use, "Welcome to Grove …"; if the version changed (the last version is recorded in `appVersion`), "Updated to Grove …".

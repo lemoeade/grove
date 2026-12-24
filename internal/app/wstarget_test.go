@@ -156,3 +156,130 @@ func TestOpenPanelMessage(t *testing.T) {
 		}
 	}
 }
+
+// 外面交进来的文件进开着它仓库的窗口：几个文件各归各的，最后一个的在最前面；仓库套着仓库时是最里层的；两个窗口都开着这个
+// 仓库时是前台的；不在哪个仓库里的进已经开着它的窗口，都没有就进前台的。
+func TestRouteFileHome(t *testing.T) {
+	ws, roots := winWorkspaces(t, "甲", "乙")
+	h := newWinHarness(t, t.TempDir())
+	h.w.Restore(ws[0])
+	a := h.w.Apps[0]
+	b := h.w.Open(ws[1], a)
+	h.idle()
+	fa, fb := filepath.Join(roots[0], "README.md"), filepath.Join(roots[1], "README.md")
+	loose := filepath.Join(t.TempDir(), "草稿.txt")
+	if err := os.WriteFile(loose, []byte("1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tabs := func(a *App) (l []string) {
+		for _, d := range a.Ed().AllDocs() {
+			l = append(l, filepath.Base(filepath.Dir(d.Abs))+"/"+filepath.Base(d.Abs))
+		}
+		return l
+	}
+	name := func(p string) string { return filepath.Base(filepath.Dir(p)) + "/" + filepath.Base(p) }
+	h.w.Focus(b)
+	h.w.Route([]string{fb, loose, fa})
+	h.q.Drain()
+	if h.w.Focused() != a || !slices.Equal(tabs(a), []string{name(fa)}) || !slices.Equal(tabs(b), []string{name(fb), name(loose)}) {
+		t.Fatalf("甲 %q，乙 %q，前台 %q", tabs(a), tabs(b), h.w.Focused().Ws.WsPath)
+	}
+	h.w.Route([]string{loose}) // 前台是甲，乙里开着它
+	h.q.Drain()
+	if h.w.Focused() != b || len(tabs(a)) != 1 || len(tabs(b)) != 2 {
+		t.Errorf("已经开着的文件：甲 %q，乙 %q，前台 %q", tabs(a), tabs(b), h.w.Focused().Ws.WsPath)
+	}
+	h.w.Focus(a)
+	a.Ed().OpenPath(fb) // “打开文件…”照旧开在这个窗口
+	if len(tabs(a)) != 2 || h.w.Focused() != a {
+		t.Errorf("在甲里打开乙的文件：%q", tabs(a))
+	}
+
+	if err := a.Repos().AddRepoDir(roots[1]); err != nil { // 两个窗口都有乙的仓库
+		t.Fatal(err)
+	}
+	for _, x := range []*App{b, a} {
+		h.w.Focus(x)
+		if got := h.w.homeOf(fb); got != x {
+			t.Errorf("两个窗口都有：应是前台的 %q，是 %q", x.Ws.WsPath, got.Ws.WsPath)
+		}
+	}
+	h.idle()
+
+	outer := dirRepo(t, "outer")
+	in := filepath.Join(outer.Root, "vendor", "inner")
+	testutil.GitOut(t, outer.Root, "init", "-q", in)
+	f := filepath.Join(in, "x.txt")
+	if err := os.WriteFile(f, []byte("1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	o := h.w.Open(outer.Root, a)
+	i := h.w.Open(in, a)
+	h.w.Focus(o)
+	if got := h.w.homeOf(f); got != i || h.w.homeOf(filepath.Join(outer.Root, "README.md")) != o {
+		t.Errorf("套着的仓库：应是里层的窗口，是 %q", got.Ws.WsPath)
+	}
+	h.idle()
+}
+
+// 外面交进来的工作区文件：前台是空窗口就开在它里面，不另开；一起来两个，第二个开新窗口；开着的叫到前面，空窗口留着。
+func TestRouteWsFileIntoEmpty(t *testing.T) {
+	ws, _ := winWorkspaces(t, "甲", "乙")
+	h := newWinHarness(t, t.TempDir())
+	h.w.Restore("")
+	e := h.w.Apps[0]
+	h.w.Route(ws)
+	h.q.Drain()
+	if !slices.Equal(openPaths(h.w), ws) || e.Ws.WsPath != ws[0] {
+		t.Fatalf("空窗口里交进来两个工作区文件：%q", openPaths(h.w))
+	}
+	h.idle()
+	e = h.w.Open("", nil)
+	h.w.Route(ws[:1])
+	h.q.Drain()
+	if len(h.w.Apps) != 3 || h.w.Focused() != h.w.Apps[0] || e.Ws.WsPath != "" {
+		t.Errorf("开着的应叫到前面：%q，前台 %q", openPaths(h.w), h.w.Focused().Ws.WsPath)
+	}
+}
+
+// 启动时该开的工作区找不到：开了别的就说换成了哪个，少开了窗口就说少的是哪几个；写坏了的说打不开。
+func TestStartMissed(t *testing.T) {
+	ws, _ := winWorkspaces(t, "甲", "乙", "丙")
+	away := filepath.Join(t.TempDir(), "丁.code-workspace")
+	bad := filepath.Join(t.TempDir(), "坏.code-workspace")
+	if err := os.WriteFile(bad, []byte("不是 JSON"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		windows, recent []string
+		open            []string
+		say             string
+	}{
+		{nil, []string{away, ws[1], ws[0]}, ws[1:2], "找不到 丁，打开了 乙"},
+		{nil, []string{bad, ws[1]}, ws[1:2], "坏 打不开，打开了 乙"},
+		{[]string{away}, []string{ws[2], away}, ws[2:], "找不到 丁，打开了 丙"}, // 关窗口时剩的那个不是最近的
+		{[]string{away, bad}, []string{ws[0]}, ws[:1], "丁、坏 打不开，打开了 甲"},
+		{[]string{ws[0], away, ws[1]}, ws, ws[:2], "找不到 丁，硬盘可能没有接上"},
+		{[]string{ws[0], bad}, ws, ws[:1], "坏 打不开"},
+		{[]string{away}, []string{away}, []string{""}, "最近的工作区都打不开了"},
+		{ws[:2], ws, ws[:2], ""},
+		{nil, nil, []string{""}, ""},
+	} {
+		dir := t.TempDir()
+		if err := workspace.SaveState(dir, workspace.State{Shared: &workspace.Shared{RecentWs: c.recent}, Windows: c.windows}); err != nil {
+			t.Fatal(err)
+		}
+		h := newWinHarness(t, dir)
+		h.w.Restore("")
+		if f := h.w.Focused(); !slices.Equal(openPaths(h.w), c.open) || f.Ws.saying.Text != c.say {
+			t.Errorf("windows=%q recent=%q：开了 %q，说 %q；应是 %q，说 %q", c.windows, c.recent, openPaths(h.w), f.Ws.saying.Text, c.open, c.say)
+		}
+		for _, p := range c.windows {
+			if !slices.Contains(h.w.shared.RecentWs, p) {
+				t.Errorf("%q 应在最近的工作区里：%q", p, h.w.shared.RecentWs)
+			}
+		}
+		h.idle()
+		h.quit()
+	}
+}

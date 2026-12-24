@@ -134,15 +134,60 @@ func (sp SpaceMod) showDir(p string) {
 	}
 }
 
+// wsMiss 是启动时没开成的一个工作区。
+type wsMiss struct {
+	path string
+	err  error
+}
+
 // startWorkspace 是没指定工作区时打开的：最近一个还打得开的；一个都没有（第一次用）或都打不开就是空工作区
-// （没有路径、没有仓库），都打不开时 failed。
-func startWorkspace(st *workspace.State) (t wsTarget, failed bool) {
+// （没有路径、没有仓库）。skipped 是排在它前面、没开成的。
+func startWorkspace(st *workspace.State) (t wsTarget, skipped []wsMiss) {
 	for _, p := range st.RecentWs {
-		if t, err := findWs(p); err == nil {
-			return t, false
+		t, err := findWs(p)
+		if err == nil {
+			return t, skipped
 		}
+		skipped = append(skipped, wsMiss{p, err})
 	}
-	return wsTarget{}, len(st.RecentWs) > 0
+	return wsTarget{}, skipped
+}
+
+// sayInstead 是启动时该开的 missed 一个都没开成，说一声换成了哪个。
+func (sp SpaceMod) sayInstead(missed []wsMiss) {
+	switch {
+	case len(missed) == 0:
+	case sp.a.Ws.WsPath == "":
+		sp.a.SayNot(i18n.T("最近的工作区都打不开了"))
+	case onlyGone(missed):
+		sp.a.SayNot(i18n.Tf("找不到 %s，打开了 %s", missNames(missed), sp.a.Ws.WsName()))
+	default:
+		sp.a.SayNot(i18n.Tf("%s 打不开，打开了 %s", missNames(missed), sp.a.Ws.WsName()))
+	}
+}
+
+// sayMissed 是启动时有几个窗口没开回来，说一声是哪几个；它们还在最近的工作区里，硬盘接上就能点。
+func (sp SpaceMod) sayMissed(missed []wsMiss) {
+	switch {
+	case len(missed) == 0:
+	case onlyGone(missed):
+		sp.a.SayNot(i18n.Tf("找不到 %s，硬盘可能没有接上", missNames(missed)))
+	default:
+		sp.a.SayNot(i18n.Tf("%s 打不开", missNames(missed)))
+	}
+}
+
+// onlyGone 是 missed 都是磁盘上没有了；有别的（工作区文件写坏了、没有权限）就只说打不开。
+func onlyGone(missed []wsMiss) bool {
+	return !slices.ContainsFunc(missed, func(m wsMiss) bool { return !errors.Is(m.err, fs.ErrNotExist) })
+}
+
+func missNames(missed []wsMiss) string {
+	var names []string
+	for _, m := range missed {
+		names = append(names, wsName(m.path))
+	}
+	return strings.Join(names, i18n.ListSep())
 }
 
 // cantOpen 说工作区 p 打不开。磁盘上没有它时多半是硬盘没接上：照样留在最近的工作区里，接上就能再点。

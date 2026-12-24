@@ -87,6 +87,13 @@ What changed in each version, newest first.
   - File → Save Workspace As… writes the repositories in the list, with the ones you added and in their order, to a
     `.code-workspace` file you can take with you.
   - With no repository left, the buttons that add one are in the middle of the window, and the sidebar has one sentence.
+- **What you open from outside goes to the window it belongs to** (`open -a Grove`, the Dock icon, another app).
+  - A file opens in the window that has its repository, and that window comes to the front. It used to open in whichever window
+    was in front. Open File… inside a window still opens the file there.
+  - A folder inside a repository that is open brings its window forward and is selected in the file tree.
+  - A `.code-workspace` file opens in the window in front if that one has no workspace yet, as folders do.
+  - If a workspace that was open the last time can't be found at launch, Grove says which one, and what it opened instead. The
+    window used to be missing without a word.
 - Grove has one look. The second style (rounded cards on a window backdrop) is gone, and with it the Style, Window backdrop
   and Material settings; if you had picked it, Grove now opens in the look everyone else had. Python docstrings are always
   colored as strings.

@@ -21,7 +21,6 @@ import (
 	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
 	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -199,9 +198,9 @@ func New(wsPath, stateDir string) (*App, error) {
 		}
 	}
 	var t wsTarget
-	failed := false
+	var skipped []wsMiss
 	if wsPath == "" {
-		t, failed = startWorkspace(&st)
+		t, skipped = startWorkspace(&st)
 	} else {
 		var err error
 		if t, err = findWs(wsPath); err != nil {
@@ -212,9 +211,7 @@ func New(wsPath, stateDir string) (*App, error) {
 	a := newApp(t.path, t.roots, st, newWindow())
 	a.W.StateDir = stateDir
 	a.defaults()
-	if failed {
-		a.SayNot(i18n.T("最近的工作区都打不开了"))
-	}
+	a.Space().sayInstead(skipped[:min(len(skipped), 1)])
 	return a, nil
 }
 

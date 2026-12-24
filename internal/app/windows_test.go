@@ -381,6 +381,12 @@ func TestWindowsRestore(t *testing.T) {
 	workspace.SaveState(dir, st)
 	h = newWinHarness(t, dir)
 	h.w.Restore("")
+	if got := h.w.Focused().Ws.saying.Text; got != "找不到 没有了，硬盘可能没有接上" {
+		t.Errorf("没开成的要说一声：%q", got)
+	}
+	if l := h.w.shared.RecentWs; !slices.Contains(l, gone) {
+		t.Errorf("没开成的应还在最近的工作区里：%q", l)
+	}
 	if !slices.Equal(winPaths(h.w), []string{ws[1], ""}) {
 		t.Errorf("跳过打不开的、重复的：%v", winPaths(h.w))
 	}
@@ -390,7 +396,7 @@ func TestWindowsRestore(t *testing.T) {
 	// 命令行给的打不开：报在前台窗口上（有别的窗口时开着别的，没有就开最近的工作区，都打不开是空工作区）
 	h = newWinHarness(t, dir)
 	h.w.Restore(gone)
-	if f := h.w.Focused(); len(h.w.Apps) != 2 || (f.Win().Alerting() == nil) {
+	if f := h.w.Focused(); len(h.w.Apps) != 2 || (f.Win().Alerting() == nil) || f.Ws.saying.Text != "" {
 		t.Errorf("命令行给的打不开：%v alert=%v", winPaths(h.w), (f.Win().Alerting() != nil))
 	}
 	h.quit()
@@ -648,8 +654,11 @@ func TestWindowsRouting(t *testing.T) {
 		t.Errorf("交进来开着的甲：%v toast=%q", winPaths(h.w), a.Ws.saying.Text)
 	}
 	h.idle()
-	h.w.Focus(c)
-	h.w.Route([]string{filepath.Join(roots[2], "README.md")})
+	h.w.Focus(a)
+	h.w.Route([]string{filepath.Join(roots[2], "README.md")}) // 前台是甲，文件是丙的：进丙
+	if h.w.Focused() != c {
+		t.Errorf("应把丙叫到前面：%q", h.w.Focused().Ws.WsPath)
+	}
 	h.wait("丙里打开 README", func() bool { d := c.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
 	if len(a.Ed().AllDocs())+len(b.Ed().AllDocs()) != 0 {
 		t.Errorf("文件开到别的窗口里了")
@@ -1009,10 +1018,15 @@ func TestWindowStateStore(t *testing.T) {
 	}
 }
 
-// 拖到 Dock 图标上的（open -a、第二个实例一样）目录：开着的工作区叫到前面；开着的仓库（或仓库里的目录）叫到前面、跳到那个仓库；
+// 拖到 Dock 图标上的（open -a、第二个实例一样）目录：开着的工作区叫到前面；开着的仓库（或仓库里的目录）叫到前面、跳到那个仓库，
+// 是里面的目录时在文件树里选中它；
 // 前台是空工作区就在它里面开；别的一个目录开一个新窗口。拖进窗口里的（OpenArgs）照旧问要不要加进当前工作区。
 func TestWindowsRouteDirs(t *testing.T) {
 	ws, roots := winWorkspaces(t, "甲", "乙")
+	sub := filepath.Join(roots[1], "子目录")
+	if err := os.MkdirAll(sub, 0o755); err != nil { // 开窗口之前就在：文件树读到了才选得中
+		t.Fatal(err)
+	}
 	h := newWinHarness(t, t.TempDir())
 	h.w.Restore(ws[0])
 	a := h.w.Apps[0]
@@ -1040,15 +1054,12 @@ func TestWindowsRouteDirs(t *testing.T) {
 
 	// 2. 是某个窗口里的仓库（或仓库里的目录）：叫到前面、跳到那个仓库
 	h.w.Focus(a)
-	sub := filepath.Join(roots[1], "子目录")
-	if err := os.MkdirAll(sub, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	h.w.Route([]string{sub})
 	h.q.Drain()
 	if len(h.w.Apps) != 4 || h.w.Focused() != b || b.Ws.Current() == nil || b.Ws.Current().Root != b.Ws.Repos[0].Root {
 		t.Errorf("开着的仓库应叫到前面并跳到它：%v focused=%q", openPaths(h.w), h.w.Focused().Ws.WsPath)
 	}
+	h.wait("文件树里选中交进来的那个目录", func() bool { return selDir(b) == "子目录" })
 	h.w.Route([]string{roots[0]})
 	h.q.Drain()
 	if len(h.w.Apps) != 4 || h.w.Focused() != a {

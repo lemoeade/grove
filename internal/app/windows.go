@@ -13,6 +13,8 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/lemoeade/grove/internal/app/langclient"
+	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -55,8 +57,8 @@ type Windows struct {
 	due     bool        // 已经约了 Later 开下一个
 	trim    memTrimmer  // 闲下来之后还内存（memtrim.go）
 	front   wsTarget    // 还原完叫到前面的工作区（命令行给的、本来就在 windows 里）
-	failed  error       // 命令行给的工作区 failWs 打不开：还原完报在前台窗口上
-	failWs  string
+	failed  *wsMiss     // 命令行给的工作区打不开：还原完报在前台窗口上
+	missed  []wsMiss    // 上次开着、这次没开成的：还原完在前台窗口里说一声
 }
 
 // openWin 是记进 state.json 的一个窗口：开着的工作区；空工作区的还有里面开着的文件，在 win.loose 里（窗口存一次更新一次），
@@ -79,7 +81,7 @@ type restoring struct {
 	wsTarget
 	loose   *workspace.Session // 空工作区里上次开着的文件
 	cascade bool               // 命令行给的：错开前台窗口放
-	gone    bool               // 最近的工作区都打不开了，开的是空工作区：提示一声
+	instead []wsMiss           // 该开的是它们，都没开成才开的这个：提示一声（sayInstead）
 }
 
 // NewWindows 读 stateDir 里的 state.json（stateDir 为空就不保存）。窗口由 Restore、Open 开。
@@ -107,7 +109,8 @@ func (w *Windows) state() workspace.State {
 }
 
 // Restore 是启动：state.json 里记着的窗口一个个开回来（打不开的跳过，同一个工作区只开一次），再开 ws（命令行或
-// WORKBENCH_WORKSPACE 给的，已经开着就只叫到前面）；一个都没开成就开最近的工作区（都打不开是空工作区，提示一声）。
+// WORKBENCH_WORKSPACE 给的，已经开着就只叫到前面）；一个都没开成就开最近的工作区（都打不开是空工作区）。
+// 上次开着的哪个没开成，开完说一声：不说的话只看得到少了一个窗口。
 // ws 打不开时照样开别的（一个都没有就是最近的工作区或空工作区），开完报在前台窗口上：从访达、程序坞起来的
 // 没有终端看日志，不能一个窗口都不开就退出。第一个窗口当场开，别的排队（next），都开完调 Restored。
 func (w *Windows) Restore(ws string) {
@@ -127,6 +130,10 @@ func (w *Windows) Restore(ws string) {
 		t, err := findWs(p)
 		if err != nil {
 			log.Printf("开回窗口 %s: %v", p, err)
+			w.missed = append(w.missed, wsMiss{p, err})
+			if l := w.shared.RecentWs; !slices.Contains(l, p) && len(l) < workspace.MaxRecentWs { // 清除过最近的工作区：留一处能再点它
+				w.shared.RecentWs = append(slices.Clone(l), p)
+			}
 			continue
 		}
 		if !has(t.path) {
@@ -137,7 +144,8 @@ func (w *Windows) Restore(ws string) {
 		t, err := findWs(ws)
 		switch {
 		case err != nil:
-			w.failed, w.failWs = err, absPath(ws)
+			w.failed = &wsMiss{absPath(ws), err}
+			w.missed = slices.DeleteFunc(w.missed, func(m wsMiss) bool { return m.path == w.failed.path }) // 只报一次
 		case has(t.path):
 			w.front = t
 		default:
@@ -145,8 +153,12 @@ func (w *Windows) Restore(ws string) {
 		}
 	}
 	if len(todo) == 0 {
-		t, failed := startWorkspace(&st)
-		todo = append(todo, restoring{wsTarget: t, gone: failed})
+		t, skipped := startWorkspace(&st)
+		if len(w.missed) == 0 {
+			w.missed = skipped[:min(len(skipped), 1)] // 上次用的就是最近的那个；再往前的不提
+		}
+		todo = append(todo, restoring{wsTarget: t, instead: w.missed})
+		w.missed = nil
 	}
 	w.queue = todo
 	w.next()
@@ -173,9 +185,7 @@ func (w *Windows) next() {
 			from = w.Focused()
 		}
 		a := w.open(r.wsTarget, r.loose, from)
-		if r.gone {
-			a.SayNot(i18n.T("最近的工作区都打不开了"))
-		}
+		a.Space().sayInstead(r.instead)
 		if len(w.queue) > 0 && w.Later != nil {
 			w.waiting = a
 			return
@@ -186,10 +196,13 @@ func (w *Windows) next() {
 		w.Show(o)
 		o.Space().showDir(w.front.dir)
 	}
-	if f := w.Focused(); f != nil && w.failed != nil {
-		f.Space().cantOpen(w.failWs, w.failed)
+	if f := w.Focused(); f != nil {
+		if w.failed != nil {
+			f.Space().cantOpen(w.failed.path, w.failed.err)
+		}
+		f.Space().sayMissed(w.missed)
 	}
-	w.front, w.failed, w.failWs = wsTarget{}, nil, ""
+	w.front, w.failed, w.missed = wsTarget{}, nil, nil
 	if w.Restored != nil {
 		w.Restored()
 	}
@@ -357,38 +370,82 @@ func (w *Windows) For(win *mygo.Window) *App {
 }
 
 // Route 打开外面交进来的路径（命令行、第二个实例、open -a、拖到 Dock；绝对路径。OnOpenFile 分不出是哪一种，一起走这里）：
-//   - 工作区文件开新窗口（开着就叫到前面）；
-//   - 目录见 routeDir：开着的工作区或仓库叫到前面，前台是空工作区就在它里面开，不然一个目录开一个新窗口；
-//   - 别的（文件、找不到的）交给前台窗口（OpenArgs），前台窗口叫到前面。
+//   - 工作区文件开着就叫到前面，不然见 place；
+//   - 目录见 routeDir：开着的工作区或仓库叫到前面，不然见 place；
+//   - 文件进开着它的仓库的那个窗口（homeOf），都没有就进前台窗口；找不到的由前台窗口说一声。
 //
-// 拖进窗口里的（OnFileDrop）不走这里，照旧是 OpenArgs：目录问要不要加进当前工作区。
+// 拖进窗口里的（OnFileDrop）和"打开文件…"不走这里，都留在那个窗口：目录问要不要加进当前工作区（OpenArgs）。
 func (w *Windows) Route(paths []string) {
-	var rest []string
+	type part struct {
+		to    *App
+		paths []string
+	}
+	var parts []part // 一个窗口一次交齐；最后交进来的那个文件的窗口留在最前面
 	for _, p := range paths {
 		info, err := os.Stat(p)
 		switch {
 		case err == nil && !info.IsDir() && filepath.Ext(p) == ".code-workspace":
-			w.Open(p, nil)
+			w.place(absPath(p))
 		case err == nil && info.IsDir():
 			w.routeDir(filepath.Clean(p))
 		default:
-			rest = append(rest, p)
+			to := w.Focused()
+			if err == nil {
+				to = cmp.Or(w.homeOf(p), to)
+			}
+			rest := []string{p}
+			if i := slices.IndexFunc(parts, func(f part) bool { return f.to == to }); i >= 0 {
+				rest = append(parts[i].paths, p)
+				parts = slices.Delete(parts, i, i+1)
+			}
+			parts = append(parts, part{to, rest})
 		}
 	}
-	if len(rest) == 0 {
-		return
+	for _, f := range parts {
+		if f.to != nil {
+			w.Show(f.to)
+			f.to.W.Update(func() { f.to.Space().OpenArgs(f.paths, "") })
+		}
 	}
-	if t := w.Focused(); t != nil {
-		w.Show(t)
-		t.W.Update(func() { t.Space().OpenArgs(rest, "") })
+}
+
+// homeOf 是文件 p 该开在哪个窗口里：开着它所在仓库的那个，不然是已经开着这个文件的；都没有为 nil。同一个文件开在两个
+// 窗口里是两份缓冲区，各改各的。几个窗口都有时要仓库最靠里的，一样的先要前台的。
+func (w *Windows) homeOf(p string) *App {
+	var home *App
+	deepest := 0
+	for _, a := range w.byFront() {
+		if r, rel := a.MD().linkRepo(p); r != nil && rel != "" {
+			if n := len(cmp.Or(files.RealPath(r.Root), r.Root)); n > deepest {
+				home, deepest = a, n
+			}
+		}
 	}
+	if home != nil {
+		return home
+	}
+	for _, a := range w.byFront() {
+		if slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == p }) {
+			return a
+		}
+	}
+	return nil
+}
+
+// byFront 是开着的窗口，前台的排在最前。
+func (w *Windows) byFront() []*App {
+	f := w.Focused()
+	if f == nil {
+		return nil
+	}
+	return append([]*App{f}, slices.DeleteFunc(slices.Clone(w.Apps), func(a *App) bool { return a == f })...)
 }
 
 // routeDir 打开外面交进来的目录 p：
 //  1. 它就是哪个窗口的工作区：叫到前面（Open）；
-//  2. 它（或它的 git 根）是哪个开着的窗口里的仓库：叫到前面、跳到那个仓库（同一个仓库不开第二个窗口）；
-//  3. 前台窗口是空工作区：就在它里面开（一起交进来几个目录时只有第一个）；
-//  4. 别的开新窗口。
+//  2. 它（或它的 git 根）是哪个开着的窗口里的仓库：叫到前面、跳到那个仓库（同一个仓库不开第二个窗口），
+//     是仓库里的一个子目录时在文件树里选中它；
+//  3. 别的见 place。
 func (w *Windows) routeDir(p string) {
 	p = absPath(p)
 	if w.Find(p) != nil {
@@ -399,30 +456,40 @@ func (w *Windows) routeDir(p string) {
 	if root, err := git.Toplevel(p); err == nil && root != p {
 		roots = append(roots, root)
 	}
-	for _, a := range w.Apps {
+	for _, a := range w.byFront() {
 		for _, root := range roots {
 			if r, rel := a.MD().linkRepo(root); r != nil && rel == "" {
 				w.Show(a)
-				a.W.Update(func() { a.JumpRepo(slices.Index(a.Ws.Repos, r)) })
+				a.W.Update(func() {
+					a.JumpRepo(slices.Index(a.Ws.Repos, r))
+					a.Space().showDir(p)
+				})
 				return
 			}
 		}
 	}
-	if t := w.Focused(); t != nil && t.Ws.WsPath == "" {
-		w.Show(t)
-		t.W.Update(func() { // Update 是排队的：一起交进来几个目录时，轮到这个，前一个可能已经开在这里、或正在问没保存的文件
-			switch {
-			case t.Ws.WsPath != "":
-				w.routeDir(p)
-			case t.Ws.Quit.Leave != nil:
-				w.Open(p, t)
-			default:
-				t.Space().OpenWorkspace(p)
-			}
-		})
+	w.place(p)
+}
+
+// place 给外面交进来的工作区 p（工作区文件或目录）找个窗口：前台窗口是空工作区就在它里面开（一起交进来几个时只有第一个），
+// 不然开新窗口；开着的叫到前面（Open）。
+func (w *Windows) place(p string) {
+	t := w.Focused()
+	if t == nil || t.Ws.WsPath != "" || w.Find(p) != nil {
+		w.Open(p, nil)
 		return
 	}
-	w.Open(p, nil)
+	w.Show(t)
+	t.W.Update(func() { // Update 是排队的：一起交进来几个时，轮到这个，前一个可能已经开在这里、或正在问没保存的文件
+		switch {
+		case t.Ws.WsPath != "":
+			w.Route([]string{p})
+		case t.Ws.Quit.Leave != nil:
+			w.Open(p, t)
+		default:
+			t.Space().OpenWorkspace(p)
+		}
+	})
 }
 
 // Focus 在窗口 a 到前台时调（OnFocus）：菜单栏换成它的。
