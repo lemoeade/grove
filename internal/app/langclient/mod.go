@@ -40,7 +40,6 @@ type Space interface {
 	RepoOfPath(abs string) (*repo.Repo, string)
 	Files(r *repo.Repo) *files.Tree // 文件列表（Loaded 之前 Paths 是空的）
 	EnsureFiles(r *repo.Repo)       // 没读过的在后台读
-	Peers() []Mod                   // 别的开着的窗口
 }
 
 // Process 是设置和几个窗口共用的东西。
@@ -66,7 +65,9 @@ type Notices interface {
 // Tabs 是开着的标签。
 type Tabs interface {
 	AllDocs() []*docs.Doc
-	LiveDocs() []*docs.Doc // 连 Diff 手里改着、没开成标签的文件
+	LiveDocs() []*docs.Doc          // 连 Diff 手里改着、没开成标签的文件
+	DocsOn(real string) []*docs.Doc // 其中磁盘上就是 real 的
+	Unsaved(real string) bool       // 有哪个窗口开着磁盘上的 real、改了还没保存
 	CurrentDoc() *docs.Doc
 	Live(d *docs.Doc) bool
 	HasTab(d *docs.Doc) bool

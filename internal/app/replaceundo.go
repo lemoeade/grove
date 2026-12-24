@@ -133,7 +133,7 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 	logs := fileLogs{all: sm.a.Ws.Repos}
 	var restored, changed int
 	fresh, moved := map[fileKey][]search.Match{}, map[fileKey][]matchKey{}
-	wants := s.wants()
+	wants, unsaved := s.wants(), sm.a.Ed().unsavedFiles()
 	var buf []byte
 	for _, f := range u.files {
 		r := sm.a.RepoFor(f.root)
@@ -141,7 +141,7 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 			changed++
 			continue
 		}
-		real, err := f.untouched()
+		real, fi, err := f.untouched()
 		switch {
 		case err != nil && u.refactor:
 			changed++
@@ -151,7 +151,7 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 			changed++
 			logs.add(r, i18n.Tf("%s：替换之后改过了，没动", f.rel))
 			continue
-		case sm.openDocModified(f.root, f.rel):
+		case isUnsaved(unsaved, fi):
 			changed++
 			logs.add(r, i18n.Tf("%s：在编辑器里改了还没保存，没动", f.rel))
 			continue
@@ -203,24 +203,24 @@ func (s *SearchState) wants() func(r *Repo, rel string) bool {
 // abs 是这个文件的绝对路径。
 func (f *undoFile) abs() string { return filepath.Join(f.root, filepath.FromSlash(f.rel)) }
 
-// untouched 核对磁盘上的还是写进去的那份，返回解开符号链接的路径。写的是仓库里的普通文件：现在成了符号链接、
+// untouched 核对磁盘上的还是写进去的那份，返回解开符号链接的路径和它在磁盘上的那份。写的是仓库里的普通文件：现在成了符号链接、
 // 不是普通文件就是之后换过了，不跟着链接读或写。
-func (f *undoFile) untouched() (real string, err error) {
+func (f *undoFile) untouched() (real string, at os.FileInfo, err error) {
 	real, _, err = files.ConfinedPath(f.root, f.abs())
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if fi, err := os.Lstat(f.abs()); err != nil || !fi.Mode().IsRegular() {
-		return "", files.ErrNotRegular
+		return "", nil, files.ErrNotRegular
 	}
-	cur, _, err := files.ReadRegular(real, max(MaxUndoReplace*4, 64<<20))
+	cur, at, err := files.ReadRegular(real, max(MaxUndoReplace*4, 64<<20))
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if sha256.Sum256(cur) != f.afterSum {
-		return "", errors.New("changed on disk")
+		return "", nil, errors.New("changed on disk")
 	}
-	return real, nil
+	return real, at, nil
 }
 
 // reportUndo 说撤销了多少（提示）：写回 restored 个，changed 个之后改过了没动；记进输出栏，刷新写过盘的仓库，出错的弹出来。
@@ -258,12 +258,6 @@ func (sm SearchMod) reportUndo(refactor bool, logs *fileLogs, restored, changed 
 		}
 		sm.a.Fail(title, err)
 	}
-}
-
-// openDocModified 是这个文件开着、改了还没保存（撤销替换不写它的磁盘，不然保存时冲突）。
-func (sm SearchMod) openDocModified(root, rel string) bool {
-	d := sm.openDocAt(root, rel)
-	return d != nil && d.Modified()
 }
 
 // spliceBack 同 splice，结果里没有了的文件（替换之后没有配上的、撤销后又配上了）按仓库的顺序和路径插回去，

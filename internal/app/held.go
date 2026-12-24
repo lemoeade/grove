@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"slices"
 
 	"github.com/lemoeade/grove/internal/docs"
@@ -26,6 +27,45 @@ func (em EdMod) LiveDocs() []*docs.Doc {
 		return all
 	}
 	return slices.Concat(all, held)
+}
+
+// docsOn 是这个窗口里开着的、磁盘上就是 real 的文件（Diff 手里的也算）。按文件认，不比路径：标签开的可能是指向它的符号链接，
+// 路径的大小写也可能和磁盘上的不同（不分大小写的文件系统上还是它）。
+func (em EdMod) docsOn(real string) (out []*docs.Doc) {
+	at, err := os.Stat(real)
+	if err != nil {
+		return nil
+	}
+	for _, d := range em.LiveDocs() {
+		if !d.IsFile() || d.Buf == nil {
+			continue
+		}
+		if fi, err := os.Stat(d.Abs); err == nil && os.SameFile(fi, at) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// unsavedFiles 是所有窗口里改了还没保存的文件，磁盘上的那份：要直接写盘的先看它（isUnsaved），写了那边保存时就冲突。
+// 值可以带到后台去。
+func (em EdMod) unsavedFiles() (out []os.FileInfo) {
+	for _, o := range em.a.Space().peers() {
+		for _, d := range o.Ed().LiveDocs() {
+			if !d.IsFile() || d.Buf == nil || !d.Modified() {
+				continue
+			}
+			if fi, err := os.Stat(d.Abs); err == nil {
+				out = append(out, fi)
+			}
+		}
+	}
+	return out
+}
+
+// isUnsaved 是磁盘上的 at 在 unsaved（unsavedFiles）里。
+func isUnsaved(unsaved []os.FileInfo, at os.FileInfo) bool {
+	return slices.ContainsFunc(unsaved, func(fi os.FileInfo) bool { return os.SameFile(fi, at) })
 }
 
 // live 是 d 还开着：是标签，或者在哪个 Diff 手里。

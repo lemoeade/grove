@@ -15,6 +15,7 @@ import (
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -650,7 +651,7 @@ func TestReplaceStaysInRepo(t *testing.T) {
 		repo: rp, name: rp.Name, root: rp.Root, rel: "esc/secret.txt",
 		ms: []search.Match{{Repo: rp.Name, Root: rp.Root, Path: "esc/secret.txt", Line: 0, Col: 0, Len: 3, Span: 3}},
 	}
-	done := replaceOnDisk(job, m, "bar", 1<<20)
+	done := replaceOnDisk(job, m, "bar", 1<<20, nil)
 	if done.res.err == nil || done.res.wrote {
 		t.Fatalf("replaceOnDisk 应拒绝父目录符号链接逃逸：%+v", done.res)
 	}
@@ -668,7 +669,7 @@ func TestReplaceStaysInRepo(t *testing.T) {
 		repo: rp, name: rp.Name, root: rp.Root, rel: "dotgit/config",
 		ms: []search.Match{{Repo: rp.Name, Root: rp.Root, Path: "dotgit/config", Line: 0, Col: 0, Len: 3, Span: 3}},
 	}
-	gitDone := replaceOnDisk(gitJob, m, "bar", 1<<20)
+	gitDone := replaceOnDisk(gitJob, m, "bar", 1<<20, nil)
 	if gitDone.res.err == nil || gitDone.res.wrote {
 		t.Fatalf("replaceOnDisk 应拒绝 .git 路径：%+v", gitDone.res)
 	}
@@ -790,5 +791,42 @@ func TestUndoReplacePathsAndRace(t *testing.T) {
 	}
 	if !strings.Contains(a2.Ws.saying.Text, "没有替换") {
 		t.Fatalf("Replace 文本变更后提示不对：%q", a2.Ws.saying.Text)
+	}
+}
+
+// 别的窗口开着、改了还没保存的文件：替换和撤销替换都不写它的磁盘（写了那边保存时就冲突），说清是哪个、为什么。
+func TestReplaceUnsavedElsewhere(t *testing.T) {
+	repo := testutil.NewRepo(t, "shared")
+	repo.Write("held.txt", "foo\n")
+	repo.Write("free.txt", "foo\n")
+	repo.Commit("init")
+	h := newWinHarness(t, t.TempDir())
+	a := h.w.Open(testutil.Workspace(t, repo.Root), nil)
+	b := h.w.Open(testutil.Workspace(t, repo.Root), a)
+	h.idle()
+	at := func(rel string) string { return testutil.ReadFile(t, filepath.Join(repo.Root, rel)) }
+	hold := func(rel string) {
+		d := b.Ed().OpenFile(b.Ws.Repos[0], rel, true)
+		h.wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+		d.Buf.Edit(text.Edit{Text: "没存的 "})
+	}
+	hold("held.txt")
+
+	s := &a.Ws.Search
+	searchFor(t, a, h.wait, search.Query{Text: "foo"})
+	s.Replace = "bar"
+	a.Search().ReplaceMatches([]int{0, 1})
+	waitReplace(h.wait, a)
+	if at("held.txt") != "foo\n" || at("free.txt") != "bar\n" {
+		t.Fatalf("别的窗口没存的 %q（不该写），没开着的 %q", at("held.txt"), at("free.txt"))
+	}
+	if al := a.Win().Alerting(); al == nil || !strings.Contains(al.Msg, "held.txt") || !strings.Contains(al.Msg, "在编辑器里改了还没保存") {
+		t.Fatalf("没说为什么没替换：%+v", al)
+	}
+
+	hold("free.txt")
+	a.Search().undoReplace(s.lastReplace)
+	if at("free.txt") != "bar\n" {
+		t.Fatalf("撤销写了别的窗口没存的文件：%q", at("free.txt"))
 	}
 }

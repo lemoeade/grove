@@ -151,7 +151,6 @@ func (h *fakeHost) RepoOfPath(abs string) (*repo.Repo, string) {
 }
 func (h *fakeHost) Files(r *repo.Repo) *files.Tree { return h.trees[r] }
 func (h *fakeHost) EnsureFiles(*repo.Repo)         {} // newHost 读好了
-func (h *fakeHost) Peers() []Mod                   { return nil }
 
 func (h *fakeHost) Settings() *workspace.Settings { return &h.set }
 func (h *fakeHost) SettingsChanged()              {}
@@ -168,6 +167,8 @@ func (h *fakeHost) ShowOutput()                          {}
 func (h *fakeHost) ShowPath(string) error                { return nil }
 func (h *fakeHost) AllDocs() []*docs.Doc                 { return h.tabs }
 func (h *fakeHost) LiveDocs() []*docs.Doc                { return h.tabs }
+func (h *fakeHost) DocsOn(string) []*docs.Doc            { return nil }
+func (h *fakeHost) Unsaved(string) bool                  { return false }
 func (h *fakeHost) CurrentDoc() *docs.Doc                { return h.cur }
 func (h *fakeHost) Live(d *docs.Doc) bool                { return slices.Contains(h.tabs, d) }
 func (h *fakeHost) HasTab(d *docs.Doc) bool              { return slices.Contains(h.tabs, d) }

@@ -397,7 +397,7 @@ func TestRefactorAliasedTab(t *testing.T) {
 		{a, "alias.txt", "real.txt", "在编辑器里改了还没保存"},
 		{a, "real.txt", "alias.txt", "在编辑器里改了还没保存"},
 		{a, "real.txt", "REAL.txt", "在编辑器里改了还没保存"},
-		{b, "alias.txt", "real.txt", "在别的窗口里改了还没保存"},
+		{b, "alias.txt", "real.txt", "在编辑器里改了还没保存"},
 	} {
 		if _, err := os.Stat(filepath.Join(repo.Root, c.edit)); err != nil {
 			continue // 分大小写的文件系统

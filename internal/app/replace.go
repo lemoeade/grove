@@ -172,6 +172,7 @@ func (sm SearchMod) ReplaceMatches(idx []int) {
 		return
 	}
 	gen, m, repl, maxSize := s.gen.Count(), s.matcher, s.Replace, s.resQ.MaxSize()
+	unsaved := sm.a.Ed().unsavedFiles()
 	rctx, rcancel := context.WithCancel(wsScope(sm.a).Ctx)
 	s.replaceRun = &replaceRun{files: len(jobs)}
 	s.replaceCancel = rcancel
@@ -182,7 +183,7 @@ func (sm SearchMod) ReplaceMatches(idx []int) {
 			if ctx.Err() != nil || rctx.Err() != nil { // 关了窗口或用户中断：后面的不写了
 				break
 			}
-			done = append(done, replaceOnDisk(j, m, repl, maxSize))
+			done = append(done, replaceOnDisk(j, m, repl, maxSize, unsaved))
 		}
 		return done, nil
 	}, func(done []diskDone, err error) {
@@ -303,7 +304,7 @@ func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 	if d == nil || !d.Modified() && d.NeedsOverwrite() {
 		// 开着没改、但磁盘上已经被别的程序改了（编辑器里那份是旧的）：直接改磁盘，和没开着的一样
 		done := replaceOnDisk(diskJob{repo: res.repo, name: res.repo.Name, root: root, rel: rel, ms: ms, dismissed: s.dismissedIn(root, rel)},
-			s.matcher, s.Replace, s.resQ.MaxSize())
+			s.matcher, s.Replace, s.resQ.MaxSize(), sm.a.Ed().unsavedFiles())
 		if done.changed {
 			s.setDismissedIn(root, rel, done.moved)
 		}
@@ -363,8 +364,9 @@ func encodable(repl string, enc textenc.Encoding) error {
 }
 
 // replaceOnDisk 换掉一个没开着的文件里的 j.ms：读盘、在解出来的文字上换、按原来的编码写回；换完在内存里重搜。
+// unsaved 是编辑器里改了还没保存的（unsavedFiles）：别的窗口开着、这个窗口经符号链接开着的也不写，写了那边保存时就冲突。
 // 可以在后台调：只用 j 和传进来的值，不碰 App 的状态（排除了的几处算好挪到哪，主线程上再放回去）。
-func replaceOnDisk(j diskJob, m *search.Matcher, repl string, maxSize int64) diskDone {
+func replaceOnDisk(j diskJob, m *search.Matcher, repl string, maxSize int64, unsaved []os.FileInfo) diskDone {
 	d := diskDone{i: j.i, root: j.root, rel: j.rel, res: replaced{repo: j.repo, root: j.root, path: j.rel}}
 	fail := func(err error) diskDone {
 		d.res = d.res.fail(err)
@@ -383,6 +385,8 @@ func replaceOnDisk(j diskJob, m *search.Matcher, repl string, maxSize int64) dis
 		return d
 	case err != nil:
 		return fail(err)
+	case isUnsaved(unsaved, fi):
+		return fail(errors.New(i18n.T("在编辑器里改了还没保存")))
 	case !editable:
 		d.res.keep, d.res.readonly, d.res.enc, d.res.lossy = true, true, enc, enc.Writable() // 能写的编码还不能编辑 = 编不回原样
 		return d

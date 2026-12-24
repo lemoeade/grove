@@ -243,7 +243,7 @@ func (lm Mod) planFile(we lsp.WorkspaceEdit, fe lsp.FileEdit) (*refactorFile, er
 	if fe.Open {
 		return f, lm.planOpen(f, fe)
 	}
-	if tabs := lm.tabsOn(real); len(tabs) > 0 {
+	if tabs := lm.h.DocsOn(real); len(tabs) > 0 {
 		d := tabs[max(0, slices.IndexFunc(tabs, func(d *docs.Doc) bool { return d.Rel == rel }))]
 		if i := slices.IndexFunc(tabs, (*docs.Doc).Modified); i >= 0 {
 			d = tabs[i] // 同一个文件开了两个标签（链接和它指着的）：改了没存的那个说了算
@@ -252,8 +252,8 @@ func (lm Mod) planFile(we lsp.WorkspaceEdit, fe lsp.FileEdit) (*refactorFile, er
 			return f, lm.planUnsent(f, d, we, fe)
 		}
 	}
-	if lm.modifiedElsewhere(real) {
-		return nil, errors.New(i18n.T("在别的窗口里改了还没保存"))
+	if lm.h.Unsaved(real) {
+		return nil, errors.New(i18n.T("在编辑器里改了还没保存"))
 	}
 	return f, lm.planDisk(f, we, fe)
 }
@@ -407,35 +407,6 @@ func applyEdits(text string, es []lsp.Edit) string {
 	}
 	b.WriteString(text[at:])
 	return b.String()
-}
-
-// tabsOn 是这个窗口里开着的、磁盘上就是 real 的标签（Diff 手里的也算）。按文件认，不比路径：标签开的可能是指向它的符号链接，
-// 服务器给的路径大小写也可能和磁盘上的不同（不分大小写的文件系统上还是它）。
-func (lm Mod) tabsOn(real string) []*docs.Doc {
-	fi, err := os.Stat(real)
-	if err != nil {
-		return nil
-	}
-	var out []*docs.Doc
-	for _, d := range lm.h.LiveDocs() {
-		if !d.IsFile() || d.Buf == nil {
-			continue
-		}
-		if at, err := os.Stat(d.Abs); err == nil && os.SameFile(at, fi) {
-			out = append(out, d)
-		}
-	}
-	return out
-}
-
-// modifiedElsewhere 是别的窗口开着 real、改了还没保存（写盘会让它存的时候冲突）。
-func (lm Mod) modifiedElsewhere(real string) bool {
-	for _, o := range lm.h.Peers() {
-		if slices.ContainsFunc(o.tabsOn(real), (*docs.Doc).Modified) {
-			return true
-		}
-	}
-	return false
 }
 
 // ---- 预览 ----
@@ -775,13 +746,13 @@ func (lm Mod) recheck(p *refactorPlan) error {
 			}
 			continue
 		}
-		if tabs := lm.tabsOn(f.real); len(tabs) > 0 {
+		if tabs := lm.h.DocsOn(f.real); len(tabs) > 0 {
 			if slices.ContainsFunc(tabs, (*docs.Doc).Modified) {
 				return fail(i18n.T("在编辑器里改了还没保存"))
 			}
 			return fail(i18n.T("在预览之后改了"))
 		}
-		if lm.modifiedElsewhere(f.real) {
+		if lm.h.Unsaved(f.real) {
 			return fail(i18n.T("在编辑器里改了还没保存"))
 		}
 		if real, _, err := files.ConfinedPath(f.root, f.abs); err != nil || real != f.real {

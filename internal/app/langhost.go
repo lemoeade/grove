@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+
 	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
@@ -23,14 +25,6 @@ func (h langHost) RepoFor(root string) *Repo             { return h.a.RepoFor(ro
 func (h langHost) RepoOfPath(abs string) (*Repo, string) { return h.a.Ws.repoOfPath(abs) }
 func (h langHost) Files(r *Repo) *files.Tree             { return FilesOf(r) }
 func (h langHost) EnsureFiles(r *Repo)                   { h.a.Tree().EnsureFiles(r) }
-func (h langHost) Peers() (out []langclient.Mod) {
-	for _, o := range h.a.Space().peers() {
-		if o != h.a {
-			out = append(out, o.LSP())
-		}
-	}
-	return out
-}
 
 // langclient.Process
 func (h langHost) Settings() *workspace.Settings { return &h.a.W.Shared.Settings }
@@ -49,8 +43,13 @@ func (h langHost) ShowPath(path string) error                   { return h.a.W.H
 func (h langHost) ShowOutput()                                  { h.a.Win().ShowOutput() }
 
 // langclient.Tabs
-func (h langHost) AllDocs() []*docs.Doc             { return h.a.Ed().AllDocs() }
-func (h langHost) LiveDocs() []*docs.Doc            { return h.a.Ed().LiveDocs() }
+func (h langHost) AllDocs() []*docs.Doc           { return h.a.Ed().AllDocs() }
+func (h langHost) LiveDocs() []*docs.Doc          { return h.a.Ed().LiveDocs() }
+func (h langHost) DocsOn(real string) []*docs.Doc { return h.a.Ed().docsOn(real) }
+func (h langHost) Unsaved(real string) bool {
+	at, err := os.Stat(real)
+	return err == nil && isUnsaved(h.a.Ed().unsavedFiles(), at)
+}
 func (h langHost) CurrentDoc() *docs.Doc            { return h.a.Ed().CurrentDoc() }
 func (h langHost) Live(d *docs.Doc) bool            { return h.a.Ed().live(d) }
 func (h langHost) HasTab(d *docs.Doc) bool          { return h.a.Ed().GroupOf(d) != nil }

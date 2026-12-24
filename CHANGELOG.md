@@ -373,6 +373,8 @@ What changed in each version, newest first.
   already right.
 - Asking a language server again (Go to Definition, Find References, Rename, code actions) cancels the question it is still
   working on. It used to finish or time out first, for an answer nobody was waiting for.
+- Replace All, and undoing it, leave a file alone that another window has open with unsaved changes, and say so. They used to
+  write it on disk, and saving in the other window then ran into a conflict.
 - Line breaks that Replace All and language server edits put into files that aren't open take the file's line ending:
   the one most of its lines have (the first line's on a tie), which is the one the status bar shows. A file that breaks
   lines with a lone CR gets CR, where it used to get LF and became a file with mixed endings, and a file with mostly LF

@@ -374,7 +374,6 @@
   "在 .git 里写两样 git 自己的缓存：提交图（翻历史、看一个文件的历史更快）和未跟踪文件的缓存（刷新更快）。不改文件、提交和 git 设置。有几万个文件或提交的仓库才明显，可能要几分钟，随时可以取消。": "Writes two of Git’s own caches into .git: a commit graph (faster history, also of a single file) and a cache of untracked files (faster refresh). Files, commits and Git settings aren’t changed. It only makes a difference with tens of thousands of files or commits, may take a few minutes, and can be canceled at any time.",
   "在 .git 里面": "inside .git",
   "在别的窗口里开着，或者标签已经关了": "open in another window, or the tab was closed",
-  "在别的窗口里改了还没保存": "has unsaved changes in another window",
   "在编辑器里改了还没保存": "has unsaved changes in the editor",
   "在编辑器里改了还没保存，语言服务器是按磁盘上的算的": "has unsaved changes in the editor; the language server worked from the file on disk",
   "在预览之后改了": "changed after the preview",
