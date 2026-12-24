@@ -67,6 +67,7 @@ func TestOngoingBanner(t *testing.T) {
 	wait("暂存", func() bool { return uitest.Idle(r)() && uitest.Status(r).Conflicts == 0 })
 	tt.Frame()
 	mustText(t, tt, "冲突都解决了，可以继续")
+	mustText(t, tt, "冲突都解决了") // 编辑器里的冲突条也留着，继续就在上面
 	b, _ := tt.Find("继续合并")
 	tt.ClickCount(b.Center(), 2)
 	if uitest.Busy(r) != "" {
@@ -165,7 +166,9 @@ func TestStopButtonsFold(t *testing.T) {
 	rb.Write("f.txt", "1\nTM\n3\n")
 	rb.Git("add", "f.txt")
 	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("解决了", func() bool { return uitest.Idle(r)() && uitest.Extra(r).Ongoing == git.Rebasing && uitest.Status(r).Conflicts == 0 })
+	wait("解决了", func() bool {
+		return uitest.Idle(r)() && uitest.Extra(r).Ongoing == git.Rebasing && uitest.Status(r).Conflicts == 0
+	})
 	for _, c := range []struct {
 		w    float32
 		out  []string // 在外面的

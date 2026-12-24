@@ -455,18 +455,26 @@ per block is quadratic).
 `ResolveConflict` / `ResolveAll` in `app/conflicts.go` only change the buffer: keep ours, theirs, or both. "Ours" in the
 UI means the user's own work, which isn't always the upper half of a block (Git's "ours", HEAD): a rebase replays your
 commits onto the upstream, so your commit is the lower half, and so are the changes of a stash being put back
-(`MineBelow`). `mineTake` translates the UI's choice to halves, and `docs.Take` only knows halves. Only
+(`MineBelow`). `mineTake` translates the UI's choice to halves, and `docs.Take` only knows halves. Taking one side of
+every block at once doesn't ask: it is one ⌘Z, and the message has an Undo for as long as the text hasn't changed since. Only
 `MarkResolved` runs a git write command: it saves the file first, then runs `git add`; if the file still contains conflict markers, it asks first.
 For a conflicted file that isn't open (`MarkResolvedPath`, the ✓ on a Git panel row) the file on disk is read and its
 markers counted in the background before asking or staging.
 
 - Conflicted files are in the Git panel's "Conflicts" group (`Change{Kind: Conflict}`); a single click opens them in the
-  editor (`OpenConflict`, falling back to opening a Diff if the file is gone), and the conflicts are resolved there.
+  editor at the first conflict (`OpenConflict`, falling back to opening a Diff if the file is gone), and the conflicts are
+  resolved there. The caret of a tab already in front stays where it is.
 - The context menu can open two kinds of Diff: HEAD vs. the working tree, or "both sides" (`Code: 'S'`, where
   `git ls-files -u` finds `:2:`, HEAD's side, and `:3:`, the incoming one; not called ours / theirs, see `MineBelow`).
 - In a file tab, `ui/merge.go` colors the conflict blocks from the parse result through ged's `Style.LineFill`
-  (`conflictFill`, green for ours and a red bar on each `<<<<<<<` line); the actions are on the conflict bar (`mergeBar`),
-  written out, with a dot in the color of the side they keep.
+  (`conflictFill`, green for ours and a red bar on each `<<<<<<<` line) and writes whose side it is after both marker lines
+  ("Ours · paging"; `conflictSidesOf`, in place of a problem or blame on those lines). The actions are on the conflict bar
+  (`mergeBar`), written out, with a dot in the color of the side they keep. It is always one line (`barItems`); Accept All
+  goes into More first, and isn't there for a single conflict.
+- What was in a file is remembered on its tab (`conflictSeen`, for one stop of the operation: `syncConflicts` starts over
+  when the step or HEAD changes): how many conflicts are resolved, and that the file was in conflict. So the bar stays after
+  Mark Resolved (`ConflictDone`) and holds the next step, the same `OngoingStep` as the banner's: open the next file, then
+  continue. Saving and staging say nothing of their own there, and don't open the next change's Diff.
 - Shortcuts (`mergeKeys`): ⌃⌥1 / 2 / 3 accept ours / theirs / both; ⌥F7 / ⌥⇧F7 or ⌃⌥↓ / ↑ jump to the next / previous conflict.
 
 ## Operations in progress

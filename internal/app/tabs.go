@@ -561,27 +561,41 @@ func (em EdMod) saveAndRemove(d *docs.Doc) {
 // WriteDoc 真的写磁盘；tidy 时先按设置整理（去尾空白、补末尾换行，见 TidyDoc）。成功后缓冲区算已保存，
 // 并重读所属仓库的 git 状态。设置文档（全部保存、关标签时的保存走到这里）是套用设置，不写盘。
 func (em EdMod) WriteDoc(d *docs.Doc, tidy bool) error {
-	if d.Kind == docs.SettingsDoc {
-		return em.a.Prefs().applySettingsDoc(d)
+	n, err := em.write(d, tidy)
+	switch {
+	case err != nil || d.Kind == docs.SettingsDoc:
+	case n > 0:
+		em.a.Say(i18n.Tn("已保存 %s · 整理了 %d 行", d.Title, n))
+	default:
+		em.a.Say(i18n.Tf("已保存 %s", d.Title))
 	}
-	n := 0
+	return err
+}
+
+// writeQuiet 是 WriteDoc，存上了不说：存盘只是接着要做的那件事的头一步（标记为已解决），界面上自己看得见。
+func (em EdMod) writeQuiet(d *docs.Doc) error {
+	_, err := em.write(d, true)
+	return err
+}
+
+// write 是 WriteDoc 写盘的部分，整理了几行。
+func (em EdMod) write(d *docs.Doc, tidy bool) (n int, err error) {
+	if d.Kind == docs.SettingsDoc {
+		return 0, em.a.Prefs().applySettingsDoc(d)
+	}
 	if tidy {
 		n = em.TidyDoc(d)
 	}
 	if err := em.a.Hist().diskWrite(d, d.Write); err != nil {
 		if ue := (*docs.UnencodableError)(nil); errors.As(err, &ue) {
 			em.askUTF8(d, ue)
-			return err
+			return n, err
 		}
 		em.a.Fail(i18n.T("保存失败"), err)
-		return err
-	}
-	em.a.Say(i18n.Tf("已保存 %s", d.Title))
-	if n > 0 {
-		em.a.Say(i18n.Tn("已保存 %s · 整理了 %d 行", d.Title, n))
+		return n, err
 	}
 	em.a.Repos().refreshSaved(d)
-	return nil
+	return n, nil
 }
 
 // askUTF8 是保存时有字按文件的编码写不进去（老编码里的 emoji 之类）：问要不要转成 UTF-8 保存，取消就不保存。

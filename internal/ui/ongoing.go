@@ -118,7 +118,7 @@ func abortItem(m menu, ops app.OpsMod, r *app.Repo) {
 // look 是现在该做的一步写什么（app.OngoingStep）。
 func (b stopButtons) look(op git.Ongoing) bannerLook {
 	l := bannerLook{primary: b.ops.PrimaryStep(b.r, b.tab)}
-	switch st := b.ops.OngoingStep(b.r); st.Kind {
+	switch st := b.ops.OngoingStep(b.r, b.tab); st.Kind {
 	case app.StepOpen:
 		l.label, l.tip = i18n.Tf("打开 %s", path.Base(st.Path)), i18n.Tf("在编辑器里打开 %s，光标放到第一处冲突", st.Path)
 	case app.StepNext:
@@ -141,7 +141,7 @@ func (b stopButtons) step(op git.Ongoing) {
 		// 双击的第二下落在刚换上的下一步上：会写仓库的不能这样做掉。只算这一下：之后按键盘的不是双击
 		second := again
 		again = false
-		if st := b.ops.OngoingStep(r); !second || st.Kind == app.StepOpen || st.Kind == app.StepNext {
+		if st := b.ops.OngoingStep(r, b.tab); !second || st.Kind == app.StepOpen || st.Kind == app.StepNext {
 			b.ops.DoOngoingStep(r, st)
 		}
 	}).OnPointer(func(ev wui.PointerEvent) {

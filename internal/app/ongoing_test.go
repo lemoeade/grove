@@ -251,7 +251,7 @@ func TestOngoingSteps(t *testing.T) {
 	a, r, wait := ongoingApp(t, repo, git.Merging)
 	do := func(want OngoingStep) {
 		t.Helper()
-		got := a.Ops().OngoingStep(r)
+		got := a.Ops().OngoingStep(r, nil)
 		if got != want {
 			t.Fatalf("该做 %+v，是 %+v", want, got)
 		}
@@ -333,13 +333,13 @@ func TestOngoingStepBigFile(t *testing.T) {
 	pad := strings.Repeat("垫一行，凑够大小\n", docs.MaxEditBytes/20)
 	repo := testutil.ConflictRepo(t, "big", "c.txt", "1\n2\n"+pad, "1\n我的\n"+pad, "1\n他们的\n"+pad)
 	a, r, wait := ongoingApp(t, repo, git.Merging)
-	a.Ops().DoOngoingStep(r, a.Ops().OngoingStep(r))
+	a.Ops().DoOngoingStep(r, a.Ops().OngoingStep(r, nil))
 	d := a.Ed().CurrentDoc()
 	wait("打开", func() bool { return !d.Loading })
 	if !d.Big {
 		t.Fatalf("%d 字节还能编辑，测不到大文件", d.Size)
 	}
-	a.Ops().DoOngoingStep(r, a.Ops().OngoingStep(r))
+	a.Ops().DoOngoingStep(r, a.Ops().OngoingStep(r, nil))
 	wait("问", func() bool { return a.Win().Confirming() != nil || r.Status.Conflicts == 0 })
 	if c := a.Win().Confirming(); c == nil || c.Title != "还有 1 处冲突标记，标成已解决？" {
 		t.Fatalf("大文件里的标记也要先问：%+v", c)
@@ -356,7 +356,7 @@ func TestOngoingStepFromDiff(t *testing.T) {
 	a, r, wait := ongoingApp(t, repo, git.Merging)
 	d := a.Ed().OpenDiff(r, r.Status.Changes[0], true)
 	wait("Diff", func() bool { return !d.Loading })
-	if got, want := a.Ops().OngoingStep(r), (OngoingStep{Kind: StepOpen, Path: "c.txt"}); got != want {
+	if got, want := a.Ops().OngoingStep(r, nil), (OngoingStep{Kind: StepOpen, Path: "c.txt"}); got != want {
 		t.Errorf("该做 %+v，是 %+v", want, got)
 	}
 }
@@ -396,7 +396,7 @@ func TestResolveWithoutMarkers(t *testing.T) {
 				if i == 3 || r.Status.Conflicts == 0 {
 					t.Fatalf("没问就过去了：%+v", r.Status)
 				}
-				st := a.Ops().OngoingStep(r)
+				st := a.Ops().OngoingStep(r, nil)
 				a.Ops().DoOngoingStep(r, st)
 				if d := a.Ed().CurrentDoc(); st.Kind == StepOpen {
 					wait("打开", func() bool { return !d.Loading })
@@ -448,14 +448,14 @@ func TestSkipEmptyPick(t *testing.T) {
 	if got := OngoingNote(r); got != "这个提交的改动都已经在了" {
 		t.Errorf("横幅 %q", got)
 	}
-	if st := a.Ops().OngoingStep(r); st.Kind != StepSkip || !a.Ops().PrimaryStep(r, nil) {
+	if st := a.Ops().OngoingStep(r, nil); st.Kind != StepSkip || !a.Ops().PrimaryStep(r, nil) {
 		t.Errorf("该做的一步 %+v", st)
 	}
 	a.Ops().ContinueOngoing(r)
 	if got := a.Ws.saying; r.Ops.Busy != "" || got.Kind != SayingNot || got.Action != "跳过" {
 		t.Errorf("继续应该不跑，说 %+v", got)
 	}
-	a.Ops().DoOngoingStep(r, a.Ops().OngoingStep(r))
+	a.Ops().DoOngoingStep(r, a.Ops().OngoingStep(r, nil))
 	if a.Win().Confirming() != nil {
 		t.Fatal("没什么可丢还问")
 	}
@@ -495,7 +495,7 @@ func TestPrimaryStep(t *testing.T) {
 		}
 	}
 	only("没开标签", nil)
-	ops.DoOngoingStep(r, ops.OngoingStep(r)) // 打开 f.txt
+	ops.DoOngoingStep(r, ops.OngoingStep(r, nil)) // 打开 f.txt
 	f := a.Ed().CurrentDoc()
 	only("还有冲突标记", nil, f)
 	ops.ResolveAll(f, docs.TakeTheirs)

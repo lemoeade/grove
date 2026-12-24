@@ -237,11 +237,24 @@ func linkAction(label, tip string, why func() string, fn func()) wui.Element {
 
 // markedAction 是字前面有一个色点的 linkAction（冲突条的"用我的"）：点的颜色就是编辑器里那一段的颜色。
 func markedAction(mark style.Color, label, tip string, fn func()) wui.Element {
-	return action(label, tip, nil, theme().Text, fn).Style(wordLook(), style.Gap(4)).Children(func() {
-		wui.Box().Style(style.Width(6), style.Height(6), style.Radius(pillRadius), style.Background(mark), style.NoShrink(true))
+	return action(label, tip, nil, theme().Text, fn).Style(wordLook(), style.Gap(wordDotGap)).Children(func() {
+		wui.Box().Style(style.Width(wordDot), style.Height(wordDot), style.Radius(pillRadius), style.Background(mark), style.NoShrink(true))
 		actionWord(label)
 	})
 }
+
+// linkActionW、markedActionW 是写着 label 的 linkAction、markedAction 多宽（barItems 要）。
+func linkActionW(label string) float32 {
+	return textWidth(label, style.FontSize(noteFont), style.FontWeight(500)) + 2*textBtnPad
+}
+
+func markedActionW(label string) float32 { return linkActionW(label) + wordDot + wordDotGap }
+
+// markedAction 的色点多大、离字多远。
+const (
+	wordDot    = 6
+	wordDotGap = 4
+)
 
 // wordLook 是写字的动作的大小，actionWord 是里面的字。
 func wordLook() style.Attr {

@@ -81,6 +81,55 @@ func conflictNames(r *app.Repo) (head, in string) {
 	return cmp.Or(head, "HEAD"), cmp.Or(in, i18n.T("合进来的"))
 }
 
+// conflictSides 是编辑器里冲突块的上半、下半各是谁的：“我的 · paging”“他们的 · main”，说不出是哪个分支的只写谁的。
+type conflictSides struct {
+	below        bool // 我的在下半（app.MineBelow）
+	upper, lower string
+}
+
+// tip 是“用我的”（mine）/“用他们的”的提示：第一行是哪个分支的，下面是 about。
+func (c conflictSides) tip(about string, mine bool) string {
+	if mine == c.below {
+		return c.lower + "\n" + about
+	}
+	return c.upper + "\n" + about
+}
+
+// conflictSidesOf 是标签 d 里的冲突两边是谁的（r 是它的仓库，nil 是不在仓库里）。变基时 HEAD 那边是上游，我的是正在变基的分支。
+func conflictSidesOf(ops app.OpsMod, r *app.Repo, d *docs.Doc) conflictSides {
+	out := conflictSides{below: ops.MineBelow(d)}
+	var head, in string
+	if r != nil {
+		p := r.Extra.Progress
+		switch r.Extra.Ongoing {
+		case git.Merging:
+			head, in = r.HeadName(), p.From
+		case git.Rebasing:
+			head, in = p.Onto, cmp.Or(p.Branch, git.Short(p.Head))
+		case git.CherryPicking:
+			head, in = r.HeadName(), git.Short(p.Head)
+		case git.Reverting:
+			head, in = r.HeadName(), i18n.Tf("还原 %s", git.Short(p.Head))
+		default:
+			if out.below { // 放回贮藏
+				head, in = r.HeadName(), i18n.T("贮藏")
+			}
+		}
+	}
+	named := func(who, name string) string {
+		if name == "" {
+			return who
+		}
+		return who + " · " + name
+	}
+	mine, theirs := i18n.T("我的"), i18n.T("他们的")
+	if out.below {
+		mine, theirs = theirs, mine
+	}
+	out.upper, out.lower = named(mine, head), named(theirs, in)
+	return out
+}
+
 // namesBar 是两栏上面的那一条：各写各那栏的名字，中间的线跟着 diff 里那道（拖它时一起动）；统一的一栏时两个名字挨着写。
 func (m *area) namesBar(d *docs.Doc) {
 	names := read(func() sideNames {

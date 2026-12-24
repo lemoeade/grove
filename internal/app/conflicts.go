@@ -44,6 +44,66 @@ func (om OpsMod) repoConflict(r *Repo, rel string) bool {
 	return false
 }
 
+// conflictSeen 挂在文件标签上：这一次冲突里见过它几处、见没见过它被仓库当成冲突。
+type conflictSeen struct {
+	at      conflictAt
+	total   int  // 见过的最多几处：少了的就是解决掉的
+	flagged bool // 仓库把它当过冲突
+}
+
+// conflictAt 是哪一次冲突：操作走到下一个提交、结束了，HEAD 换了，都是另一次。
+type conflictAt struct {
+	op   git.Ongoing
+	step int
+	head string // 停在的那个提交
+	on   string // HEAD
+}
+
+func conflictSeenKey() docs.ExtKey[conflictSeen] {
+	return docs.ExtKey[conflictSeen]{Name: "app.conflicts", Path: true}
+}
+
+func conflictAtOf(r *Repo) conflictAt {
+	if r == nil {
+		return conflictAt{}
+	}
+	p := r.Extra.Progress
+	return conflictAt{op: r.Extra.Ongoing, step: p.Step, head: p.Head, on: r.Status.HeadOID}
+}
+
+// syncConflicts 每帧记下标签 d 的冲突（conflictSeen）：冲突条上的“已解决几处”、解决完以后还留着那一条，都靠它。
+func (om OpsMod) syncConflicts(d *docs.Doc) {
+	blocks, flagged := om.Conflicted(d)
+	if len(blocks) == 0 && !flagged {
+		return
+	}
+	seen, at := docs.Ext(d, conflictSeenKey()), conflictAtOf(om.a.RepoFor(d.Root))
+	if seen.at != at {
+		*seen = conflictSeen{at: at}
+	}
+	seen.total, seen.flagged = max(seen.total, len(blocks)), seen.flagged || flagged
+}
+
+// ConflictsSolved 是 d 的冲突里已经解决了几处（⌘Z 回来的又算没解决）。
+func (om OpsMod) ConflictsSolved(d *docs.Doc) int {
+	seen := docs.ExtIf(d, conflictSeenKey())
+	if seen == nil || seen.at != conflictAtOf(om.a.RepoFor(d.Root)) {
+		return 0
+	}
+	return max(0, seen.total-len(d.ConflictBlocks()))
+}
+
+// ConflictDone 是 d 是个刚解决完的冲突文件，而这一趟还没完：别的文件还有冲突，或者停下来的操作等着继续。
+// 冲突条因此还留着，接着去下一个文件、继续，都不用回 Git 栏里找。
+func (om OpsMod) ConflictDone(d *docs.Doc) bool {
+	r, seen := om.a.RepoFor(d.Root), docs.ExtIf(d, conflictSeenKey())
+	if r == nil || seen == nil || !seen.flagged || seen.at != conflictAtOf(r) {
+		return false
+	}
+	blocks, flagged := om.Conflicted(d)
+	return len(blocks) == 0 && !flagged && (r.Status.Conflicts > 0 || r.Extra.Ongoing != git.NoOp)
+}
+
 // CurrentConflict 是 d 的光标所在（或后面第一处）冲突块的序号，没有为 -1。
 func (om OpsMod) CurrentConflict(d *docs.Doc) int {
 	return docs.CurrentConflict(d.ConflictBlocks(), d.CaretPos().Line)
@@ -105,29 +165,27 @@ func (om OpsMod) ResolveCurrent(d *docs.Doc, how docs.Take) {
 	om.ResolveConflict(d, om.CurrentConflict(d), how)
 }
 
-// ResolveAll 先问，再把 d 的每处冲突都换成 how（全部用我的 / 他们的），一次 ⌘Z 撤回全部。
+// ResolveAll 把 d 的每处冲突都换成 how（全部用我的 / 他们的）。只改缓冲区，不先问：一次 ⌘Z 撤回全部，提示上也有"撤销"。
 func (om OpsMod) ResolveAll(d *docs.Doc, how docs.Take) {
-	n := len(d.ConflictBlocks())
-	if n == 0 || !d.Editable() {
-		return
-	}
-	title, msg, button := i18n.Tn("%d 处冲突全部用我的？", n), i18n.T("他们那边的改动会丢掉；能 ⌘Z 撤销。"), i18n.T("全部用我的")
-	if how == docs.TakeTheirs {
-		title, msg, button = i18n.Tn("%d 处冲突全部用他们的？", n), i18n.T("我们这边的改动会丢掉；能 ⌘Z 撤销。"), i18n.T("全部用他们的")
-	}
-	om.a.Ask(title, msg, button, func() { om.resolveAll(d, how) })
-}
-
-func (om OpsMod) resolveAll(d *docs.Doc, how docs.Take) {
-	if d == nil || d.Buf == nil || !d.Editable() || om.a.Ed().GroupOf(d) == nil {
-		return
-	}
 	blocks := d.ConflictBlocks()
-	if len(blocks) == 0 {
+	if len(blocks) == 0 || !d.Editable() {
 		return
 	}
 	d.Buf.Edit(docs.ResolvedAll(d.Buf.String(), blocks, om.mineTake(d, how))...) // 偏移都按改之前的文字算，Edit 一次改完
 	d.JumpTo(docs.Jump{Line: blocks[0].Start})
+	said := i18n.Tn("%d 处冲突都用了我的", len(blocks))
+	if how == docs.TakeTheirs {
+		said = i18n.Tn("%d 处冲突都用了他们的", len(blocks))
+	}
+	om.a.Say(said)
+	v := d.Buf.Version()
+	om.a.Offer(i18n.T("撤销"), func() { // 之后又改过、关掉了的不撤：撤的就不是这一步了
+		if !om.a.Ed().live(d) || d.Buf == nil || d.Buf.Version() != v {
+			om.a.SayNot(i18n.Tf("%s 之后又改过了，没有撤销；在编辑器里 ⌘Z", d.Title))
+			return
+		}
+		d.Buf.Undo()
+	})
 }
 
 // MarkResolved 是冲突条和右键的"标记为已解决"：没保存就先保存（失败就停），再 git add。要先问的见 askResolved。
@@ -149,7 +207,7 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 			om.a.SayNot(i18n.T("这个文件在磁盘上被改过了：先在上面那条里选重新读取或保留我的"))
 			return
 		}
-		if d.Modified() && om.a.Ed().WriteDoc(d, true) != nil {
+		if d.Modified() && om.a.Ed().writeQuiet(d) != nil {
 			return
 		}
 		om.addResolved(r, d.Rel)
@@ -161,10 +219,11 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 	om.askResolved(r, d.Rel, leftover{marks: len(d.ConflictBlocks())}, mark)
 }
 
-// addResolved 是标记为已解决的 git add：就是要暂存冲突的文件，不做 Stage 那个核对。
+// addResolved 是标记为已解决的 git add：就是要暂存冲突的文件，不做 Stage 那个核对。做成了不说：列表里挪走了，
+// 冲突条换成下一步（ConflictDone）。选中的行往下挪，主区留在原来的标签上。
 func (om OpsMod) addResolved(r *Repo, rel string) {
-	om.a.Git().markGitAfter(r, []string{rel})
-	om.RunOp(r, i18n.T("暂存"), onPaths([]string{rel}, "add", "-A")...)
+	o := pathOp(i18n.T("暂存"), []string{rel}, "add", "-A")
+	om.markAndRun(r, []string{rel}, true, o)
 }
 
 // MarkResolvedPath 是 Git 栏冲突行的"标记为已解决"（行上的 ✓、右键）：文件开着就照它的标签来（先保存）；
@@ -250,13 +309,19 @@ func (om OpsMod) askResolved(r *Repo, rel string, left leftover, mark func()) {
 	om.a.Ask(i18n.Tf("把 %s 标记为已解决？", path.Base(rel)), msg, button, mark)
 }
 
-// OpenConflict 是 Git 栏单击冲突行：在编辑器里打开那个文件（冲突条在上面）。工作区里没有这个文件
-// （我们这边删了）时还是开 HEAD ↔ 工作区的 Diff。
+// OpenConflict 是 Git 栏单击冲突行：在编辑器里打开那个文件（冲突条在上面），光标放到第一处冲突；它本来就在眼前的不动光标。
+// 工作区里没有这个文件（我们这边删了）时还是开 HEAD ↔ 工作区的 Diff。
 func (om OpsMod) OpenConflict(r *Repo, ch git.Change, pin bool) *docs.Doc {
 	if _, err := os.Stat(filepath.Join(r.Root, filepath.FromSlash(ch.Path))); err != nil {
 		return om.a.Ed().OpenDiff(r, ch, pin)
 	}
-	return om.a.Ed().OpenFile(r, ch.Path, pin)
+	was := om.a.Ed().CurrentDoc()
+	d := om.a.Ed().OpenFile(r, ch.Path, pin)
+	if d != nil && d != was && (d.Loading || len(d.ConflictBlocks()) > 0) { // 标记都处理完了的留在原来的地方
+		om.a.Ed().hidePreview(d)
+		d.JumpTo(docs.Jump{Conflict: true})
+	}
+	return d
 }
 
 // OpenStagesDiff 开冲突文件"两边的 diff"：索引里的 :2（HEAD 那边）↔ :3（合进来的），只读。

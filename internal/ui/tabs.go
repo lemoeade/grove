@@ -338,7 +338,7 @@ func (m *area) imageContent(d *docs.Doc, focused func() bool) {
 func (m *area) textContent(d *docs.Doc, readOnly bool, focused func() bool) {
 	m.saveBars(d)
 	m.textBars(d)
-	mergeBar(m.ops, m.ed, d)
+	mergeBar(m.git, m.ops, m.ed, d)
 	keys := docKeys(m.lsp, m.ops, d)
 	if d.IsSearch() {
 		keys = searchDocKeys(m.search.OpenSearchHit, d, keys)

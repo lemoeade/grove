@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"path"
 	"sort"
 
 	s "github.com/egoist/mygo/style"
@@ -17,62 +18,175 @@ import (
 // 冲突：有冲突标记的文件标签上面一条 mergeBar，编辑器里按块染底色、<<<<<<< 行的槽里一个红点，
 // 右键菜单里解决光标所在的那块，⌃⌥1 / 2 / 3、⌥F7 之类由 docKeys 接。解决的动作在 app/conflicts.go。
 
-// mergeBar 显示在 conflictBar 下面：第几处冲突、上一处 / 下一处、解决这一处（用我的 / 用他们的 / 两个都要），右边是全部用某边、
-// 两边的 diff。标记都处理完了、仓库还把它当冲突时，换成"标记为已解决"。没有冲突时什么都不画（自己跟着状态出现、消失）。
-func mergeBar(actOps app.OpsMod, actEd app.EdMod, d *docs.Doc) {
-	count := func() int { blocks, _ := actOps.Conflicted(d); return len(blocks) }
-	flagged := func() bool { _, on := actOps.Conflicted(d); return on }
-	when(func() bool { return count() > 0 || flagged() }, func() {
-		wui.Row().Style(barLook(barAlert, false), s.Gap(2), s.Wrap(true)).Children(func() {
-			wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(barAlert.ink(theme())), s.Margin(0, 6, 0, 0))
-			when(func() bool { return count() > 0 }, func() {
-				remake(func() bool { return actOps.MineBelow(d) }, func(below bool) { mergeButtons(actOps, d, count, below) })
-			}, func() { mergeDone(actOps, actEd, d) })
-			when(flagged, func() {
-				tip := stagesTip(actEd.RepoOf(d))
-				iconAction(iconDiff, i18n.T("两边的 diff"), tip, nil, s.Color{}, func() { actOps.OpenStagesDiff(actEd.RepoOf(d), d.Rel) })
+// mergeBar 显示在 conflictBar 下面：还有几处冲突、上一处 / 下一处、解决这一处（用我的 / 用他们的 / 两个都要），右边是全部用某边、
+// 两边的 diff。标记都处理完了、仓库还把它当冲突时，换成"标记为已解决"；标记了以后还留着，接着去下一个冲突文件、继续。
+// 没有冲突时什么都不画（自己跟着状态出现、消失）。始终一行，放不下的收进"更多"。
+func mergeBar(actGit app.GitMod, actOps app.OpsMod, actEd app.EdMod, d *docs.Doc) {
+	p := mergeParts{ops: actOps, d: d,
+		repo:    func() *app.Repo { return actEd.RepoOf(d) },
+		count:   func() int { blocks, _ := actOps.Conflicted(d); return len(blocks) },
+		flagged: func() bool { _, on := actOps.Conflicted(d); return on },
+	}
+	done := func() bool { return actOps.ConflictDone(d) }
+	when(func() bool { return p.count() > 0 || p.flagged() || done() }, func() {
+		bar := wui.Row().Style(barLook(barAlert, false), s.Gap(mergeGap))
+		size := bar.Size()
+		p.room = func() float32 {
+			if w := size.Get().Width; w > 0 {
+				return max(1, w-2*barPadX-iconRow-2*mergeGap-mergeIconGap)
+			}
+			return 0
+		}
+		bar.Children(func() {
+			when(done, func() {
+				p.icon(iconCheck)
+				mergeNext(stopButtons{ops: actOps, git: actGit, r: p.repo(), tab: d})
+			}, func() {
+				p.icon(iconAlert)
+				when(func() bool { return p.count() > 0 }, func() {
+					remake(func() conflictSides { return conflictSidesOf(actOps, p.repo(), d) }, p.buttons)
+				}, p.mark)
 			})
 		})
 	})
 }
 
-// mergeDone 是冲突标记都处理完了时的条：剩下的就这一步，标签在眼前时它是主按钮，横幅上的让位（app.PrimaryStep）。
-func mergeDone(actOps app.OpsMod, actEd app.EdMod, d *docs.Doc) {
-	wui.Text(i18n.T("冲突标记都处理完了")).Style(s.FontSize(noteFont), oneLine(), s.Grow(1))
-	liveBannerButton(func() bannerLook {
-		r := actEd.RepoOf(d)
-		return bannerLook{label: i18n.T("标记为已解决"), tip: i18n.T("保存并 git add：这个文件的冲突算解决了；冲突都解决了就在 Git 栏的横幅上继续"),
-			primary: r == nil || actOps.PrimaryStep(r, d)}
-	}, func() { actOps.MarkResolved(d) })
+// 冲突条上的间隔：动作之间、图标和字之间另加的。
+const (
+	mergeGap     = 2
+	mergeIconGap = 6
+)
+
+// mergeParts 是冲突条上的东西。
+type mergeParts struct {
+	ops     app.OpsMod
+	d       *docs.Doc
+	repo    func() *app.Repo
+	count   func() int     // 还有几处冲突标记
+	flagged func() bool    // 仓库把它当冲突：有"两边的 diff"
+	room    func() float32 // 图标后面还有多宽，0 是还不知道
 }
 
-// mergeButtons 是还有 count 处冲突时的条。解决这一处的写字，前面的点是编辑器里那一段的颜色（我的绿、他们的蓝，conflictFill）；
-// below 是我的在下半（MineBelow），提示说的是哪一段跟着换。
-func mergeButtons(actOps app.OpsMod, d *docs.Doc, count func() int, below bool) {
-	c := wui.Current()
-	one := func(how docs.Take) func() { return func() { actOps.ResolveCurrent(d, how) } }
-	all := func(how docs.Take) func() { return func() { actOps.ResolveAll(d, how) } }
-	wui.Text(read(func() string { return i18n.Tf("第 %d / %d 处冲突", actOps.CurrentConflict(d)+1, count()) })).
-		Style(s.FontSize(noteFont), s.FontWeight(600), s.SingleLine(true), s.NoShrink(true), s.Margin(0, 4, 0, 0))
-	rowButton(iconChevronUp, i18n.T("上一处冲突"), app.Tip(i18n.T("上一处冲突"), "merge.prev"), func() { actOps.GoToConflict(d, -1) })
-	rowButton(iconChevron, i18n.T("下一处冲突"), app.Tip(i18n.T("下一处冲突"), "merge.next"), func() { actOps.GoToConflict(d, 1) })
+func (p mergeParts) icon(ic *wui.SVG) {
+	wui.Icon(ic).Style(s.FontSize(iconRow), s.TextColor(barAlert.ink(theme())), s.Margin(0, mergeIconGap, 0, 0), s.NoShrink(true))
+}
+
+// mark 是冲突标记都处理完了时的条：剩下的就这一步，标签在眼前时它是主按钮，横幅上的让位（app.PrimaryStep）。
+func (p mergeParts) mark() {
+	wui.Text(i18n.T("冲突标记都处理完了")).Style(s.FontSize(noteFont), oneLine(), s.Grow(1))
+	liveBannerButton(func() bannerLook {
+		r := p.repo()
+		return bannerLook{label: i18n.T("标记为已解决"), tip: i18n.T("保存并 git add：这个文件的冲突算解决了"),
+			primary: r == nil || p.ops.PrimaryStep(r, p.d)}
+	}, func() { p.ops.MarkResolved(p.d) })
+	p.stages()
+}
+
+// mergeNext 是 b.tab 这个文件标记为已解决以后的条：还有几个文件有冲突，按钮打开下一个；都解决了就是继续。
+func mergeNext(b stopButtons) {
+	left := func() int { return b.r.Status.Conflicts }
+	wui.Text(read(func() string {
+		if left() == 0 {
+			return i18n.T("冲突都解决了")
+		}
+		return i18n.Tf("%s 已解决", path.Base(b.tab.Rel))
+	})).Style(s.FontSize(noteFont), s.FontWeight(600), oneLine())
+	wui.Text(read(func() string {
+		if left() == 0 {
+			return ""
+		}
+		return i18n.Tn("还有 %d 个文件有冲突", left())
+	})).Style(s.FontSize(noteFont), s.TextColor(theme().TextMuted), oneLine(), s.Grow(1), s.Margin(0, 0, 0, mergeIconGap))
+	remake(func() git.Ongoing { return b.r.Extra.Ongoing }, func(op git.Ongoing) { b.step(op) })
+}
+
+// buttons 是还有冲突标记时的条。解决这一处的写字，前面的点是编辑器里那一段的颜色（我的绿、他们的蓝，conflictFill）；
+// 提示说是哪个分支的、哪一段跟着换。
+func (p mergeParts) buttons(side conflictSides) {
+	c, d := wui.Current(), p.d
+	words := read(func() string {
+		n := p.count()
+		if done := p.ops.ConflictsSolved(d); done > 0 {
+			return i18n.Tf("已解决 %d 处，还有 %d 处", done, n)
+		}
+		return i18n.Tn("%d 处冲突", n)
+	})
+	wui.Text(words).Style(s.FontSize(noteFont), s.FontWeight(600), s.SingleLine(true), s.NoShrink(true), s.Margin(0, mergeIconGap, 0, 0))
+	rowButton(iconChevronUp, i18n.T("上一处冲突"), app.Tip(i18n.T("上一处冲突"), "merge.prev"), func() { p.ops.GoToConflict(d, -1) })
+	rowButton(iconChevron, i18n.T("下一处冲突"), app.Tip(i18n.T("下一处冲突"), "merge.next"), func() { p.ops.GoToConflict(d, 1) })
+
+	one := func(how docs.Take) func() { return func() { p.ops.ResolveCurrent(d, how) } }
+	all := func(how docs.Take) func() { return func() { p.ops.ResolveAll(d, how) } }
+	mine, theirs, both := i18n.T("用我的"), i18n.T("用他们的"), i18n.T("两个都要")
+	allMine, allTheirs := i18n.T("全部用我的"), i18n.T("全部用他们的")
 	mineTip, theirTip := i18n.T("留下我们这边（<<<<<<< 和 ======= 之间）"), i18n.T("留下他们那边（======= 和 >>>>>>> 之间）")
-	if below {
+	if side.below {
 		mineTip = i18n.T("留下我们这边（======= 和 >>>>>>> 之间：变基和放回贮藏时，我们的在下半）")
 		theirTip = i18n.T("留下他们那边（<<<<<<< 和 ======= 之间：变基和放回贮藏时，他们的在上半）")
 	}
-	markedAction(theme().Success, i18n.T("用我的"), app.Tip(mineTip, "merge.ours"), one(docs.TakeOurs)).Style(s.Margin(0, 0, 0, 8))
-	markedAction(modifiedColor(theme()), i18n.T("用他们的"), app.Tip(theirTip, "merge.theirs"), one(docs.TakeTheirs))
-	linkAction(i18n.T("两个都要"), app.Tip(i18n.T("我的在前、他们的在后；⌥点是他们的在前"), "merge.both"), nil, func() {
-		how := docs.TakeBoth
-		if c.Modifiers()&wui.Alt != 0 {
-			how = docs.TakeBothReversed
+	barItems(func() float32 {
+		w := p.room()
+		if w <= 0 {
+			return 0
 		}
-		actOps.ResolveCurrent(d, how)
+		return max(1, w-textWidth(words.Get(), s.FontSize(noteFont), s.FontWeight(600))-mergeIconGap-2*(rowToolSize+mergeGap))
+	}, mergeGap, []barItem{
+		{
+			width: func() float32 { return markedActionW(mine) }, fold: 1,
+			draw: func() {
+				markedAction(theme().Success, mine, side.tip(app.Tip(mineTip, "merge.ours"), true), one(docs.TakeOurs))
+			},
+			item: func(m menu) { shortcut(m.Item(mine), "merge.ours").Do(one(docs.TakeOurs)) },
+		},
+		{
+			width: func() float32 { return markedActionW(theirs) }, fold: 2,
+			draw: func() {
+				markedAction(modifiedColor(theme()), theirs, side.tip(app.Tip(theirTip, "merge.theirs"), false), one(docs.TakeTheirs))
+			},
+			item: func(m menu) { shortcut(m.Item(theirs), "merge.theirs").Do(one(docs.TakeTheirs)) },
+		},
+		{
+			width: func() float32 { return linkActionW(both) }, fold: 3,
+			draw: func() {
+				linkAction(both, app.Tip(i18n.T("我的在前、他们的在后；⌥点是他们的在前"), "merge.both"), nil, func() {
+					how := docs.TakeBoth
+					if c.Modifiers()&wui.Alt != 0 {
+						how = docs.TakeBothReversed
+					}
+					p.ops.ResolveCurrent(d, how)
+				})
+			},
+			item: func(m menu) { shortcut(m.Item(both), "merge.both").Do(one(docs.TakeBoth)) },
+		},
+		{ // 把后面的推到右边
+			width: func() float32 { return 0 },
+			draw:  func() { wui.Spacer() },
+			item:  func(menu) {},
+		},
+		{ // 两个一起收，不留半对。只有一处时就是“用我的”，不画
+			show:  func() bool { return p.count() > 1 },
+			width: func() float32 { return linkActionW(allMine) + mergeGap + linkActionW(allTheirs) }, fold: 5,
+			draw: func() {
+				linkAction(allMine, i18n.T("每处冲突都留下我们这边，能撤销"), nil, all(docs.TakeOurs))
+				linkAction(allTheirs, i18n.T("每处冲突都留下他们那边，能撤销"), nil, all(docs.TakeTheirs))
+			},
+			item: func(m menu) {
+				m.Item(allMine).Do(all(docs.TakeOurs))
+				m.Item(allTheirs).Do(all(docs.TakeTheirs))
+			},
+		},
+		{
+			show:  p.flagged,
+			width: func() float32 { return rowToolSize }, fold: 4,
+			draw: p.stages,
+			item: func(m menu) { m.Item(i18n.T("两边的 diff")).Do(func() { p.ops.OpenStagesDiff(p.repo(), d.Rel) }) },
+		},
 	})
-	wui.Spacer()
-	linkAction(i18n.T("全部用我的"), i18n.T("每处冲突都留下我们这边，先问一声"), nil, all(docs.TakeOurs))
-	linkAction(i18n.T("全部用他们的"), i18n.T("每处冲突都留下他们那边，先问一声"), nil, all(docs.TakeTheirs))
+}
+
+// stages 是冲突条最右边的“两边的 diff”。
+func (p mergeParts) stages() {
+	iconAction(iconDiff, i18n.T("两边的 diff"), stagesTip(p.repo()), nil, s.Color{}, func() { p.ops.OpenStagesDiff(p.repo(), p.d.Rel) })
 }
 
 // stagesTip 是"两边的 diff"的工具提示；变基时 HEAD 那边是上游，说一声。
@@ -200,3 +314,25 @@ func conflictFill(t *wui.Theme, blocks []docs.ConflictBlock, below bool) func(li
 		return changeWord(t, lower), bar
 	}
 }
+
+// sideNotes 把 blocks 每一块两头是谁的（side）用 ink 色写在标记行的行尾，和 notes（按行排的，标记行上的让给它）合在一起。
+func sideNotes(notes []ged.Note, blocks []docs.ConflictBlock, side conflictSides, ink s.Color) []ged.Note {
+	if len(blocks) == 0 {
+		return notes
+	}
+	out := make([]ged.Note, 0, len(notes)+2*len(blocks))
+	for _, b := range blocks {
+		for _, n := range [...]ged.Note{{Line: b.Start, Text: sideGap + side.upper, Color: ink}, {Line: b.End, Text: sideGap + side.lower, Color: ink}} {
+			i, ok := noteOn(notes, n.Line)
+			out = append(append(out, notes[:i]...), n)
+			if ok {
+				i++
+			}
+			notes = notes[i:]
+		}
+	}
+	return append(out, notes...)
+}
+
+// sideGap 隔开标记行和行尾那句。
+const sideGap = "    "

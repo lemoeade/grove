@@ -195,6 +195,9 @@ func HitMarks(h docs.SearchHit) int { return len(h.Marks) }
 // BlockStart 是冲突块 `<<<<<<< ` 那一行（从 0 起）。
 func BlockStart(b docs.ConflictBlock) int { return b.Start }
 
+// BlockEnd 是冲突块 `>>>>>>> ` 那一行。
+func BlockEnd(b docs.ConflictBlock) int { return b.End }
+
 // --- 交互式变基的计划（RebasePlan 拿） ---
 
 // RebaseSel 是变基向导的列表选中第几行。

@@ -219,7 +219,7 @@ type edState struct {
 	readOnly, wrap            bool
 	hex, sticky, def, search  bool
 	snippet                   bool           // 正在填代码片段
-	mineBelow                 bool           // 冲突块里我的在下半（变基）：底色对调
+	sides                     conflictSides  // 冲突块上半、下半是谁的：底色、标记行尾的字
 	change                    *text.DiffHunk // 改动块那个切片（HunkTracker 没重算就还是它）
 	changes                   int
 	diag                      *text.Diagnostic // 诊断那个切片（挪过、换过就是新的）
@@ -243,12 +243,14 @@ func (w *edWire) state() edState {
 	hs, ds, fs, in := w.ed.DocHunks(d), d.Diagnostics(), w.search.Shown().Found(d), app.BlameOf(d).Inlay
 	st := edState{buf: d.Buf, lang: d.Buf.Language(), font: w.md.EditorFont(), label: d.EditLabel(), indent: w.repos.DocIndent(d), whitespace: set.Whitespace,
 		readOnly: !edWritable(d), wrap: w.md.WrapOf(d), hex: d.Hex, sticky: stickyOn(set, d), def: langclient.CanGoToDefinition(d), search: app.IsSearchDoc(d),
-		snippet:   langclient.SnippetsOf(d).Active != nil,
-		mineBelow: w.ops.MineBelow(d),
-		change:    unsafe.SliceData(hs), changes: len(hs), diag: unsafe.SliceData(ds), diags: len(ds), found: unsafe.SliceData(fs), founds: len(fs), note: in.Text, noteAt: in.Offset,
+		snippet: langclient.SnippetsOf(d).Active != nil,
+		change:  unsafe.SliceData(hs), changes: len(hs), diag: unsafe.SliceData(ds), diags: len(ds), found: unsafe.SliceData(fs), founds: len(fs), note: in.Text, noteAt: in.Offset,
 		problems: set.ProblemText, lineHeight: set.LineHeight, minimap: set.Minimap}
 	if st.diags > 0 && st.problems == "" {
 		st.caretLine = d.CaretPos().Line
+	}
+	if len(d.ConflictBlocks()) > 0 {
+		st.sides = conflictSidesOf(w.ops, w.ed.RepoOf(d), d)
 	}
 	st.tab, _ = w.md.IndentOf(d) // 制表符画几格跟状态栏里的缩进宽度（“Tab 8”）
 	return st
@@ -310,14 +312,15 @@ func (w *edWire) style() func() ged.Style {
 				}
 			}
 		}
-		if st.note != "" && st.noteAt <= d.Buf.Len() { // 行内 blame（a.SyncInlineBlame 算好的）；这一行写着问题就让给它
+		s.Notes = sideNotes(s.Notes, d.ConflictBlocks(), st.sides, t.TextMuted) // 标记行上写着是谁的，问题、blame 让给它
+		if st.note != "" && st.noteAt <= d.Buf.Len() {                          // 行内 blame（a.SyncInlineBlame 算好的）；这一行写着问题就让给它
 			line := d.Buf.Pos(st.noteAt).Line
 			if i, ok := noteOn(s.Notes, line); !ok {
 				s.Notes = slices.Insert(slices.Clip(s.Notes), i, ged.Note{Line: line, Text: st.note})
 			}
 		}
 		// 冲突块染底色（mergeBar 在上面，⌃⌥1 / 2 / 3 这些键在 keys 里）
-		s.LineFill = conflictFill(t, d.ConflictBlocks(), st.mineBelow)
+		s.LineFill = conflictFill(t, d.ConflictBlocks(), st.sides.below)
 		switch {
 		case st.search: // 搜索编辑器：每一处涂上和结果列表一样的底，⌘点一行打开那个文件（双击、回车在 searchDocKeys）
 			s.LineMarks = marks

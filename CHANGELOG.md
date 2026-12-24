@@ -21,6 +21,12 @@ What changed in each version, newest first.
     make changes, or which command failed. The message has a button that opens the first file, and it isn't shown when the
     tab of that rebase is in front. Going on and stopping again says "More conflicts at step 2 / 4", once.
   - Steps count commits only. Changing messages in an interactive rebase made the numbers too high.
+  - Conflict markers say whose lines they enclose: "Ours · main", "Theirs · paging". The bar above the file counts what you
+    have resolved, and stays after Mark Resolved to open the next file, or to continue after the last one. It is always one
+    line; what doesn't fit is under More.
+  - Accept All Ours / Theirs no longer asks: the message that follows has Undo. With a single conflict the two aren't there.
+  - Clicking a conflicted file in the Git panel goes to its first conflict, and marking it resolved no longer opens a Diff
+    you didn't ask for.
   - Only one button is black for the same step, the one in front of you, and it stays black with the commit box open as long
     as files conflict.
   - A cherry-pick or revert whose changes are all there already says so and offers Skip. Continue used to fail with Git's

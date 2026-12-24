@@ -209,7 +209,7 @@ func SubmoduleRepo(t testing.TB, name string) (main, lib *Repo) {
 }
 
 // ConflictRepo 建一个合并到一半、file 有冲突的临时仓库 name：提交 base，feature 分支改成 theirs、main 改成 ours，
-// 再在 main 上 git merge feature（应该失败）。theirs 为空串是 feature 上删掉这个文件。git 不读本机配置，
+// 再在 main 上 git merge feature（应该失败）。theirs / ours 为空串是 feature / main 上删掉这个文件。git 不读本机配置，
 // 冲突标记是默认的样子（<<<<<<< HEAD … >>>>>>> feature，没有 diff3 那段）。
 func ConflictRepo(t testing.TB, name, file, base, ours, theirs string) *Repo {
 	t.Helper()
@@ -224,7 +224,11 @@ func ConflictRepo(t testing.TB, name, file, base, ours, theirs string) *Repo {
 	}
 	r.Commit("分支上改")
 	r.Git("switch", "-q", "main")
-	r.Write(file, ours)
+	if ours == "" {
+		r.Git("rm", "-q", file)
+	} else {
+		r.Write(file, ours)
+	}
 	r.Commit("主线上改")
 	cmd := exec.Command("git", "merge", "feature")
 	cmd.Dir = r.Root
@@ -232,6 +236,25 @@ func ConflictRepo(t testing.TB, name, file, base, ours, theirs string) *Repo {
 	if out, err := cmd.CombinedOutput(); err == nil {
 		t.Fatalf("git merge feature 应有冲突: %s", out)
 	}
+	return r
+}
+
+// ConflictsRepo 建一个停在合并（把 feature 合进 main）里的仓库，files 每个都有一处冲突（“我的”“他们的”）。
+func ConflictsRepo(t testing.TB, name string, files ...string) *Repo {
+	t.Helper()
+	r := NewRepo(t, name)
+	all := func(line, msg string) {
+		for _, f := range files {
+			r.Write(f, "1\n"+line+"\n3\n")
+		}
+		r.Commit(msg)
+	}
+	all("2", "初始提交")
+	r.Git("switch", "-q", "-c", "feature")
+	all("他们的", "分支上改")
+	r.Git("switch", "-q", "main")
+	all("我的", "主线上改")
+	r.GitFails("merge", "feature")
 	return r
 }
 

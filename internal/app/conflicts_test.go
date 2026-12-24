@@ -12,6 +12,8 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // conflictApp 在 ConflictRepo 上开应用、读好状态、打开那个冲突文件。
@@ -81,9 +83,8 @@ func TestResolveAllManyBlocks(t *testing.T) {
 	if got := len(d.ConflictBlocks()); got != n {
 		t.Fatalf("应有 %d 处冲突，认出 %d 处", n, got)
 	}
-	a.Ops().ResolveAll(d, docs.TakeOurs)
 	cpu := testutil.CPUTime(t) // 按 CPU 时间算：机器忙时墙上时间慢好几倍
-	a.Win().Accept()
+	a.Ops().ResolveAll(d, docs.TakeOurs)
 	if el := testutil.CPUTime(t) - cpu; el > testutil.Budget(800*time.Millisecond) {
 		t.Errorf("%d 处冲突全部用我的用了 %v CPU，应在 0.8 秒内", n, el)
 	}
@@ -96,7 +97,7 @@ func TestResolveAllManyBlocks(t *testing.T) {
 	}
 }
 
-// 两块：解决第一块之后第二块还认得出来；下一处 / 上一处绕着走；"全部用我的"先问，一次 ⌘Z 全回去。
+// 两块：解决第一块之后第二块还认得出来；下一处 / 上一处绕着走；"全部用我的"不问，提示上的"撤销"、一次 ⌘Z 都全回去。
 func TestResolveConflictBlocks(t *testing.T) {
 	base := "a\n2\n3\n4\n5\n6\n7\nz\n"
 	a, _, d, _ := conflictApp(t, base, "a\n我的二\n3\n4\n5\n6\n我的七\nz\n", "a\n他们的二\n3\n4\n5\n6\n他们的七\nz\n")
@@ -142,20 +143,29 @@ func TestResolveConflictBlocks(t *testing.T) {
 		t.Fatalf("两次 ⌘Z 后 %q", d.Buf.String())
 	}
 
-	a.Ops().ResolveAll(d, docs.TakeOurs)
-	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "2 处冲突全部用我的？" {
-		t.Fatalf("全部用我的应先问: %+v", a.Win().Confirming())
+	for name, undo := range map[string]func(said Saying){
+		"⌘Z":     func(Saying) { d.Buf.Undo() },
+		"提示上的撤销": func(said Saying) { said.Run() },
+	} {
+		a.Ops().ResolveAll(d, docs.TakeOurs)
+		if got := d.Buf.String(); got != "a\n我的二\n3\n4\n5\n6\n我的七\nz\n" || a.Win().Confirming() != nil {
+			t.Errorf("全部用我的: %q，问了 %+v", got, a.Win().Confirming())
+		}
+		said := a.TakeSaid()
+		if said.Text != "2 处冲突都用了我的" || said.Action != "撤销" {
+			t.Fatalf("提示 %+v", said)
+		}
+		if undo(said); d.Buf.String() != orig {
+			t.Errorf("%s 没全回去: %q", name, d.Buf.String())
+		}
 	}
-	if d.Buf.String() != orig {
-		t.Fatal("问的时候就改了")
-	}
-	a.Win().Accept()
-	if got := d.Buf.String(); got != "a\n我的二\n3\n4\n5\n6\n我的七\nz\n" {
-		t.Errorf("全部用我的: %q", got)
-	}
-	d.Buf.Undo()
-	if d.Buf.String() != orig {
-		t.Errorf("全部用我的一次 ⌘Z 没回去: %q", d.Buf.String())
+	// 之后又改过的，提示上的撤销不动它
+	a.Ops().ResolveAll(d, docs.TakeTheirs)
+	said := a.TakeSaid()
+	d.Buf.Edit(text.Edit{Text: "x"})
+	now := d.Buf.String()
+	if said.Run(); d.Buf.String() != now || a.Said().Kind != SayingNot {
+		t.Errorf("又改过了还撤：%q，%+v", d.Buf.String(), a.Said())
 	}
 }
 
@@ -276,7 +286,104 @@ func TestCommitMergeAllOurs(t *testing.T) {
 	}
 }
 
-// conflicts.go：ResolveAll 的 nil-buf / 关闭保护、MarkResolved 回调的 NeedsOverwrite/Gone 保护、MarkResolvedPath FIFO 保护。
+// 一个个文件解决下去：记着解决了几处；标记以后冲突条还留着，该做的一步是打开下一个，都解决了是继续；存盘、暂存都不弹提示，
+// 不自己打开别的标签；继续完了条就没了。
+func TestConflictDone(t *testing.T) {
+	a, r, wait := ongoingApp(t, testutil.ConflictsRepo(t, "two", "a.txt", "b.txt"), git.Merging)
+	ops := a.Ops()
+	resolve := func(rel string) *docs.Doc {
+		t.Helper()
+		d := a.Ed().CurrentDoc()
+		wait("读文件", func() bool { return d.Rel == rel && d.Buf != nil && !d.Loading })
+		a.BeginFrame()
+		if n := d.ConflictBlocks(); len(n) != 1 || d.CaretPos().Line != n[0].Start || ops.ConflictsSolved(d) != 0 {
+			t.Fatalf("%s：%d 处冲突，光标在第 %d 行，解决了 %d 处", rel, len(n), d.CaretPos().Line, ops.ConflictsSolved(d))
+		}
+		ops.ResolveCurrent(d, docs.TakeTheirs)
+		a.BeginFrame()
+		if ops.ConflictsSolved(d) != 1 || ops.ConflictDone(d) {
+			t.Fatalf("%s：解决了 %d 处，还没标记就算完了：%v", rel, ops.ConflictsSolved(d), ops.ConflictDone(d))
+		}
+		if d.Buf.Undo(); ops.ConflictsSolved(d) != 0 {
+			t.Fatal("⌘Z 回来的还算解决了")
+		}
+		d.Buf.Redo()
+		a.TakeSaid()
+		ops.MarkResolved(d)
+		wait("标记", func() bool { return idle(r)() && !ops.repoConflict(r, rel) })
+		a.BeginFrame()
+		if said := a.Said(); said.Text != "" {
+			t.Errorf("%s 标记以后弹了 %q", rel, said.Text)
+		}
+		if cur := a.Ed().CurrentDoc(); cur != d || d.Modified() {
+			t.Errorf("%s 标记以后眼前是 %s，没保存 %v", rel, cur.Title, d.Modified())
+		}
+		if !ops.ConflictDone(d) || !ops.PrimaryStep(r, d) || ops.PrimaryStep(r, nil) {
+			t.Errorf("%s 标记以后条没留着，或者主按钮不在条上：%v %v %v", rel, ops.ConflictDone(d), ops.PrimaryStep(r, d), ops.PrimaryStep(r, nil))
+		}
+		return d
+	}
+	ops.OpenConflict(r, r.Status.Changes[0], false)
+	d := resolve("a.txt")
+	next := ops.OngoingStep(r, d)
+	if next != (OngoingStep{Kind: StepOpen, Path: "b.txt"}) {
+		t.Fatalf("该打开 b.txt，是 %+v", next)
+	}
+	ops.DoOngoingStep(r, next)
+	d = resolve("b.txt")
+	if next = ops.OngoingStep(r, d); next.Kind != StepContinue {
+		t.Fatalf("都解决了该继续，是 %+v", next)
+	}
+	ops.DoOngoingStep(r, next)
+	wait("继续", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
+	if ops.ConflictDone(d) {
+		t.Error("合并完了条还在")
+	}
+}
+
+// 我们删了、他们改了的冲突开着它的 Diff：标记以后不自己换到列表里下一个的 Diff。
+func TestMarkGoneStays(t *testing.T) {
+	repo := testutil.ConflictRepo(t, "gone", "c.txt", "1\n2\n", "", "1\n他们的\n")
+	a, r, wait := ongoingApp(t, repo, git.Merging)
+	repo.Write("z.txt", "别的改动\n")
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("状态", func() bool { return idle(r)() && len(r.Status.Changes) == 2 })
+	a.W.Lay.Sidebar, a.W.Lay.SidebarMode = true, workspace.ModeGit
+	d := a.Ops().OpenConflict(r, r.Status.Changes[0], false)
+	wait("Diff", func() bool { return !d.Loading })
+	a.Ops().MarkResolvedPath(r, "c.txt")
+	wait("问", func() bool { return a.Win().Confirming() != nil })
+	a.Win().Accept()
+	wait("标记", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
+	if cur := a.Ed().CurrentDoc(); cur != d {
+		t.Errorf("标记以后自己换到了 %s", cur.Title)
+	}
+}
+
+// 点冲突的那一行光标落在第一处；已经在眼前的不动它的光标。
+func TestOpenConflictJumps(t *testing.T) {
+	a, r, wait := ongoingApp(t, testutil.ConflictsRepo(t, "two", "a.txt", "b.txt"), git.Merging)
+	open := func(i int) *docs.Doc {
+		d := a.Ops().OpenConflict(r, r.Status.Changes[i], true)
+		wait("读文件", func() bool { return d.Buf != nil && !d.Loading })
+		a.BeginFrame()
+		return d
+	}
+	d := open(0)
+	if d.CaretPos().Line != d.ConflictBlocks()[0].Start {
+		t.Fatalf("打开时光标在第 %d 行", d.CaretPos().Line)
+	}
+	d.JumpTo(docs.Jump{Line: 0})
+	if open(0); d.CaretPos().Line != 0 {
+		t.Error("本来就在眼前，光标还是挪了")
+	}
+	open(1)
+	if open(0); d.CaretPos().Line != d.ConflictBlocks()[0].Start {
+		t.Error("从别的标签回来，光标没到第一处")
+	}
+}
+
+// conflicts.go：ResolveAll 撤销的 nil-buf / 关闭保护、MarkResolved 回调的 NeedsOverwrite/Gone 保护、MarkResolvedPath FIFO 保护。
 func TestConflictsGuards(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	conflictTxt := "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\n"
@@ -287,18 +394,14 @@ func TestConflictsGuards(t *testing.T) {
 	t.Cleanup(a.Close)
 	r := a.Ws.Repos[0]
 
-	// 11a. ResolveAll：弹出确认框后关闭标签 / Buf 置 nil，回调不得 panic
+	// 11a. ResolveAll：关了标签再点提示上的"撤销"，不得 panic
 	d := a.Ed().OpenFile(r, "c.txt", true)
 	wait("读文件", func() bool { return d.Buf != nil && !d.Loading })
 	a.Ops().ResolveAll(d, docs.TakeOurs)
-	if a.Win().Confirming() == nil {
-		t.Fatal("ResolveAll 应先问")
-	}
-	resFn := a.Win().Confirming().Fn
-	a.Win().Cancel()
+	undo := a.TakeSaid().Run
 	a.Ed().RemoveDoc(d)
 	d.Buf = nil
-	resFn() // 不得 panic
+	undo() // 不得 panic
 
 	// 11b. MarkResolvedPath 遇到 FIFO 立刻报错，不阻塞
 	fifoRel := "conflict.fifo"
@@ -339,7 +442,7 @@ func TestTakeMineWhileRebasing(t *testing.T) {
 		}
 		d.Buf.Undo()
 	}
-	a.Ops().resolveAll(d, docs.TakeOurs)
+	a.Ops().ResolveAll(d, docs.TakeOurs)
 	if got := d.Buf.String(); got != "1\nT\n3\n" {
 		t.Errorf("变基时全部用我的：%q", got)
 	}
