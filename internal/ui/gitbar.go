@@ -248,10 +248,10 @@ func gitRowLabel(cr app.ChangeRow) string {
 
 // rowHot 是这一行出不出行内按钮：指针在上面，或列表有键盘、它是选中的（键盘用户也看得到能做什么）。
 // 右键这一行、指针挪进菜单时 mygo 不报指针离开（菜单关了才报），按钮留着，看得出菜单是哪一行的（TestGroupActionsOnHover）。
-func rowHot(lk *listLook, row wui.ListRow) func() bool {
+func rowHot(row wui.ListRow) func() bool {
 	in := wui.NewSignal(false)
 	row.Element().OnHover(in.Set)
-	return func() bool { return in.Get() || row.Selected() && lk.el.Focused() }
+	return func() bool { return in.Get() || row.Focused() }
 }
 
 // gitRow 画 Git 栏的一行。
@@ -316,14 +316,14 @@ func (p *gitPanel) groupRow(row wui.ListRow, cr app.ChangeRow) {
 		})
 		return
 	case git.Staged:
-		hot := rowHot(p.lk, row)
+		hot := rowHot(row)
 		p.groupHeader(el, cr, func() int { return r.Status.Staged }, func() {
 			hotActions(p.lk, hot, func() {
 				rowButton(iconMinus, i18n.T("全部取消暂存"), i18n.T("全部取消暂存（git reset）"), func() { p.ops.UnstageAll(r) })
 			}, nil)
 		})
 	default: // 这一组含未跟踪的文件
-		hot := rowHot(p.lk, row)
+		hot := rowHot(row)
 		p.groupHeader(el, cr, func() int { return r.Status.Unstaged + r.Status.Untracked }, func() {
 			hotActions(p.lk, hot, func() {
 				when(func() bool { return r.Status.Unstaged > 0 }, func() { // 全是未跟踪的时没有可丢弃的（git restore . 不动未跟踪的）
@@ -385,7 +385,7 @@ func (p *gitPanel) changeRow(row wui.ListRow, cr app.ChangeRow) {
 	if cr.InDir != "" {
 		left, shown.Path = gitNestX, strings.TrimPrefix(ch.Path, cr.InDir)
 	}
-	hot := rowHot(p.lk, row)
+	hot := rowHot(row)
 	ctxMenu(row.Element(), func(m menu) {
 		if rows := p.git.MenuChanges(cr); len(rows) > 1 {
 			p.menus.chosenChangeMenu(m, rows)
@@ -461,7 +461,7 @@ func (p *gitPanel) dirRow(row wui.ListRow, cr app.ChangeRow) {
 	r, ch, on := cr.Repo, cr.Change, p.lk.on(row)
 	open := func() bool { return app.PanelOf(r).DirOpen[ch.Path] }
 	toggle := func() { p.git.ToggleUntrackedDir(r, ch.Path) }
-	hot := rowHot(p.lk, row)
+	hot := rowHot(row)
 	row.Element().OnClick(toggle)
 	ctxMenu(row.Element(), func(m menu) {
 		if rows := p.git.MenuChanges(cr); len(rows) > 1 {

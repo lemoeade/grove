@@ -22,7 +22,7 @@ import (
 // 最靠前的那一档（运行中 / 待审查 / 可合并，没有就不写）。新建和更多两个按钮指针在这一行上才出来，和别的组一样。
 func (p *gitPanel) worktreesHeader(row wui.ListRow, r *app.Repo) {
 	open := func() bool { return p.git.WtShown(r) }
-	hot := rowHot(p.lk, row)
+	hot := rowHot(row)
 	p.foldHeader(row.Element(), i18n.T("工作树"), func() int { return len(r.Wt.List) }, open, func() { p.git.ToggleWorktrees(r) }, func() {
 		type top struct {
 			st app.WtState
@@ -74,7 +74,7 @@ func (p *gitPanel) worktreesMenu(m menu, r *app.Repo) {
 // 已合并的整行半透明。指针在上面（或列表有键盘时选中它）右边出 22 见方的按钮：终端（有 agent 的终端）、
 // 审查（可合并、有改动）、移除工作树（已合并）。单击选中并展开，双击在工作区中打开，右键是锁定 / 移除之类。
 func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
-	t, on, hot := theme(), p.lk.on(row), rowHot(p.lk, row)
+	t, on, hot := theme(), p.lk.on(row), rowHot(row)
 	f := rowFills(t)
 	st := read(func() app.WtState { return app.WtStateOf(p.git.WtAgent(r, w).State, w, r.Wt.Info[w.Path]) })
 	row.Element().OnClick(func() { // 点已经选着的那行：展开着就收起、收着就展开（点别的行是列表去选中、展开）
