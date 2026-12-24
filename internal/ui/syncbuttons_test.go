@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 )
@@ -109,7 +110,7 @@ func TestGitBarSyncButtons(t *testing.T) {
 	}
 
 	// 推送在排队：按钮在、灰着、点不了，不会多排一条，也不收起这一段
-	uitest.FakeQueued(gamma, "推送")
+	uitest.FakeQueued(gamma, repo.PushOp)
 	tt.Frame()
 	open = a.Git().GitOpen(gamma)
 	if s := syncOf(uitest.Settings(a), gamma); !s.pushing || !s.pushOff || s.pushRun || s.pushTip != "推送在排队" {

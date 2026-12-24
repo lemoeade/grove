@@ -226,10 +226,7 @@ func (om OpsMod) batchRunning() bool { return om.a.Ws.Net.Batch != nil }
 
 // FetchAll 是全部抓取：每个仓库 git fetch --prune。
 func (om OpsMod) FetchAll() {
-	om.runAll(i18n.T("抓取"), func(*Repo) (*Op, string) {
-		args := []string{"fetch", "--prune"}
-		return &Op{Label: i18n.T("抓取"), Cmd: opCmdLine(args), Args: args}, ""
-	})
+	om.runAll(i18n.T("抓取"), func(*Repo) (*Op, string) { return fetchOp(), "" })
 }
 
 // PullAll 是全部拉取：每个有上游分支的仓库按设置里的拉取方式拉（和单个仓库的拉取一样，默认 --ff-only）；

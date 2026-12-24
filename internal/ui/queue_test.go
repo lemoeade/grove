@@ -9,6 +9,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -147,8 +148,8 @@ func TestQueueMenuMovedOn(t *testing.T) {
 	shownMenu(t, tt)
 	next("乙")
 	choose(t, tt, "2. 移出队列：丙")
-	if r.Queued("丙") || !r.Queued("丁") {
-		t.Fatalf("点了移出丙：丙还在 %v，丁还在 %v", r.Queued("丙"), r.Queued("丁"))
+	if q := uitest.Queued(r); !slices.Equal(q, []string{"丁"}) {
+		t.Fatalf("点了移出丙，还排着 %v，应该只剩丁", q)
 	}
 
 	tt.Frame()
@@ -211,6 +212,7 @@ func TestStatusBarRunning(t *testing.T) {
 	r := rs[0]
 	slowOp(a, r)
 	a.Ops().RunOp(r, "推送", "-c", "alias.slow=!sleep 30", "slow")
+	uitest.LastKind(r, repo.PushOp)
 	if st := syncOf(a.W.Settings(), r); !st.canPush() || !st.pushOff || st.pushRun || st.pushTip != "推送在排队" {
 		t.Errorf("推送在排队：%+v", st)
 	}

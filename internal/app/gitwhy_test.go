@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/lemoeade/grove/internal/git"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
@@ -147,7 +148,7 @@ func TestRemoveWorktreeWhy(t *testing.T) {
 			t.Errorf("%+v：%q，要 %q", c.w, got, c.want)
 		}
 	}
-	r.Ops.Queue = []*Op{{Label: "抓取"}}
+	r.Ops.Queue = []*Op{{Kind: repo.FetchOp}}
 	r.Ops.Next(context.Background())
 	if got := RemoveWorktreeWhy(r, Worktree{}); got != "有 git 命令在跑" {
 		t.Errorf("有命令在跑：%q", got)

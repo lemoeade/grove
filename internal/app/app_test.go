@@ -115,7 +115,7 @@ func TestOpsOnTempRepo(t *testing.T) {
 		t.Fatalf("Busy = %q", r.Ops.Busy)
 	}
 	a.Exec("git.stash") // 跑着的时候再点：排在后面
-	if len(r.Ops.Queue) != 1 || r.Ops.Queue[0].Label != "贮藏" || !r.Queued("贮藏") || len(a.Ops().WritesRunning()) != 2 {
+	if len(r.Ops.Queue) != 1 || r.Ops.Queue[0].Label != "贮藏" || len(a.Ops().WritesRunning()) != 2 {
 		t.Fatalf("应排队：%d %v", len(r.Ops.Queue), a.Ops().WritesRunning())
 	}
 	a.Ops().Dequeue(r, 0) // 移出队列：不跑，输出里记一笔

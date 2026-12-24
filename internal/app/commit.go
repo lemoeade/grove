@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -64,7 +65,7 @@ func (gm GitMod) ShowCommit(r *Repo) {
 
 // Committing 是这个仓库有一条提交（或修改上一次提交）在跑或排队。
 func Committing(r *Repo) bool {
-	return r.Queued(i18n.T("提交")) || r.Queued(i18n.T("修改上一次提交"))
+	return r.Queued(repo.CommitOp)
 }
 
 // MergeReady 是合并停在一半、冲突都标成已解决了：没有已暂存的改动也能提交（比如冲突都用了我的，
@@ -111,7 +112,7 @@ func (gm GitMod) commit(r *Repo, push bool) {
 	}
 	run := func() {
 		late := &lateEdits{}
-		o := &Op{Label: label, Cmd: opCmdLine(args), Args: args, Check: late.before(check), Rest: late.after}
+		o := &Op{Kind: repo.CommitOp, Label: label, Cmd: opCmdLine(args), Args: args, Check: late.before(check), Rest: late.after}
 		o.End = func(string, error) Ending { return Ending{Done: doneAlso(label, late.note())} }
 		o.Then = func(string) {
 			gm.committed(r, msg, amend)

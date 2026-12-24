@@ -6,6 +6,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 )
 
 // 这个文件是 Git 操作"现在为什么不能做"的唯一出处：每种操作一个 XxxWhy，空串 = 能做，不然是一个短语。
@@ -46,7 +47,7 @@ func upstreamRemote(r *Repo) string {
 // FetchWhy 是"抓取"不能做的原因：正在抓取 → 没有远程。
 func FetchWhy(r *Repo) string {
 	switch {
-	case r.Queued(i18n.T("抓取")):
+	case r.Queued(repo.FetchOp):
 		return i18n.T("正在抓取")
 	case len(r.Extra.Remotes) == 0:
 		return i18n.T("没有远程")
@@ -57,7 +58,7 @@ func FetchWhy(r *Repo) string {
 // OptimizeWhy 是"优化仓库"不能做的原因：正在优化 → 还没有提交。
 func OptimizeWhy(r *Repo) string {
 	switch {
-	case r.Queued(i18n.T("优化仓库")):
+	case r.Queued(repo.OptimizeOp):
 		return i18n.T("正在优化")
 	case r.Extra.Head == "":
 		return i18n.T("还没有提交")

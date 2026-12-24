@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 )
 
 // OpsMod 是 Git 操作模块：写命令队列、分支 / 标签 / 远程、冲突、Rebase、克隆、子模块、按块按行暂存。零值不能用：从 App.Ops() 拿。
@@ -454,7 +455,13 @@ func (om OpsMod) Fetch(r *Repo) {
 	if om.Blocked(FetchWhy(r)) {
 		return
 	}
-	om.RunOp(r, i18n.T("抓取"), "fetch", "--prune")
+	om.enqueue(r, fetchOp())
+}
+
+// fetchOp 是抓取的那条命令。
+func fetchOp() *Op {
+	args := []string{"fetch", "--prune"}
+	return &Op{Kind: repo.FetchOp, Label: i18n.T("抓取"), Cmd: opCmdLine(args), Args: args}
 }
 
 // FetchRemote 只抓取一个远程（仓库菜单"远程"里的"抓取 origin"）。
@@ -476,7 +483,7 @@ func (om OpsMod) Pull(r *Repo) {
 func (om OpsMod) pullOp(r *Repo) *Op {
 	pull := PullArgs(om.a.W.Shared.Settings.PullMode)
 	label := i18n.T("拉取")
-	return &Op{Label: label, End: stopEnd(r, label), Cmd: opCmdLine(pull), Args: []string{"fetch"}, Env: []string{"GIT_REFLOG_ACTION=" + strings.Join(pull, " ")},
+	return &Op{Kind: repo.PullOp, Label: label, End: stopEnd(r, label), Cmd: opCmdLine(pull), Args: []string{"fetch"}, Env: []string{"GIT_REFLOG_ACTION=" + strings.Join(pull, " ")},
 		Rest: func(ctx context.Context, root string) ([]string, error) {
 			rest, over, err := git.AfterFetch(ctx, root, pull)
 			if err == nil && len(over) > 0 {
@@ -502,7 +509,7 @@ func (om OpsMod) pushNow(r *Repo, also string) {
 	if Upstream(r) == "" {
 		label, args = i18n.T("推送（设置上游 origin）"), []string{"push", "-u", "origin", "HEAD"}
 	}
-	om.enqueue(r, &Op{Label: label, Cmd: opCmdLine(args), Args: args, End: func(string, error) Ending { return Ending{Done: doneAlso(label, also)} }})
+	om.enqueue(r, &Op{Kind: repo.PushOp, Label: label, Cmd: opCmdLine(args), Args: args, End: func(string, error) Ending { return Ending{Done: doneAlso(label, also)} }})
 }
 
 // doneAlso 是"X完成，also"；also 空时是空（照默认说）。
@@ -514,16 +521,16 @@ func doneAlso(label, also string) string {
 }
 
 // Pulling 是仓库里有拉取在跑或在排队（Pull、同步的前一半、全部拉取排进来的）：按钮转圈、不能再点。
-func Pulling(r *Repo) bool { return r.Queued(i18n.T("拉取")) }
+func Pulling(r *Repo) bool { return r.Queued(repo.PullOp) }
 
 // Pushing 是仓库里有推送（含"推送并设置上游"）在跑或在排队。
 func Pushing(r *Repo) bool {
-	return r.Queued(i18n.T("推送")) || r.Queued(i18n.T("推送（设置上游 origin）"))
+	return r.Queued(repo.PushOp)
 }
 
 // PullWaits / PushWaits 是仓库里的拉取 / 推送还在排队，没轮到。
-func PullWaits(r *Repo) bool { return Pulling(r) && r.Ops.Busy != i18n.T("拉取") }
+func PullWaits(r *Repo) bool { return Pulling(r) && !r.RunningKind(repo.PullOp) }
 
 func PushWaits(r *Repo) bool {
-	return Pushing(r) && r.Ops.Busy != i18n.T("推送") && r.Ops.Busy != i18n.T("推送（设置上游 origin）")
+	return Pushing(r) && !r.RunningKind(repo.PushOp)
 }

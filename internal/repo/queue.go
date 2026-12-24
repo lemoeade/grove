@@ -5,8 +5,21 @@ import (
 	"slices"
 )
 
+// OpKind 是哪一种 git 写命令。
+type OpKind uint8
+
+const (
+	OtherOp OpKind = iota // 没有谁单独问它
+	FetchOp
+	PullOp
+	PushOp
+	CommitOp // 含修改上一次提交
+	OptimizeOp
+)
+
 // Op 是排队的一条会改仓库的 git 命令。怎么跑（凭据提示）在 app 的 queue.go，跑完怎么说在 ending.go。
 type Op struct {
+	Kind  OpKind // 哪一种：别处要问"这种在跑或在排队吗"的才标（Repo.Queued），名字是给人看的，随界面语言变
 	Label string // 如 "推送"
 	Cmd   string // 输出栏里记的那一行，如 "$ git push"
 
@@ -79,10 +92,12 @@ func (q *OpQueue) Pending() bool { return q.running != nil || len(q.Queue) > 0 }
 // Running 是仓库里正在跑的那条，没有为 nil。
 func (r *Repo) Running() *Op { return r.Ops.running }
 
-// Queued 是仓库里叫 label 的命令在跑或在排队（防止连点两下提交排进两条）。
-func (r *Repo) Queued(label string) bool {
-	if r.Ops.running != nil && r.Ops.running.Label == label {
-		return true
-	}
-	return slices.ContainsFunc(r.Ops.Queue, func(o *Op) bool { return o.Label == label })
+// Queued 是仓库里有 kind 这种命令在跑或在排队（防止连点两下提交排进两条）。
+func (r *Repo) Queued(kind OpKind) bool {
+	return r.RunningKind(kind) || slices.ContainsFunc(r.Ops.Queue, func(o *Op) bool { return o.Kind == kind })
+}
+
+// RunningKind 是仓库里正在跑的是 kind 这种。
+func (r *Repo) RunningKind(kind OpKind) bool {
+	return r.Ops.running != nil && r.Ops.running.Kind == kind
 }

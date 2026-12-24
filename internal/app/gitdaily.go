@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 )
 
 // 这个文件是 Git 日常操作：分支下拉的"合并到当前分支 / 把当前分支变基到"，历史右键的拣选 / 还原 / 重置，
@@ -362,7 +363,7 @@ func (om OpsMod) Optimize(r *Repo) {
 					om.a.Fail(i18n.Tf("%s失败", label), err)
 					return
 				}
-				om.enqueue(r, &Op{Label: label, Cmd: opCmdLine(cmds[0]), Args: cmds[0], Slow: true,
+				om.enqueue(r, &Op{Kind: repo.OptimizeOp, Label: label, Cmd: opCmdLine(cmds[0]), Args: cmds[0], Slow: true,
 					Rest: func(context.Context, string) ([]string, error) { return cmds[1], nil },
 					End: func(string, error) Ending {
 						return Ending{Log: i18n.Tf("%s完成", label)} // 命令的输出里只有 status 列的改动

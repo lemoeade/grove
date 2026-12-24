@@ -6,6 +6,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/tasks"
 )
 
@@ -93,14 +94,24 @@ func LinkedWorktree(r *app.Repo) bool { return r.Wt.Linked }
 // MainWorktree 见 LinkedWorktree。
 func MainWorktree(r *app.Repo) string { return r.Wt.MainRoot }
 
-// Queued 是仓库排着、还没跑的 git 写命令。
-func Queued(r *app.Repo) []*app.Op { return r.Ops.Queue }
+// Queued 是仓库排着、还没跑的 git 写命令的名字。
+func Queued(r *app.Repo) (labels []string) {
+	for _, o := range r.Ops.Queue {
+		labels = append(labels, o.Label)
+	}
+	return labels
+}
 
 // Busy 是仓库正在跑的 git 写命令的名字，空为没有。
 func Busy(r *app.Repo) string { return r.Ops.Busy }
 
 // FakeQueued 往仓库的写命令队列里排一条不会跑的命令（看"排着"时界面的样子）；ClearQueue 清掉。
-func FakeQueued(r *app.Repo, label string) { r.Ops.Queue = append(r.Ops.Queue, &app.Op{Label: label}) }
+func FakeQueued(r *app.Repo, kind repo.OpKind) {
+	r.Ops.Queue = append(r.Ops.Queue, &app.Op{Kind: kind})
+}
+
+// LastKind 把刚排上的那条 git 写命令标成 kind（测试拿慢命令顶替推送、拉取）。
+func LastKind(r *app.Repo, kind repo.OpKind) { r.Ops.Queue[len(r.Ops.Queue)-1].Kind = kind }
 
 // ClearQueue 见 FakeQueued。
 func ClearQueue(r *app.Repo) { r.Ops.Queue = nil }
