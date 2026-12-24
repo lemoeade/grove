@@ -252,37 +252,3 @@ func listReqs[T any, K comparable](take func(l app.ListID, built bool) (app.List
 		}
 	})
 }
-
-// scoped1 让拖放的回调只活到建它的作用域收掉为止（scoped2 带两个参数）。窗口按节点的位置登记拖动源和放下的目标，
-// 元素没了也不去掉，要等那个位置又被用上：直接交出去的闭包会把关掉的标签的整份文档（文字、高亮、撤销历史）、关掉的
-// 终端的回滚留在内存里。所以 Drag / OnDrop / OnDragOver 这一类的回调都要包一层。
-func scoped1[T any](fn func(T)) func(T) {
-	wui.OnCleanup(func() { fn = nil })
-	return func(v T) {
-		if fn != nil {
-			fn(v)
-		}
-	}
-}
-
-// scoped2 同 scoped1，回调带两个参数。
-func scoped2[T, U any](fn func(T, U)) func(T, U) {
-	wui.OnCleanup(func() { fn = nil })
-	return func(v T, u U) {
-		if fn != nil {
-			fn(v, u)
-		}
-	}
-}
-
-// dragFrom 让 el 拖得走：开始拖时拖着的是 value 交回来的（nil 不拖），dragging 报开始和结束。不直接 el.Drag(d)：
-// 同 scoped1，元素没了窗口还留着 d。
-func dragFrom(el wui.Element, value func() any, dragging func(bool)) wui.Element {
-	wui.OnCleanup(func() { value = nil })
-	return el.DragFrom(func() any {
-		if value == nil {
-			return nil
-		}
-		return value()
-	}).OnDragging(scoped1(dragging))
-}

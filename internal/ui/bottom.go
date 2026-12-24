@@ -465,14 +465,14 @@ func (v *termView) paneFocus(box wui.Element, p *app.TermPane) {
 // （不然落到终端视图自己那儿，写进没有 shell 的终端）。返回拖着的停没停在上面，停着时整格一层淡强调色加一圈边。
 func (v *termView) paneDrops(box wui.Element, p *app.TermPane, live, exited *wui.Memo[bool]) *wui.Signal[bool] {
 	over := wui.NewSignal(false)
-	box.OnDrop(scoped2(act2(func(d app.TreeDrag, _ wui.Point) {
+	box.OnDrop(act2(func(d app.TreeDrag, _ wui.Point) {
 		if over.Set(false); live.Peek() {
 			v.tree.PastePaths(v.r, p, d)
 		}
-	})))
-	box.OnDragOver(scoped2(func(_ app.TreeDrag, in bool) { over.Set(in && live.Peek()) }))
+	}))
+	box.OnDragOver(func(_ app.TreeDrag, in bool) { over.Set(in && live.Peek()) })
 
-	drop := scoped1(act1(func(d transfer.Drop) { over.Set(false); v.app.DropOnTerm(v.r, p, d) }))
+	drop := act1(func(d transfer.Drop) { over.Set(false); v.app.DropOnTerm(v.r, p, d) })
 	wui.WatchFunc(func() transfer.DropOptions {
 		switch {
 		case live.Get():
@@ -482,7 +482,7 @@ func (v *termView) paneDrops(box wui.Element, p *app.TermPane, live, exited *wui
 		}
 		return transfer.DropOptions{}
 	}, func(takes, _ transfer.DropOptions) { box.OnDataDrop(takes, drop) }, nil)
-	box.OnDataDragOver(scoped2(func(_ transfer.Offer, in bool) { over.Set(in && live.Peek()) }))
+	box.OnDataDragOver(func(_ transfer.Offer, in bool) { over.Set(in && live.Peek()) })
 	return over
 }
 

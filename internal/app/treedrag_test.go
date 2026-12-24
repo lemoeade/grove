@@ -369,7 +369,7 @@ func TestShellText(t *testing.T) {
 	}
 }
 
-// 全选了几千行时拖的东西：只带最外面的（深一层的目录里的也去掉），算一次之后每帧取都快；选中变了重算。
+// 全选了几千行时拖的东西：只带最外面的（深一层的目录里的也去掉）；开始拖那一下要算完。
 func TestTreeDragManyChosen(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	const dirs, per = 60, 80
@@ -403,17 +403,15 @@ func TestTreeDragManyChosen(t *testing.T) {
 	}
 
 	start := time.Now()
-	for range 200 { // 界面每帧都要它
-		a.Tree().TreeDragOf(row)
-	}
-	if took := time.Since(start); took > testutil.Budget(time.Second) {
-		t.Errorf("选中没变，取 200 次拖的东西花了 %v", took)
+	a.Tree().TreeDragOf(row)
+	if took := time.Since(start); took > testutil.Budget(50*time.Millisecond) {
+		t.Errorf("算拖的东西花了 %v", took)
 	}
 
 	_, d0 := treeRow(t, a, "d00")
 	a.Ws.Tree.Chosen.Delete(d0.Key())
 	d := a.Tree().TreeDragOf(row)
 	if slices.Contains(d.Paths, "d00") || !slices.Contains(d.Paths, "d00/f00.txt") || !slices.Contains(d.Paths, "d00/sub") {
-		t.Errorf("取消选中 d00 之后没重算：%v", d.Paths[:min(5, len(d.Paths))])
+		t.Errorf("取消选中 d00 之后带着：%v", d.Paths[:min(5, len(d.Paths))])
 	}
 }

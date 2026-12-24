@@ -36,16 +36,7 @@ type TreeDrag struct {
 }
 
 // TreeDragOf 是从 row 拖起来带着的：row 在选中里就是选中的全部（仓库行不算），不然只是它。
-// 选中了好几行时，界面每帧都要它（选中的行都挂着它），所以按行的版本和选中的集合记着：都没变就用上次的。
 func (tr TreeMod) TreeDragOf(row TreeRow) TreeDrag {
-	t := tr.st()
-	multi := t.Chosen.Has(row.Key()) && t.Chosen.Len() >= 2
-	if multi {
-		tr.TreeRows() // 行的缓存先跟上，key 才是这一帧的
-		if c := &t.dragCache; c.ok && c.key == t.cache.key && c.same(t.Chosen) {
-			return c.drag
-		}
-	}
 	d := TreeDrag{Repo: row.Repo}
 	for _, r := range outermost(tr.MenuRows(row)) {
 		if r.Root {
@@ -57,42 +48,7 @@ func (tr TreeMod) TreeDragOf(row TreeRow) TreeDrag {
 		d.Paths = append(d.Paths, r.Path)
 		d.Rows = append(d.Rows, r)
 	}
-	if multi { // 选中的行都在选中里，拖哪一行带的都一样（Repo 也是：全在一个仓库就是 row 的仓库）
-		t.dragCache.keep(t.cache.key, t.Chosen, d)
-	}
 	return d
-}
-
-// treeDragCache 是上次多选时 TreeDragOf 算出来的，key 是行缓存的 key，chosen 是那时选中的集合。
-type treeDragCache struct {
-	ok     bool
-	key    [2]int
-	chosen map[FileKey]bool
-	drag   TreeDrag
-}
-
-// same 是 s 和记着的选中一样（个数一样、每个都在）。
-func (c *treeDragCache) same(s *ui.Set[FileKey]) bool {
-	if s.Len() != len(c.chosen) {
-		return false
-	}
-	for _, k := range s.Keys() {
-		if !c.chosen[k] {
-			return false
-		}
-	}
-	return true
-}
-
-func (c *treeDragCache) keep(key [2]int, s *ui.Set[FileKey], d TreeDrag) {
-	if c.chosen == nil {
-		c.chosen = map[FileKey]bool{}
-	}
-	clear(c.chosen)
-	for _, k := range s.Keys() {
-		c.chosen[k] = true
-	}
-	c.ok, c.key, c.drag = true, key, d
 }
 
 // Linked 是拖着的里面有链接目录里面的行：它们不能移动（在链接指向的地方），按着 ⌥ 复制出来可以。

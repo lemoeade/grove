@@ -106,13 +106,13 @@ func stripTab[T comparable](sc *tabScroller, el wui.Element, tab T, active *wui.
 		}
 	})
 	at, dragging := wui.NewSignal(dropNone), wui.NewSignal(false)
-	dragFrom(el, func() any { return tab }, dragging.Set).Style(s.Opacity(func() float32 {
+	el.Drag(tab).OnDragging(dragging.Set).Style(s.Opacity(func() float32 {
 		if dragging.Get() {
 			return 0.5
 		}
 		return 1
 	}))
-	el.OnDragOver(scoped2(func(v T, in bool) {
+	el.OnDragOver(func(v T, in bool) {
 		switch i := index(v); {
 		case !in || v == tab:
 			at.Set(dropNone)
@@ -121,11 +121,11 @@ func stripTab[T comparable](sc *tabScroller, el wui.Element, tab T, active *wui.
 		default:
 			at.Set(dropRight)
 		}
-	})).OnDrop(scoped2(act2(func(v T, _ wui.Point) {
+	}).OnDrop(act2(func(v T, _ wui.Point) {
 		if v != tab {
 			drop(v)
 		}
-	})))
+	}))
 	return at
 }
 

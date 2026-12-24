@@ -13,7 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// 关掉的标签、换掉的工作区从内存里放掉：窗口里别的东西（拖动源的登记，见 dragFrom）不能拽着整份文档和整棵文件树。
+// 关掉的标签、换掉的工作区从内存里放掉：窗口里别的东西（拖动源和放下的目标的登记）不能拽着整份文档和整棵文件树。
 func TestClosedFreed(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	other := testutil.NewRepo(t, "other")

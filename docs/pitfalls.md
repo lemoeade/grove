@@ -93,9 +93,6 @@ traps:
 
 ## Lists, clicks and dragging
 
-- **mygo retains `DragFrom` / `OnDrop` callbacks in its node table after unmount** until the slot is reused,
-  pinning any captured `*docs.Doc` / `*app.Repo` / `*app.Workspace` in memory. Wrap callbacks capturing long-lived state
-  in `scoped1` / `scoped2` and use `dragFrom` (`ui/live.go`). `TestClosedFreed` verifies collection with weak pointers.
 - Non-precise mouse-wheel events report 40 DIP per line with front-loaded easing that looks jerky on 24 pt rows; sidebar
   lists use `uikit.SideScroll.Attach` on a wrapper element (`OnScroll` directly on `List` disables trackpad scrolling).
 - `ScrollTo` / `ScrollIntoView` apply on the next layout (`ScrollState.Y` is unchanged immediately after calling).

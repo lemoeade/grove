@@ -66,7 +66,6 @@ type TreeState struct {
 	wsExclude   []string         // 工作区文件 settings 的 files.exclude（exclude.go）
 	wsMod       time.Time        // 读 wsExclude 时工作区文件的修改时间
 	cache       treeCache
-	dragCache   treeDragCache // 多选时拖的东西（TreeDragOf）
 	revealLater *revealReq
 	follow      follow               // 文件树跟随当前文件（FollowCurrent）
 	dragging    bool                 // 文件树里有行在拖（界面写，FollowCurrent 读：拖的时候树不跟着动）
