@@ -257,6 +257,16 @@ func TestLSPCompletionLateImport(t *testing.T) {
 			}
 		})
 	}
+	t.Run("没再改过字", func(t *testing.T) {
+		_, wait, d := accept(t, true)
+		wait("补上 import", func() bool { return d.Buf.String() == imported })
+		if !d.Buf.Undo() || d.Buf.String() != src {
+			t.Errorf("补的 import 和接的补全该是一步撤销：%q", d.Buf.String())
+		}
+		if !d.Buf.Redo() || d.Buf.String() != imported {
+			t.Errorf("重做：%q", d.Buf.String())
+		}
+	})
 	t.Run("撤销了", func(t *testing.T) {
 		_, wait, d := accept(t, true)
 		d.Buf.Undo()

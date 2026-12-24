@@ -205,7 +205,8 @@ re-query on subsequent characters (`LSPTick`).
   `additionalTextEdits` (auto-imports) in one `Buf.Edit` undo step, expanding snippet tab stops via `snippets.Expand`.
   `ResolveCompletion` fetches documentation/details on beat for the selected item (`ui/lspcompl.go` places the doc panel
   without shifting the list). For servers that deliver auto-imports only via resolve (`typescript-language-server`),
-  `lateEdits` applies edits before the inserted identifier if the preceding text is untouched.
+  `lateEdits` applies edits before the inserted identifier if the preceding text is untouched, in the completion's own undo
+  step unless something was edited since.
 
 ### Signature Help
 

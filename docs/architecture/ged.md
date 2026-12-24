@@ -91,7 +91,7 @@ accessors where exported):
 | `ContextMenu` (`menu.go`) | view | Right-click and keyboard (`⇧F10`) menu spot (`Spot`, `KeySpot`, `SetSpot`, `SpotLine`) |
 | `Search` (`find.go`) | edit | Find and replace matches (`findMax` 20,000), `Find in Selection`, `Step`, `ReplaceOne` / `ReplaceAll` |
 | `occurs` (`occur.go`) | edit | Highlighting other occurrences of the selection or rested identifier (`occurMax` 200 bytes) |
-| `undoLog` (`undo.go`) | edit | Merging consecutive typing / deletion within 1 s into one undo group over `Buffer.Edit` |
+| `undoLog` (`undo.go`) | edit | Which edits join the last undo step (`Buffer.EditJoined`): consecutive typing / deletion within 1 s, and what one command changes at several carets |
 | `keymap` (`keys.go`) | edit | Command lookup (`Style.Bindings` → `DefaultBindings`) and single-pane chord state |
 
 Supporting files: `mount.go` (`View(d, style)` element, `Refresh`, overlay placement, `TextClient`), `event.go` /
@@ -180,13 +180,13 @@ prefix and suffix of the two revisions, `linediff.Ends`), so `app` code works wi
   skipping strings/comments (`typeChar`), matching brackets (scanned up to 5,000 lines), IME composition (`InputCompose`,
   rendered uncached) and Edit-menu commands (`InputCommand`). While an input method composes, the caret's line is laid
   out with the composed text inserted at the caret (`Diff.composing`), so byte offsets read from that layout are not
-  buffer offsets: `posAt` maps a pointer position back (a point on the composed text counts as the caret). Because each
-  `Buffer.Edit` is one undo step, `undoLog` groups consecutive same-kind typing/deletion within 1 s and replays the
-  group count on undo/redo (resetting if an external edit moves the buffer version).
+  buffer offsets: `posAt` maps a pointer position back (a point on the composed text counts as the caret). Undo steps
+  are the buffer's own: `Buffer.Edit` starts one and `EditJoined` adds to the last. `undoLog` only decides which, joining
+  consecutive same-kind typing/deletion within 1 s unless something else edited the buffer in between.
 - **Multiple carets (`multi.go`)**: primary `sel` plus sorted, merged `extra` carets (`⌥`-click, `⌘D`, Add Cursor Above /
   Below, Select All Occurrences, Split Selection into Lines, Expand / Shrink Selection, Undo / Redo Selection). Per-caret
-  edits run bottom-up (`eachCursor`) and line commands run per merged block (`eachBlock`) inside one `Buffer.Transact`
-  undo step, preserving per-caret column `goals` across `↑` / `↓` / Page Up / Page Down. The block itself says which
+  edits run bottom-up (`eachCursor`) and line commands run per merged block (`eachBlock`) as one undo step (the
+  first change starts it, the others join), preserving per-caret column `goals` across `↑` / `↓` / Page Up / Page Down. The block itself says which
   lines it covers (`multiState.block`): a selection can't express a last line that is empty. Merged selections keep the
   caret at the end it was on, and `exec` opens every fold an extra caret ends up in. Single-caret commands and `Esc`
   collapse to the primary caret. `TestRandomCommands` holds the invariants over random commands. The carets below

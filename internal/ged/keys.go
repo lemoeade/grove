@@ -205,7 +205,7 @@ func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
 		editor.PascalCase:
 		d.convertCase(s, caseFunc(cmd))
 	case editor.Undo, editor.Redo:
-		d.hist.undo(s, cmd == editor.Redo)
+		d.undo(s, cmd == editor.Redo)
 	case editor.Cancel:
 		if d.sel.empty() {
 			return false

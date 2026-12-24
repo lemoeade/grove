@@ -404,8 +404,8 @@ func (lm Mod) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bool 
 	return true
 }
 
-// lateEdits 是刚把 e 接在 at 处（请求时光标在 cur0）之后，给 resolve 回来时调的：把它给的 additionalTextEdits 补上，
-// 单独一步撤销。只认全在 at 前面的（加 import 都是），而且从文件开头到接的那个名字（片段到第一个跳位）要还是接完时的样子：
+// lateEdits 是刚把 e 接在 at 处（请求时光标在 cur0）之后，给 resolve 回来时调的：把它给的 additionalTextEdits 补上：
+// 接完还没再改过字的和接补全是一步撤销，不然单独一步。只认全在 at 前面的（加 import 都是），而且从文件开头到接的那个名字（片段到第一个跳位）要还是接完时的样子：
 // 撤销了、在前面改过的不补。名字后面接着打字不影响。
 func (lm Mod) lateEdits(d *docs.Doc, e *lspComplEntry, at, cur0 int) func([]lsp.Edit) {
 	name := len(e.text)
@@ -416,14 +416,18 @@ func (lm Mod) lateEdits(d *docs.Doc, e *lspComplEntry, at, cur0 int) func([]lsp.
 			}
 		}
 	}
-	buf := d.Buf
+	buf, ver := d.Buf, d.Buf.Version()
 	head := buf.Slice(0, at+name)
 	return func(extra []lsp.Edit) {
 		if d.Buf != buf || !lm.h.HasTab(d) || !snipEditable(d) || buf.Slice(0, min(len(head), buf.Len())) != head {
 			return
 		}
 		if edits, _ := lspExtraEdits(extra, at, cur0, math.MaxInt, cur0, len(head)); len(edits) > 0 {
-			buf.Edit(edits...)
+			if buf.Version() == ver {
+				buf.EditJoined(edits...)
+			} else {
+				buf.Edit(edits...)
+			}
 			PopupsOf(d).CloseCompl() // 又打开的列表记着的起点不对了
 		}
 	}

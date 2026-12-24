@@ -11,7 +11,7 @@ import (
 
 // 多光标：主光标是 d.sel，别的在 d.extra（都在新的一边，按位置排好、不重叠）。改字的命令在每个光标上各做一遍
 // （从下往上，eachCursor），一个光标改的字把别的光标跟着挪（change.mapPos），整个命令是一步撤销
-// （Buffer.Transact）。按行的命令（挪行、复制行、缩进、注释……）先把行挨着的光标并成一块，每块做一遍（eachBlock）。
+// （undoLog）。按行的命令（挪行、复制行、缩进、注释……）先把行挨着的光标并成一块，每块做一遍（eachBlock）。
 // 查找、跳行、补全这些一次性的只照主光标做，先收成一个光标。
 
 // multiState 是多光标的状态。
@@ -278,16 +278,12 @@ func (d *Diff) eachCursor(s *Style, f func(i int)) {
 
 // together 让 f 里在几个光标上改的字合成一步撤销；都改完了视图才跟上（flush）。
 func (d *Diff) together(s *Style, f func()) {
-	d.inMulti = true
-	if s.Buf == nil {
-		f()
-	} else {
-		mark := d.hist.mark(s.Buf)
-		s.Buf.Transact(f)
-		d.hist.squash(mark)
+	d.inMulti, d.hist.some = true, false
+	f()
+	d.inMulti = false
+	if s.Buf != nil {
 		d.verify(s.Buf)
 	}
-	d.inMulti = false
 	d.flush()
 }
 

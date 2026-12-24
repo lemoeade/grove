@@ -199,7 +199,7 @@ func (d *Diff) replace(s *Style, a, b pos, ins string, kind editKind) {
 	}
 	ed := text.Edit{Start: s.Buf.Offset(text.Pos{Line: a.line, Col: a.off}), End: s.Buf.Offset(text.Pos{Line: b.line, Col: b.off}), Text: ins}
 	pre := s.Buf.Version()
-	d.hist.edit(s.Buf, kind, func() { s.Buf.Edit(ed) })
+	d.hist.edit(s.Buf, kind, d.inMulti, ed)
 	c := after(a, ins)
 	if d.inMulti {
 		d.recs = append(d.recs, change{a, b, c})
@@ -317,7 +317,7 @@ func (d *Diff) editInput(ev InputEvent, g geom, s *Style) (took, handled bool) {
 			d.eachCursor(s, func(int) { d.typeText(s, "", editOther) })
 		case "undo", "redo":
 			d.collapse()
-			d.hist.undo(s, ev.Text == "redo")
+			d.undo(s, ev.Text == "redo")
 		default:
 			return false, false
 		}

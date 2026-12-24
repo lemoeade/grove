@@ -755,6 +755,8 @@ What changed in each version, newest first.
   `.` are escaped. They used to be read as a regular expression, which matched something else or was an error.
 - Undoing a copy or a new folder names the workspace repositories in what goes to the Trash and counts the tabs with unsaved
   changes, as Move to Trash does.
+- An import that a language server sends only after you accepted a completion (TypeScript does) is undone together with the
+  completion. It used to take a second `⌘Z`, unless you had typed on in the meantime, where it still does.
 - Opening a small file no longer leaves the editor empty for a moment now and then. A file read before Grove had started
   waiting for it was shown only after the full 40 ms wait.
 

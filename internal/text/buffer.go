@@ -85,8 +85,8 @@ func (b *Buffer) Set(s string) { b.b.Set(s) }
 // Edit 按改动前的偏移一次改几处，一步撤销。
 func (b *Buffer) Edit(edits ...Edit) { b.b.Edit(mygoEdits(edits)...) }
 
-// Transact 把 fn 里的改动并成一步撤销。
-func (b *Buffer) Transact(fn func()) { b.b.Transact(fn) }
+// EditJoined 和 Edit 一样改，但并进上一次改动的那步撤销；那步已经撤销过、重做过就另起一步。
+func (b *Buffer) EditJoined(edits ...Edit) { b.b.EditJoined(mygoEdits(edits)...) }
 
 // CanUndo、CanRedo 是还有没有可撤销、可重做的一步。
 func (b *Buffer) CanUndo() bool { return b.eb().CanUndo() }

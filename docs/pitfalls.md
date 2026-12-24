@@ -198,8 +198,8 @@ traps:
 - Never revert from `internal/ged`: mygo's `editor.View` blinks its caret every 500 ms for 30 s after each key, caret
   move or focus, with no option to turn that off, and while frames keep coming mygo doesn't release window-sized frame
   memory (100–200 MB and steady CPU); a WebView editor (Monaco/CodeMirror) costs 200–300 MB.
-- Every `Buffer.Edit` is one undo step (mygo's typing coalescing is unexported), so `ged/undo.go` tracks group counts
-  and clears them if the buffer version changes externally.
+- `Buffer.Edit` always starts an undo step. `Buffer.EditJoined` adds to the last one, but mygo doesn't check whose step that
+  is: compare the buffer's version with the one your own edit left before joining (`ged/undo.go`, `lateEdits`).
 - `Buffer.Modified()` compares whole ropes whenever edited and undone back to identical; always ask `Doc.Modified`
   (cached by buffer pointer, version and save count). Neither `Buffer.MarkSaved()` nor `SetLineEnding()` bumps
   `Version()` — always go through `Doc.markSaved` / `Doc.SetEOL`.

@@ -269,26 +269,30 @@ func TestNoopEditNoUndoStep(t *testing.T) {
 	if got := s.Buf.String(); got != "a\nb\ncxy" {
 		t.Fatalf("typed: %q", got)
 	}
-	n := len(d.hist.undos)
 	d.exec(editor.SortLines, d.sel.b, g, s)
 	d.replace(s, pos{1, 0}, pos{1, 1}, "b", editOther) // 换成一样的字（替换成和匹配一样的）
 	if got := s.Buf.String(); got != "a\nb\ncxy" {
 		t.Fatalf("after no-op edits: %q", got)
 	}
-	if len(d.hist.undos) != n {
-		t.Fatalf("no-op edit recorded an undo step: %v", d.hist.undos)
-	}
-	d.hist.undo(s, false)
-	if got := s.Buf.String(); got != "a\nb\nc" {
-		t.Fatalf("undo after no-op edit = %q, want the whole typing group undone", got)
+	d.undo(s, false)
+	if got := s.Buf.String(); got != "a\nb\nc" || s.Buf.CanUndo() {
+		t.Fatalf("undo after no-op edit = %q, want the whole typing group undone and nothing left", got)
 	}
 
-	// 多光标里每个都没改字：也不记
+	// 多光标里每个都没改字：也不记；只有后面的光标改了字：另起一步，不并进前面打的字
 	d, s = cursorsState(t, "a|\nb|\nc")
-	n = len(d.hist.undos)
 	d.eachCursor(s, func(i int) { d.replace(s, pos{i, 0}, pos{i, 1}, d.lines[1][i][:1], editOther) })
-	if len(d.hist.undos) != n {
-		t.Fatalf("no-op multi-cursor edit recorded an undo step: %v", d.hist.undos)
+	if s.Buf.CanUndo() {
+		t.Fatal("no-op multi-cursor edit recorded an undo step")
+	}
+	d.eachCursor(s, func(int) { d.typeText(s, "x", editTyping) })
+	d.eachCursor(s, func(i int) { d.replace(s, pos{i, 0}, pos{i, 1}, []string{"A", "b"}[i], editOther) })
+	if got := s.Buf.String(); got != "Ax\nbx\nc" {
+		t.Fatalf("changed one line of two: %q", got)
+	}
+	d.undo(s, false)
+	if got := s.Buf.String(); got != "ax\nbx\nc" {
+		t.Fatalf("undo took back %q, want only the last command undone", got)
 	}
 }
 

@@ -208,11 +208,11 @@ func TestEditCommandUndo(t *testing.T) {
 	if got := editText(d); got != "b\n// a|\nc" {
 		t.Fatalf("改完：%q", got)
 	}
-	d.hist.undo(s, false)
+	d.undo(s, false)
 	if got := strings.Join(d.lines[1], "\n"); got != "b\na\nc" {
 		t.Fatalf("撤一步：%q", got)
 	}
-	d.hist.undo(s, false)
+	d.undo(s, false)
 	if got := strings.Join(d.lines[1], "\n"); got != "a\nb\nc" {
 		t.Fatalf("撤两步：%q", got)
 	}
@@ -299,7 +299,7 @@ func TestReplace(t *testing.T) {
 	if got := strings.Join(d.lines[1], "\n"); got != "x := x\nbar(x)" {
 		t.Fatalf("全部替换：%q", got)
 	}
-	d.hist.undo(s, false)
+	d.undo(s, false)
 	if got := strings.Join(d.lines[1], "\n"); got != "x := Foo\nbar(foo)" {
 		t.Fatalf("全部替换该一步撤销：%q", got)
 	}
