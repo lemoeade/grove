@@ -1,14 +1,12 @@
 package langclient
 
 import (
-	"os/exec"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/i18n"
-	"github.com/lemoeade/grove/internal/shellrun"
+	"github.com/lemoeade/grove/internal/procs"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -53,34 +51,13 @@ type LSPMem struct {
 	RSS   int64 // 常驻内存合计，字节
 }
 
-// sampleLSPMem 量每个进程组（组号就是语言服务器的进程号：起的时候 Setpgid）里的进程数和常驻内存；
-// 跑一次 ps，在后台 goroutine 里调（System.LSPSampleMem；测试换成假的）。
+// sampleLSPMem 量每个进程组（组号就是语言服务器的进程号：起的时候 Setpgid）里的进程数和常驻内存（Env.LSPSampleMem；测试换成假的）。
 func sampleLSPMem(pgids []int) map[int]LSPMem {
-	cmd := exec.Command("ps", "-A", "-o", "pgid=,rss=")
-	shellrun.HideConsole(cmd)
-	out, err := cmd.Output()
-	if err != nil {
-		return nil
-	}
-	want := map[int]bool{}
-	for _, g := range pgids {
-		want[g] = true
-	}
 	by := map[int]LSPMem{}
-	for _, line := range strings.Split(string(out), "\n") {
-		f := strings.Fields(line)
-		if len(f) != 2 {
-			continue
+	for _, g := range pgids {
+		if n, rss := procs.Memory(g); n > 0 {
+			by[g] = LSPMem{Procs: n, RSS: rss}
 		}
-		g, err1 := strconv.Atoi(f[0])
-		kb, err2 := strconv.ParseInt(f[1], 10, 64)
-		if err1 != nil || err2 != nil || !want[g] {
-			continue
-		}
-		m := by[g]
-		m.Procs++
-		m.RSS += kb << 10
-		by[g] = m
 	}
 	return by
 }

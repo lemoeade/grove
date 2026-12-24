@@ -238,8 +238,8 @@ says what differs and `report` in `app/ending.go` does the rest (see
 
 **One definition.** A rule several packages need is written once, in the lowest package that can hold it, and a
 `TestOneDefinition` there (`testutil.OneDefinition`) scans the source and fails when another package writes its own: line
-breaks and the BOM (`internal/textenc`), the default shell and signalling a process group (`internal/shellrun`), running
-`git`, reading conflicts and finding the `.git` directory (`internal/git`), and writing where a file is, with the
+breaks and the BOM (`internal/textenc`), the default shell and signalling a process group (`internal/shellrun`), asking about other
+processes (`internal/procs`), running `git`, reading conflicts and finding the `.git` directory (`internal/git`), and writing where a file is, with the
 repository's name only when there are several (`repo.Path`, `repo.Dir`). When you find a rule written twice, unify it and add
 a line to that test, so the second copy can't come back.
 
@@ -406,7 +406,7 @@ need the same thing, move it down to a leaf rather than importing sideways. For 
   mutates `app`/`docs`/`workspace` fields directly
 - `internal/ged`, `internal/gmd` (+ `internal/css`): Grove's own editor/diff widget and Markdown preview widget, using
   only mygo's public layout/drawing/input APIs
-- Leaf packages (`internal/core`, `text`, `textenc`, `shellrun`, `safefile`, `langserver`, `keys`, `peer`, `emoji`,
+- Leaf packages (`internal/core`, `text`, `textenc`, `shellrun`, `procs`, `safefile`, `langserver`, `keys`, `peer`, `emoji`,
   `i18n`, `css`, `fuzzy`, `globs`, `graph`, `highlight`, `linediff`, `fonts`, `version`, `crash`, `appicon`) and logic
   packages (`git`, `files`, `docs`, `search`, `watch`, `workspace`, `outline`, `mdprep`, `history`, `termd`, `askpass`,
   `tasks`, `snippets`, `render`, `lsp`, `repo`): build no widgets and never depend on `app` or `ui`

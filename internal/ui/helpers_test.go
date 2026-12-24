@@ -107,7 +107,7 @@ func setBar(t *testing.T, dir string, bar bool) {
 	}
 }
 
-// removeRepo 从列表移除 r；它的终端还没认领到 shell 的进程号（测试里常见）时移除会先问，点"移除"确认。
+// removeRepo 从列表移除 r；它的终端还没知道 shell 是哪个进程（测试里常见）时移除会先问，点"移除"确认。
 func removeRepo(t *testing.T, a *app.App, tt *uitest.Tester, r *app.Repo) {
 	t.Helper()
 	a.Repos().RemoveRepo(r)

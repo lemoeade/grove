@@ -28,7 +28,7 @@ func TestTermHistSaveRestore(t *testing.T) {
 	typeLine(t, tt, p, "seq 1 $((60000-1))", "59999")
 	typeLine(t, tt, p, "echo hello-$((6*7))", "hello-42")
 	start := time.Now()
-	a.Term().NoteTermDirs()
+	a.Term().SaveTermHist()
 	took := time.Since(start)
 	a.Flush()
 	st, err := uitest.LoadState(state)
@@ -57,7 +57,7 @@ func TestTermHistSaveRestore(t *testing.T) {
 	if !regexp.MustCompile(`^[0-9]+(\x1b\[0m)?\r?$`).MatchString(first) || !strings.Contains(string(data), "hello-42") {
 		t.Fatalf("截的不是从一行的开头起，或者没有最后的输出：第一行 %q", first)
 	}
-	t.Logf("写回滚（含 lsof 读目录）%v，%d 字节", took, fi.Size())
+	t.Logf("写回滚%v，%d 字节", took, fi.Size())
 	a.Close()
 
 	a, tt, wait = termUI(t, ws, state)

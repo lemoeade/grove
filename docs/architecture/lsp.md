@@ -148,8 +148,8 @@ process per root), and empty `EditCommands`.
 If Grove is killed (`SIGKILL` / crash), spawned servers are recorded atomically in `<state>/lsp/<pid>.json` (pid, start
 time, executable) and removed on clean exit. On next startup, `CleanOrphans` runs once in the background (first spawn
 waits up to 5 s) and kills (`SIGTERM` then `SIGKILL` after 500 ms on the process group) only processes that are still
-running, have PPID 1, and match both `/bin/ps` `lstart` and `comm`. Reused PIDs or servers with a live Grove parent are
-left alone.
+running, have PPID 1, lead a process group of their own, and match both the start time and `argv[0]`. Reused PIDs or
+servers with a live Grove parent are left alone.
 
 ## Document sync
 
@@ -325,7 +325,7 @@ to external commands (Format on save still saves).
   (`lspShortState`). Expanding a row shows its trust note first (`lspWarns`), what differs from the other servers
   (`lspDescs`; what they all do is written once at the bottom of the page), command override (saved on Return, blur or window
   close via `lspPageState.cmds` — never mid-typing), status line with progress / PID / 5-second background RSS
-  (`LSPMemory` via `ps -A -o pgid=,rss=`) / install command + Copy when missing, taken-over extensions, and per-root
+  (`LSPMemory`: `procs.Memory` of its process group) / install command + Copy when missing, taken-over extensions, and per-root
   process rows. Stop is there only while a process runs, Restart once it has been started, or when the command is missing.
 - **Status bar & commands** (`ui/lspstatus.go`, `app/lspcommands.go`): appears when an enabled server covers the current
   tab (`"ty, ruff"` when multiple attach), with spinner on startup/progress, red dot on failure, tooltip details, and

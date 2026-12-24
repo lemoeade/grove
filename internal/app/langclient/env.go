@@ -16,7 +16,7 @@ type Env struct {
 	LSPOptions func() lsp.Options
 	// LSPSpecs 是内置的语言服务器表（测试换成 Folders 为 false 的量"每个根一个进程"）；生效的集合由 lspSpecSet 从它和设置算。
 	LSPSpecs func() []lsp.Spec
-	// LSPSampleMem 量每个进程组（组号就是语言服务器的进程号）里的进程数和常驻内存；跑一次 ps，在后台调。
+	// LSPSampleMem 量每个进程组（组号就是语言服务器的进程号）里的进程数和常驻内存。
 	LSPSampleMem func(pgids []int) map[int]LSPMem
 	// CleanOrphans 清上次留下的语言服务器进程，OrphanLogf 记清掉了什么（测试换成记录调用的假的，不碰真的进程）。
 	CleanOrphans func(dir string) ([]int, error)

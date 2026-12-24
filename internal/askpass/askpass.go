@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/peer"
+	"github.com/lemoeade/grove/internal/procs"
 )
 
 // 环境变量：套接字路径、这条命令的 id（应用拿它找是谁在问，不认识的 id 一律回不 ok）。
@@ -221,7 +222,7 @@ func CleanStale(dir string) {
 		if err != nil || pid <= 0 || pid == os.Getpid() {
 			continue
 		}
-		if processDead(pid) {
+		if !procs.Alive(pid) {
 			os.RemoveAll(filepath.Join(dir, name))
 		}
 	}

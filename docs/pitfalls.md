@@ -231,9 +231,10 @@ traps:
   single-instance locking or window creation.
 - `terminal.Options.OpenLink` runs on the main thread outside the terminal lock (safe to call `Terminal.Dir()`).
   `terminal.Options.NoBlink` is fixed at `terminal.New` and affects only new terminals.
-- mygo's terminal doesn't expose shell PIDs and macOS `ps -E` cannot read other processes' environments, so Grove claims
-  child tty PIDs in launch order. While unclaimed, `TermPane.Job()` returns `"?"` (busy); tests wait for `Job() == ""`
-  before closing/switching, and closing an unclaimed pane waits up to 300 ms for `Term.Done()`.
+- mygo's terminal doesn't expose shell PIDs, and starts the shells of terminals laid out in the same frame in any order:
+  handing out child PIDs in launch order mixed up two panes in 14 of 40 tries. Start one shell, find out which process it is,
+  then start the next (`procs.Shells`). Until it is known `TermPane.Job()` returns `"?"` (busy); tests wait for `Job() == ""`
+  before closing/switching.
 - `Terminal.Text()` strips trailing spaces from lines: wait for `"\nname $"` rather than `"$ "`.
 - In `termd` (`ResizeByConn`), never call local `Term.Resize` before receiving `resized` from `termd` (mirror frames
   would render at the old geometry); never call local `ClearScreen` (use `conn.Clear`); read cwd via `shellDir()` because
@@ -348,7 +349,7 @@ traps:
 
 ## File tree and file system
 
-- Temp dirs live under `/var` while `lsof` reports `/private/var`: `EvalSymlinks` both sides before comparing.
+- Temp dirs live under `/var` while the system reports a process's folder as `/private/var`: `EvalSymlinks` both sides before comparing.
 - Copy dragged folders with `copyIn` / `copyDir` / `copyNode` (preserving symlinks and exact mode bits after umask),
   never `os.CopyFS` (which fails on symlinks and strips non-exec permissions).
 - Incremental tree refresh (`app/treediff.go`): background `treeDiff.run` must not touch the main thread's tree (it

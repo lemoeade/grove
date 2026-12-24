@@ -69,31 +69,29 @@ closed (`p.gen`) does nothing. The context menu of a tab (`termTabMenu`) has the
 
 ### Process ids, foreground commands and folders
 
-Whether a program is running in a terminal (whether to ask before closing a tab or window) is all handled in `app/termjobs.go`:
+What a shell is doing is asked of the system through `internal/procs`, which reads the kernel's own tables (`sysctl` and
+`proc_info` on macOS, `/proc` on Linux, a process snapshot on Windows) instead of starting `ps` and `lsof`. An answer takes
+microseconds, so it is asked for when it is needed, on the main thread too; nothing is read ahead, remembered or timed out.
 
-- Claiming process ids: mygo's terminal doesn't expose process ids, so `pollPids` / `claimPids` pick the app's child processes that
-  have a terminal (tty) (`ps -A -o pid=,ppid=,tty=`) and assign them, in ascending pid order, to panes queued in the order they
-  were started. A pane whose shell exits before it is claimed (a broken rc, a command that ends at once) leaves the queue, and
-  a pid whose process is gone by the time the list is applied (`pidAlive`) isn't handed out; otherwise the dead pane would take
-  the next shell's pid and every later pane the previous one's. The queue is shared by all windows (`procState.claim.wait`,
-  `queuePid`): every window's shells are children of the same process, so with a queue per window one window would take the
-  shell another window started at the same moment. Whichever window polls hands out pids to every window's panes (all on the
-  main thread) and tells the owning window to update its agent table.
-- Foreground commands: `ps -o pid,pgid,tpgid,ucomm,args` gets the process group, the terminal's foreground process group, the
-  executable name and the command line in one go. Asking about one pane before closing it (`TermPane.Job()`) uses two `ps -p` calls;
-  polling for agents uses one or two for all panes together (`foregroundJobs`).
-  Remove from List on a repository asks the same question for all its terminals at once (`repoJobs`), next to the git
-  commands still running or queued in it.
-- Names are always computed by `jobName`: when the foreground process is an interpreter (node, bun, deno, python, python3, ruby), the
+- Which process is a pane's shell: mygo's terminal doesn't say, and starts shells laid out in one frame in any order. So
+  `startLocal` starts one shell at a time: `procs.Shells` (`procState.shells`, one for all windows, whose shells are all
+  children of this process) hands out a `procs.Shell` per terminal, the child with a terminal of its own that wasn't there
+  before, and is `Ready` for the next one once that is known, the terminal is gone, or 3 seconds have passed. A pane whose
+  turn hasn't come is `pending()`, like one still connecting to termd: what is to be typed into it waits in `p.ready`. The
+  wait is a few milliseconds per pane. Panes of termd know their process from termd (`procs.Known`).
+- Foreground commands: `TermPane.Job()` is `procs.Job` of the shell: the leader of the terminal's foreground process group,
+  `""` when that is the shell itself, `"?"` while the shell isn't known. Closing a tab or window asks it, and so does the
+  polling for agents. Remove from List on a repository asks the same question for all its terminals at once (`repoJobs`),
+  next to the git commands still running or queued in it.
+- Names are always computed by `jobName` in `internal/procs`: when the foreground process is an interpreter (node, bun, deno, python, python3, ruby), the
   script name is used (or argv[0] for processes that renamed themselves); when the path contains spaces, argv[0] gets cut off, so
   ucomm is used.
 - Folders: local zsh panes start with mygo's shell integration (`Options.ShellIntegration` in `startLocal`), which reports
   the folder via OSC 7 at every prompt and `cd` and lets zsh redraw its prompt after a resize. Other local shells report
   OSC 7 only if their own configuration does. termd starts its shells itself, without it: mirror frames carry no OSC 7,
   so a termd pane's folder is what termd's terminal heard (`TermPane.rdir`, read by `shellDir()`).
-- When a folder hasn't been reported via OSC 7, `lsof` is used to look up the cwd (`procCwds`). Before closing a window or switching
-  workspaces (`NoteTermDirs`, on the main thread) one `lsof` reads every such pane at once, so the time doesn't grow with the
-  number of terminals.
+- A folder that hasn't been reported via OSC 7 is the shell's current directory (`procs.Cwd`). `workDir()` remembers the last
+  answer for a pane whose shell has exited.
 - Whether a session in termd is busy is checked by termd itself with `TIOCGPGRP` (some sessions aren't in any window, and the app
   doesn't know their process ids).
 
@@ -180,9 +178,8 @@ otherwise idle.
 ### Background polling
 
 - Foreground commands are read by a background goroutine (`agentPoller`) every 2 seconds (`agentPoll`) for all open
-  panes at once (`foregroundJobs` in `termjobs_unix.go`): one `ps -p` with the shells, and a second one with the foreground
-  processes when some shell isn't at its prompt.
-- Its pane table is replaced on the main thread (`syncAgents`) whenever a pane's pid is claimed, a termd pane attaches, the
+  panes.
+- Its pane table is replaced on the main thread (`syncAgents`) whenever a pane's shell starts, a termd pane attaches, the
   foreground command changes, a pane is closed or its shell exits; once no open pane is left it stops, so closed terminals aren't
   polled or held.
 - If the foreground commands and running / idle states are the same as last round, it doesn't return to the main thread,
@@ -192,7 +189,7 @@ otherwise idle.
 
 ### Terminal → worktree
 
-- Which worktree the pane's current folder (`TermPane.workDir`: OSC 7, or the last lsof reading if absent) falls in
+- Which worktree the pane's current folder (`TermPane.workDir`: OSC 7, or what the system says if absent) falls in
   (`inWorktree`, symlinks resolved on both sides; a folder inside a worktree nested within another counts toward the nested
   one).
 - `WtAgent(r, w)` takes the busiest pane (running > idle), along with when it started running and which terminal it is.

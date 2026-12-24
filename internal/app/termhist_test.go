@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -153,14 +154,14 @@ func TestTermHistSameMsAndNames(t *testing.T) {
 	p.Term.Feed([]byte("hello termhist\r\n"))
 
 	// 模拟同一毫秒内重复保存：先跑一次保存拿到 name，立刻再把 p.hist 设为相同或连续再保存，文件绝不能被自删
-	a.Term().saveTermHist()
+	a.Term().SaveTermHist()
 	if p.hist == "" {
 		t.Fatal("第一次 saveTermHist 未生成回滚文件")
 	}
 	dir := a.Term().termHistDir()
 	// 连续调用多次（同一毫秒内触发 p.hist == name 路径）
 	for range 5 {
-		a.Term().saveTermHist()
+		a.Term().SaveTermHist()
 	}
 	if _, err := os.Stat(filepath.Join(dir, p.hist)); err != nil {
 		t.Fatalf("同毫秒重复 saveTermHist 把刚写的回滚文件删掉了：%v", err)
@@ -178,5 +179,34 @@ func TestTermHistSameMsAndNames(t *testing.T) {
 	a.Term().dropHist("../keep-me.vt")
 	if _, err := os.Stat(outside); err != nil {
 		t.Fatalf("takeHist / dropHist 误删了上级目录文件：%v", err)
+	}
+}
+
+// 几格一起启动时后面的排着队：文件读了、删了，还没喂给新终端。这时关窗口（换工作区）也得写回去，下次照样读得到。
+func TestTermHistWhileWaiting(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, wait := newTestAppIn(t, ws, t.TempDir())
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("读完状态", idle(r))
+	_, _, p := a.Term().ActivePane()
+	dir := a.Term().termHistDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "1-1.vt"), []byte("上次编译的输出\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p.hist = "1-1.vt"
+	p.feed = a.Term().takeHist(p)
+	if len(p.feed) == 0 || p.hist != "" {
+		t.Fatalf("没读回来：%q，记着 %q", p.feed, p.hist)
+	}
+	a.Term().SaveTermHist()
+	if p.hist == "" {
+		t.Fatal("还没喂进去的回滚没写回去")
+	}
+	if got := a.Term().takeHist(p); !bytes.Contains(got, []byte("上次编译的输出")) {
+		t.Fatalf("写回去的读不出来：%q", got)
 	}
 }

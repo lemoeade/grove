@@ -20,7 +20,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 这个文件是不开 termd 时终端的回滚：关窗口 / 退出 / 换工作区前（NoteTermDirs）把每个在应用进程里的格的回滚
+// 这个文件是不开 termd 时终端的回滚：关窗口 / 退出 / 换工作区前（SaveTermHist）把每个在应用进程里的格的回滚
 // （Terminal.History：回滚和屏幕到光标那行的 VT 序列）写到 <StateDir>/termhist/<工作区哈希>/ 下一个文件，
 // 文件名记进会话那一格（workspace.TermSplit.Hist）；下次这一格启动时读回来、喂给新终端（前面一行淡色的分隔），
 // 读完就删。后台（termd）的格不写：会话本来就在。不定时写，全屏程序开着时（History 是空的）留着上一次写的。
@@ -67,8 +67,9 @@ func validHistName(name string) bool {
 		filepath.Base(name) == name && !strings.ContainsAny(name, `/\`)
 }
 
-// saveTermHist 把每个在应用进程里、启动过的格的回滚写进 termhist（关窗口 / 换工作区前，同步），再清掉用不着的文件。
-func (tm TermMod) saveTermHist() {
+// SaveTermHist 把每个在应用进程里、启动过的格的回滚写进 termhist（关窗口 / 换工作区前，同步），再清掉用不着的文件。
+// 读回来了还没喂给终端的（排着队等前一格的 shell、没起来）原样写回去：文件读的时候就删了。
+func (tm TermMod) SaveTermHist() {
 	dir := tm.termHistDir()
 	if dir == "" {
 		return
@@ -77,10 +78,13 @@ func (tm TermMod) saveTermHist() {
 	for _, r := range tm.a.Ws.Repos {
 		for _, t := range allTerms(r) {
 			for _, p := range t.Panes() {
-				if p.Term == nil || p.conn != nil {
+				h := p.feed
+				if p.conn != nil {
 					continue
+				} else if p.Term != nil {
+					h = p.Term.History()
 				}
-				h := trimHist(p.Term.History(), tm.a.W.Proc.TermHistCap)
+				h = trimHist(h, tm.a.W.Proc.TermHistCap)
 				if len(bytes.TrimSpace(h)) == 0 {
 					continue // 空的、全屏程序开着：留着上一次的（没有就不记）
 				}

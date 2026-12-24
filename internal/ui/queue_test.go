@@ -271,7 +271,7 @@ func TestRecentWorkspacesUI(t *testing.T) {
 	wait("甲的状态", func() bool { return uitest.Idle(uitest.Repos(a)[0])() })
 	claimed := func() {
 		p := readyPane(t, a, tt)
-		wait("认领到 shell 的进程号", func() bool { return p.Job() == "" }) // 刚起的 shell 算"可能有命令在跑"
+		wait("知道 shell 是哪个进程", func() bool { return p.Job() == "" }) // 刚起的 shell 算"可能有命令在跑"
 	}
 	claimed()
 	a.Space().OpenWorkspace(wsB)

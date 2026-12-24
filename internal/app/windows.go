@@ -455,7 +455,7 @@ func (w *Windows) Closed(a *App) {
 	if w.focused == a {
 		w.focused = nil
 	}
-	a.Term().NoteTermDirs() // shell 不报告目录时用 lsof 读，会话里记下每个终端标签在哪
+	a.Term().SaveTermHist()
 	a.Flush()
 	a.Close()
 	if a.W.Rend != nil { // 渲染器跟着窗口走（换工作区的 Close 不关它）

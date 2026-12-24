@@ -3,7 +3,6 @@
 package lsp
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/lemoeade/grove/internal/procs"
 )
 
 // ownProc 是测试起的一个进程：pid 和开始时间（清理时核对，对不上就不碰）。
@@ -23,8 +24,8 @@ type ownProc struct {
 }
 
 func (p ownProc) alive() bool {
-	pi, err := procFacts(p.pid)
-	return err == nil && pi.start == p.start
+	q, ok := procs.Get(p.pid)
+	return ok && q.Start/1e6 == p.start
 }
 
 // killOwn 在 p 还是测试起的那个进程时杀掉它（group 时连同进程组）。
@@ -41,11 +42,11 @@ func killOwn(p ownProc, group bool) {
 
 func factsOf(t *testing.T, pid int) ownProc {
 	t.Helper()
-	pi, err := procFacts(pid)
-	if err != nil {
-		t.Fatalf("ps 读不到 %d：%v", pid, err)
+	p, ok := procs.Get(pid)
+	if !ok {
+		t.Fatalf("没有进程 %d", pid)
 	}
-	return ownProc{pid: pid, start: pi.start, exe: pi.exe}
+	return ownProc{pid: pid, start: p.Start / 1e6, exe: exeOf(pid)}
 }
 
 // startOrphan 起一个孤儿（父进程 1、自己一个进程组、组里有个 sleep），返回它和 sleep。结束时（还活着就）杀掉。
@@ -78,20 +79,15 @@ func startOrphanWith(t *testing.T, trap bool) (leader, child ownProc) {
 	}
 	leaderPid, childPid := read("pid"), read("child")
 	t.Cleanup(func() { killOwn(leader, true); killOwn(child, false) })
-	// ps 的 comm 是 argv[0]：exec 绝对路径起的是全路径，sh 按 PATH 找到的 sleep 只是 "sleep"。等到两个都是这样再往下：
-	// 刚起来的进程有一小会儿读不到参数（ps 把名字写在括号里，"(sh)"），sh 起的 sleep 在 exec 之前还是 sh
-	waitUntil(t, "ps 看到 /bin/sh 和它起的 sleep", 5*time.Second, func() bool {
-		l, err1 := procFacts(leaderPid)
-		c, err2 := procFacts(childPid)
-		if err1 != nil || err2 != nil {
-			return false
-		}
-		leader, child = ownProc{leaderPid, l.start, l.exe}, ownProc{childPid, c.start, c.exe}
+	// argv[0]：exec 绝对路径起的是全路径，sh 按 PATH 找到的 sleep 只是 "sleep"。等到两个都是这样再往下：
+	// 刚起来的进程有一小会儿读不到参数，sh 起的 sleep 在 exec 之前还是 sh
+	waitUntil(t, "看到 /bin/sh 和它起的 sleep", 5*time.Second, func() bool {
+		leader, child = factsOf(t, leaderPid), factsOf(t, childPid)
 		return leader.exe == "/bin/sh" && filepath.Base(child.exe) == "sleep"
 	})
 	waitUntil(t, "孤儿被 launchd 收养", 5*time.Second, func() bool {
-		pi, err := procFacts(leader.pid)
-		return err == nil && pi.ppid == 1 && pi.pgid == leader.pid
+		p, ok := procs.Get(leader.pid)
+		return ok && p.Parent == 1 && p.Group == leader.pid
 	})
 	return leader, child
 }
@@ -102,27 +98,6 @@ func putRecord(t *testing.T, dir string, r *pidRecord) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := r.writeLocked(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestParsePS(t *testing.T) {
-	pi, err := parsePS("    1 4242 Sat Nov  7 09:05:03 2026     /Applications/Some App.app/Contents/MacOS/clangd\n")
-	want := time.Date(2026, 11, 7, 9, 5, 3, 0, time.UTC).Unix()
-	if err != nil || pi.ppid != 1 || pi.pgid != 4242 || pi.start != want || pi.exe != "/Applications/Some App.app/Contents/MacOS/clangd" {
-		t.Fatalf("%+v %v", pi, err)
-	}
-	for _, bad := range []string{"", "1 2", "x 2 Sat Nov 7 09:05:03 2026 /bin/sh", "1 2 Sat Nov 7 09:05:03 2026", "1 2 Sat Nov 77 09:05:03 2026 /bin/sh"} {
-		if _, err := parsePS(bad); err == nil {
-			t.Errorf("%q 该解析失败", bad)
-		}
-	}
-	// 本进程：父进程是 go test，开始时间在一小时内
-	pi, err = procFacts(os.Getpid())
-	if err != nil || pi.ppid != os.Getppid() || time.Since(time.Unix(pi.start, 0)) > time.Hour || pi.exe == "" {
-		t.Fatalf("本进程：%+v %v", pi, err)
-	}
-	if _, err := procFacts(0); !errors.Is(err, errNoProc) {
 		t.Fatal(err)
 	}
 }
@@ -167,7 +142,7 @@ func TestCleanOrphans(t *testing.T) {
 		t.Fatal(err)
 	}
 	deadPid := dead.Process.Pid
-	if err := syscall.Kill(deadPid, 0); !errors.Is(err, syscall.ESRCH) {
+	if procs.Alive(deadPid) {
 		t.Skipf("pid %d 又被用了", deadPid)
 	}
 	putRecord(t, dir, &pidRecord{Pid: deadPid, Start: time.Now().Unix(), Exes: []string{"/usr/bin/true"}})

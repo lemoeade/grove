@@ -23,6 +23,7 @@ import (
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/keys"
+	"github.com/lemoeade/grove/internal/procs"
 	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/termd"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -44,21 +45,20 @@ func (tm TermMod) st() *Terminals { return &tm.a.Ws.Term }
 // 还是同一个 shell，回滚都在。标签的名字、顺序、分屏的样子和每格 shell 所在的目录记进会话；关窗口时
 // 在应用进程里的格的回滚写进 termhist（termhist.go），下次启动这一格时喂回去。
 // 设置里开了"关掉窗口后终端继续在后台运行"时 shell 跑在终端后台进程里（termd.go），会话还记各格的 sid、接回来时按格还原。
-// shell 的进程号怎么认领、前台在跑什么、在哪个目录见 termjobs.go。
+// shell 是哪个进程、前台在跑什么、在哪个目录问 internal/procs（TermPane.shell）。
 
 // Terminals 是终端模块按工作区（窗口）记的状态。只有终端模块的文件（terminals.go、termeditor.go、termjobs.go、
 // termhist.go、termd.go、termtext.go、agents.go）碰它的字段，别处经过方法（arch 的 modules/cross-refs 数着）。
 type Terminals struct {
-	focused    bool         // 这一帧键盘在终端里（底栏或编辑器区；View 的根上清，终端画出来时写）；终端的快捷键看它
-	lent       bool         // 键盘从编辑器区的终端（edTab）借给了命令面板：里面选的终端命令还对那一格，见 lendKeys
-	agents     *agentPoller // 后台看终端前台的 agent（agents.go）
-	edTab      *TermTab     // 键盘最近在的编辑器区终端标签（edRepo 的）；在底栏的格里为 nil。TermFocused 时 ActivePane 是它
-	edRepo     *Repo
-	Rename     *TermRename       // 正在改名的终端标签，nil 为没有
-	pidPolling bool              // 在后台找排队的格的 shell 进程号（pollPids；队是几个窗口共用的，procState.claim.wait）
-	home       *Repo             // 没有仓库时（空工作区）终端所在的家目录，不在 Repos 里，见 TermRepo
-	realCache  map[string]string // 路径 → git.RealPath 缓存（最多 64 条，避免每帧反复 EvalSymlinks）
-	realAt     time.Time         // 上次重建 realCache 的时刻
+	focused   bool         // 这一帧键盘在终端里（底栏或编辑器区；View 的根上清，终端画出来时写）；终端的快捷键看它
+	lent      bool         // 键盘从编辑器区的终端（edTab）借给了命令面板：里面选的终端命令还对那一格，见 lendKeys
+	agents    *agentPoller // 后台看终端前台的 agent（agents.go）
+	edTab     *TermTab     // 键盘最近在的编辑器区终端标签（edRepo 的）；在底栏的格里为 nil。TermFocused 时 ActivePane 是它
+	edRepo    *Repo
+	Rename    *TermRename       // 正在改名的终端标签，nil 为没有
+	home      *Repo             // 没有仓库时（空工作区）终端所在的家目录，不在 Repos 里，见 TermRepo
+	realCache map[string]string // 路径 → git.RealPath 缓存（最多 64 条，避免每帧反复 EvalSymlinks）
+	realAt    time.Time         // 上次重建 realCache 的时刻
 }
 
 func termsExtKey() repo.ExtKey[RepoTerms] { return repo.ExtKey[RepoTerms]{Name: "app.terms"} }
@@ -112,7 +112,7 @@ func (p *TermPane) away() bool { return p.Sid != "" && (p.conn == nil || p.lost 
 // 重新启动会把那边的 shell 关掉，要不要由用户点。
 func (tm TermMod) joined(r *Repo, p *TermPane, do func()) {
 	if p != nil && p.away() && !p.Started() {
-		if tm.StartPane(r, p); p.dial != nil {
+		if tm.StartPane(r, p); p.pending() {
 			p.ready = append(p.ready, do)
 			return
 		}
@@ -129,7 +129,7 @@ func (tm TermMod) selectIdleTerm(r *Repo, name string) {
 		if tab.Name != name {
 			continue
 		}
-		if p := tab.Current(); p.free() && atRoot(r, tm.liveDir(p)) {
+		if p := tab.Current(); p.free() && atRoot(r, p.workDir()) {
 			at = i
 			break
 		}
@@ -158,17 +158,17 @@ type TermPane struct {
 	Sid      string // shell 在终端后台进程（termd）里的会话；空为 shell 在应用进程里（还原的格接上之前就有）
 	Profile  string // 用的终端配置（设置里"其他配置"的名字）；空为默认。重新启动沿用，分出来的格跟着
 
-	gen   core.Latest // 每次（重）启动一次，旧 shell 的回调据此作废；0 为还没启动过
-	pid   int         // shell 的进程号，0 为还不知道（关之前用它看前台有没有命令在跑）
-	cwd   string      // 最近一次用 lsof 读到的 shell 的目录（shell 不报告目录时会话里记它）
-	conn  *termd.Conn // 接着的 termd 会话；nil 为 shell 在应用进程里（或还没连上）
-	dial  *termDial   // 正在连 termd
-	lost  string      // 和 termd 的连接断了的说明（会话没了、被别的窗口接走了）
-	rdir  string      // termd 那边 shell 报的目录（OSC 7）：镜像帧里没有它，这时 Term.Dir() 是空的
-	ready []func()    // 终端建好之后要做的（连 termd 时 RunInTerminal 排的）
-	hist  string      // termhist 里这一格的回滚文件：还原的格启动前是上次的，关窗口时写的是这次的；空为没有
-	feed  []byte      // 启动时读回来的上次的回滚（带分隔行），startLocal 建好终端马上喂给它
-	eof   bool        // 最后按的键是 ⌃D：shell 这时退出是用户要的
+	gen   core.Latest  // 每次（重）启动一次，旧 shell 的回调据此作废；0 为还没启动过
+	shell *procs.Shell // 这一格的 shell 是哪个进程（前台在跑什么、现在在哪个目录都问它）；nil 为还没起
+	cwd   string       // 最近一次知道的 shell 的目录（workDir）：shell 退出了就问不到了
+	conn  *termd.Conn  // 接着的 termd 会话；nil 为 shell 在应用进程里（或还没连上）
+	dial  *termDial    // 正在连 termd
+	lost  string       // 和 termd 的连接断了的说明（会话没了、被别的窗口接走了）
+	rdir  string       // termd 那边 shell 报的目录（OSC 7）：镜像帧里没有它，这时 Term.Dir() 是空的
+	ready []func()     // 终端建好之后要做的（pending 时 RunInTerminal 排的）
+	hist  string       // termhist 里这一格的回滚文件：还原的格启动前是上次的，关窗口时写的是这次的；空为没有
+	feed  []byte       // 启动时读回来的上次的回滚（带分隔行），startLocal 建好终端马上喂给它
+	eof   bool         // 最后按的键是 ⌃D：shell 这时退出是用户要的
 
 	// agent 的状态（agents.go）
 	outNs atomic.Int64 // 最近有输出的时候（UnixNano）：termd 的格读连接的 goroutine 上记，本地的看屏幕变没变
@@ -189,6 +189,17 @@ func (p *TermPane) shellDir() string {
 
 // Started 是这一格的 shell 启动过（懒启动之前为假）。
 func (p *TermPane) Started() bool { return p.gen.Count() > 0 }
+
+// pending 是这一格的终端还没建好：在连终端后台进程，或者在等前一个 shell 起来（startLocal）。建好、起不来之后跑 p.ready。
+func (p *TermPane) pending() bool { return p.Started() && p.Term == nil && p.Err == nil }
+
+// Job 是这一格前台在跑的命令的名字：没在跑为 ""，还不知道 shell 是哪个进程为 "?"。
+func (p *TermPane) Job() string {
+	if p.Term == nil || p.Exited {
+		return ""
+	}
+	return p.shell.Job()
+}
 
 // TermFind 是一格终端上的查找条。
 type TermFind struct {
@@ -332,7 +343,10 @@ func (tm TermMod) EdTitle(r *Repo, t *TermTab) string {
 func (tm TermMod) TabTip(r *Repo, t *TermTab) string {
 	p := t.Current()
 	name := tm.Label(t)
-	dir := cmp.Or(p.workDir(), r.Root)
+	dir := p.workDir()
+	if atRoot(r, dir) { // 系统说的是解开链接的路径，写用户认得的那个
+		dir = r.Root
+	}
 	lines := []string{name}
 	if s := strings.TrimSpace(p.Title); s != "" && s != name && s != r.Name && s != filepath.Base(dir) {
 		lines = append(lines, s)
@@ -534,8 +548,8 @@ func (tm TermMod) StartPane(r *Repo, p *TermPane) {
 		p.Sid = ""
 	}
 	gen := p.gen.Next()
-	p.Term, p.Err, p.Title, p.Exited, p.ExitCode, p.pid, p.Find = nil, nil, "", false, 0, 0, TermFind{}
-	p.lost, p.rdir, p.ready, p.eof = "", "", nil, false
+	p.Term, p.Err, p.Title, p.Exited, p.ExitCode, p.Find = nil, nil, "", false, 0, TermFind{}
+	p.shell, p.cwd, p.lost, p.rdir, p.ready, p.eof = nil, "", "", "", nil, false
 	p.runAt, p.job, p.doing = time.Time{}, "", ""
 	p.outNs.Store(0)
 	// 上次的回滚：本地的喂给新终端，termd 开的新会话随请求交过去（接回原来的会话用不着，attachPane 丢掉）。
@@ -556,10 +570,21 @@ func (tm TermMod) StartPane(r *Repo, p *TermPane) {
 	tm.startLocal(r, p, gen, dir)
 }
 
-// startLocal 在应用进程里起这一格的 shell。zsh 带上终端插件的 shell 集成（ShellIntegration，别的 shell 不变）：
-// 改大小时先清掉旧的提示符再让 zsh 重画（不留半截的），每个提示符和 cd 都报目录（OSC 7，不用 lsof 去问）。
+// startLocal 在应用进程里起这一格的 shell。同时开几格时一个一个起：前一个的 shell 认出来了才建下一个终端（procs.Shells），
+// 差几毫秒，这几毫秒里格是空的。zsh 带上终端插件的 shell 集成（ShellIntegration，别的 shell 不变）：
+// 改大小时先清掉旧的提示符再让 zsh 重画（不留半截的），每个提示符和 cd 都报目录（OSC 7）。
 // 用户的 .zshenv、.zshrc 照常读、不改。termd 里的 shell 是 termd 自己起的，窗口这边收的是画好的帧，没有这些。
 func (tm TermMod) startLocal(r *Repo, p *TermPane, gen int, dir string) {
+	shells := &tm.a.W.Proc.shared.shells
+	if !shells.Ready() && tm.a.W.Update != nil {
+		core.Do(repoScope(tm.a, r), shells.Wait, func() {
+			if p.gen.Is(gen) {
+				tm.startLocal(r, p, gen, dir) // 别的窗口可能抢先起了一个：再看一遍
+				tm.runReady(p)
+			}
+		})
+		return
+	}
 	opts := tm.paneOptions(r, p, gen, dir)
 	opts.ShellIntegration = true
 	term, err := terminal.New(opts)
@@ -574,9 +599,12 @@ func (tm TermMod) startLocal(r *Repo, p *TermPane, gen int, dir string) {
 		term.Feed(f)
 		log.Printf("终端回滚：喂回 %d 字节，%v", len(f), time.Since(start).Round(time.Microsecond))
 	}
-	p.Term = term
-	tm.queuePid(p)
-	tm.pollPids()
+	exe := ""
+	if len(opts.Command) > 0 {
+		exe = opts.Command[0]
+	}
+	p.Term, p.shell = term, shells.Add(exe, term.Done())
+	tm.syncAgents()
 }
 
 // shellErr 是 shell 起不来的原因：程序找不到的（设置里的 shell 写错了、卸掉了）写它的名字，别的照系统说的。
@@ -871,31 +899,20 @@ func (tm TermMod) SplitPane(r *Repo, tab *TermTab, p *TermPane, row bool) {
 		tm.a.SayNot(i18n.Tf("一个终端标签最多分 %d 格", MaxPanes))
 		return
 	}
-	q := tm.newPane(r, tm.liveDir(p))
+	q := tm.newPane(r, p.workDir())
 	q.Profile = p.Profile
 	old := *leaf
 	*leaf = TermNode{Row: row, Ratio: 0.5, A: &old, B: &TermNode{Leaf: q}}
 	tm.GoToPane(r, tab, q) // 从标签的右键菜单分的可能不是当前标签
 }
 
-// workDir 是 shell 现在的目录：shell 报告的（OSC 7），不然是上次 lsof 读的，都没有就是启动的目录；在仓库根为 ""。
+// workDir 是 shell 现在的目录：shell 报告的（OSC 7），不报告的问系统；退出了是最后一次问到的。都没有就是启动的目录；
+// 在仓库根为 ""。
 func (p *TermPane) workDir() string {
 	if p.Term != nil && !p.Exited {
-		if d := p.shellDir(); d != "" {
-			return d
-		}
+		p.cwd = cmp.Or(p.shellDir(), procs.Cwd(p.shell.PID()), p.cwd)
 	}
 	return cmp.Or(p.cwd, p.Dir)
-}
-
-// liveDir 是 workDir，shell 没报告过的现在用 lsof 读。
-func (tm TermMod) liveDir(p *TermPane) string {
-	if p.Term != nil && !p.Exited && p.pid != 0 && p.shellDir() == "" {
-		if d := tm.termCwds()([]int{p.pid})[p.pid]; d != "" {
-			return d
-		}
-	}
-	return p.workDir()
 }
 
 // ClosePane 关掉一格（⌘W、退出条上的"关闭"）：前台有命令在跑先问。分屏里关一格另一半占满，标签里最后一格关了标签也关。
@@ -1033,8 +1050,7 @@ func closePane(proc *Process, p *TermPane, kill bool) {
 	closeTerm(proc, p, kill)
 }
 
-// closeTerm 关掉一格的终端。在应用进程里、还没认领到进程号的，等它的 shell 退干净（最多 300 ms，一般几毫秒）：
-// 不然它还挂在应用的子进程里，会被下一个排队的格按顺序认走。后台的会话 kill 为真时关掉，否则断开；还在连的，连上了照办。
+// closeTerm 关掉一格的终端。后台的会话 kill 为真时关掉，否则断开；还在连的，连上了照办。
 // shell 已经退出了的会话也关掉（留着没用，会话里也不记它）；被别的窗口接走的（lost）只断开。
 func closeTerm(proc *Process, p *TermPane, kill bool) {
 	kill = kill || p.Exited && p.lost == ""
@@ -1054,17 +1070,9 @@ func closeTerm(proc *Process, p *TermPane, kill bool) {
 		p.conn = nil
 		proc.forgetTermd()
 	}
-	t := p.Term
-	if t == nil {
-		return
-	}
-	p.Term = nil
-	t.Close()
-	if p.pid == 0 {
-		select {
-		case <-t.Done():
-		case <-time.After(300 * time.Millisecond):
-		}
+	if t := p.Term; t != nil {
+		p.Term = nil
+		t.Close()
 	}
 }
 
@@ -1266,7 +1274,7 @@ func (tm TermMod) termInput(r *Repo, line string, enter, newTab bool) {
 	if fresh {
 		tm.StartPane(r, p)
 	}
-	if p.Term == nil && p.dial != nil { // 在连 termd：接上了再放
+	if p.pending() { // 接上了、起来了再放
 		p.ready = append(p.ready, func() {
 			if p.Term != nil {
 				tm.typeLater(p, p.Term, line, enter)
@@ -1297,7 +1305,7 @@ func (tm TermMod) runGitInTerm(r *Repo, line string) {
 		p = tab.Current()
 	}
 	tm.joined(r, p, func() {
-		tm.termInput(r, "git "+line, true, p == nil || !p.free() || !r.HasDir(tm.liveDir(p)))
+		tm.termInput(r, "git "+line, true, p == nil || !p.free() || !r.HasDir(p.workDir()))
 	})
 }
 
@@ -1347,7 +1355,7 @@ func (tm TermMod) TypeInTerminal(line string) {
 	switch {
 	case p.Term != nil:
 		tm.typeLater(p, p.Term, line, true)
-	case p.dial != nil:
+	case p.pending():
 		p.ready = append(p.ready, func() {
 			if p.Term != nil {
 				tm.typeLater(p, p.Term, line, true)
@@ -1506,74 +1514,6 @@ func (tm TermMod) killTerms(r *Repo) {
 	}
 }
 
-// NoteTermDirs 用 lsof 读每个开着的 shell 现在的目录，记下来给会话用；在应用进程里的格的回滚写进 termhist
-// （关窗口、换工作区前，同步）。所有格一次 lsof（termCwds）：在主线程上，一格一次的话终端多了关窗口就卡。
-func (tm TermMod) NoteTermDirs() {
-	var ps []*TermPane
-	var pids []int
-	tm.eachPane(func(_ *Repo, p *TermPane) {
-		if p.Term != nil && !p.Exited && p.pid != 0 && p.shellDir() == "" {
-			ps, pids = append(ps, p), append(pids, p.pid)
-		}
-	})
-	if len(pids) > 0 {
-		dirs := tm.termCwds()(pids)
-		for _, p := range ps {
-			if d := dirs[p.pid]; d != "" {
-				p.cwd = d
-			}
-		}
-	}
-	tm.saveTermHist()
-}
-
-// termCwds 是读 shell 目录的函数：procCwds，测试里换掉。
-func (tm TermMod) termCwds() func([]int) map[int]string {
-	if f := tm.a.W.Host.cwds; f != nil {
-		return f
-	}
-	timeout := tm.a.W.Proc.CwdTimeout
-	return func(pids []int) map[int]string { return procCwds(pids, timeout) }
-}
-
-// noteTermDirsLater 是后台的 NoteTermDirs，读完有变化再存一次（窗口切走时）。
-func (tm TermMod) noteTermDirsLater() {
-	type job struct {
-		p   *TermPane
-		pid int
-	}
-	var jobs []job
-	tm.eachPane(func(_ *Repo, p *TermPane) {
-		if p.Term != nil && !p.Exited && p.pid != 0 && p.shellDir() == "" {
-			jobs = append(jobs, job{p, p.pid})
-		}
-	})
-	if len(jobs) == 0 || tm.a.W.Update == nil {
-		return
-	}
-	cwds := tm.termCwds()
-	core.Go(wsScope(tm.a), func(context.Context) (map[int]string, error) { // 换工作区前 switchTo 已经同步记过目录：旧的格不用再填
-		pids := make([]int, len(jobs))
-		for i, j := range jobs {
-			pids[i] = j.pid
-		}
-		return cwds(pids), nil
-	}, func(dirs map[int]string, err error) {
-		if err != nil {
-			return
-		}
-		changed := false
-		for _, j := range jobs {
-			if d := dirs[j.pid]; d != "" && j.p.pid == j.pid && j.p.cwd != d {
-				j.p.cwd, changed = d, true
-			}
-		}
-		if changed {
-			tm.a.MarkDirty()
-		}
-	})
-}
-
 // sessionTerms 是仓库的终端标签在会话里的样子：名字、顺序、shell 的目录和 termd 的会话，分了屏或者有回滚的
 // 再记分屏树（Split）。没建过的照搬上次记的；只有一个没改名、在仓库根、不在后台、没有回滚的标签时为 nil（不记）。
 // 编辑器区的排在底栏的后面（Active 还是底栏的下标），记 InEditor 和号（会话里的 docs.Term 标签按号对上）。
@@ -1616,7 +1556,7 @@ func (tm TermMod) sessionTerms(r *Repo) *workspace.Terms {
 	return ts
 }
 
-// atRoot 是 dir 就是仓库根（lsof 读到的是解开链接的路径，/var 读成 /private/var）。
+// atRoot 是 dir 就是仓库根（系统说的是解开链接的路径，/var 读成 /private/var）。
 func atRoot(r *Repo, dir string) bool {
 	if dir == "" || dir == r.Root {
 		return true

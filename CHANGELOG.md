@@ -775,6 +775,9 @@ What changed in each version, newest first.
   later. The import used to end the placeholders.
 - Opening a small file no longer leaves the editor empty for a moment now and then. A file read before Grove had started
   waiting for it was shown only after the full 40 ms wait.
+- Terminals that start together, such as the panes of a split when a workspace is reopened, are no longer mixed up. A pane
+  could take the program and folder of the one next to it, so its tab had the wrong name, and closing it asked about a program
+  running in the other pane, or didn't ask at all.
 
 ## v0.6.1 — 2026-12-06
 

@@ -33,7 +33,6 @@ type Process struct {
 	langclient.Env
 
 	// 时限和上限（测试调短、调小）。
-	CwdTimeout      time.Duration // 读 shell 现在的目录最多等多久：关窗口、换工作区时在主线程上读
 	LintTimeout     time.Duration // 一次检查最多等多久（cargo check、tsc 慢）
 	RepoReadTimeout time.Duration // 刷新时读一次仓库最多等多久：卡住的 git 杀掉、仓库报错（不然 Loading 不清，再也不刷新）
 	LoadingDelay    time.Duration // 标签读了多久还没读完才画"读取中…"（Doc.SlowLoad）：读得快的不闪转圈
@@ -82,7 +81,6 @@ var System = Process{
 	LsFiles: git.LsFilesModes,
 	Env:     langclient.NewEnv(),
 
-	CwdTimeout:      500 * time.Millisecond,
 	LintTimeout:     60 * time.Second,
 	RepoReadTimeout: 2 * time.Minute,
 	LoadingDelay:    150 * time.Millisecond,
@@ -112,8 +110,7 @@ func (p Process) Offline() Process {
 	p.ReadClipboard = func() string { mu.Lock(); defer mu.Unlock(); return clip }
 	p.CopyFiles = func([]string) {}
 	p.FetchImage = func(string) ([]byte, error) { return nil, errOffline }
-	p.CwdTimeout = 15 * time.Second // 一起跑的测试多时 lsof 半秒跑不完
-	p.MemTrim = 0                   // 测试里不在背后跑整堆的 GC（测试会拖慢、计时的断言会抖）
+	p.MemTrim = 0 // 测试里不在背后跑整堆的 GC（测试会拖慢、计时的断言会抖）
 	return p
 }
 

@@ -165,7 +165,7 @@ func TestDaemonPane(t *testing.T) {
 	}
 	sid, wsPath, root := uitest.TermSession(p), uitest.WsPath(a), uitest.RepoRoot(r)
 
-	a.Term().NoteTermDirs()
+	a.Term().SaveTermHist()
 	a.Flush()
 	a.Close()
 	waitSessions(t, sock, "会话断开", func(in []termd.Info) bool { return len(in) == 1 && !in[0].Attached && !in[0].Exited })
@@ -210,7 +210,7 @@ func TestCloseKillsExited(t *testing.T) {
 		t.Fatalf("退出码 %d，lost %q", uitest.TermExitCode(p), p.Lost())
 	}
 	waitSessions(t, sock, "接着的退出了的会话还在", func(in []termd.Info) bool { return len(in) == 1 && in[0].Exited && in[0].Attached })
-	a.Term().NoteTermDirs()
+	a.Term().SaveTermHist()
 	a.Flush()
 	a.Close()
 	// termd 的 Linger 是默认的 10 秒：3 秒内没了就是关掉的、不是断开的

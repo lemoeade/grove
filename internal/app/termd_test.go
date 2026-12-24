@@ -195,7 +195,7 @@ func TestTermdAttachFailsKeepsSession(t *testing.T) {
 	_, _, p := tm.ActivePane()
 	tm.StartPane(r, p)
 	wait("开在 termd 里", p.Daemon)
-	sid, pid := p.Sid, p.pid
+	sid, pid := p.Sid, p.shell.PID()
 
 	// 中间隔一个只答 ping、别的请求一概断开的
 	sock := termd.SockPath(stateDir)
@@ -233,8 +233,8 @@ func TestTermdAttachFailsKeepsSession(t *testing.T) {
 	}
 	tm.RestartPane(r, p)
 	wait("再接一次", func() bool { return !p.Connecting() })
-	if !p.Daemon() || p.Sid != sid || p.pid != pid {
-		t.Errorf("没接回原来的 shell：%q %d，原来 %q %d（%v）", p.Sid, p.pid, sid, pid, p.Err)
+	if !p.Daemon() || p.Sid != sid || p.shell.PID() != pid {
+		t.Errorf("没接回原来的 shell：%q %d，原来 %q %d（%v）", p.Sid, p.shell.PID(), sid, pid, p.Err)
 	}
 }
 
@@ -254,12 +254,12 @@ func TestRejoinAgents(t *testing.T) {
 		if p.Err != nil {
 			t.Fatal(p.Err)
 		}
-		if i > 0 { // beta 跑着别的命令，gamma 跑着 agent，alpha 空着
-			if _, err := p.conn.Write([]byte("sleep 60\r")); err != nil {
+		if i > 0 { // beta 跑着别的命令，gamma 跑着 agent（名单里加了 sleep），alpha 空着
+			if _, err := p.conn.Write([]byte([]string{"", "cat\r", "sleep 60\r"}[i])); err != nil {
 				t.Fatal(err)
 			}
 		}
-		sids[i], pids[i] = p.Sid, p.pid
+		sids[i], pids[i] = p.Sid, p.shell.PID()
 	}
 	infos := func() map[string]termd.Info {
 		l, err := termd.List(termd.SockPath(stateDir))
@@ -285,9 +285,7 @@ func TestRejoinAgents(t *testing.T) {
 		b, wait := newTestAppIn(t, ws, stateDir)
 		b.W.Shared.Settings.TermDaemon, b.W.Shared.Settings.Shell = true, "/bin/sh"
 		b.Ws.Term.agents = &agentPoller{quit: true}
-		b.W.Host.fgJobs = func(ask []int) map[int]string {
-			return map[int]string{pids[0]: "sh", pids[1]: "vim", pids[2]: "claude"}
-		}
+		b.W.Shared.Settings.AgentNames = "sleep"
 		b.Start()
 		ps := make([]*TermPane, 3)
 		return b, wait, ps
@@ -298,8 +296,8 @@ func TestRejoinAgents(t *testing.T) {
 		b.Term().eachRepoPane(gamma, func(_ *Repo, p *TermPane) { ps[2] = p })
 		return ps[2] != nil && ps[2].Daemon()
 	})
-	if ps[2].Sid != sids[2] || ps[2].pid != pids[2] {
-		t.Errorf("接的不是原来的会话：%s %d，要 %s %d", ps[2].Sid, ps[2].pid, sids[2], pids[2])
+	if ps[2].Sid != sids[2] || ps[2].shell.PID() != pids[2] {
+		t.Errorf("接的不是原来的会话：%s %d，要 %s %d", ps[2].Sid, ps[2].shell.PID(), sids[2], pids[2])
 	}
 	if in := infos(); !in[sids[2]].Attached || in[sids[0]].Attached || in[sids[1]].Attached {
 		t.Errorf("只该接 gamma 的：%+v", in)

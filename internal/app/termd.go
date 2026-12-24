@@ -14,6 +14,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/procs"
 	"github.com/lemoeade/grove/internal/termd"
 )
 
@@ -196,19 +197,15 @@ func (tm TermMod) rejoinAgents() {
 	if sock == "" || len(saved) == 0 {
 		return
 	}
-	names, jobsOf := tm.agentNames(), tm.jobsOf()
+	names := tm.agentNames()
 	core.Go(wsScope(tm.a), func(context.Context) ([]termd.Info, error) {
 		all, err := termd.List(sock)
 		if err != nil {
 			return nil, err
 		}
-		all = slices.DeleteFunc(all, func(in termd.Info) bool { return !saved[in.Sid] || in.Exited || in.Attached || !in.Busy })
-		pids := make([]int, len(all))
-		for i, in := range all {
-			pids[i] = in.Pid
-		}
-		jobs := jobsOf(pids)
-		return slices.DeleteFunc(all, func(in termd.Info) bool { return !matchAgent(names, jobs[in.Pid]) }), nil
+		return slices.DeleteFunc(all, func(in termd.Info) bool {
+			return !saved[in.Sid] || in.Exited || in.Attached || !in.Busy || !matchAgent(names, procs.Job(in.Pid))
+		}), nil
 	}, func(live []termd.Info, err error) {
 		if err != nil {
 			log.Printf("终端后台进程：没问到上次的会话：%v", err)
@@ -288,7 +285,7 @@ func (tm TermMod) attachPane(r *Repo, p *TermPane, gen int, dir string, res dial
 		return
 	}
 	h := conn.Hello
-	p.Term, p.conn, p.Sid, p.pid = term, conn, h.Sid, h.Pid
+	p.Term, p.conn, p.Sid, p.shell = term, conn, h.Sid, procs.Known(h.Pid)
 	p.feed = nil // 上次的回滚：新会话开的时候随请求交给 termd 了，接回的会话本来就有自己的
 	p.Exited, p.ExitCode, p.rdir = h.Exited, h.Code, h.Dir
 	term.Resize(h.Cols, h.Rows)
@@ -333,8 +330,11 @@ func (tm TermMod) attachPane(r *Repo, p *TermPane, gen int, dir string, res dial
 	tm.a.MarkDirty() // 会话里记下 sid
 }
 
-// runReady 跑这一格等着终端建好的事（RunInTerminal 之类在连 termd 时排的）。
+// runReady 跑这一格等着终端建好的事（RunInTerminal 之类在 pending 时排的）；还没建好就接着等。
 func (tm TermMod) runReady(p *TermPane) {
+	if p.pending() {
+		return
+	}
 	fns := p.ready
 	p.ready = nil
 	for _, fn := range fns {

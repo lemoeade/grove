@@ -28,5 +28,5 @@ func (p *execProc) Kill() error {
 	return err
 }
 
-// killOrphan 在 Windows 上暂未接入进程查询，直接按过期记录清理。
+// killOrphan：Windows 上不记（newRecord），有记录也当过时的删掉。
 func killOrphan(_ *pidRecord) orphanVerdict { return orphanStale }

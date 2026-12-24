@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/lemoeade/grove/internal/procs"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -67,7 +68,7 @@ func TestTermNameFollowsJob(t *testing.T) {
 	_, tab, p := tm.ActivePane()
 	fakeTerm(t, a, r, p, 900001)
 	note := func(p *TermPane, job string, held bool) {
-		tm.noteAgents([]agentJob{{p: p, pid: p.pid, job: job, held: held}})
+		tm.noteAgents([]agentJob{{p: p, shell: p.shell, job: job, held: held}})
 	}
 	want := func(step string, tab *TermTab, name string) {
 		t.Helper()
@@ -98,7 +99,7 @@ func TestTermNameFollowsJob(t *testing.T) {
 	fakeTerm(t, a, r, q, 900002)
 	note(p, "node", true)
 	want("有键盘的闲着", tab, "node")
-	tm.noteAgents([]agentJob{{p: p, pid: p.pid, job: "node", held: true}, {p: q, pid: q.pid, job: "vim", held: true}})
+	tm.noteAgents([]agentJob{{p: p, shell: p.shell, job: "node", held: true}, {p: q, shell: q.shell, job: "vim", held: true}})
 	want("两格都在跑", tab, "vim")
 	if got := tm.DefaultName(tab); got != "终端" {
 		t.Errorf("改名的框里空着时写 %q", got)
@@ -146,8 +147,8 @@ func TestSplitOtherTab(t *testing.T) {
 
 // 后台轮询怎么算"跑过了几秒"：同一条命令连着两轮在前台才报 held，换了命令重新算。
 func TestAgentPollHeld(t *testing.T) {
-	p := &TermPane{pid: 7}
-	ap := &agentPoller{panes: []agentJob{{p: p, pid: 7}}}
+	p := &TermPane{shell: procs.Known(7)}
+	ap := &agentPoller{panes: []agentJob{{p: p, shell: p.shell}}}
 	seq := []string{"", "go", "go", "go", "vim", "vim", ""}
 	type step struct {
 		job  string
@@ -155,12 +156,12 @@ func TestAgentPollHeld(t *testing.T) {
 	}
 	var got []step
 	i := 0
-	ap.poll(0, func(f func()) { f() }, func([]int) map[int]string {
+	ap.poll(0, func(f func()) { f() }, func(*procs.Shell) string {
 		job := seq[i]
 		if i++; i == len(seq) {
 			ap.quit = true // 这一轮照样报
 		}
-		return map[int]string{7: job}
+		return job
 	}, func(js []agentJob) { got = append(got, step{js[0].job, js[0].held}) })
 	want := []step{{"", false}, {"go", false}, {"go", true}, {"vim", false}, {"vim", true}, {"", false}}
 	if !slices.Equal(got, want) {

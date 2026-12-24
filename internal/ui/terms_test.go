@@ -69,9 +69,7 @@ func TestTermLazyStart(t *testing.T) {
 	}
 	a.UseRepo(a.RepoFor(beta.Root))
 	tt.Frame()
-	if n := a.Term().StartedPanes(); n != 2 {
-		t.Fatalf("切到 beta 后起了 %d 个 shell，应为 2", n)
-	}
+	wait("beta 的 shell 起来（等 alpha 的认出来）", func() bool { return a.Term().StartedPanes() == 2 })
 	mustText(t, tt, "beta") // 仓库名写在终端标签前面，标签上不写
 	if tt.HasText("终端 · beta") {
 		t.Error("标签上还写着仓库名")
@@ -156,10 +154,10 @@ func TestTermTabs(t *testing.T) {
 		t.Fatalf("左移后顺序：%q %q，当前 %d", a.Term().Label(uitest.TermTabs(r)[0]), a.Term().Label(uitest.TermTabs(r)[1]), uitest.TermSel(r))
 	}
 
-	// 关窗口：会话里记名字、顺序和 shell 现在的目录（lsof 读的），不记内容。目录按进程号读：先等两个 shell 的都认领到，
-	// 没认领到的那一格记的是它起来时的目录
-	wait("认领到 shell 的进程号", func() bool { return p1.Job() == "" && p2.Job() == "" })
-	a.Term().NoteTermDirs()
+	// 关窗口：会话里记名字、顺序和 shell 现在的目录（按进程号问系统），不记内容：先等两个 shell 都到提示符，
+	// 还不知道是哪个进程的那一格记的是它起来时的目录
+	wait("两个 shell 都到提示符", func() bool { return p1.Job() == "" && p2.Job() == "" })
+	a.Term().SaveTermHist()
 	a.Flush()
 	st, err := uitest.LoadState(state)
 	if err != nil {
@@ -210,7 +208,7 @@ func TestTermCloseConfirm(t *testing.T) {
 
 	tt.Key(wui.Ctrl|wui.Shift, wui.KeyBackquote)
 	p := readyPane(t, a, tt)
-	wait("认领到 shell 的进程号", func() bool { return p.Job() == "" })
+	wait("知道 shell 是哪个进程", func() bool { return p.Job() == "" })
 	tt.Key(wui.Cmd, wui.KeyW)
 	tt.Frame()
 	if a.Win().Confirming() != nil || len(uitest.TermTabs(r)) != 1 {
@@ -278,7 +276,7 @@ func TestTermSplit(t *testing.T) {
 	r := uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	p1 := readyPane(t, a, tt)
-	wait("认领到 shell 的进程号", func() bool { return p1.Job() == "" })
+	wait("知道 shell 是哪个进程", func() bool { return p1.Job() == "" })
 	typeLine(t, tt, p1, "cd sub && echo 到了", "\n到了")
 	tab := a.Term().CurTermTab(r)
 
@@ -336,7 +334,7 @@ func TestTermSplit(t *testing.T) {
 		t.Fatal("指针不在格上时不该有 ×")
 	}
 	// 最下面那格（右边那半的下半）：点它右上角的 ×
-	wait("认领到 shell 的进程号", func() bool { return p3.Job() == "" })
+	wait("知道 shell 是哪个进程", func() bool { return p3.Job() == "" })
 	div, _ = tt.Find("拖动调整分屏大小")
 	tt.Move(div.X+80, div.Y+div.H/2+20) // 它的头两行：× 只在指针到了那儿才出来
 	tt.Frame()
@@ -351,7 +349,7 @@ func TestTermSplit(t *testing.T) {
 	if p2 == p1 {
 		t.Fatal("关掉一格后键盘该在右边那格")
 	}
-	wait("认领到 shell 的进程号", func() bool { return p2.Job() == "" })
+	wait("知道 shell 是哪个进程", func() bool { return p2.Job() == "" })
 	tt.Key(wui.Cmd, wui.KeyW)
 	tt.Frame()
 	if uitest.NodePane(uitest.TermRoot(tab)) != p1 || len(uitest.TermTabs(r)) != 1 {
@@ -387,7 +385,7 @@ func zshState(t *testing.T, rc string) string {
 	return state
 }
 
-// 本地的 zsh 带着 shell 集成：cd 之后自己报目录（OSC 7，Term.Dir 只从这里来，不是 lsof 问的）。
+// 本地的 zsh 带着 shell 集成：cd 之后自己报目录（OSC 7，Term.Dir 只从这里来，不是问系统的）。
 func TestTermZshReportsDir(t *testing.T) {
 	state := zshState(t, "")
 	root, ws := testutil.TempRepo(t)
@@ -411,7 +409,7 @@ func TestTermPaneMenu(t *testing.T) {
 	r := uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	p1 := readyPane(t, a, tt)
-	wait("认领到 shell 的进程号", func() bool { return p1.Job() == "" })
+	wait("知道 shell 是哪个进程", func() bool { return p1.Job() == "" })
 	tab := a.Term().CurTermTab(r)
 	label := func(id string) string { return app.Find(id).Label() }
 
@@ -442,7 +440,7 @@ func TestTermPaneMenu(t *testing.T) {
 	if p2 == p1 || uitest.TermActive(tab) != p2 {
 		t.Fatal("分出来的那格该有键盘")
 	}
-	wait("认领到 shell 的进程号", func() bool { return p2.Job() == "" })
+	wait("知道 shell 是哪个进程", func() bool { return p2.Job() == "" })
 
 	// 键盘在右边那格，右键左边那格关掉：关的是左边的
 	div, _ := tt.Find("拖动调整分屏大小")
@@ -622,8 +620,8 @@ func TestRunCommandToTerminal(t *testing.T) {
 	q := a.Term().CurTermTab(r).Current()
 	wait("新标签里跑了", ran(q, "git bisect log"))
 
-	// shell cd 出了仓库：也新开（/bin/sh 不报目录，按进程号用 lsof 读）
-	wait("认领到进程号", func() bool { tt.Frame(); return q.Job() != "?" })
+	// shell cd 出了仓库：也新开（/bin/sh 不报目录，按进程号问系统）
+	wait("知道 shell 是哪个进程", func() bool { tt.Frame(); return q.Job() != "?" })
 	uitest.Term(q).Paste("cd /")
 	uitest.Term(q).Send([]byte("\r"))
 	wait("cd 走了", ran(q, "cd /"))

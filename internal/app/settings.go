@@ -213,7 +213,6 @@ func (ps PrefsMod) GitAuthor(got func(names, emails []string)) {
 // OnBlur 在窗口切走时调：存标签和展开状态，自动保存是"切走时"就保存改过的文件。
 func (ps PrefsMod) OnBlur() {
 	ps.a.MarkDirty()
-	ps.a.Term().noteTermDirsLater()
 	if ps.a.W.Shared.Settings.AutoSave == "blur" {
 		for _, d := range ps.a.Ed().LiveDocs() {
 			if canAutoSave(d) {

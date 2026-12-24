@@ -49,8 +49,8 @@ so fix it instead of retrying. The causes found so far:
   (the server's root, the file's path) rather than by position.
 - **Checking right after an asynchronous step.** "The server is up" doesn't mean "didOpen arrived". Wait for the
   thing you check (`wait(…)`, from `testutil.Waiter`), not for an earlier step. `TestTermTabs` recorded each shell's
-  folder as soon as the prompts were up, but folders are read by pid and a new shell's pid is claimed by a background
-  `ps`: at a load of 46 the second tab's wasn't known yet and its folder came out empty. Wait for `p.Job() == ""` first.
+  folder as soon as the prompts were up, but folders are read by pid and a background step looked the pid up: at a load
+  of 46 the second tab's wasn't known yet and its folder came out empty. Wait for `p.Job() == ""` first.
 - **A key pressed while a command is still starting.** `TestListJSON` pressed ⌃C as soon as `sleep 30` showed as busy,
   but the shell hands the terminal to the child before the child has become `sleep`; until then the child still
   ignores SIGINT like the interactive shell, so the ⌃C was lost and the wait ran out (seen on the macOS runner). Press
@@ -78,10 +78,9 @@ so fix it instead of retrying. The causes found so far:
   (40 of 40 runs; see "Git" in [pitfalls.md](pitfalls.md)). A test that needs `SIGTERM` to be enough starts no
   long-lived child (`trap 'exit 0' TERM; while :; do sleep 0.05; done`); one about children uses `SIGKILL`, or ignores
   the signal on purpose (`trap '' TERM` is inherited).
-- **Reading a process right after starting it.** `TestCleanOrphans` asked `ps` once for the program of a shell it had
-  just started and got `(sh)` instead of `/bin/sh`: `ps` puts the name in parentheses while it can't read the process's
-  arguments. Reading them straight after `Start` returned failed 5 times in 3000 (and 3 more times they weren't the new
-  program's yet), and a child a shell has forked is still the shell until it execs. Wait until `ps` shows what the test
+- **Reading a process right after starting it.** `TestCleanOrphans` asked once for the program of a shell it had
+  just started and got none instead of `/bin/sh`: a process's arguments can't be read for a moment. Reading them straight after `Start` returned failed 5 times in 3000 (and 3 more times they weren't the new
+  program's yet), and a child a shell has forked is still the shell until it execs. Wait until the answer is what the test
   expects instead of asserting on the first answer.
 - **A process the command left behind.** `git commit` (and `merge`, `fetch`, `rebase` …) finishes by starting
   `git maintenance run --auto --detach`, which carries on after the command has returned: it outlived `git commit` in
@@ -114,9 +113,10 @@ so fix it instead of retrying. The causes found so far:
   it should have ended. Users saw a blank frame after 40 ms. When a hand-over falls back to another way, only the
   receiver leaving may trigger that, not its being late: it closes a channel when it goes. `testing/synctest` puts the
   two sides in either order without sleeping (`TestQuickLoadReadBeforeWait`).
-- **A time limit of the app itself.** `TestTermTabs` found no folder for a terminal: closing a window gives `lsof` 500 ms
-  to answer, because it waits on the main thread, and next to the other packages' tests that wasn't enough. Such limits
-  are fields of `app.Process` that `Offline()` relaxes for every test (`CwdTimeout`).
+- **A time limit of the app itself.** `TestTermTabs` found no folder for a terminal: closing a window gave `lsof` 500 ms
+  to answer, because it waited on the main thread, and next to the other packages' tests that wasn't enough. (Folders are
+  read from the kernel now, without a limit.) Make such limits fields of `app.Process`, so that `Offline()` can relax them for
+  every test.
 - **A shortened limit left on for the next step.** `TestRefreshTimesOut` sets `RepoReadTimeout` to 300 ms so that a hung
   git is given up on quickly, and then read the repository once more, with git working again, under the same 300 ms;
   `TestRunStream` ran its last three commands under the 800 ms "no progress" limit it had set for the step before. On a
@@ -203,7 +203,7 @@ packages are unit tested with temporary directories and temporary repos, and run
   state being updated. The watch tests all use temporary repos in `t.TempDir()`; point `TMPDIR` at an external volume
   to run them again on another file system.
 - Budgets for timing assertions are written as `testutil.Budget(…)` and relaxed automatically under `-race`.
-- Tests that need Unix process APIs (`syscall.Kill`, `Setpgid`, process groups, `ps`) go into `*_unix_test.go`
+- Tests that need Unix process APIs (`syscall.Kill`, `Setpgid`, process groups) go into `*_unix_test.go`
   files with `//go:build unix`, so `GOOS=windows GOARCH=amd64 go vet ./...` (run by CI) still compiles every
   test package; on macOS the same tests run as before.
 - Table tests for the command registry are in `internal/app`: `TestShortcutConflicts` (shortcut conflicts, computed

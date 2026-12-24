@@ -220,7 +220,7 @@ func TestWtReviewState(t *testing.T) {
 	p.Term.Feed([]byte("\x1b]7;file://localhost" + feat + "\x07"))
 	wait("回调跑完", func() bool { return true })
 	p.paneOutput(clock)
-	a.Term().noteAgents([]agentJob{{p: p, pid: p.pid, job: "claude", run: true}})
+	a.Term().noteAgents([]agentJob{{p: p, shell: p.shell, job: "claude", run: true}})
 	clock = clock.Add(time.Minute) // 一分钟没输出：停下了
 	frame()
 	wait("算工作树状态", func() bool { return r.Wt.Info != nil && !r.Wt.Loading })

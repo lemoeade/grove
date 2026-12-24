@@ -114,7 +114,7 @@ func TestTermInEditor(t *testing.T) {
 	a.Exec("term.newEditor")
 	tab = uitest.EdTerms(r)[0]
 	p = ready(tab)
-	wait("认领到 shell 的进程号", func() bool { return p.Job() == "" })
+	wait("知道 shell 是哪个进程", func() bool { return p.Job() == "" })
 	tt.Key(wui.Cmd, wui.KeyW)
 	tt.Frame()
 	if a.Win().Confirming() != nil || len(termDocs()) != 0 || len(uitest.EdTerms(r)) != 0 {
@@ -129,7 +129,7 @@ func TestTermInEditor(t *testing.T) {
 	tab = uitest.EdTerms(r)[0]
 	p = ready(tab)
 	typeLine(t, tt, p, "echo keep-$((3*3))", "keep-9")
-	a.Term().NoteTermDirs()
+	a.Term().SaveTermHist()
 	a.Flush()
 	st, err := uitest.LoadState(state)
 	if err != nil {
@@ -204,13 +204,13 @@ func TestTermCommandsOnEditorTerm(t *testing.T) {
 	tt.Frame()
 	ed := uitest.EdTerms(ra)[0]
 	p := ed.Current()
-	// focused 把键盘给编辑器区的终端，等它的 shell 出提示符、认领到进程号（不然重新启动、关闭会先问）
+	// focused 把键盘给编辑器区的终端，等它的 shell 出提示符、知道是哪个进程（不然重新启动、关闭会先问）
 	focused := func() {
 		t.Helper()
 		a.Term().FocusTermTab(ed)
 		wait("编辑器区的终端拿到键盘", func() bool { tt.Frame(); _, at, _ := a.Term().ActivePane(); return at == ed && a.Term().TermHasFocus() })
 		testutil.WaitTermReady(t, tt, uitest.Term(p), 300*time.Millisecond, 15*time.Second)
-		wait("认领到 shell 的进程号", func() bool { return p.Job() == "" })
+		wait("知道 shell 是哪个进程", func() bool { return p.Job() == "" })
 	}
 	focused()
 

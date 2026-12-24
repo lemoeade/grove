@@ -68,7 +68,7 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 		a.Palette().ClosePalette()
 	}
 
-	a.Term().NoteTermDirs()
+	a.Term().SaveTermHist()
 	a.Flush()
 	a.Close()
 	a, tt, wait = termUI(t, ws, stateDir)

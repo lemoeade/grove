@@ -491,7 +491,7 @@ func TestScreenshotTerminals(t *testing.T) {
 		testutil.WaitTermGone(t, tt, uitest.Term(p), "PS1=", 15*time.Second)
 	}
 	p1 := readyPane(t, a, tt)
-	wait("认领到 shell 的进程号", func() bool { return p1.Job() == "" })
+	wait("知道 shell 是哪个进程", func() bool { return p1.Job() == "" })
 	tidy(p1)
 	typeLine(t, tt, p1, "ls", "handlers")
 	typeLine(t, tt, p1, "git --no-pager log --oneline", "Scaffold the API server")

@@ -108,8 +108,8 @@ func TestRestartGonePane(t *testing.T) {
 	tm.NewTerminal(r, "")
 	_, tab, p := tm.ActivePane()
 	tm.StartPane(r, p)
-	wait("起来", func() bool { return p.Term != nil && p.pid != 0 })
-	p.pid = 0 // 问不出前台是什么：先问
+	wait("起来", func() bool { return p.Term != nil && p.shell.PID() != 0 })
+	p.shell = nil // 问不出前台是什么：先问
 	tm.RestartPane(r, p)
 	req := a.Win().Confirming()
 	if req == nil {

@@ -406,7 +406,7 @@ func (sp SpaceMod) writesStopped() {
 // switchTo 换到工作区 p（问完之后）：存下现在的会话，关掉终端、文件监听、还在跑的 git 命令和所有标签，
 // 按 p 和它上次的会话建新的 Workspace 换上。Window（窗口、输出栏……）和命令面板的历史留着。
 func (sp SpaceMod) switchTo(p string, roots []string) {
-	sp.a.Term().NoteTermDirs()
+	sp.a.Term().SaveTermHist()
 	sp.a.Flush()
 	sp.a.Close() // 也作废了标签还在后台读的结果
 	// 新的应用不在禅模式：没记过布局的工作区接着用进禅模式之前的三个面板（keptPanels）

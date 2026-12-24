@@ -134,7 +134,7 @@ func TestPaneCloseNear(t *testing.T) {
 	tt.Key(wui.Cmd, wui.KeyD)
 	wait("分屏", func() bool { return len(tab.Panes()) == 2 })
 	p := readyPane(t, a, tt)
-	wait("认领到 shell 的进程号", func() bool { return p.Job() == "" }) // 没认领到时关它要先问
+	wait("知道 shell 是哪个进程", func() bool { return p.Job() == "" }) // 不知道时关它要先问
 	in, ok := tt.Find("调整底栏高度")
 	if !ok {
 		t.Fatal("没有底栏的拖条")

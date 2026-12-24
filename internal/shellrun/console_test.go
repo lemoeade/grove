@@ -77,7 +77,7 @@ func TestNoConsoleWindow(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if found < 8 {
+	if found < 5 {
 		t.Errorf("只扫到 %d 处起进程的地方，扫描是不是坏了", found)
 	}
 }

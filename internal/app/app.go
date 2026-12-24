@@ -106,8 +106,6 @@ type Host struct {
 	SaveDialog func(mygo.SaveDialogOptions) (string, error)   // 系统的存储面板（导出设置）；默认 mygo.Dialog.Save，测试里换掉
 	ShowPath   func(path string) error                        // 用访达 / 默认程序打开目录或文件（关于窗口的日志目录、许可）；默认 mygo.Shell.OpenPath，测试里换掉
 	clock      func() time.Time                               // 测试换的钟；nil 为 time.Now
-	fgJobs     func([]int) map[int]string                     // 测试换的前台命令；nil 为 ps
-	cwds       func([]int) map[int]string                     // 测试换的 shell 目录；nil 为 lsof（procCwds）
 }
 
 // MainHooks 是 main 给窗口的：外观和语言、设置 / 关于窗口、日志目录和上次崩溃。测试里多半是零值。

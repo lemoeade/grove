@@ -82,7 +82,7 @@ once.
 
 | Module | Facade | Files | State (where it hangs) |
 |---|---|---|---|
-| terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termjobs.go`, `termjobs_unix.go`, `termjobs_windows.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`TermsOf(r)`) |
+| terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`TermsOf(r)`) |
 | search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
 | history | `Hist()` `HistMod` | `history.go`, `histrows.go`, `histload.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`HistOf(r)`) |
 | palette | `Palette()` `PaletteMod` | `palette.go`, `palettefind.go`, `palettemix.go`, `palettenames.go`, `palettepeek.go`, `palettequery.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
@@ -627,7 +627,7 @@ switching workspaces asks about them (see the workspace section of [state.md](st
 Once that's settled the window closes, and `OnClosed` → `Closed`:
 
 1. `freeze` records the open windows (see [Quitting](#quitting) below).
-2. Record terminal folders (`NoteTermDirs`: read with `lsof` for shells that didn't report OSC 7) and terminal scrollback.
+2. Record terminal scrollback (`SaveTermHist`).
 3. Save the session, close the window, and shut down this window's renderer.
 4. `debug.FreeOSMemory()`.
 
