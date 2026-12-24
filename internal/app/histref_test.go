@@ -211,3 +211,38 @@ func TestHistoryReloadOnlyWhenRefsMove(t *testing.T) {
 		t.Errorf("没补上没推送的：远端 %v，%d 个", r.Extra.HasRemote, len(h.unpushed))
 	}
 }
+
+// 选着展开的提交里的一个文件，筛选把那个提交筛掉、再清掉筛选：提交回来时是收起的，没有行选着，
+// "交互式变基…" 也就没有对着的提交。
+func TestHistFileSelGoesWithCommit(t *testing.T) {
+	repo := testutil.NewRepo(t, "h")
+	for _, n := range []string{"alpha", "beta", "gamma"} {
+		repo.Write(n+".go", "1\n")
+		repo.Commit(n)
+	}
+	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+	r := a.Ws.Current()
+	h := HistOf(r)
+	load := func(query string) {
+		a.Ws.Hist.Query = query
+		a.Hist().LoadHistory(r, true)
+		wait("历史 "+query, func() bool { return !h.Loading && h.Loaded })
+	}
+	load("")
+	c := h.Commits[1]
+	a.Hist().ExpandCommit(r, c.Hash)
+	wait("提交的文件", func() bool { _, ok := a.Hist().CommitFiles(r, c.Hash); return ok })
+	i := slices.IndexFunc(HistRows(r), func(k HistKey) bool { return k.Kind == HistFile })
+	if i < 0 {
+		t.Fatal("没有文件行")
+	}
+	a.Hist().Pick(ListHistory, r, HistRows(r)[i])
+	if _, got, ok := a.Hist().RebaseCommit(); !ok || got.Hash != c.Hash {
+		t.Fatalf("选着 %s 的文件，变基对着 %q", c.Subject, got.Subject)
+	}
+	load("gamma")
+	load("")
+	if _, got, ok := a.Hist().RebaseCommit(); ok || slices.Contains(HistRows(r), a.Hist().Picked(ListHistory, r)) {
+		t.Errorf("没有行选着，变基还对着 %q（%v）", got.Subject, ok)
+	}
+}

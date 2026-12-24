@@ -156,6 +156,8 @@ func (ld *histLoad) apply(p histPage, err error) {
 	h.Done = len(p.cs) < ld.count
 	if ld.reset {
 		h.foldMissing()
+		// 选着的文件跟着它的提交收起来了：不能留着一个看不见的选中，那个提交以后又列出来时命令会对着它
+		hm.moveSel(r, HistKey{}, func(k HistKey) bool { return k.Kind == HistFile && !h.Exp.Open[k.Hash] })
 	}
 	hm.findWanted(r)
 }
