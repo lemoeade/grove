@@ -154,7 +154,7 @@ func (m *area) gedDiff(d *docs.Doc, actions func() bool) wui.Element {
 		}
 	})
 	font := read(m.md.EditorFont)
-	base := wui.NewMemoFunc(func() ged.Style { return diffBaseStyle(m.win, m.ops, d, font.Get()) }, func(_, _ ged.Style) bool { return false })
+	base := wui.NewMemoFunc(func() ged.Style { return diffBaseStyle(m.win, m.ops, m.search, d, font.Get()) }, func(_, _ ged.Style) bool { return false })
 	type place struct {
 		cur    int
 		narrow bool
@@ -244,7 +244,7 @@ func diffSync(v *edView, st diffState) {
 }
 
 // diffBaseStyle 是 Diff 的样子里不跟着状态变的：颜色、字、回调（用不上的由 diffLiveStyle 去掉）。
-func diffBaseStyle(win *app.Window, actOps app.OpsMod, d *docs.Doc, font wui.Font) ged.Style {
+func diffBaseStyle(win *app.Window, actOps app.OpsMod, actSearch app.SearchMod, d *docs.Doc, font wui.Font) ged.Style {
 	g := edViewOf(d).diff
 	s := gedStyle(font, theme())
 	s.HunkBar = func(bar wui.Element, _ int, h ged.Hunk) { hunkActions(actOps, d, bar, diffHunk(h)) }
@@ -277,7 +277,7 @@ func diffBaseStyle(win *app.Window, actOps app.OpsMod, d *docs.Doc, font wui.Fon
 	s.Guides = true                       // 和编辑器一样画缩进参考线
 	s.Changed = hook().changed            // 拖着选字、选行不经过 observe，自己说一声
 	gedSticky(&s, g, d.DiffStickyOutline) // 两边各按各的大纲吸（和编辑器的一样，outline.Tree.Sticky 定吸哪几个）
-	s.FindBar = func(bar wui.Element) { gedFindBar(bar, g, i18n.T("在 Diff 里查找")) }
+	s.FindBar = func(bar wui.Element) { gedFindBar(bar, g, i18n.T("在 Diff 里查找"), actSearch) }
 	s.Keys = func(ev ged.InputEvent) bool { return gedKeys(actOps, win.Proc.Keys().DiffBindings(), d, ev) }
 	return s
 }

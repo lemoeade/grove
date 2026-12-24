@@ -10,6 +10,7 @@ import (
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 编辑器、Diff、终端右上角的查找条。
@@ -22,13 +23,16 @@ type findBarSpec struct {
 	prev, next, end func()
 	status          func() findStatus
 	upTip, downTip  string
-	toggles         func() // 输入框里右边的开关（matchToggles）；nil 没有
+	toggles         func()             // 输入框里右边的开关（matchToggles）；nil 没有
+	past            func(dir int) bool // 输入框里的 ↑（1，更早的）/ ↓（-1）翻以前找过的，没翻返回假；nil 没有
+	extra           func()             // 上下按钮和关闭之间的（在选区里找）；nil 没有
 }
 
 // findStatus 是找到第几处（从 1 起）、一共几处；more 是多到没记全，searching 是还在找。
-// bad 是没找成（正则写错了、太慢）：写在计数那里的几个字，why 是停在上面看到的原因。
+// bad 是没找成（正则写错了、太慢）：写在计数那里的几个字，why 是停在上面看到的原因。replaced 是刚全部替换了几处。
 type findStatus struct {
 	cur, total      int
+	replaced        int
 	more, searching bool
 	bad, why        string
 }
@@ -69,6 +73,10 @@ func findBarRow(row wui.Element, o findBarSpec) *wui.TextInputElement {
 				o.prev()
 			case !o.reverse && k.Key == wui.KeyG && k.Mods == wui.Super:
 				o.next()
+			case o.past != nil && k.Mods == 0 && k.Key == wui.KeyUp:
+				return o.past(1)
+			case o.past != nil && k.Mods == 0 && k.Key == wui.KeyDown:
+				return o.past(-1)
 			default:
 				return false
 			}
@@ -81,16 +89,24 @@ func findBarRow(row wui.Element, o findBarSpec) *wui.TextInputElement {
 		}
 		iconButton(iconChevronUp, o.upTip, onUp)
 		iconButton(iconChevron, o.downTip, onDown)
+		if o.extra != nil {
+			o.extra()
+		}
 		iconButton(iconClose, i18n.T("关闭查找"), o.end)
 	})
 	return in
 }
 
-// findCount 是输入框后面的“3 / 12”“没有结果”，或者没找成（findStatus.bad）；没输字时空着。
+// findCount 是输入框后面的“3 / 12”“没有结果”，刚全部替换完是“换了 12 处”，或者没找成（findStatus.bad）；没输字时空着。
 func findCount(status *wui.Memo[findStatus], text *wui.Signal[string]) {
-	none := func() bool { st := status.Get(); return text.Get() != "" && st.total == 0 && !st.searching }
+	none := func() bool {
+		st := status.Get()
+		return text.Get() != "" && st.total == 0 && st.replaced == 0 && !st.searching
+	}
 	wui.Text(func() string {
 		switch st := status.Get(); {
+		case st.replaced > 0:
+			return i18n.Tf("换了 %d 处", st.replaced)
 		case none() && st.bad != "":
 			return st.bad
 		case none():
@@ -122,7 +138,7 @@ func compileFind(text string, by ged.FindOptions) (ged.Finder, error) {
 // gedFindStatus 是 find 现在找到第几处、几处，或者为什么没找成。
 func gedFindStatus(find *ged.Search) findStatus {
 	cur, n, more := find.Status()
-	st := findStatus{cur: cur, total: n, more: more}
+	st := findStatus{cur: cur, total: n, more: more, replaced: find.Replaced()}
 	switch err := find.Err(); {
 	case errors.Is(err, ged.ErrFindSlow):
 		st.bad, st.why = i18n.T("太慢了"), i18n.T("这个正则在这个文件上太慢，没找完")
@@ -133,11 +149,20 @@ func gedFindStatus(find *ged.Search) findStatus {
 }
 
 // gedFindBar 是 ged 的 Diff、文件编辑器右上角的查找条（label 是输入框的无障碍名字）：敲字就找，框里三个开关和搜索页的一样，
-// ↩ / ⌘G 下一处，⇧↩ 上一处，Esc 关掉、键盘回到 Diff。能改的左边多一个箭头，展开替换（VS Code 的查找条那样）。
-func gedFindBar(bar wui.Element, g *ged.Diff, label string) {
+// ↩ / ⌘G 下一处，⇧↩ 上一处，↑ ↓ 翻以前找过的，Esc 关掉、键盘回到 Diff。能改的左边多一个箭头，展开替换（VS Code 的查找条那样）。
+func gedFindBar(bar wui.Element, g *ged.Diff, label string, act app.SearchMod) {
 	f, find := &g.Find, g.Search()
-	do := func(fn func()) func() { // 查找的每一步都改了 ged：让它重来一遍
-		return func() { fn(); g.Refresh() }
+	var walk app.RecentWalk
+	now := func() workspace.SearchEntry {
+		return workspace.SearchEntry{Text: f.Text, Case: f.Case, Word: f.Word, Regexp: f.Regexp}
+	}
+	do := func(fn func()) func() { // 查找的每一步都改了 ged：让它重来一遍；找的词记下来，以后 ↑ 翻得到
+		return func() {
+			act.NoteFind(now())
+			walk.Stop()
+			fn()
+			g.Refresh()
+		}
 	}
 	replacing := func() bool { return f.Replace && g.CanEdit() }
 	floatLook(bar.Style(style.Padding(4), style.Gap(4), style.Align(style.Start)), floatPanel).Children(func() {
@@ -151,13 +176,28 @@ func gedFindBar(bar wui.Element, g *ged.Diff, label string) {
 			})
 		})
 		wui.Column().Style(style.Gap(4), style.MinWidth(0), style.Shrink(1)).Children(func() {
-			text := bound(func() *string { return &f.Text }, nil)
+			text := bound(func() *string { return &f.Text }, walk.Stop)
 			in := findBarRow(wui.Row(), findBarSpec{
 				text: text, label: label,
 				prev: do(func() { find.Step(-1) }), next: do(func() { find.Step(1) }), end: do(find.Close),
 				status: func() findStatus { return gedFindStatus(find) },
 				toggles: func() {
-					matchToggles(func() *bool { return &f.Case }, func() *bool { return &f.Word }, func() *bool { return &f.Regexp }, nil)
+					matchToggles(func() *bool { return &f.Case }, func() *bool { return &f.Word }, func() *bool { return &f.Regexp }, walk.Stop)
+				},
+				past: func(dir int) bool {
+					e, ok := walk.Step(act.FindHistory(), now(), dir)
+					if ok {
+						f.Text, f.FindOptions = e.Text, ged.FindOptions{Case: e.Case, Word: e.Word, Regexp: e.Regexp}
+					}
+					return ok
+				},
+				extra: func() {
+					toggleButtonWhy(iconInSelection, app.Tip(i18n.T("在选区里查找"), "editor.findInSelection"), find.Scoped, func() string {
+						if find.CanScope() {
+							return ""
+						}
+						return i18n.T("先选中要在里面找的几行")
+					}, func() { find.ToggleScope(); g.Refresh() })
 				},
 				upTip: i18n.T("查找上一个（⇧↩）"), downTip: app.Tip(i18n.T("查找下一个"), "edit.findNext"),
 			})

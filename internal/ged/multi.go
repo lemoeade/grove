@@ -1047,21 +1047,14 @@ func (r command) sel() bool {
 			d.sel = selection{side: 1, a: b, b: after(b, t)}
 		})
 	case editor.UseSelectionForFind: // ⌘E：选中的字（没选是光标处的词）放进查找框，不开查找条
-		t := d.Selected()
-		if t == "" {
-			w := d.wordAt(1, d.sel.b)
-			w.side = 1
-			keep := d.sel
-			d.sel = w
-			t = d.Selected()
-			d.sel = keep
+		sel := d.sel
+		if sel.empty() {
+			sel = d.wordAt(1, d.sel.b)
+			sel.side = 1
 		}
-		if t == "" || strings.Contains(t, "\n") {
-			return true
-		}
-		d.search.seed(t)
+		d.search.seed(sel)
 	case editor.FindInSelection:
-		d.search.toggleScope()
+		d.search.ToggleScope()
 	case editor.NextHunk, editor.PreviousHunk:
 		if !d.plain { // Diff 里跳的是它自己的改动，走到头去哪由外面定（Fallback）
 			return false

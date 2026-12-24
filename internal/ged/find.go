@@ -73,6 +73,12 @@ type Search struct {
 	want    bool     // 下一帧把当前那处滚进视图
 	box     wui.Rect // 查找条在哪（本地坐标，上一帧量的）
 	scope   *[2]pos  // 在选区里查找：只找新的一边 [scope[0], scope[1]) 里的
+
+	from     selection // 下一次 Set 从这一处开始（开查找条时选着的字）；空的是从视口往下的第一处
+	kept     selection // 开查找条、最后一次跳的时候视图里选着的：和现在的不一样就是人又动过光标
+	moved    bool      // 开了以后找过、跳过：关的时候光标到当前那处
+	replaced int       // 刚全部替换了几处（那以后的版本是 repVer）；再找就清掉
+	repVer   uint64
 }
 
 // Search 是视图的查找（开查找条、找、跳、替换）。
@@ -81,24 +87,63 @@ func (d *Diff) Search() *Search { return &d.search }
 // findMax 是最多记几处：再多数字也只写到这，免得一个字母把整个大文件找一遍卡住。
 const findMax = 20000
 
-// Open 开查找条、把键盘给输入框。选中了一行之内的字时拿它当要找的。
+// Open 开查找条、把键盘给输入框。选中了一行之内的字时从那里开始找，拿它当要找的（seed）；已经开着、选着的没换过时
+// 框里的字和当前那处都不动。
 func (sr *Search) Open() {
-	d := sr.d
-	if t := d.Selected(); t != "" && !strings.Contains(t, "\n") {
-		sr.seed(t)
+	d, find := sr.d, &sr.d.Find
+	fresh := !find.Open
+	if fresh || d.sel != sr.kept {
+		sr.seed(d.sel)
 	}
-	d.Find.Open, d.Find.Focus, d.Find.Replace = true, true, false
-	sr.q = "\x00" // 下一次 Set 重新找、跳到视口往下的第一处
+	if fresh {
+		sr.q = "\x00" // 下一次 Set 重新找
+	}
+	sr.kept = d.sel
+	find.Open, find.Focus, find.Replace = true, true, false
 }
 
-// seed 拿 t（选中的字）当要找的：要找的是这几个字，开着正则时先转义；选着的正好是框里的照旧。下一次 Set 重找。
-func (sr *Search) seed(t string) {
-	find := &sr.d.Find
-	if find.Regexp && t != find.Text {
-		t = regexp.QuoteMeta(t)
+// seed 从 sel（一行之内选中的字）开始找：它已经是框里的字找得到的一处时框里的不动（正则不会被它找到的字盖掉），不是就拿它当
+// 要找的（开着正则时先转义）。下一次 Set 重找，当前那处是它。
+func (sr *Search) seed(sel selection) {
+	t := sr.d.textOf(sel)
+	if t == "" || strings.Contains(t, "\n") {
+		return
 	}
-	find.Text, sr.q = t, "\x00"
+	find := &sr.d.Find
+	if !sr.hits(sel) {
+		if find.Regexp {
+			t = regexp.QuoteMeta(t)
+		}
+		find.Text = t
+	}
+	sr.q, sr.from, sr.moved = "\x00", sel, false
 }
+
+// hits 是 sel 正好是按框里的字和开关找得到的一处（不管在选区里查找）。
+func (sr *Search) hits(sel selection) bool {
+	find, sc := &sr.d.Find, sr.scope
+	sr.q, sr.by, sr.scope = find.Text, find.FindOptions, nil
+	defer func() { sr.q, sr.scope = "\x00", sc }()
+	sr.compile()
+	sr.start()
+	line := sel.a.line
+	return slices.ContainsFunc(sr.scan(nil, sel.side, line, line), func(m match) bool { return m.sel().same(sel) })
+}
+
+// sel 是选中 m。
+func (m match) sel() selection {
+	return selection{side: m.side, a: pos{m.line, m.start}, b: pos{m.line, m.end}}
+}
+
+// same 是选着一样的字，从哪头选的不管。
+func (s selection) same(o selection) bool {
+	a, b := s.span()
+	oa, ob := o.span()
+	return s.side == o.side && a == oa && b == ob
+}
+
+// went 记下跳过了：关的时候光标到当前那处（除非之后人又动过光标）。
+func (sr *Search) went() { sr.moved, sr.kept, sr.replaced = true, sr.d.sel, 0 }
 
 // OpenReplace 开查找条和下面的替换（不在就地编辑时只开查找）。查找框里已经有字时键盘给替换框。
 func (sr *Search) OpenReplace() {
@@ -146,6 +191,7 @@ func (sr *Search) ReplaceOne() bool {
 		sr.stepNew(-1)
 	}
 	sr.reveal()
+	sr.went()
 	return true
 }
 
@@ -157,6 +203,7 @@ func (sr *Search) stepNew(from int) {
 		if sr.matches[i].side == 1 {
 			sr.cur = i
 			sr.reveal()
+			sr.went()
 			return
 		}
 	}
@@ -194,7 +241,16 @@ func (sr *Search) ReplaceAll() int {
 	d.replace(&Style{Buf: d.buf}, from, at, b.String(), editOther)
 	p := d.clampPos(c)
 	d.sel = selection{side: 1, a: p, b: p}
+	sr.replaced, sr.repVer = n, d.buf.Version()
 	return n
+}
+
+// Replaced 是刚全部替换了几处；之后又找、又跳、又改过字（撤销也算）是 0。
+func (sr *Search) Replaced() int {
+	if d := sr.d; sr.replaced > 0 && d.buf != nil && d.buf.Version() == sr.repVer {
+		return sr.replaced
+	}
+	return 0
 }
 
 // with 是 m 换成的字：Find.With，正则时展开 $1。
@@ -206,10 +262,18 @@ func (sr *Search) with(m match) string {
 	return sr.finder.ExpandLine(clean(sr.d.lines[m.side][m.line]), m.start, with)
 }
 
-// Close 关查找条，键盘还给视图。找到的也清掉：关着时内容一变就重找（view.go）是白做，大文件每敲一个字都卡；
-// 再开时 Open 会重找。
+// Close 关查找条，键盘还给视图，光标到当前那处、选中它（只是开了又关，或者跳过以后人又动过光标的，留在原地）。
+// 找到的也清掉：关着时内容一变就重找（view.go）是白做，大文件每敲一个字都卡；再开时 Open 会重找。
 func (sr *Search) Close() {
 	d := sr.d
+	if at := sr.cur; sr.moved && d.sel == sr.kept && at >= 0 && at < len(sr.matches) {
+		d.collapse()
+		d.sel = sr.matches[at].sel()
+		if d.style.Changed != nil { // 从查找条关的不经过视图的输入
+			d.style.Changed()
+		}
+	}
+	sr.moved, sr.from, sr.replaced = false, selection{}, 0
 	d.Find.Open, sr.scope = false, nil
 	sr.q, sr.low, sr.finder, sr.bad, sr.slow = "", "", nil, nil, nil
 	sr.matches, sr.at, sr.cur = nil, [2][]int{}, -1
@@ -233,15 +297,22 @@ func (sr *Search) command(cmd editor.Command) bool {
 	return true
 }
 
-// toggleScope 开 / 关“在选区里查找”：开的时候只找现在选中的那段（没选字时不开），开查找条。
-func (sr *Search) toggleScope() {
+// Scoped 是正在选区里查找；CanScope 是能开（新的一边选着字，不正好是找到的一处：只在它里面找没有意思）或者能关。
+func (sr *Search) Scoped() bool { return sr.scope != nil }
+func (sr *Search) CanScope() bool {
+	sel := sr.d.sel
+	return sr.scope != nil || !sel.empty() && sel.side == 1 && sr.indexOf(sel) < 0
+}
+
+// ToggleScope 开 / 关“在选区里查找”：开的时候只找现在选中的那段（没选字时不开），开查找条。
+func (sr *Search) ToggleScope() {
 	d := sr.d
 	if sr.scope != nil {
 		sr.scope = nil
-	} else if !d.sel.empty() {
+	} else if sr.CanScope() {
 		a, b := d.sel.span()
 		sr.scope = &[2]pos{a, b}
-		d.Find.Open, d.Find.Focus = true, true
+		d.Find.Open, d.Find.Focus, sr.kept = true, true, d.sel
 	}
 	sr.q = "\x00"
 }
@@ -253,29 +324,43 @@ func (sr *Search) follow(move func(pos) pos) {
 	}
 }
 
-// Set 按 q 和 Find 的三个开关找（和上次一样不重找，返回 false）；变了时当前那处换成视口顶上往下的第一处，滚过去。
+// Set 按 q 和 Find 的三个开关找（和上次一样不重找，返回 false）；变了时当前那处换成开查找条时选着的那一处，没有的话是视口
+// 顶上往下的第一处，滚过去。
 func (sr *Search) Set(q string) bool {
 	by := sr.d.Find.FindOptions
 	if q == sr.q && by == sr.by {
 		return false
 	}
-	sr.q, sr.by = q, by
+	typed, from := sr.q != "\x00", sr.from
+	sr.q, sr.by, sr.from = q, by, selection{}
 	sr.compile()
 	sr.run()
-	sr.cur = -1
+	if sr.cur = -1; typed {
+		sr.went()
+	}
+	sr.replaced = 0
 	if len(sr.matches) == 0 {
 		return true
 	}
-	top := sr.topLine()
-	sr.cur = 0
-	for i, m := range sr.matches {
-		if m.nl >= top {
-			sr.cur = i
-			break
-		}
+	if sr.cur = sr.indexOf(from); sr.cur < 0 {
+		top := sr.topLine()
+		sr.cur = max(0, slices.IndexFunc(sr.matches, func(m match) bool { return m.nl >= top }))
 	}
 	sr.reveal()
 	return true
+}
+
+// indexOf 是 sel 是第几处（matches 的下标），不是找到的是 -1。没改的行旧的一边选着的算新的一边的那一处。
+func (sr *Search) indexOf(sel selection) int {
+	if sel.empty() {
+		return -1
+	}
+	if d := sr.d; sel.side == 0 {
+		if i := d.rowOfLine(0, sel.a.line); i >= 0 && d.row(i).Kind == Same && d.sameText(d.row(i)) {
+			sel.side, sel.a.line, sel.b.line = 1, d.row(i).New, d.row(i).New
+		}
+	}
+	return slices.IndexFunc(sr.matches, func(m match) bool { return m.sel().same(sel) })
 }
 
 // Step 跳到下一处（dir 1）/ 上一处（-1），到头了绕回去；在折起来的段里时展开那段。没有找到的返回 false。
@@ -293,6 +378,7 @@ func (sr *Search) Step(dir int) bool {
 		sr.cur = ((sr.cur+dir)%n + n) % n
 	}
 	sr.reveal()
+	sr.went()
 	return true
 }
 

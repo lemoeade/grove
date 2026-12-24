@@ -186,8 +186,28 @@ func panelToggle[V wui.StringValue](ic, icOn *wui.SVG, tip V, on func() bool, fn
 // toggleButton 是一个面板里的开关（问题页只看错误、diff 只看改动附近）：开着的是一块浅底、图标是字色，关着的没有底、
 // 图标是次级色（不用强调色）。面板本身的开关是 panelToggle。
 func toggleButton[V wui.StringValue](ic *wui.SVG, tip V, on func() bool, fn func()) wui.Element {
-	b := wui.Box().Style(style.Width(toolSize), style.Height(toolSize), look(func() style.Attr { return toolStyle(on()) })).Label(tip).OnClick(fn)
-	tooltip(b, tip)
+	return toggleButtonWhy(ic, tip, on, func() string { return "" }, fn)
+}
+
+// toggleButtonWhy 是有时按不了的 toggleButton：why 不空时变淡、点了没反应，提示里写原因。
+func toggleButtonWhy[V wui.StringValue](ic *wui.SVG, tip V, on func() bool, why func() string, fn func()) wui.Element {
+	no := read(why)
+	b := wui.Box().Style(style.Width(toolSize), style.Height(toolSize), look(func() style.Attr {
+		if no.Get() != "" {
+			return toolOff()
+		}
+		return toolStyle(on())
+	})).Label(tip).AccessDisabled(func() bool { return no.Get() != "" }).OnClick(func() {
+		if why() == "" {
+			fn()
+		}
+	})
+	tooltip(b, func() string {
+		if w := no.Get(); w != "" {
+			return withWhy(tipText(tip), w)
+		}
+		return tipText(tip)
+	})
 	return b.Children(func() { wui.Icon(ic).Style(style.FontSize(iconTool)) })
 }
 

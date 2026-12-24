@@ -240,7 +240,7 @@ func TestManipLines(t *testing.T) {
 // 在选中的字里查找：只找选区里的。
 func TestFindInSelection(t *testing.T) {
 	d, _ := cursorsState(t, "ab\n^ab\nab|\nab")
-	d.search.toggleScope()
+	d.search.ToggleScope()
 	if d.search.scope == nil {
 		t.Fatal("没开在选中的字里查找")
 	}

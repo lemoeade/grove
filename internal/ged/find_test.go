@@ -29,7 +29,7 @@ func replaceState(t *testing.T, src string) *Diff {
 // TestReplaceAllInSelection：开着“在选区里查找”时全部替换只换选区里的（查找条数的那些），选区的尾跟着挪。
 func TestReplaceAllInSelection(t *testing.T) {
 	d := replaceState(t, "foo\nfoo ^foo foo|\nfoo")
-	d.search.toggleScope()
+	d.search.ToggleScope()
 	d.Find.With = "xyz12"
 	d.search.Set("foo")
 	if _, total, _ := d.search.Status(); total != 2 {
@@ -126,7 +126,7 @@ func TestReplaceWithLines(t *testing.T) {
 		t.Errorf("ReplaceOne 多行替换 = %q", got)
 	}
 	in := replaceState(t, "x\n^foo foo|\ny")
-	in.search.toggleScope()
+	in.search.ToggleScope()
 	in.Find.With = "1\n2"
 	in.search.Set("foo")
 	if n := in.search.ReplaceAll(); n != 2 {
@@ -148,7 +148,7 @@ func TestFindScopeFollowsEdits(t *testing.T) {
 		d, s := cursorsState(t, src)
 		d.buf = s.Buf
 		d.search.OpenReplace()
-		d.search.toggleScope()
+		d.search.ToggleScope()
 		d.Find.With = with
 		d.search.Set("foo")
 		return d, s
@@ -189,7 +189,7 @@ func TestFindScopeNewSideOnly(t *testing.T) {
 	d := replaceState(t, "a\n^foo\nb|\nc")
 	d.lines[0] = []string{"a", "foo old", "foo older", "c"}
 	d.aligned = linediff.AlignTrim(d.lines[0], d.lines[1], false)
-	d.search.toggleScope()
+	d.search.ToggleScope()
 	d.search.Set("foo")
 	if _, n, _ := d.search.Status(); n != 1 {
 		t.Errorf("选区里找到 %d 处，要 1", n)
@@ -392,5 +392,109 @@ func TestFindClearOfBar(t *testing.T) {
 		if !moved {
 			t.Errorf("折行 %v：最顶上的那处没让查找条挪开", wrap)
 		}
+	}
+}
+
+// 选着一处按 ⌘F 从那一处开始；它本来就是按框里的字找到的时，框里的（正则）不被它盖掉。
+func TestFindStartsAtSelection(t *testing.T) {
+	at := func(d *Diff) int { cur, _, _ := d.search.Status(); return cur }
+	open := func(d *Diff) { d.search.Open(); d.search.Set(d.Find.Text) }
+
+	d, _ := cursorsState(t, "foo\nfoo foo\nx ^foo| foo")
+	open(d)
+	if d.Find.Text != "foo" || at(d) != 4 {
+		t.Fatalf("选着第 4 处：框里 %q，第 %d 处", d.Find.Text, at(d))
+	}
+
+	// 正则找到的一处：表达式留着
+	d, _ = cursorsState(t, "fa\nfb\n^fc|\nfa")
+	d.style.Finder = func(q string, by FindOptions) (Finder, error) {
+		if !by.Regexp {
+			q = regexp.QuoteMeta(q)
+		}
+		re, err := regexp.Compile(q)
+		return reFinder{re: re}, err
+	}
+	d.Find.Text, d.Find.Regexp = "f[abc]", true
+	open(d)
+	if d.Find.Text != "f[abc]" || at(d) != 3 {
+		t.Fatalf("选着正则找到的一处：框里 %q，第 %d 处", d.Find.Text, at(d))
+	}
+	// 开着时又按：当前那处不动
+	d.search.Step(1)
+	open(d)
+	if d.Find.Text != "f[abc]" || at(d) != 4 {
+		t.Fatalf("开着时再按：框里 %q，第 %d 处", d.Find.Text, at(d))
+	}
+	// 换选了别的字：拿它找，正则转义
+	d.lines[1][1] = "a.b"
+	d.sel = selection{side: 1, a: pos{1, 3}, b: pos{1, 0}}
+	open(d)
+	if d.Find.Text != `a\.b` || at(d) != 1 {
+		t.Fatalf("选了别的字：框里 %q，第 %d 处", d.Find.Text, at(d))
+	}
+	// 只选着一处的一部分不算那一处
+	d, _ = cursorsState(t, "foobar ^foo|")
+	d.Find.Text = "foobar"
+	open(d)
+	if d.Find.Text != "foo" || at(d) != 2 {
+		t.Fatalf("选着别的字：框里 %q，第 %d 处", d.Find.Text, at(d))
+	}
+}
+
+// Esc 以后光标在当前那处、选中它；没找也没跳就关的、跳过以后又点了别处的留在原地。
+func TestFindCloseSelects(t *testing.T) {
+	const src = "one\nfoo\nfoo\nfoo\nend|"
+	d, _ := cursorsState(t, src)
+	was := d.sel
+	d.search.Open()
+	d.search.Set(d.Find.Text)
+	d.Find.Text = "foo" // 敲字
+	d.search.Set("foo")
+	d.search.Step(1)
+	told := 0
+	d.style.Changed = func() { told++ }
+	d.search.Close()
+	if got := d.Selected(); got != "foo" || d.sel.a.line != 2 || told != 1 {
+		t.Fatalf("关了以后选着 %q，第 %d 行，说了 %d 声", got, d.sel.a.line, told)
+	}
+
+	d.sel = was
+	d.search.Open() // 框里还是 foo
+	d.search.Set(d.Find.Text)
+	d.search.Close()
+	if d.sel != was || told != 1 {
+		t.Errorf("开了又关，光标到了 %v", d.sel)
+	}
+
+	d.search.Open()
+	d.search.Set(d.Find.Text)
+	d.search.Step(1)
+	d.sel = selection{side: 1, a: pos{0, 1}, b: pos{0, 1}} // 点了别处
+	d.search.Close()
+	if d.sel.b != (pos{0, 1}) {
+		t.Errorf("点了别处再关，光标到了 %v", d.sel)
+	}
+}
+
+// 全部替换以后说得出换了几处；撤销、再找就不说了。
+func TestFindReplaced(t *testing.T) {
+	d := replaceState(t, "foo foo\nfoo|")
+	d.Find.With = "bar"
+	d.search.Set("foo")
+	if n := d.search.Replaced(); n != 0 {
+		t.Fatalf("还没换就说换了 %d 处", n)
+	}
+	if d.search.ReplaceAll(); d.search.Replaced() != 3 {
+		t.Fatalf("说换了 %d 处，要 3", d.search.Replaced())
+	}
+	d.buf.Undo()
+	if n := d.search.Replaced(); n != 0 {
+		t.Errorf("撤销以后还说换了 %d 处", n)
+	}
+	d.search.again()
+	d.search.ReplaceAll()
+	if d.search.Set("fo"); d.search.Replaced() != 0 {
+		t.Errorf("换了要找的字还说换了 %d 处", d.search.Replaced())
 	}
 }

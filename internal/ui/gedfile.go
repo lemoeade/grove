@@ -345,7 +345,7 @@ func (w *edWire) baseStyle(font wui.Font) ged.Style {
 	s.Bindings = w.win.Proc.Keys().EditorBindings()
 	s.Guides = true
 	gedSticky(&s, g, func(_ int, now time.Time) (*outline.Tree, time.Duration) { return d.StickyOutline(now) })
-	s.FindBar = func(bar wui.Element) { gedFindBar(bar, g, i18n.T("在文件里查找")) }
+	s.FindBar = func(bar wui.Element) { gedFindBar(bar, g, i18n.T("在文件里查找"), w.search) }
 	s.Intercept, s.Keys, s.Changed, s.Placed = w.intercept, w.onKeys, w.changed, w.placed
 	s.Fallback = func(cmd text.Command) bool {
 		return w.fallback(cmd)

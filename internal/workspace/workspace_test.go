@@ -278,6 +278,7 @@ func TestStateSessions(t *testing.T) {
 	st.Settings.TreeNoFollow, st.Settings.TreeNoCompact, st.Settings.TreeNoGuides = true, true, true
 	st.Settings.TreeNoStatusColors = true
 	st.SearchHistory = []SearchEntry{{Text: "needle", Case: true, Word: true, Regexp: true, Include: "*.go", Exclude: "vendor/", Ignored: true, Big: true}, {Text: "TODO("}}
+	st.FindHistory = []SearchEntry{{Text: "f[ab]", Regexp: true}, {Text: "needle"}}
 	st.Windows = []string{"/w/one.code-workspace", "", "/w/dir"}
 	if err := SaveState(dir, st); err != nil {
 		t.Fatal(err)
@@ -435,6 +436,7 @@ func TestStateClamp(t *testing.T) {
 	 "recent":["rel.go","/a/0.go","/a/0.go",` + many(MaxRecent+5, func(i int) string { return `"/a/` + strconv.Itoa(i) + `.go"` }) + `],
 	 "commitMsgs":["", "  ",` + many(MaxCommitMsgs+5, func(i int) string { return `"m` + strconv.Itoa(i) + `"` }) + `],
 	 "searchHistory":[{"text":""},` + many(MaxSearches+5, func(i int) string { return `{"text":"q` + strconv.Itoa(i) + `"}` }) + `],
+	 "findHistory":[{"text":""},` + many(MaxSearches+5, func(i int) string { return `{"text":"f` + strconv.Itoa(i) + `"}` }) + `],
 	 "recentCommands":["","c0",` + many(MaxRecentCommands+5, func(i int) string { return `"c` + strconv.Itoa(i) + `"` }) + `],
 	 "windows":["rel.code-workspace","","/w/one.code-workspace",""],
 	 "added":["rel","/x"],
@@ -458,6 +460,9 @@ func TestStateClamp(t *testing.T) {
 	}
 	if len(st.SearchHistory) != MaxSearches || st.SearchHistory[0].Text != "q0" {
 		t.Errorf("最近搜索：%d 条 %+v…", len(st.SearchHistory), st.SearchHistory[:min(3, len(st.SearchHistory))])
+	}
+	if len(st.FindHistory) != MaxSearches || st.FindHistory[0].Text != "f0" {
+		t.Errorf("以前找过的：%d 条 %+v…", len(st.FindHistory), st.FindHistory[:min(3, len(st.FindHistory))])
 	}
 	if len(st.RecentCommands) != MaxRecentCommands || st.RecentCommands[0] != "c0" || st.RecentCommands[1] != "c1" {
 		t.Errorf("最近的命令：%q", st.RecentCommands)
@@ -484,6 +489,7 @@ func TestStateClamp(t *testing.T) {
 	}
 	for i := range MaxSearches {
 		full.SearchHistory = append(full.SearchHistory, SearchEntry{Text: "q" + strconv.Itoa(i), Regexp: i%2 == 0})
+		full.FindHistory = append(full.FindHistory, SearchEntry{Text: "f" + strconv.Itoa(i), Word: i%2 == 0})
 	}
 	full.Windows = []string{"", "", "/w/a.code-workspace", "/w/dir"}
 	full.Sessions = map[string]*Session{"/w/a.code-workspace": {Active: -1, Repo: "/a", Open: []string{"/a", "/b"}, WtOpen: []string{"/b"},

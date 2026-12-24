@@ -31,7 +31,7 @@ var AppModules = []AppModule{
 	{Name: "langclient", Facade: "Mod", Pkg: "internal/app/langclient"},
 	{Name: "terminals", Facade: "TermMod", Files: []string{"terminals.go", "termeditor.go", "termhist.go", "termd.go", "termtext.go", "agents.go", "termcommands.go", "tasks.go"},
 		State: []string{"Terminals", "RepoTerms"}},
-	{Name: "search", Facade: "SearchMod", Files: []string{"search.go", "searchdoc.go", "searchfollow.go", "replace.go", "replacepreview.go", "replaceundo.go",
+	{Name: "search", Facade: "SearchMod", Files: []string{"search.go", "searchdoc.go", "searchfollow.go", "searchrecent.go", "replace.go", "replacepreview.go", "replaceundo.go",
 		"searchcommands.go"},
 		State: []string{"SearchState"}},
 	{Name: "history", Facade: "HistMod", Files: []string{"history.go", "histrows.go", "histload.go", "histfilter.go", "histquery.go", "histref.go", "localhist.go", "compare.go", "blame.go", "histcommands.go"},

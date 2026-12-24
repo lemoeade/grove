@@ -54,7 +54,7 @@ type SearchState struct {
 	matcher       *search.Matcher   // resQ 编译好的，替换和预览里展开 $1 用
 	dismissed     map[matchKey]bool // 排除了的几处：不显示、不替换；新搜一次就清掉
 	ver           int               // Res 或排除的变了就递增（问"全部替换？"时记下，点了再核对）
-	hist          searchHist        // ↑ ↓ 翻最近搜索的状态
+	hist          RecentWalk        // ↑ ↓ 翻最近搜索的状态
 	aux           searchAux         // 收起的文件、停手计时、搜完开编辑器、缓存的统计
 	gen           core.Latest       // 每次开始搜一次，旧的结果作废
 	cancel        context.CancelFunc
@@ -67,12 +67,6 @@ type SearchState struct {
 	following     bool // 在后台重搜，回来之前不再起定时器
 
 	EditorLines int // 搜索编辑器每处前后几行上下文（顶栏的菜单，默认 2；只在这个窗口里，不存设置）
-}
-
-// searchHist 是搜索框里 ↑ ↓ 翻最近搜索的游标和暂存草稿。
-type searchHist struct {
-	pos   int          // 翻到第几条（从 1 起），0 是没在翻
-	draft search.Query // 开始翻之前框里的字和开关，翻回最近那条之后再 ↓ 回到它
 }
 
 // searchCounts 是 rebuild 顺手算好的结果统计，避免 SearchSummary 每帧全扫两次 Res.Matches。
@@ -106,9 +100,6 @@ func (sc *SearchScope) Label(repos []*Repo) string {
 	}
 	return repo.Path(repos, sc.Repo, sc.Dir)
 }
-
-// MaxSearches 是最近搜索最多记几条（state.json 的 "searchHistory"，所有窗口共用，最近的在前）。
-const MaxSearches = 20
 
 // SearchRow 是结果列表的一行：File 时是一个文件（Match 是它的第一处、Count 是处数），否则是第 Match 处。
 type SearchRow struct {
@@ -697,104 +688,6 @@ func (sm SearchMod) ClearScope() {
 	}
 	sm.st().Scope = nil
 	sm.SearchNow()
-}
-
-// EntryOf 是 q 记进最近搜索的那一条（开关、包含 / 排除都记，"再读 5000"的上限不记）。
-func EntryOf(q search.Query) workspace.SearchEntry {
-	return workspace.SearchEntry{Text: q.Text, Case: q.CaseSensitive, Word: q.WholeWord, Regexp: q.Regexp,
-		Include: q.Include, Exclude: q.Exclude, Ignored: q.Ignored, Big: q.Big}
-}
-
-// queryOf 是最近搜索里的一条要搜的条件。
-func queryOf(e workspace.SearchEntry) search.Query {
-	return search.Query{Text: e.Text, CaseSensitive: e.Case, WholeWord: e.Word, Regexp: e.Regexp,
-		Include: e.Include, Exclude: e.Exclude, Ignored: e.Ignored, Big: e.Big}
-}
-
-// noteSearch 把 q 记到最近搜索最前面（字、开关、包含 / 排除都一样才算重复，最多 MaxSearches 条）：搜索框里回车、打开了一处结果时。
-func (sm SearchMod) noteSearch(q search.Query) {
-	e := EntryOf(q)
-	hist := sm.a.W.Shared.SearchHistory
-	if e.Text == "" || len(hist) > 0 && hist[0] == e {
-		return
-	}
-	rest := slices.DeleteFunc(slices.Clone(hist), func(h workspace.SearchEntry) bool { return h == e })
-	sm.a.W.Shared.SearchHistory = append([]workspace.SearchEntry{e}, rest[:min(len(rest), MaxSearches-1)]...)
-	sm.a.MarkDirty()
-}
-
-// useQuery 把框里换成 q（字和开关、包含 / 排除）；包含 / 排除那一块收着时，它们在搜索框下面的小标签上。
-func (sm SearchMod) useQuery(q search.Query) { sm.st().Query = q }
-
-// SearchSubmitted 是搜索框里的回车：立刻搜，记进最近搜索。
-func (sm SearchMod) SearchSubmitted() {
-	sm.st().hist.pos = 0
-	sm.noteSearch(sm.st().Query)
-	sm.SearchNow()
-}
-
-// SearchEdited 是用户在搜索框里改了字：不再是翻最近搜索。
-func (sm SearchMod) SearchEdited() {
-	sm.st().hist.pos = 0
-	sm.SearchChanged()
-}
-
-// StepSearch 是搜索框里的 ↑（dir 1，更早的）/ ↓（dir -1，更近的）：翻最近搜索（连开关、包含 / 排除一起换），每翻一条就搜。
-// 翻过最近那条再按 ↓ 回到开始翻之前框里的字和开关；没在翻时 ↓ 返回 false（交给"进结果列表"）。
-func (sm SearchMod) StepSearch(dir int) bool {
-	s := sm.st()
-	hist := sm.a.W.Shared.SearchHistory
-	if s.hist.pos == 0 {
-		if dir < 0 || len(hist) == 0 {
-			return false
-		}
-		s.hist.draft = s.Query
-	}
-	next := s.hist.pos + dir
-	if next == 1 && dir > 0 && hist[0] == EntryOf(s.hist.draft) && len(hist) > 1 {
-		next = 2 // 框里就是最近那条：↑ 直接到上一条
-	}
-	if next > len(hist) {
-		if dir > 0 {
-			return true
-		}
-		next = len(hist) // 翻着的时候别的窗口去掉了几条、全清了
-	}
-	s.hist.pos = next
-	if next == 0 {
-		s.Query = s.hist.draft
-	} else {
-		sm.useQuery(queryOf(hist[next-1]))
-	}
-	sm.SearchNow()
-	return true
-}
-
-// UseSearch 用最近搜索里的第 i 条搜（搜索框空着时下面那张表）：开关、包含 / 排除也换成它的。
-func (sm SearchMod) UseSearch(i int) {
-	if i < 0 || i >= len(sm.a.W.Shared.SearchHistory) {
-		return
-	}
-	sm.useQuery(queryOf(sm.a.W.Shared.SearchHistory[i]))
-	sm.st().hist.pos = 0
-	sm.a.Win().RequestFocus(FocusSearch)
-	sm.noteSearch(sm.st().Query)
-	sm.SearchNow()
-}
-
-// ForgetSearch 从最近搜索里去掉第 i 条（行上的 ×）。
-func (sm SearchMod) ForgetSearch(i int) {
-	if i < 0 || i >= len(sm.a.W.Shared.SearchHistory) {
-		return
-	}
-	sm.a.W.Shared.SearchHistory = slices.Delete(slices.Clone(sm.a.W.Shared.SearchHistory), i, i+1)
-	sm.a.MarkDirty()
-}
-
-// ClearSearches 清掉最近搜索（表头的"清除"）。
-func (sm SearchMod) ClearSearches() {
-	sm.a.W.Shared.SearchHistory = nil
-	sm.a.MarkDirty()
 }
 
 // SearchSummary 是结果列表上面的一行：搜索中 / 出错 / 没有结果 / N 处、M 个文件。

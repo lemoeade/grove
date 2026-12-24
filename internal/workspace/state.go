@@ -70,6 +70,8 @@ type Shared struct {
 	CommitMsgs []string `json:"commitMsgs,omitempty"` // 提交成功过的信息（所有仓库共用，最近的在前），提交框里 ↑ 翻
 	// SearchHistory 是最近搜索（侧栏搜索页回车、打开过结果的，最近的在前），搜索框里 ↑ 翻；连同当时的开关和包含 / 排除。
 	SearchHistory []SearchEntry `json:"searchHistory,omitempty"`
+	// FindHistory 是编辑器、Diff 的查找条里以前找过的（最近的在前），查找框里 ↑ 翻；只有字和三个开关。
+	FindHistory []SearchEntry `json:"findHistory,omitempty"`
 	// TaskHistory 是最近跑过的任务（面板 "!" 回车的，最近的在前，最多 MaxTaskHistory 条），面板里靠前。
 	TaskHistory []TaskRun `json:"taskHistory,omitempty"`
 	// RecentCommands 是在命令面板里跑过的命令（ID，最近的在前，最多 MaxRecentCommands 个）：打开面板时排在最前面。
@@ -306,7 +308,7 @@ const MaxTabs = 50
 const (
 	MaxRecent     = 50 // 最近打开的文件（recent）
 	MaxCommitMsgs = 30 // 提交信息历史（commitMsgs）
-	MaxSearches   = 20 // 最近搜索（searchHistory）
+	MaxSearches   = 20 // 最近搜索（searchHistory）、查找条以前找过的（findHistory）
 	// MaxWindows 是退出时开着的窗口最多记几个（windows）。写的地方不截，这里给得很宽，只防坏文件。
 	MaxWindows = 100
 )
@@ -434,8 +436,10 @@ func (st *State) clamp() {
 	st.RecentCommands = st.RecentCommands[:min(len(st.RecentCommands), MaxRecentCommands)]
 	st.CommitMsgs = slices.DeleteFunc(st.CommitMsgs, func(m string) bool { return strings.TrimSpace(m) == "" })
 	st.CommitMsgs = st.CommitMsgs[:min(len(st.CommitMsgs), MaxCommitMsgs)]
-	st.SearchHistory = slices.DeleteFunc(st.SearchHistory, func(e SearchEntry) bool { return e.Text == "" })
-	st.SearchHistory = st.SearchHistory[:min(len(st.SearchHistory), MaxSearches)]
+	for _, h := range []*[]SearchEntry{&st.SearchHistory, &st.FindHistory} {
+		*h = slices.DeleteFunc(*h, func(e SearchEntry) bool { return e.Text == "" })
+		*h = (*h)[:min(len(*h), MaxSearches)]
+	}
 	st.Windows = slices.DeleteFunc(st.Windows, func(p string) bool { return p != "" && !filepath.IsAbs(p) }) // "" 是空工作区的窗口
 	st.Windows = st.Windows[:min(len(st.Windows), MaxWindows)]
 	st.Added, st.Hidden = slices.DeleteFunc(st.Added, rel), slices.DeleteFunc(st.Hidden, rel)

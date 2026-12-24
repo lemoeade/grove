@@ -11,7 +11,7 @@ import (
 // 四周加了和 Phosphor 差不多的空；各自的许可见 resources/licenses/simple-icons.txt，加新的要先查那个 logo 自己的
 // 许可（Vue 的不许商用，所以是自己画的 V，不是官方那个）。
 // 别的文件名就是 Phosphor 的图标名。不是 Phosphor 原样的有这几个：sidebar-right / sidebar-bottom 是 sidebar-simple
-// 翻过去、转过去的（三个区域开关要一样的画法），带 -on 的三个把面板那一块填实了（开着的样子，panelToggle）；globe-simple、keyboard（设置窗口侧栏的“语言”“快捷键”）照 Phosphor Regular
+// 翻过去、转过去的（三个区域开关要一样的画法），带 -on 的三个把面板那一块填实了（开着的样子，panelToggle）；globe-simple、keyboard（设置窗口侧栏的“语言”“快捷键”）、lines-in-selection（查找条的“在选区里找”）照 Phosphor Regular
 // 的画法用描边自己写的。
 //
 //go:embed icons/*.svg
@@ -126,8 +126,9 @@ var (
 	iconOutline     = icon("tree-view")       // 侧栏的大纲
 	iconSubmodule   = icon("folders")
 	iconFiles       = icon("files")
-	iconLink        = icon("link")           // 文件树里的符号链接
-	iconRebase      = icon("arrows-down-up") // 交互式变基向导（排顺序）
+	iconLink        = icon("link")               // 文件树里的符号链接
+	iconRebase      = icon("arrows-down-up")     // 交互式变基向导（排顺序）
+	iconInSelection = icon("lines-in-selection") // 查找条的“在选区里找”
 )
 
 // 界面打磨：对话框头、复制、提交图、Diff 的局部 / 全文、搜索的包含 / 排除。
