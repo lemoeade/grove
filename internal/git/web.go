@@ -73,6 +73,43 @@ func KindOf(host string) WebKind {
 	return WebGeneric
 }
 
+// notOwners 是 github.com 上第一段不是用户、组织名的页（设置、市场……）。
+var notOwners = map[string]bool{"about": true, "apps": true, "collections": true, "enterprise": true, "explore": true, "features": true,
+	"login": true, "marketplace": true, "notifications": true, "orgs": true, "search": true, "settings": true, "sponsors": true,
+	"stars": true, "topics": true, "trending": true, "users": true}
+
+// RepoOfPage 是从浏览器里复制来的地址 page 所在仓库的地址，拿去克隆：GitHub 的 owner/repo/ 后面的（tree/main、pull/3……）、
+// GitLab 的 /-/ 后面的、问号和 # 后面的去掉，写成 .git 结尾；没写 https:// 的 github.com/…、gitlab.com/… 补上。
+// 已经是仓库地址的、别的网站的、不在仓库里的页照原样给回来。
+func RepoOfPage(page string) string {
+	s := page
+	if low := strings.ToLower(s); strings.HasPrefix(low, "github.com/") || strings.HasPrefix(low, "gitlab.com/") {
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" && u.Scheme != "http" {
+		return page
+	}
+	kind := KindOf(strings.TrimPrefix(strings.ToLower(u.Hostname()), "www."))
+	path := strings.Trim(u.EscapedPath(), "/")
+	repo, _, inside := strings.Cut(path, "/-/") // 自建的 GitLab 主机名里不一定有 gitlab，这一段只有它写
+	if kind == WebGitHub {
+		seg := strings.Split(path, "/")
+		if len(seg) < 2 || notOwners[strings.ToLower(seg[0])] {
+			return page
+		}
+		repo, inside = seg[0]+"/"+seg[1], len(seg) > 2
+	}
+	known := kind == WebGitHub || kind == WebGitLab
+	if !strings.Contains(repo, "/") || !inside && (!known || s == page && u.RawQuery == "" && u.Fragment == "") {
+		return page
+	}
+	u.RawQuery, u.Fragment, u.RawFragment = "", "", ""
+	base := *u
+	base.Path, base.RawPath = "", ""
+	return base.String() + "/" + strings.TrimSuffix(repo, ".git") + ".git"
+}
+
 // WebFromRemotes 是 origin（没有就第一个远程）的网页。
 func WebFromRemotes(remotes []Remote) Web {
 	if len(remotes) == 0 {

@@ -103,3 +103,38 @@ func TestParseWebEdgeCases(t *testing.T) {
 		}
 	}
 }
+
+// 浏览器里复制来的网页 → 仓库的地址；已经是仓库地址的、别的网站的、不在仓库里的页不动。
+func TestRepoOfPage(t *testing.T) {
+	t.Parallel()
+	for page, want := range map[string]string{
+		"https://github.com/ada/notes/tree/main":                      "https://github.com/ada/notes.git",
+		"https://github.com/ada/notes/pull/3/files#diff-1":            "https://github.com/ada/notes.git",
+		"https://github.com/ada/notes?tab=readme-ov-file":             "https://github.com/ada/notes.git",
+		"https://github.com/ada/notes#readme":                         "https://github.com/ada/notes.git",
+		"github.com/ada/notes":                                        "https://github.com/ada/notes.git",
+		"gitlab.com/group/sub/proj":                                   "https://gitlab.com/group/sub/proj.git",
+		"https://gitlab.com/group/sub/proj/-/tree/main/docs?ref=main": "https://gitlab.com/group/sub/proj.git",
+		"https://code.example.com:8443/team/proj/-/merge_requests/3":  "https://code.example.com:8443/team/proj.git",
+		"https://github.com/ada/notes":                                "",
+		"https://github.com/ada/notes.git":                            "",
+		"https://github.com/ada":                                      "",
+		"https://github.com/orgs/ada/repositories":                    "",
+		"https://github.com/settings/keys/new":                        "",
+		"https://gitlab.com/group/sub/proj":                           "",
+		"https://git.example.com/ada/notes/src/branch/main":           "",
+		"https://example.com/-/x":                                     "",
+		"git@github.com:ada/notes.git":                                "",
+		"ssh://git@github.com/ada/notes.git":                          "",
+		"/tmp/github.com/ada/notes/x":                                 "",
+		"hello world":                                                 "",
+		"":                                                            "",
+	} {
+		if want == "" {
+			want = page
+		}
+		if got := RepoOfPage(page); got != want {
+			t.Errorf("RepoOfPage(%q) = %q，应为 %q", page, got, want)
+		}
+	}
+}

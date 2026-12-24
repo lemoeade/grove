@@ -23,7 +23,8 @@ import (
 )
 
 // 这个文件是克隆仓库（gaps 2.9）：对话框填地址、放到哪、目录名，git clone --progress 在父目录里跑（git.RunStream，
-// stderr 一段一段读进度），侧栏文件页顶上一行占位（转圈、进度字、✕、细进度条）；克隆完加进列表（空工作区时把它当工作区打开）。
+// stderr 一段一段读进度），侧栏文件页顶上一行占位（转圈、进度字、✕、细进度条），状态栏和空工作区的主区也写着；
+// 克隆完加进列表（空工作区时把它当工作区打开，CloneOpens）。
 // 克隆不是哪个仓库的 Op（仓库还没有），跟着窗口走（a.Clones）；凭据提示和超时钟同写命令（askpass.go）。
 
 // Clone 是一个正在跑的克隆。
@@ -39,7 +40,8 @@ type Clone struct {
 	cancel  context.CancelFunc
 	existed bool // 开始前那里就有东西（空目录、断了的符号链接），或者看不出来：失败、取消时不删
 	ask     *askOwner
-	ws      core.Scope // 发起克隆时的工作区作用域：切工作区后不再改新工作区状态
+	ws      core.Scope   // 发起克隆时的工作区作用域：切工作区后不再改新工作区状态
+	from    *CloneDialog // 填好的对话框：失败了能回到它（Ending.Again）
 }
 
 // CloneDialog 是"克隆仓库"对话框（a.CloneDlg）。
@@ -62,7 +64,8 @@ type CloneDialog struct {
 type cloneProbe struct {
 	parent, dest string
 	at           time.Time // 什么时候叫的
-	parentOK     bool      // parent 是个目录
+	parentWhy    string    // parent 为什么不能用；空是能用（parentState）
+	parentNew    bool      // parent 还没有，克隆时会新建
 	destFree     bool      // dest 不在，或者是空目录
 }
 
@@ -77,6 +80,23 @@ func LooksGitURL(s string) bool {
 		return false
 	}
 	return reGitURL.MatchString(s) || strings.HasSuffix(s, ".git")
+}
+
+var reCloneCmd = regexp.MustCompile(`^(?:\$\s*)?git\s+clone\s`)
+
+// cloneAddr 是 s 里的仓库地址：s 是整条 git clone 命令（网页、说明里复制来的）时是里面的地址，是 GitHub / GitLab 的网页时是
+// 那个仓库的（git.RepoOfPage）；都不是就是 s 自己，去掉两头的空白。
+func cloneAddr(s string) string {
+	s = strings.TrimSpace(s)
+	if reCloneCmd.MatchString(s) {
+		for _, f := range strings.Fields(s) {
+			if f = strings.Trim(f, `"'`); LooksGitURL(f) {
+				s = f
+				break
+			}
+		}
+	}
+	return git.RepoOfPage(s)
 }
 
 // CloneName 是地址对应的目录名（git clone 不给目录名时用的那个）：最后一段去掉尾部的 / 和 .git；推不出为空。
@@ -132,10 +152,10 @@ func CloneProgress(s string) (text string, pct int, ok bool) {
 	return text, pct, true
 }
 
-// OpenClone 打开克隆对话框：剪贴板里像 git 地址就预填，放到上次克隆的目录，没有就第一个仓库的父目录、再没有就家目录。
+// OpenClone 打开克隆对话框：剪贴板里有仓库地址（cloneAddr）就预填，放到 cloneParent。
 func (om OpsMod) OpenClone() {
 	d := &CloneDialog{Parent: files.Tilde(om.cloneParent())}
-	if s := strings.TrimSpace(om.a.W.Proc.ReadClipboard()); LooksGitURL(s) {
+	if s := cloneAddr(om.a.W.Proc.ReadClipboard()); LooksGitURL(s) {
 		d.URL, d.Prefilled = s, true
 	}
 	d.Sync()
@@ -145,6 +165,10 @@ func (om OpsMod) OpenClone() {
 // CloneDlg 是开着的克隆对话框，没开为 nil。
 func (om OpsMod) CloneDlg() *CloneDialog { return Top[*CloneDialog](om.a) }
 
+// CloneOpens 是克隆好了就在这个窗口打开：空工作区没有可以加进去的列表。
+func (om OpsMod) CloneOpens() bool { return om.a.Ws.WsPath == "" }
+
+// cloneParent 是"放到"先填的：上次克隆的目录，没有就第一个仓库旁边；空工作区里是最近的工作区旁边。都没有才是家目录。
 func (om OpsMod) cloneParent() string {
 	if p := om.a.W.Shared.CloneDir; p != "" && isDir(p) {
 		return p
@@ -153,6 +177,9 @@ func (om OpsMod) cloneParent() string {
 		if p := filepath.Dir(r.Root); isDir(p) {
 			return p
 		}
+	}
+	if ps := om.a.Space().openable(); om.CloneOpens() && len(ps) > 0 {
+		return filepath.Dir(ps[0])
 	}
 	home, _ := os.UserHomeDir()
 	return home
@@ -184,10 +211,13 @@ func (d *CloneDialog) Sync() {
 		d.edited = true
 	}
 	if !d.edited {
-		d.auto = CloneName(d.URL)
+		d.auto = CloneName(d.Addr())
 		d.Name = d.auto
 	}
 }
+
+// Addr 是会拿去克隆的地址：框里贴的是整条命令、网页时是里面的仓库（cloneAddr）。框里的字不动，打到一半的不该自己变。
+func (d *CloneDialog) Addr() string { return cloneAddr(d.URL) }
 
 // Dest 是会克隆到的目录（绝对路径，~ 展开）；父目录或目录名空时为空。
 func (d *CloneDialog) Dest() string {
@@ -204,7 +234,7 @@ func (d *CloneDialog) Command() string {
 	if d.Sub {
 		s += " --recurse-submodules"
 	}
-	return s + " " + cmp.Or(RedactURL(strings.TrimSpace(d.URL)), "…") + " " + cmp.Or(files.Tilde(d.Dest()), "…")
+	return s + " " + cmp.Or(RedactURL(d.Addr()), "…") + " " + cmp.Or(files.Tilde(d.Dest()), "…")
 }
 
 // cloneProbed 是 d 里填的父目录、目标目录后台看到的样子；known 为 false 是还没看过（这一帧刚改）。
@@ -217,7 +247,9 @@ func (om OpsMod) cloneProbed(d *CloneDialog) (p cloneProbe, known bool) {
 		q := cloneProbe{parent: parent, dest: dest, at: time.Now()}
 		d.asked = q
 		core.GoLatest(&d.probing, wsScope(om.a), func(context.Context) (cloneProbe, error) {
-			q.parentOK = q.parent != "" && isDir(q.parent)
+			if q.parent != "" {
+				q.parentNew, q.parentWhy = parentState(q.parent)
+			}
 			q.destFree = q.dest != "" && emptyOrMissing(q.dest)
 			return q, nil
 		}, func(q cloneProbe, _ error) { d.probe = q })
@@ -225,7 +257,17 @@ func (om OpsMod) cloneProbed(d *CloneDialog) (p cloneProbe, known bool) {
 	return d.probe, !d.probe.at.IsZero() && d.probe.parent == parent && d.probe.dest == dest
 }
 
-// CloneErrs 是对话框里的红字：父目录不在、目录名不合法 / 已经有了而且不空 / 正在往那里克隆。空的不算错（按钮灰着就行）。
+// CloneMakes 是"放到"的目录还没有，克隆时会新建。
+func (om OpsMod) CloneMakes() bool {
+	d := om.CloneDlg()
+	if d == nil {
+		return false
+	}
+	p, known := om.cloneProbed(d)
+	return known && p.parentNew
+}
+
+// CloneErrs 是对话框里的红字：父目录不能用（还没有的会新建，CloneMakes）、目录名不合法 / 已经有了而且不空 / 正在往那里克隆。空的不算错（按钮灰着就行）。
 // 磁盘上的样子是后台看的（cloneProbed）：还没看过的先不报。
 func (om OpsMod) CloneErrs() (parentErr, nameErr string) {
 	d := om.CloneDlg()
@@ -234,8 +276,8 @@ func (om OpsMod) CloneErrs() (parentErr, nameErr string) {
 	}
 	parent, name := typedPath(strings.TrimSpace(d.Parent)), strings.TrimSpace(d.Name)
 	p, known := om.cloneProbed(d)
-	if parent != "" && known && !p.parentOK {
-		parentErr = i18n.T("没有这个目录")
+	if known {
+		parentErr = p.parentWhy
 	}
 	switch {
 	case name == "":
@@ -257,7 +299,7 @@ func (om OpsMod) CloneReady() bool {
 		return false
 	}
 	p, n := om.CloneErrs()
-	return strings.TrimSpace(d.URL) != "" && d.Dest() != "" && p == "" && n == ""
+	return d.Addr() != "" && d.Dest() != "" && p == "" && n == ""
 }
 
 // StartClone 按对话框里填的开始克隆（点了"克隆"或 ⏎）。
@@ -267,7 +309,7 @@ func (om OpsMod) StartClone() {
 	}
 	d := om.CloneDlg()
 	om.a.Win().Dismiss(d)
-	cl := &Clone{URL: strings.TrimSpace(d.URL), Parent: typedPath(strings.TrimSpace(d.Parent)), Name: strings.TrimSpace(d.Name),
+	cl := &Clone{from: d, URL: d.Addr(), Parent: typedPath(strings.TrimSpace(d.Parent)), Name: strings.TrimSpace(d.Name),
 		Dest: d.Dest(), Sub: d.Sub, Text: i18n.T("连接中…"), Pct: -1}
 	args := []string{"clone", "--progress"}
 	if cl.Sub {
@@ -285,8 +327,10 @@ func (om OpsMod) StartClone() {
 	core.Spawn(func() { // 不用 core.Go：一路推进度要回主线程好几次
 		_, err := os.Lstat(cl.Dest) // 后台看：卷挂死了不卡界面（只在这个 goroutine 里读写 existed）
 		cl.existed = !errors.Is(err, fs.ErrNotExist)
+		made, err := makeDirs(cl.Parent) // git 在父目录里跑，得先有它
+		var out string
 		var last time.Time
-		out, err := git.RunStream(ctx, cl.Parent, env, cl.ask.keep, func(s string) {
+		progress := func(s string) {
 			text, pct, ok := CloneProgress(s)
 			if !ok || time.Since(last) < 100*time.Millisecond { // 进度一秒最多推 10 次
 				return
@@ -297,11 +341,19 @@ func (om OpsMod) StartClone() {
 					cl.Text, cl.Pct = text, pct
 				}
 			})
-		}, args...)
+		}
+		if err == nil {
+			out, err = git.RunStream(ctx, cl.Parent, env, cl.ask.keep, progress, args...)
+		}
 		cancel()
 		// 开始前没有的目录是这次克隆建的：失败、取消都不留半个仓库（git 自己一般也会删）。看过之后别处才建的，git 会这么说
 		if err != nil && !cl.existed && !strings.Contains(err.Error(), "already exists and is not an empty directory") {
 			os.RemoveAll(cl.Dest)
+		}
+		if err != nil {
+			for _, p := range made { // 为它建的父目录也不留；只删得掉空的
+				os.Remove(p)
+			}
 		}
 		up(func() {
 			om.askDone(cl.ask)
@@ -321,13 +373,18 @@ func (om OpsMod) cloneDone(cl *Clone, out string, err error) {
 	}
 	cmd := "$ git clone " + RedactURL(cl.URL) + " " + cl.Name
 	label := i18n.Tf("克隆 %s", cl.Name)
-	om.report(nil, label, cmd, opResult{out: out, err: err}, Ending{Quiet: err == nil}) // 做成了的等打开了再说
+	om.report(nil, label, cmd, opResult{out: out, err: err}, Ending{Quiet: err == nil, // 做成了的等打开了再说
+		Again: func() { om.a.Win().ShowDialog(cl.from) }})
 	if err == nil {
 		om.a.W.Shared.CloneDir = cl.Parent
-		if om.a.Ws.WsPath == "" { // 空工作区没有可以加进去的工作区：把克隆下来的当工作区打开
+		if om.CloneOpens() {
 			om.a.MarkDirty()
 			om.a.Space().OpenWorkspace(cl.Dest)
-			om.a.Say(i18n.Tf("已克隆 %s", cl.Name))
+			if om.CloneOpens() { // 还没换：有没保存的文件、别的克隆还在跑，正问着
+				om.a.Say(i18n.Tf("已克隆 %s", cl.Name))
+			} else {
+				om.a.Say(i18n.Tf("已克隆并打开 %s", cl.Name))
+			}
 		} else if err := om.a.Repos().AddRepoDir(cl.Dest); err != nil {
 			om.a.Fail(i18n.T("克隆好了，加进列表失败"), err)
 		} else {
@@ -372,6 +429,45 @@ func RedactURL(s string) string {
 	}
 	u.User = url.UserPassword(u.User.Username(), "***")
 	return strings.Replace(u.String(), "%2A%2A%2A", "***", 1)
+}
+
+// parentState 是"放到"填的 p 能不能用：已经有的目录；还没有、克隆时会新建的（makes）；不能用的说为什么（why）。
+// 往上找到第一个在的看它是什么；没权限写的看不出来，建的时候再说。
+func parentState(p string) (makes bool, why string) {
+	for q := filepath.Clean(p); ; q = filepath.Dir(q) {
+		fi, err := os.Stat(q)
+		if err == nil {
+			if !fi.IsDir() {
+				return false, i18n.T("路径里有一段是文件，不是目录")
+			}
+			return q != filepath.Clean(p), ""
+		}
+		_, lerr := os.Lstat(q)
+		if lerr == nil || filepath.Dir(q) == "/Volumes" || filepath.Dir(q) == q { // 断了的链接、没接上的硬盘：不是新建能解决的
+			return false, i18n.T("没有这个目录")
+		}
+	}
+}
+
+// makeDirs 建出 p 和上面缺的几层；made 是这次建的，里面的在前。没建成的不留。
+func makeDirs(p string) (made []string, err error) {
+	for q := filepath.Clean(p); ; q = filepath.Dir(q) {
+		if _, err := os.Lstat(q); err == nil || q == filepath.Dir(q) {
+			break
+		}
+		made = append(made, q)
+	}
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		for _, q := range made {
+			os.Remove(q)
+		}
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			return nil, humanErr(i18n.Tf("建不了目录 %s：%s", files.Tilde(pe.Path), friendly(err).Error()))
+		}
+		return nil, err
+	}
+	return made, nil
 }
 
 func isDir(p string) bool {

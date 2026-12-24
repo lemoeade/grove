@@ -395,7 +395,7 @@ func TestAtSettings(t *testing.T) {
 	}
 	a.Prefs().ResetSettings()
 	a.Fail("导入设置失败", errors.New("读不了"))
-	a.failShow(a.Ws.Repos[0], "推送失败", errors.New("没有权限"), nil)
+	a.failShow(a.Ws.Repos[0], "推送失败", errors.New("没有权限"), nil, nil)
 	a.Ask("推送？", "", "推送", func() {})
 	if got := win.SettingsDialogs(); len(got) != 2 {
 		t.Fatalf("设置窗口里该有问的和出错两个：%v", got)

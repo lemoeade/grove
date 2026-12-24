@@ -393,6 +393,12 @@ func Batch(a *app.App) *app.Batch { return a.Ws.Net.Batch }
 // Clones 是正在跑的克隆。
 func Clones(a *app.App) []*app.Clone { return a.Ws.Net.Clones }
 
+// CloneAt 是到了 text、pct 的 cl。
+func CloneAt(cl *app.Clone, text string, pct int) *app.Clone {
+	cl.Text, cl.Pct = text, pct
+	return cl
+}
+
 // SetClones 换掉正在跑的克隆（画侧栏顶上的克隆行用）。
 func SetClones(a *app.App, cs []*app.Clone) { a.Ws.Net.Clones = cs }
 

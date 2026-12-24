@@ -51,6 +51,21 @@ func TestCloneName(t *testing.T) {
 			t.Errorf("LooksGitURL(%q) 应为 %v", s, want)
 		}
 	}
+	// 剪贴板里、框里贴的：整条命令取出地址，网页换成仓库的地址，别的不动
+	for s, want := range map[string]string{
+		"git clone https://github.com/a/b.git":                           "https://github.com/a/b.git",
+		"  $ git clone --depth 1 'git@github.com:a/b.git' dir\ncd dir\n": "git@github.com:a/b.git",
+		"git clone https://github.com/a/b/tree/main":                     "https://github.com/a/b.git",
+		"git clone":           "git clone",
+		"git clone 哪个":        "git clone 哪个",
+		" https://h/a/b.git ": "https://h/a/b.git",
+		"github.com/a/b":      "https://github.com/a/b.git",
+		"hello world":         "hello world",
+	} {
+		if got := cloneAddr(s); got != want {
+			t.Errorf("cloneAddr(%q) = %q，应为 %q", s, got, want)
+		}
+	}
 	d := CloneDialog{URL: "https://octo:tok-123@h.test/a/b.git", Name: "b", Parent: "/tmp/code", Sub: true}
 	if got := d.Command(); got != "git clone --recurse-submodules https://octo:***@h.test/a/b.git /tmp/code/b" {
 		t.Errorf("命令 %q", got)
@@ -94,7 +109,7 @@ func TestCloneProgress(t *testing.T) {
 }
 
 // 打开对话框：剪贴板里像 git 地址就预填（目录名跟着推），不像就空着；放到上次克隆的目录，没有就第一个仓库的父目录。
-// 改过目录名就不再跟着地址变。红字：父目录不在、目录名带 /、目录已经有了而且不空（空目录可以）。
+// 改过目录名就不再跟着地址变。父目录还没有的说会新建，照样能克隆。红字：父目录是文件、目录名带 /、目录已经有了而且不空（空目录可以）。
 // 磁盘是后台看的：刚改的这一帧不报磁盘上的错，看完了才报。
 func TestCloneDialogPrefill(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
@@ -106,6 +121,11 @@ func TestCloneDialogPrefill(t *testing.T) {
 	d := a.Ops().CloneDlg()
 	if d == nil || d.URL != clip || !d.Prefilled || d.Name != "hello" || untilde(d.Parent) != filepath.Dir(root) {
 		t.Fatalf("预填：%+v", *d)
+	}
+	d.URL = "https://github.com/octo/other/tree/main/docs" // 浏览器里复制来的：框里不动，名字和命令照仓库的
+	d.Sync()
+	if d.Name != "other" || !strings.HasPrefix(d.Command(), "git clone https://github.com/octo/other.git ") {
+		t.Fatalf("网页的地址：%q %q", d.Name, d.Command())
 	}
 	d.URL = "https://h/a/world.git"
 	d.Sync()
@@ -134,13 +154,28 @@ func TestCloneDialogPrefill(t *testing.T) {
 	if p, n := a.Ops().CloneErrs(); p != "" || n != "" || !a.Ops().CloneReady() {
 		t.Fatalf("能克隆的：%q %q", p, n)
 	}
-	d.Parent = filepath.Join(parent, "nope")
-	if p, _ := a.Ops().CloneErrs(); p != "" {
-		t.Errorf("还没看磁盘就报了：%q", p)
+	d.Parent = filepath.Join(parent, "nope", "deeper")
+	if p, _ := a.Ops().CloneErrs(); p != "" || a.Ops().CloneMakes() {
+		t.Errorf("还没看磁盘就说了：%q %v", p, a.Ops().CloneMakes())
 	}
 	probed(false)
-	if p, _ := a.Ops().CloneErrs(); p != "没有这个目录" || a.Ops().CloneReady() {
-		t.Errorf("父目录不在：%q", p)
+	if p, _ := a.Ops().CloneErrs(); p != "" || !a.Ops().CloneMakes() || !a.Ops().CloneReady() {
+		t.Errorf("父目录还没有，应能克隆：%q %v", p, a.Ops().CloneMakes())
+	}
+	file := filepath.Join(parent, "file")
+	os.WriteFile(file, nil, 0o644)
+	os.Symlink(filepath.Join(parent, "没挂上的盘"), filepath.Join(parent, "broken"))
+	for p, want := range map[string]string{
+		file:                            "路径里有一段是文件，不是目录",
+		filepath.Join(file, "x"):        "路径里有一段是文件，不是目录",
+		filepath.Join(parent, "broken"): "没有这个目录",
+		"/Volumes/grove-没接上的盘/code":     "没有这个目录",
+	} {
+		d.Parent = p
+		probed(false)
+		if got, _ := a.Ops().CloneErrs(); got != want || a.Ops().CloneMakes() || a.Ops().CloneReady() {
+			t.Errorf("放到 %s：%q %v，应为 %q", p, got, a.Ops().CloneMakes(), want)
+		}
 	}
 	d.Parent, d.Name = parent, "a/b"
 	if _, n := a.Ops().CloneErrs(); n != "目录名里不能有 /" {
@@ -173,6 +208,15 @@ func TestCloneDialogPrefill(t *testing.T) {
 	a.Ops().OpenClone()
 	if untilde(a.Ops().CloneDlg().Parent) != parent {
 		t.Errorf("没放到上次克隆的目录：%q", a.Ops().CloneDlg().Parent)
+	}
+
+	// 空工作区：放到最近的工作区旁边，找不到的跳过
+	e, _ := newTestApp(t, "")
+	recent := t.TempDir()
+	e.W.Shared.RecentWs = []string{filepath.Join(parent, "没了的"), recent}
+	e.Ops().OpenClone()
+	if untilde(e.Ops().CloneDlg().Parent) != filepath.Dir(recent) || !e.Ops().CloneOpens() || a.Ops().CloneOpens() {
+		t.Errorf("空工作区里先填的：%q", e.Ops().CloneDlg().Parent)
 	}
 }
 
@@ -228,7 +272,36 @@ func TestCloneRuns(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(parent, "nope")); err == nil {
 		t.Error("失败了还留着目录")
 	}
-	a.Win().Dismiss(a.Win().Alerting())
+
+	// 改一改再试：回到填好的那个框，换个地址；放到的目录还没有，克隆时新建
+	again := a.Win().Alerting()
+	a.Win().Dismiss(again)
+	again.Again()
+	d := a.Ops().CloneDlg()
+	if d == nil || !strings.HasSuffix(d.URL, "nope.git") || d.Parent != parent {
+		t.Fatalf("没回到填好的框：%+v", d)
+	}
+	deep := filepath.Join(parent, "new", "deeper")
+	d.Parent, d.Name = deep, "third"
+	a.Ops().StartClone()
+	wait("再失败一次", func() bool { return len(a.Ws.Net.Clones) == 0 })
+	if _, err := os.Stat(filepath.Join(parent, "new")); err == nil {
+		t.Error("失败了还留着为它建的上级目录")
+	}
+	again = a.Win().Alerting()
+	a.Win().Dismiss(again)
+	again.Again()
+	d.URL = "file://" + src.Root
+	a.Ops().StartClone()
+	wait("改对了", func() bool { return len(a.Ws.Net.Clones) == 0 })
+	if _, err := os.Stat(filepath.Join(deep, "third", "a.txt")); err != nil || a.Win().Alerting() != nil {
+		t.Fatalf("改对了还没克隆成：%v %q", err, a.Win().AlertShown().Msg)
+	}
+	a.Ops().OpenClone()
+	if untilde(a.Ops().CloneDlg().Parent) != deep {
+		t.Errorf("没记住新建的目录：%q", a.Ops().CloneDlg().Parent)
+	}
+	a.Win().Dismiss(a.Ops().CloneDlg())
 	a.Fail("推送失败", errors.New("To h:x\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'h:x'\nhint: Updates were rejected\nhint: See git push --help."))
 	if a.Win().AlertShown().Msg != "远程有本地没有的提交：先拉取（或变基到远程）再推送。" || a.Win().AlertShown().Detail != "To h:x\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'h:x'" {
 		t.Errorf("推送被拒：%q %q", a.Win().AlertShown().Msg, a.Win().AlertShown().Detail)
@@ -251,6 +324,9 @@ func TestCloneRuns(t *testing.T) {
 	wait2("空工作区里克隆完", func() bool { return len(e.Ws.Net.Clones) == 0 && e.Ws.WsPath != "" })
 	if !git.SamePath(e.Ws.WsPath, dest2) || (e.Win().Alerting() != nil) {
 		t.Errorf("空工作区克隆完：工作区 %q（应为 %q），提示 %q", e.Ws.WsPath, dest2, e.Win().AlertShown().Msg)
+	}
+	if e.Ws.saying.Text != "已克隆并打开 copy" {
+		t.Errorf("空工作区克隆完说的：%q", e.Ws.saying.Text)
 	}
 }
 

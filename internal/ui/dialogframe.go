@@ -127,8 +127,9 @@ func dlgIcon(t *wui.Theme, k dlgKind) (*wui.SVG, style.Color) {
 
 // dlgField 是表单里的一项：上面 noteFont 次级色的名字，下面 fn 画的输入框，有错时再下面一行红字。
 // 还是 wui.Field（点名字聚焦输入框、红字读给辅助技术），名字的字号颜色由 Field 往下传（输入框 dlgInput 自己定回来）。
-func dlgField[V wui.StringValue](label string, errMsg V, fn func()) {
-	wui.Field(label, fn).Error(errMsg).Style(style.Gap(4), style.MinWidth(0), style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted))
+// 红字之外还要说一句的，接着写 .Description(…)。
+func dlgField[V wui.StringValue](label string, errMsg V, fn func()) *wui.FieldElement {
+	return wui.Field(label, fn).Error(errMsg).Style(style.Gap(4), style.MinWidth(0), style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted))
 }
 
 // dlgCommand 是表单底下"会跑的命令"：等宽 11 次级色，浅底圆角，最多两行，还放不下省略中间（末尾是名字和目录），全文在

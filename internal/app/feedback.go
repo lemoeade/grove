@@ -117,13 +117,14 @@ func (ws *Workspace) InRepo(r *Repo, title string) string {
 func (a *App) inRepo(r *Repo, title string) string { return a.Ws.InRepo(r, title) }
 
 // Fail 在窗口里弹一个错误提示。
-func (a *App) Fail(title string, err error) { a.failShow(nil, title, err, nil) }
+func (a *App) Fail(title string, err error) { a.failShow(nil, title, err, nil, nil) }
 
-// failShow 同 Fail，是仓库 r 的事（nil 是哪个仓库都不是）；show 不是 nil 的多一个"显示输出"按钮（git 命令失败，ending.go）。
+// failShow 同 Fail，是仓库 r 的事（nil 是哪个仓库都不是）；show 不是 nil 的多一个"显示输出"按钮（git 命令失败，
+// ending.go），again 不是 nil 的多一个"改一改再试"（Alert.Again）。
 // 新的换掉同一个仓库的旧的；别的仓库的留着，关掉一个再露下一个（WinMod.Dialogs）：几个仓库一起提交、钩子都没过，
 // 只剩最后一个框的话，前面那些没提交成就没人知道了。
-func (a *App) failShow(r *Repo, title string, err error, show func()) {
-	al := &Alert{ShowOutput: show, Err: true, Title: a.inRepo(r, title), repo: r, Msg: i18n.T(err.Error())} // 包里的固定错误（如 search.ErrEmpty）在表里
+func (a *App) failShow(r *Repo, title string, err error, show, again func()) {
+	al := &Alert{ShowOutput: show, Again: again, Err: true, Title: a.inRepo(r, title), repo: r, Msg: i18n.T(err.Error())} // 包里的固定错误（如 search.ErrEmpty）在表里
 	// 认出了 git / ssh 的原话：先一句人话，原话的最后几行放下面；我们自己写的话（humanErr）不认
 	var said humanErr
 	switch why := git.Explain(err.Error()); {

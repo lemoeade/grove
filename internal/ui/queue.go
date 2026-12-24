@@ -75,11 +75,23 @@ type runLine struct {
 	stop, stopTip string
 }
 
-// runStatus 是状态栏左边正在跑的 git 写命令，标题栏上不再写：全部抓取 / 拉取的进度，再是每个有命令在跑的仓库一项
+// runStatus 是状态栏左边正在跑的 git 写命令，标题栏上不再写：克隆的进度，全部抓取 / 拉取的进度，再是每个有命令在跑的仓库一项
 // （"infra 正在推送… · 还有 2 条"，只有一个仓库时不写名字）。点字是队列菜单，× 是取消。GitRepo 的排最前；
 // 摆不下几项，多出来的合成一句，点了去 Git 栏看（openGit），那里每个仓库的段头上都有。
 func runStatus(act app.OpsMod, ws func() *app.Workspace, openGit func(), fit *wui.Memo[statusFit]) {
 	batch := func() *app.Batch { return ws().NetView().Batch }
+	clones := func() []*app.Clone { return ws().NetView().Clones }
+	when(func() bool { return len(clones()) > 0 }, func() {
+		runItem(func() runLine { return cloneLine(clones()) }, func(m menu) {
+			for _, cl := range clones() {
+				m.Item(i18n.Tf("取消克隆 %s", cl.Name)).Do(func() { act.CancelClone(cl) })
+			}
+		}, func() {
+			for _, cl := range clones() {
+				act.CancelClone(cl)
+			}
+		})
+	})
 	when(func() bool { return batch() != nil }, func() {
 		runItem(func() runLine { return batchLine(batch()) }, func(m menu) {
 			var r *app.Repo
@@ -98,7 +110,10 @@ func runStatus(act app.OpsMod, ws func() *app.Workspace, openGit func(), fit *wu
 		if batch() != nil {
 			n--
 		}
-		return n
+		if len(clones()) > 0 {
+			n--
+		}
+		return max(n, 0)
 	}
 	wui.For(func() []*app.Repo { return busy.Get()[:min(len(busy.Get()), most())] }, func(r *app.Repo) *app.Repo { return r }, func(r *app.Repo) {
 		runItem(func() runLine { return opLine(r, ws().OneRepo() != nil) }, func(m menu) { queueMenu(ws().NetView(), act, m, r) }, func() { act.CancelOp(r) })

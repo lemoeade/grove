@@ -43,7 +43,7 @@ func endOf(o *Op, res opResult) Ending {
 //
 //	取消了       提示"已取消：X"；留下了锁文件的是出错框，得用户自己去删
 //	停在了半路   提示 e.Stopped（带 e.Action 按钮），不算失败（取消时停在半路的也是：横幅还在，得接着处理）
-//	失败         出错框"X失败"，能翻到输出栏
+//	失败         出错框"X失败"，能翻到输出栏；有 e.Again 的能回到填好的框
 //	做成了       提示 e.Done 或"X完成"（带 e.Action 按钮）；自动贮藏的改动放回时有冲突的（e.Mixed）也写在这一句里
 //
 // 工作区里有几个仓库时每句前面都写上仓库名（inRepo）：命令跑完时人可能已经在看别的仓库了。r 是 nil 的是没有仓库的命令（克隆）。
@@ -72,7 +72,7 @@ func (om OpsMod) report(r *Repo, label, cmd string, res opResult, e Ending) {
 		om.a.Win().ShowOutput()
 	}
 	if len(res.locks) > 0 {
-		om.a.failShow(r, i18n.T("取消后留下了锁文件"), humanErr(locksText(res.locks)), nil)
+		om.a.failShow(r, i18n.T("取消后留下了锁文件"), humanErr(locksText(res.locks)), nil, nil)
 	}
 	switch {
 	case e.Quiet:
@@ -91,7 +91,7 @@ func (om OpsMod) report(r *Repo, label, cmd string, res opResult, e Ending) {
 		if strings.TrimSpace(res.out) != "" { // 框里只放得下最后几行，命令是哪条也在那里
 			show = om.a.Win().ShowOutput
 		}
-		om.a.failShow(r, i18n.Tf("%s失败", i18n.Gap(label)), err, show)
+		om.a.failShow(r, i18n.Tf("%s失败", i18n.Gap(label)), err, show, e.Again)
 	case !e.Output:
 		say := om.a.Say
 		if e.Mixed {

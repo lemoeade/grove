@@ -67,6 +67,7 @@ type Ending struct {
 	Mixed   bool   // 做成了，可还有要接着处理的（放回自动贮藏时有冲突）：Done 照 Stopped 的样子说
 	Quiet   bool   // 只记进输出栏不说：批量的在汇总里说，git 不肯的接着问要不要强制
 	Output  bool   // 用户敲的命令：跑完翻到输出栏给他看，做成了不另说
+	Again   func() // 没做成时出错框上多一个"改一改再试"：回到填好的框（克隆）；nil 是没有
 	Next    func() // 说完之后跑，成不成都跑（仓库关了也跑）
 }
 

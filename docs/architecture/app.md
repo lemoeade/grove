@@ -313,6 +313,7 @@ the workspace has several (`inRepo`; you may be looking at another one by the ti
 | `Err` | the error to show instead of Git's own |
 | `Quiet` | the caller sums up (batches) or asks something next |
 | `Output` | show the bottom panel's Output (`>git` in the palette) |
+| `Again` | go back to the form that was filled in: the alert gets "Edit and Try Again" (clones) |
 | `Next` | what follows however it ended (the next repository of a batch, "force it?") |
 
 `TestEndOp` lists the cases, `TestSaying` the three kinds of toast.

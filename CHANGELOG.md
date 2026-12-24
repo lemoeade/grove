@@ -64,6 +64,15 @@ What changed in each version, newest first.
   - The sidebar and the history panel say that no folder is open yet, where they were blank.
   - Open a file on its own and the sidebar names the repository it is in, with a button that opens it. The file stays open.
   - The files are there again after you quit and reopen Grove.
+- **Cloning takes what you have on the clipboard and shows how far it is.**
+  - Copy the address of any page of a repository on GitHub or GitLab, or a whole `git clone …` command, and the dialog fills
+    in the repository. It used to take the page's address as it was, and the clone failed.
+  - The parent folder doesn't have to exist: the dialog says it will be created. In a window without a workspace it starts
+    next to your most recent workspace, not in your home folder.
+  - The progress is in the status bar too, with a × that cancels it, so it no longer goes away with the sidebar. A window
+    without a workspace shows it in the middle, says where the clone goes, and opens it when it's done.
+  - When a clone fails, "Edit and Try Again" goes back to the dialog with everything you filled in.
+  - One message says "Cloned and opened hello-world", where there were two.
 - Grove has one look. The second style (rounded cards on a window backdrop) is gone, and with it the Style, Window backdrop
   and Material settings; if you had picked it, Grove now opens in the look everyone else had. Python docstrings are always
   colored as strings.

@@ -894,13 +894,21 @@ arrow buttons, and edit messages directly.
 `app/clone.go`.
 
 - The dialog takes the URL, the parent folder (defaulting to the last one, `Shared.CloneDir`) and the folder name
-  (`CloneName` derives it from the URL), with an "Include submodules" checkbox (`--recurse-submodules`); if the
-  clipboard holds something that looks like a git URL (`LooksGitURL`), it is prefilled.
+  (`CloneName` derives it from the URL), with an "Include submodules" checkbox (`--recurse-submodules`). Without a last
+  folder the parent is where the first repository is, in a window without a workspace where the most recent workspace is,
+  and the home directory only when there is neither.
+- A URL is also found in what is around it (`cloneAddr`): a whole `git clone …` command, or the address of a page of a
+  repository on GitHub or GitLab (`git.RepoOfPage`; a self-hosted GitLab is known by `/-/` in the path). The clipboard is
+  read that way and what it holds is prefilled. What you type or paste stays in the field as it is; the folder name, the
+  command preview and the clone use the repository's address.
 - Whether the parent folder exists and the destination is free is checked in the background (`cloneProbed`, again every
   2 s while the dialog is open), never on the main thread; until the first answer the dialog reports no disk errors and
-  Clone stays enabled (`git clone` refuses a non-empty folder anyway).
+  Clone stays enabled (`git clone` refuses a non-empty folder anyway). A parent that doesn't exist yet is fine: the dialog
+  says it will be created (`CloneMakes`), and `makeDirs` does so before git starts. A path through a file, a dangling link
+  or a disk that isn't mounted is an error (`parentState`).
 - `git clone --progress` runs in the parent folder via `RunStream`; stderr is read in chunks as progress (`CloneProgress`),
-  shown on a line at the top of the sidebar's files page.
+  shown in the status bar (`cloneLine`) and on a line at the top of the sidebar's files page. In a window without a
+  workspace the editor area shows it instead of that line (`clonePage`), in place of the ways to open something.
 - A clone doesn't belong to any repository's queue (the repository doesn't exist yet); it follows the window's workspace
   (`Net.Clones`). Credential prompts and the timeout clock work the same as for write commands.
 - URLs have the password scrubbed before they are shown or logged (`RedactURL`: the username stays, the password
@@ -908,9 +916,12 @@ arrow buttons, and edit messages directly.
   Add Remote command preview, and every git command line that goes into an error or the log (`gitCmdLine` redacts each
   argument). A token written as the username with no password (`https://<token>@host/…`) can't be told from a user name
   and is left as it is.
-- When the clone finishes, it is added to the list (or opened as the workspace if the workspace is empty); on cancel or
-  failure, the half-cloned folder is deleted — but only if nothing was there before the clone (a dangling symbolic link
-  counts as something) and git didn't refuse because someone else filled the folder first.
+- When the clone finishes, it is added to the list, or opened as the workspace if there is none (`CloneOpens`; one toast
+  says both). On cancel or failure, the half-cloned folder is deleted — but only if nothing was there before the clone (a
+  dangling symbolic link counts as something) and git didn't refuse because someone else filled the folder first — and so
+  are the parent folders made for it, if they are empty.
+- The alert after a failure has "Edit and Try Again" (`Ending.Again` → `Alert.Again`), which shows the same `CloneDialog`
+  with everything filled in.
 
 ## Remote web pages
 

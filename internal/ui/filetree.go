@@ -23,7 +23,7 @@ func (t *fileTree) filesView() {
 	wui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
 		when(func() bool { return len(t.wsp.Repos) > 0 }, t.treeFilter)
 		when(func() bool { return t.win.Settings().ShowOpenEditors }, t.openEditors)
-		cloneRows(t.wsp.NetView(), t.ops.CancelClone)
+		when(func() bool { return t.wsp.WsPath != "" }, func() { cloneRows(t.wsp.NetView(), t.ops.CancelClone) }) // 空工作区写在主区（clonePage）
 		when(func() bool { return len(t.wsp.Repos) > 0 }, func() {
 			bad := read(t.tree.TreeError) // 几个仓库时写在它那一行下面
 			wui.Show(func() bool { return bad.Get() != "" }, func() { noticeBar(barBad, iconAlert, bad, nil) })

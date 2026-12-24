@@ -271,7 +271,7 @@ func (m *area) content(g *app.Group, focused func() bool, swapping func()) {
 		d := k.d
 		switch k.view {
 		case viewNoWorkspace:
-			emptyPage(m.app, m.space)
+			emptyPage(m.wsp.NetView(), m.app, m.space, m.ops)
 		case viewNoRepos:
 			message(iconLayers, i18n.T("没有仓库"), app.KeyHint("repo.add", "用侧栏的 + 或 %s 添加一个 Git 仓库", "用侧栏的 + 添加一个 Git 仓库"))
 		case viewStart:

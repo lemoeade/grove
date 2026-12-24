@@ -80,15 +80,15 @@ func statusBar(a *app.App) {
 	fit := wui.NewMemo(func() statusFit { return statusFitFor(width.Get().Width) })
 	bar.Children(func() {
 		wui.Row().Style(style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+			openGit := func() { a.Ed().ShowSidebar(workspace.ModeGit) }
 			when(func() bool { return a.Ws.Current() == nil }, func() {
 				statusItem(false).Children(func() { statusText(i18n.T("没有仓库")) })
 			}, func() {
 				// 所有仓库的总况（当前仓库和分支在标题栏、右栏头上已经有了）
-				openGit := func() { a.Ed().ShowSidebar(workspace.ModeGit) }
 				reposStatus(func() reposSum { return reposSummary(a.Ws.Repos) }, openGit)
 				problemStatus(a.Exec, a.Probs().ProblemList) // 检查报的问题（所有仓库一起）
-				runStatus(a.Ops(), func() *app.Workspace { return a.Ws }, openGit, fit)
 			})
+			runStatus(a.Ops(), func() *app.Workspace { return a.Ws }, openGit, fit) // 没有仓库时也可能正在克隆
 		})
 		doc := docBar{cur: a.Ed().CurrentDoc}
 		doc.it = read(func() docItems {

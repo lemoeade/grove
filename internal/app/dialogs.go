@@ -43,6 +43,7 @@ type Alert struct {
 	Detail string // git 原话的最后几行（等宽小字，带"复制"）：git.Explain 认出来时在说明下面，认不出时只有它；不是 git 说的是空的
 
 	ShowOutput func() // 翻到底栏的"输出"看完整的（多一个按钮），nil 为没有
+	Again      func() // 回到填好的框改一改再试（多一个按钮，是主按钮），nil 为没有
 
 	repo         *Repo // 是哪个仓库的事，nil 为哪个都不是（failShow）
 	overSettings bool  // 画在设置窗口上（ShowDialog）

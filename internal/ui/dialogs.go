@@ -88,9 +88,18 @@ func alertDialog(dismiss func(d app.Dialog), al *app.Alert, copyText func(text s
 		width, body = dlgWide, func() { dlgOutput(al.Detail, i18n.T("复制输出"), copyText) }
 	}
 	ok := func() { dismiss(al) }
-	dialogFrame(dialogOpts{Kind: kind, Title: al.Title, Note: al.Msg, Width: width, Enter: ok}, ok, body, func() {
+	enter := ok
+	if al.Again != nil {
+		enter = func() { ok(); al.Again() }
+	}
+	dialogFrame(dialogOpts{Kind: kind, Title: al.Title, Note: al.Msg, Width: width, Enter: enter}, ok, body, func() {
 		if al.ShowOutput != nil {
 			dlgButton(i18n.T("显示输出"), btnPlain, nil, false, func() { ok(); al.ShowOutput() })
+		}
+		if al.Again != nil {
+			dlgButton(i18n.T("关闭"), btnPlain, nil, false, ok)
+			dlgButton(i18n.T("改一改再试"), btnPrimary, nil, true, enter)
+			return
 		}
 		dlgButton(i18n.T("好"), btnPrimary, nil, true, ok)
 	})
