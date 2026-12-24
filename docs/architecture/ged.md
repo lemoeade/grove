@@ -137,6 +137,23 @@ outside them stay as they are. Past `lineEditsMax` (500) places it replaces the 
 (another file, another encoding) and a new old side load whole (`show`). In tests `verifyLines` compares the lines with the
 buffer after every step.
 
+### Holding the view of a Diff
+
+When a Diff's content changes, its folds are cut anew and a scroll position in points means other lines. `steady.go` keeps
+what you see where it is. `steady()` runs before the change and records the visible rows with their distance from the top,
+the runs you expanded and the first line of the current change; `catchUp` and `show` fill in where each side's lines went
+(`lineMap`; an edit that spans many lines, such as a file read again, is cut into the places that really differ, `fineEdit`);
+`steadied.back()` expands the same lines again, folds, and scrolls so that one row keeps its height. That row is the caret's
+line when it is in view, else the first line of the current change, else the nearest row above or below it that is still
+there. Lines nobody touched go before replaced ones, because a replaced block changes its length.
+
+- Expanded runs are remembered by line, not by run (`opened`): staging the hunk between two runs joins them, and typing in one
+  splits it.
+- When the current change is gone, the next one is current (`HunkNav.AtLine`), without scrolling.
+- While you type, the line of the caret never folds away and doesn't move for the margin around the caret (`typed`), also when
+  an undo makes it the same as the old side.
+- The single-pane editor doesn't need this: its rows are its lines.
+
 ### Syncing with `docs.Doc`'s edit model
 
 The `*ged.Diff` lives in ui's per-tab `edView` attachment (`ui/edview.go`), never on `docs.Doc`. `gedFile` attaches it

@@ -19,9 +19,6 @@ func (d *Diff) HunkNav() *HunkNav { return &d.nav }
 // Hunks 是一处处改动。
 func (d *diffLayer) Hunks() []Hunk { return d.nav.list }
 
-// clamp 把当前的那处夹到现在的个数里（改动重算以后）。
-func (hn *HunkNav) clamp() { hn.cur = min(hn.cur, len(hn.list)-1) }
-
 // index 按显示的行重算每处改动从哪行到哪行、每行属于哪处（refold 之后）；单栏都不存（at 都是 -1）。
 func (hn *HunkNav) index() {
 	d := hn.d

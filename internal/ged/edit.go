@@ -202,7 +202,7 @@ func (d *Diff) replace(s *Style, a, b pos, ins string, kind editKind) {
 	if d.inMulti {
 		d.recs = append(d.recs, change{a, b, c})
 	}
-	d.catchUp(s.Buf, false)
+	d.catchUp(s.Buf, false, true)
 	d.sel = selection{side: 1, a: c, b: c}
 	d.side, d.goalX, d.reveal = 1, -1, true
 }
@@ -318,12 +318,12 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 	g.content = float32(d.wrap.top(d.nrows())) * g.lh
 	y := float32(d.wrap.top(i)+l.caretRow(c.off)) * g.lh
 	// 键盘挪的光标上下各留 min(5 行, 视图高的 1/5) 的余量（像 VS Code 的 cursorSurroundingLines、Vim 的 scrolloff）；
-	// 点的、外面放的不留。上边还要让开吸着的行：吸几行跟着滚到哪变，算几遍到不再变。
+	// 点的、外面放的不留，Diff 里打字、光标没换行时也不留（正在改的那行不动）。上边还要让开吸着的行：吸几行跟着滚到哪变，算几遍到不再变。
 	var margin float32
-	if d.keyed {
+	if d.keyed && c.line != d.typed {
 		margin = min(5*g.lh, g.h/5, max(0, (g.h-g.lh)/2))
 	}
-	d.keyed = false
+	d.keyed, d.typed = false, -1
 	if y+g.lh+margin > d.ScrollY+g.h {
 		d.ScrollY = y + g.lh + margin - g.h
 	}

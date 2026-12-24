@@ -278,6 +278,7 @@ type editLayer struct {
 	goalX        float32  // 上下挪光标时横着想停在哪（正文里的 x），-1 没有
 	reveal       bool     // 下一帧把光标滚进视图
 	keyed        bool     // 上一个输入是键盘（键、字、命令），不是指针、滚轮：光标因它滚进视图时上下多留几行余量（revealCaret）
+	typed        int      // 就地编辑刚在这一行打了字、撤销了（下一帧以前）：它留在原处，不为余量挪；-1 没有
 	caretBox     wui.Rect // 上一次画的光标在哪（本地坐标），输入法的候选框跟着
 	hist         undoLog  // 撤销分组（undo.go）
 	keys         keymap   // 按了一半的和弦（keys.go）
@@ -325,7 +326,7 @@ type lineKey struct{ side, line int }
 // NewDiff 建一个空的 Diff。
 func NewDiff() *Diff {
 	d := &Diff{}
-	d.coll.open, d.hover, d.nav.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.search.cur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
+	d.coll.open, d.hover, d.nav.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.search.cur, d.typed = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1, -1
 	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.search.d, d.occ.d, d.mm.d, d.sticky.d, d.guide.d, d.menu.d, d.split.d, d.dwell.d, d.nav.d, d.coll.d = d, d, d, d, d, d, d, d, d, d, d, d, d, d
 	return d
 }
@@ -361,7 +362,7 @@ func (d *diffLayer) pairOf(side, line int) (o int, ok bool) {
 }
 
 // SetIgnoreTrim 开、关“忽略行首行尾空白”：只改了缩进、行尾空格的行不算改动（VS Code 的 ignoreTrimWhitespace）。
-// 变了就重新对齐：折叠的展开清掉，滚动位置、选中的字留着，当前那处改动夹到新的个数里。
+// 变了就重新对齐：正看着的几行、展开过的折叠、当前那处改动（steady.go）和选中的字都留着。
 func (d *Diff) SetIgnoreTrim(on bool) {
 	if d.trim == on {
 		return
@@ -370,10 +371,13 @@ func (d *Diff) SetIgnoreTrim(on bool) {
 	if d.aligned == nil {
 		return
 	}
+	held := d.steady(false)
 	d.align()
-	d.coll.reset()
-	d.nav.clamp()
-	d.refold()
+	if held != nil {
+		held.back()
+	} else {
+		d.refold()
+	}
 	d.search.again()
 }
 
@@ -420,7 +424,7 @@ func (d *Diff) fitLayout() {
 	put := d.vp.hold()
 	d.unified = on
 	d.refold()
-	put()
+	put([2]lineMap{})
 }
 
 // refold 按怎么折重排显示的行，每行占几个屏幕行也重算。

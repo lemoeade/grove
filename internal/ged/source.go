@@ -39,20 +39,20 @@ func (d *Diff) SetBuffers(old, new *text.Buffer, lang *editor.Language) bool {
 	return d.show([2]*text.Buffer{old, new}, lang)
 }
 
-// show 让 ged 跟上两边的缓冲区（单栏没有旧的一边），内容变了返回 true。滚动位置留着；只有新的一边变了时（就地编辑、
-// 文件标签里改了）折叠的展开、旧的一边排好的字、选中的字都留着，不然从头对齐、展开的收回去（就地编辑的光标还留着）。
+// show 让 ged 跟上两边的缓冲区（单栏没有旧的一边），内容变了返回 true。Diff 正看着的几行、展开过的折叠、当前那处改动都
+// 留着（steady.go）；只有新的一边变了时（就地编辑、文件标签里改了）旧的一边排好的字、选中的字也留着，不然从头对齐
+// （就地编辑的光标还留着）。
 func (d *Diff) show(bufs [2]*text.Buffer, lang *editor.Language) bool {
-	if d.lang != lang {
-		d.lang, d.aligned = lang, nil // 换了语言：排好的字、分词状态、小地图都得重来
-	}
-	keep := d.aligned != nil
-	if was := d.at[0]; !d.plain && (!keep || !was.Is(bufs[0])) {
+	keep, old := d.aligned != nil && d.lang == lang, d.at[0] // 换了语言：排好的字、分词状态、小地图都得重来
+	d.lang = lang
+	if was := old; !d.plain && (!keep || !was.Is(bufs[0])) {
 		d.at[0] = bufs[0].Snapshot()
 		keep = keep && len(d.at[0].Since(was)) == 0
 	}
 	if keep {
-		return len(d.catchUp(bufs[1], true)) > 0
+		return len(d.catchUp(bufs[1], true, false)) > 0
 	}
+	held, lines := d.steady(false), d.lines
 	was := d.at[1]
 	d.at[1] = bufs[1].Snapshot()
 	es := d.at[1].Since(was)
@@ -67,8 +67,15 @@ func (d *Diff) show(bufs [2]*text.Buffer, lang *editor.Language) bool {
 	}
 	d.pending = nil
 	d.align()
-	d.coll.reset()
-	d.nav.cur = -1
+	if held != nil {
+		held.moved = [2]lineMap{
+			lineMoves(old, d.at[0], d.at[0].Since(old), lines[0], d.lines[0]),
+			lineMoves(was, d.at[1], es, lines[1], d.lines[1]),
+		}
+	} else {
+		d.coll.reset()
+		d.nav.cur = -1
+	}
 	d.states, d.depths = [2][]uint64{}, [2][]int{}
 	d.cache.reset()
 	d.mm.lines, d.guide.last = nil, block{}
@@ -80,14 +87,28 @@ func (d *Diff) show(bufs [2]*text.Buffer, lang *editor.Language) bool {
 	if d.plain {
 		d.fold.shift(lineEdits(was, d.at[1], es))
 	}
-	d.refold()
+	if held != nil {
+		held.back()
+	} else {
+		d.refold()
+	}
 	d.search.again()
 	return true
 }
 
+// lineMoves 是从 was 到 now 改动 es 以后那边的行各去了哪；from、to 是那边改动前后的行。
+func lineMoves(was, now text.Snapshot, es text.Edits, from, to []string) (m lineMap) {
+	by := len(to) - len(from) // 这处上面的行一共多了几行
+	for _, e := range lineEdits(was, now, es) {
+		by -= e.add - e.del
+		m = append(m, fineEdit(e, from[e.at:e.at+e.del], to[e.at+by:e.at+by+e.add])...)
+	}
+	return m
+}
+
 // catchUp 让新的一边跟上缓冲区 b，只换改了的那几行，返回改了哪几处。carets 是光标们也跟着字挪（别处改的、撤销）；
-// ged 自己改字时光标由改的人放。几个光标一起改字（inMulti）时别的跟着行走的东西等都改完了再跟。
-func (d *Diff) catchUp(b *text.Buffer, carets bool) text.Edits {
+// ged 自己改字时光标由改的人放。mine 是在这个视图里改的（打字、撤销），不是别处改的。几个光标一起改字（inMulti）时别的跟着行走的东西等都改完了再跟。
+func (d *Diff) catchUp(b *text.Buffer, carets, mine bool) text.Edits {
 	was := d.at[1]
 	if d.aligned == nil || was.Is(b) { // 还没给过内容：等 SetBuffer
 		return nil
@@ -98,6 +119,9 @@ func (d *Diff) catchUp(b *text.Buffer, carets bool) text.Edits {
 	if len(es) == 0 {
 		return nil
 	}
+	if d.kept == nil { // 几个光标一起改字时是改第一处以前的样子
+		d.kept = d.steady(mine)
+	}
 	switch move := mover(was, now, es); {
 	case !carets:
 		d.search.follow(move)
@@ -106,7 +130,11 @@ func (d *Diff) catchUp(b *text.Buffer, carets bool) text.Edits {
 	}
 	for _, e := range lineEdits(was, now, es) { // 从下往上换：这处下面的行已经是新的了
 		end := now.LineCount() - (len(d.lines[1]) - e.at - e.del)
-		d.lines[1] = slices.Replace(d.lines[1], e.at, e.at+e.del, text.LinesRange(now, end-e.add, end)...)
+		lines := text.LinesRange(now, end-e.add, end)
+		if d.kept != nil {
+			d.kept.moved[1] = append(d.kept.moved[1], fineEdit(e, d.lines[1][e.at:e.at+e.del], lines)...)
+		}
+		d.lines[1] = slices.Replace(d.lines[1], e.at, e.at+e.del, lines...)
 		if d.plain {
 			d.lines[0] = d.lines[1]
 		}
@@ -189,13 +217,14 @@ func (d *diffLayer) touch(e lineEdit) lineEdit {
 	return e
 }
 
-// flush 让别的跟着行走的东西跟上 pending 里的改动；旧的一边、折叠的展开、滚动位置都不动。
+// flush 让别的跟着行走的东西跟上 pending 里的改动；旧的一边不动，Diff 正看着的几行、展开过的折叠留着（steady.go）。
 func (d *Diff) flush() {
 	edits := d.pending
 	if len(edits) == 0 {
 		return
 	}
-	d.pending = nil
+	held := d.kept
+	d.pending, d.kept = nil, nil
 	e := edits[0] // 盖住每一处的一次改动
 	for _, next := range edits[1:] {
 		e = e.then(next)
@@ -209,17 +238,21 @@ func (d *Diff) flush() {
 			d.al.Edit(d.lines[1], e.at, e.del, e.add)
 		}
 		d.setAligned(d.al.Rows(d.lines[0], d.lines[1]))
-		d.nav.clamp()
 	}
 	d.cache.edited(edits)
 	d.guide.last = block{}
 	d.clampCursors()
 	flat := d.plain && d.rows == nil
-	d.layRows()
-	if flat && d.rows == nil { // 前后都没折：每行占几个屏幕行只换改了的那几行
-		d.wrap.edited(e)
-	} else {
-		d.wrap.redo()
+	switch {
+	case held != nil:
+		held.back()
+	default:
+		d.layRows()
+		if flat && d.rows == nil { // 前后都没折：每行占几个屏幕行只换改了的那几行
+			d.wrap.edited(e)
+		} else {
+			d.wrap.redo()
+		}
 	}
 	d.search.edited(e)
 }

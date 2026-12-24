@@ -58,7 +58,7 @@ func (d *Diff) undo(s *Style, redo bool) {
 		return
 	}
 	d.hist.cut()
-	if es := d.catchUp(s.Buf, true); len(es) > 0 {
+	if es := d.catchUp(s.Buf, true, true); len(es) > 0 {
 		c := changedEnd(d.at[1], es[len(es)-1])
 		d.sel = selection{side: 1, a: c, b: c}
 	}

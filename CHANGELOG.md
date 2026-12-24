@@ -75,6 +75,10 @@ What changed in each version, newest first.
   - A bar that hides unchanged lines says so once instead of on both sides, and runs of fewer than four lines aren't hidden.
   - The file tree follows a diff of uncommitted changes like it follows a file, and "Reveal Current File" works there.
   - A diff of two images has only the buttons that do something for images.
+- Going through a Diff:
+  - What you are looking at stays where it is. Staging a hunk, typing next to unchanged lines that are folded, staging
+    something in a terminal or another program changing the file used to move the text, sometimes by dozens of lines. The
+    change you are at is still the same one afterwards, and unchanged lines you expanded stay expanded.
 - The bars above the text and the card of a change say what their buttons do.
   - The conflict bar writes out Accept Ours, Accept Theirs and Accept Both, with a dot in the color of the side, and the two
     that take a whole file. They were icons that had to be learned. "Mark as Resolved" is the main button once nothing is left.

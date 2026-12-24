@@ -29,9 +29,12 @@ type Viewport struct {
 // goTo 让下一帧滚到第 i 行（rows 的下标）离顶上三行；side 是要看的是哪边的行（见 wantSide）。
 func (vp *Viewport) goTo(i, side int) { vp.want, vp.wantSide = i, side }
 
+// pending 是下一帧还要滚到哪（跳到某行、恢复的标签、刚开关了换行）：不用管现在看着哪。
+func (vp *Viewport) pending() bool { return vp.want >= 0 || vp.wantTop > 0 || vp.d.wrap.wrapAt >= 0 }
+
 // hold 记下还没滚的几处（want、wantTop、换行开关的 wrapAt）和现在顶上的是哪一行，返回的 put 在 rows 重排（并排 ↔ 一栏）
-// 以后照行号把它们找回来：下标换了一套，照旧的滚就到了别处。折起来的还折着，不为了找它展开。
-func (vp *Viewport) hold() (put func()) {
+// 以后照行号把它们找回来：下标换了一套，照旧的滚就到了别处。moved 是内容也变了时两边的行各去了哪。折起来的还折着，不为了找它展开。
+func (vp *Viewport) hold() (put func(moved [2]lineMap)) {
 	d := vp.d
 	at := func(i int) (Row, bool) {
 		if i < 0 || i >= d.nrows() {
@@ -49,25 +52,26 @@ func (vp *Viewport) hold() (put func()) {
 		}
 	}
 	top, tops := at(vp.wantTop - 1)
-	return func() {
+	return func(moved [2]lineMap) {
 		if goes {
-			vp.want = d.sameRow(want, vp.wantSide)
+			vp.want = d.sameRow(want, vp.wantSide, moved)
 		}
 		if wraps {
-			d.wrap.wrapAt = d.sameRow(wrap, 0)
+			d.wrap.wrapAt = d.sameRow(wrap, 0, moved)
 		}
 		if tops {
-			vp.wantTop = d.sameRow(top, 0) + 1
+			vp.wantTop = d.sameRow(top, 0, moved) + 1
 		}
 	}
 }
 
 // sameRow 是 r（重排以前的一行）现在是第几行：先按 side 那边的行号找，那边没有它就按另一边的。
-func (d *Diff) sameRow(r Row, side int) int {
+func (d *Diff) sameRow(r Row, side int, moved [2]lineMap) int {
 	if lineOf(r, side) < 0 {
 		side = 1 - side
 	}
-	return min(d.diffSearch(side, lineOf(r, side)), d.nrows()-1)
+	l, _ := moved[side].to(lineOf(r, side))
+	return min(d.diffSearch(side, l), d.nrows()-1)
 }
 
 // Viewport 是这个视图怎么竖着滚（跳到哪行、看得见哪几行）。

@@ -158,12 +158,12 @@ func stretch(rows []Row, i, context int, open map[int]Reveal) (e, lo, hi int) {
 		return e, e, e
 	}
 	rv := open[rows[i].Old]
-	lo, hi = i, e
+	lo, hi = i+max(rv.Top, 0), e-max(rv.Bottom, 0)
 	if i > 0 {
-		lo += context + max(rv.Top, 0)
+		lo += context
 	}
 	if e < len(rows) {
-		hi -= context + max(rv.Bottom, 0)
+		hi -= context
 	}
 	if hi-lo < FoldMin || rv.All {
 		return e, e, e

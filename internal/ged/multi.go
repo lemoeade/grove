@@ -23,6 +23,7 @@ type multiState struct {
 	block    *[2]int       // eachBlock 正在做的那块是第几行到第几行（含）；块里只有一个光标、没在做时是 nil
 	recs     []change      // inMulti 时在这个光标上改了哪些字
 	pending  []lineEdit    // 新的一边改了、别的还没跟上的（flush 用掉）：inMulti 时几个光标的攒在一起
+	kept     *steadied     // pending 里第一处改动以前正看着的样子（steady.go），单栏编辑器是 nil
 	cutParts []string      // inMulti 时 CutToLineEnd 剪下的字（从下往上），做完一起放进剪贴板
 	selUndo  [][]selection // 撤销选区变化：以前的光标们（最后一个是主光标）
 	selRedo  [][]selection
