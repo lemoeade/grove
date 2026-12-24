@@ -77,6 +77,7 @@ func TestMenuKeys(t *testing.T) {
 	}{
 		{name: "没有标签"}, {name: "文件", doc: file}, {name: "Diff", doc: diff}, {name: "终端", doc: diff, term: true},
 		{name: "文件树", doc: file, tree: true}, {name: "历史", doc: file, hist: true}, {name: "设置窗口", doc: diff, settings: true},
+		{name: "从终端去了设置窗口", doc: file, term: true, settings: true}, {name: "从历史去了设置窗口", doc: file, hist: true, settings: true},
 		{name: "录键", doc: file, writing: true},
 	} {
 		a.Ws.Editor.Docs = nil
@@ -104,14 +105,14 @@ func TestMenuKeys(t *testing.T) {
 				t.Errorf("%s：%s 写在 %s 和 %s 上", c.name, it.Accelerator, other, id)
 			}
 			at[it.Accelerator] = id
-			if cmd.Context == Editor && c.settings {
+			if here := cmd.Context == Editor || cmd.Context == Terminal || cmd.Context == HistoryList; here && c.settings {
 				t.Errorf("在设置窗口里 %s 还占着 %s", id, it.Accelerator)
 			}
 		}
 		// 反过来：做得了、按了就是它的，菜单里写着
 		for id, it := range barItems(a) {
 			cmd := Find(id)
-			if cmd.Key != 0 && it.Accelerator == "" && !c.writing && !(c.settings && cmd.Context == Editor) && a.keyOwner(cmd.Mods, cmd.Key) == cmd {
+			if cmd.Key != 0 && it.Accelerator == "" && !c.writing && !(c.settings && (cmd.Context == Editor || cmd.Context == HistoryList)) && a.keyOwner(cmd.Mods, cmd.Key) == cmd {
 				t.Errorf("%s：%s 按了就是它，菜单里没写", c.name, id)
 			}
 		}
@@ -159,6 +160,60 @@ func TestMenuFollowsState(t *testing.T) {
 	if mygo.App.Menu() != bar {
 		t.Error("只是灰和键变了，不该重建整个菜单")
 	}
+}
+
+// 设置、关于窗口在前面时，"关闭标签"和它的键关的是那个窗口，不是后面工作台窗口里的标签；键盘之前在终端里（⌘W 写在终端那条上）
+// 也一样。工作台窗口在前面、没有窗口在前面时照旧；别的菜单项、点的终端那条不变。
+func TestCloseFrontWindow(t *testing.T) {
+	ws, _ := winWorkspaces(t, "甲", "乙")
+	h := newWinHarness(t, t.TempDir())
+	h.w.Restore(ws[0])
+	a, b := h.w.Apps[0], h.w.Open(ws[1], nil)
+	a.W.Win, b.W.Win = new(mygo.Window), new(mygo.Window)
+	other := new(mygo.Window) // 设置、关于
+	tab, pane, all := Find("file.close"), Find("term.closePane"), Find("file.closeAll")
+	for _, c := range []struct {
+		name  string
+		cmd   *Command
+		win   *mygo.Window
+		keyed bool
+		want  bool
+	}{
+		{"设置里按 ⌘W", tab, other, true, true}, {"设置里点关闭标签", tab, other, false, true},
+		{"设置里按 ⌘W，写在终端那条上", pane, other, true, true}, {"设置里点关闭终端", pane, other, false, false},
+		{"设置里按 ⇧⌘W", all, other, true, false},
+		{"前台的工作台窗口", tab, b.W.Win, true, false}, {"另一个工作台窗口", tab, a.W.Win, true, false}, {"没有窗口在前面", tab, nil, true, false},
+	} {
+		if got := b.closesFront(c.cmd, c.win, c.keyed); got != c.want {
+			t.Errorf("%s：关前面的窗口 %v，应为 %v", c.name, got, c.want)
+		}
+	}
+}
+
+// 菜单栏归最后到前台的工作台窗口，设置窗口跟着的可能是另一个：用户去了设置窗口，它的菜单也不写编辑器、终端的键，⌘W 写在“关闭标签”上。
+func TestMenuKeysInSettings(t *testing.T) {
+	ws, _ := winWorkspaces(t, "甲", "乙")
+	h := newWinHarness(t, t.TempDir())
+	h.w.Restore(ws[0])
+	a, b := h.w.Apps[0], h.w.Open(ws[1], nil)
+	b.Term().CurTermTab(b.Ws.Repos[0])
+	b.Ws.Editor.Docs = []*docs.Doc{{Kind: docs.File, Document: &docs.Document{}}}
+	b.Ws.Term.focused = true
+	check := func(when, id string, want bool) {
+		t.Helper()
+		if got := b.keyInMenu(Find(id)); got != want {
+			t.Errorf("%s：%s 写着键 %v，应为 %v", when, id, got, want)
+		}
+	}
+	check("键盘在终端里", "term.closePane", true)
+	check("键盘在终端里", "file.close", false)
+	a.Win().AtSettings(true)
+	for _, id := range []string{"term.closePane", "term.splitRight", "term.clear", "edit.find"} {
+		check("在设置窗口里", id, false)
+	}
+	check("在设置窗口里", "file.close", true)
+	a.Win().AtSettings(false)
+	check("回来了", "term.closePane", true)
 }
 
 // 灰着的菜单项不写键，按键就到窗口根上：能说原因的说，说不出的也算接了（⌥J 不在文件里打出 ∆、⌃- 不交给 shell）；

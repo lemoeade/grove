@@ -921,8 +921,9 @@ func (a *App) RunKey(mods ui.Modifiers, key ui.Key) bool {
 }
 
 // keyOwner 是现在按 mods+key 归哪个命令：键盘在终端里、终端有这个键的只看终端那条，别的取现在能做的第一个。都做不了是 nil。
+// 用户在设置窗口那边时键盘不在终端里，工作台窗口里最后有键盘的还是它也不算。
 func (a *App) keyOwner(mods ui.Modifiers, key ui.Key) *Command {
-	if a.Term().TermHasFocus() {
+	if a.Term().TermHasFocus() && !a.Win().inSettings() {
 		if c := findTermCommand(a.W.Proc, mods, key); c != nil {
 			if a.CanRun(c) {
 				return c

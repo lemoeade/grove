@@ -84,7 +84,14 @@ func (wi WinMod) AtSettings(on bool) {
 		return
 	}
 	w.settings.front = on
-	w.Changed()
+	for _, o := range wi.a.Space().peers() { // 菜单栏归最后到前台的那个工作台窗口，不一定是设置窗口跟着的这个
+		o.W.Changed()
+	}
+}
+
+// inSettings 是用户在设置窗口那边，不管它跟着哪个工作台窗口。
+func (wi WinMod) inSettings() bool {
+	return slices.ContainsFunc(wi.a.Space().peers(), func(o *App) bool { return o.W.settings.front })
 }
 
 // SettingsClosed 是设置窗口关了：在它上面问的算取消，出错提示算看过了；还没弹出来的提示归工作台窗口。

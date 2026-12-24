@@ -37,6 +37,8 @@ What changed in each version, newest first.
   - Edit has Find, Replace and the workspace replacements, Terminal has Find and Clear, and Git has Commit, Refresh and Run Git
     Command…. Comparing files moved to File.
   - What can't be done right now is gray, without its shortcut. Pressing the shortcut still says why.
+- **`⌘W` in the Settings and About windows closes that window.** It used to close a tab of the editor behind it, or a terminal if
+  you had been typing in one. `⌘F`, `⌘K` and `⌘D` in Settings no longer reach that terminal either.
 - **Merging, rebasing and resolving conflicts read as one flow**, from the command that stops to the push that follows.
   - The tab of an interactive rebase has the buttons of the banner in the Git panel: the next step, Skip and Abort. It used to
     send you to the banner. The buttons stay in one row, and what doesn't fit is under More.

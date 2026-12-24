@@ -130,9 +130,16 @@ func (a *App) itemState(c *Command) itemState {
 
 // keyInMenu 是命令 c 的键现在写在菜单里。菜单先于焦点里的元素接到按键，所以只写在现在按了就是它的那一条上（keyOwner）：
 // 做不了的、同一个键现在归别的命令的都不写。⌘W 键盘在终端里时写在“关闭终端”那条上，别处写在“关闭标签”上；⌘D 在编辑器里是选中
-// 下一处、在文件树里是创建副本，只有键盘在终端里时才写着。用户在设置窗口那边时不写编辑器的：⌘F 是在设置里查找。
+// 下一处、在文件树里是创建副本，只有键盘在终端里时才写着。用户在设置窗口那边时不写编辑器和历史的：⌘F 是在设置里查找。
 func (a *App) keyInMenu(c *Command) bool {
-	return c.Key != 0 && a.keyOwner(c.Mods, c.Key) == c && (c.Context != Editor || !a.W.settings.front)
+	return c.Key != 0 && a.keyOwner(c.Mods, c.Key) == c && (c.Context != Editor && c.Context != HistoryList || !a.Win().inSettings())
+}
+
+// closesFront 是在窗口 win 里点了命令 c 的菜单项（keyed：按的是它的键）该关掉的是 win 自己：设置、关于窗口里的“关闭标签”。
+// 那里没有标签，⌘W 关的是窗口，不是后面工作台窗口里的标签。键照着“关闭标签”的认：键盘之前在终端里时，⌘W 写在终端那条上。
+func (a *App) closesFront(c *Command, win *mygo.Window, keyed bool) bool {
+	shut := Find("file.close")
+	return a.Space().aside(win) && (c == shut || keyed && c.Mods == shut.Mods && c.Key == shut.Key)
 }
 
 // BuildMenu 是整个菜单栏。编辑和帮助是系统认得的两个：编辑里系统的撤销、剪切那些在前面，帮助最前面系统自己放一个搜索框，
@@ -340,6 +347,10 @@ func (a *App) menuItem(c *Command) *mygo.MenuItem {
 	item := &mygo.MenuItem{ID: c.ID, Label: c.Label(), Accelerator: st.accel, Disabled: st.gray,
 		Click: func(it *mygo.MenuItem, win *mygo.Window) {
 			t, keyed := a.Space().target(win), it.Accelerator != ""
+			if t.closesFront(c, win, keyed) {
+				win.Close()
+				return
+			}
 			t.W.Update(func() { t.menuRun(c, keyed) })
 		}}
 	if c.Checked != nil {

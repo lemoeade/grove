@@ -359,15 +359,18 @@ func (w *Windows) Focused() *App {
 	return nil
 }
 
-// For 是窗口 win 的 App（菜单项的 Click 带着前台窗口）；win 不是工作台窗口（设置、关于在前面）或为 nil 时是前台的工作台窗口。
-func (w *Windows) For(win *mygo.Window) *App {
+// of 是窗口 win 的 App；win 不是工作台窗口（设置、关于）或为 nil 时是 nil。
+func (w *Windows) of(win *mygo.Window) *App {
 	for _, a := range w.Apps {
 		if win != nil && a.W.Win == win {
 			return a
 		}
 	}
-	return w.Focused()
+	return nil
 }
+
+// For 是窗口 win 的 App（菜单项的 Click 带着前台窗口）；win 不是工作台窗口（设置、关于在前面）或为 nil 时是前台的工作台窗口。
+func (w *Windows) For(win *mygo.Window) *App { return cmp.Or(w.of(win), w.Focused()) }
 
 // Route 打开外面交进来的路径（命令行、第二个实例、open -a、拖到 Dock；绝对路径。OnOpenFile 分不出是哪一种，一起走这里）：
 //   - 工作区文件开着就叫到前面，不然见 place；
@@ -693,6 +696,11 @@ func (sp SpaceMod) target(win *mygo.Window) *App {
 		return sp.a
 	}
 	return cmp.Or(sp.a.W.Windows.For(win), sp.a)
+}
+
+// aside 是 win 开着、但不是工作台窗口：设置、关于。
+func (sp SpaceMod) aside(win *mygo.Window) bool {
+	return win != nil && sp.a.W.Windows != nil && sp.a.W.Windows.of(win) == nil
 }
 
 // NewWindow 开一个空工作区的新窗口（⌥⌘N）。

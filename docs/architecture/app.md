@@ -441,7 +441,10 @@ Generated from the registry:
     whatever has the keyboard, and AppKit swallows the key of a gray item too (see
     [pitfalls](../pitfalls.md#keyboard-and-shortcuts)). So a gray item has no key, and a key several commands share is on the one
     it means right now: ⌘W on Close Terminal while the keyboard is in a terminal and on Close Tab elsewhere, ⌘D on Split Right
-    only in a terminal. In the Settings window the editor's keys are on none. Clicking an item runs it wherever the keyboard is.
+    only in a terminal. In the Settings window the keys of the editor, the terminal and the history are on none (`inSettings`,
+    whichever window Settings belongs to). Clicking an item runs it wherever the keyboard is.
+  - **⌘W closes what is in front.** Settings and About have no tabs, and `Windows.For` hands their clicks to the workbench window
+    behind them, so Close Tab and its key close the Settings or About window itself (`closesFront`).
 - **Window shortcuts**. The UI registers `WindowKeys` (the global, Diff and editor commands' keys, each once) on the
   window root. With a menu bar, the menu receives key presses first, so menu shortcuts take precedence over the editor's
   shortcuts for the same key; without one (tests, `WORKBENCH_PLAIN`), the window-root registration catches them. The

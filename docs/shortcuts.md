@@ -12,7 +12,7 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 
 A menu bar item that cannot run right now is gray and shows no key (macOS would swallow it); pressing the key says why, when there is a reason to give.
 
-⌘= / ⌘- / ⌘0 zoom the interface (View menu; applies to all windows, and the status bar shows the zoom when it is not 100%). This also holds in the terminal: its own font-size keys (⌘= ⇧⌘= ⌘- ⌘0) are given up for interface zoom; change the terminal font size on the Terminal page of Settings. In the Settings window ⌘F focuses the search field, and Esc clears it when it has text.
+⌘= / ⌘- / ⌘0 zoom the interface (View menu; applies to all windows, and the status bar shows the zoom when it is not 100%). This also holds in the terminal: its own font-size keys (⌘= ⇧⌘= ⌘- ⌘0) are given up for interface zoom; change the terminal font size on the Terminal page of Settings. In the Settings window ⌘F focuses the search field, and Esc clears it when it has text. ⌘W closes the Settings or About window when it is in front.
 
 ## Global
 
