@@ -186,7 +186,7 @@ func TestTreeMultiSelect(t *testing.T) {
 
 	// ⌘⌫：只问一次；docs 和它里面的 x.md、y.md 只移 docs。
 	// 取消新建之后选着的是 docs：单击它是它自己接的（列表不知道），收起它；列表的锚点还在 x.md 上、收起之后没了，
-	// ⇧点要从 docs 选起（TreeListChanged）
+	// ⇧点要从 docs 选起（PickTreeRow）
 	if !uitest.TreeChosen(a).Has(app.FileKey{Root: uitest.RepoRoot(ra), Path: "docs"}) {
 		t.Fatalf("取消新建之后该选着 docs：%q", chosen())
 	}

@@ -108,8 +108,8 @@ const (
 	caretAll                      // 全选着，打字就换掉（改名：旧名字）
 )
 
-// selRef 是面板列表的选中行（ListSel 绑它）。
-func (p *PaletteState) selRef() *int { return &p.Sel }
+// PaletteSel 是面板列表选中的行，列表绑着它：面板里没有别的动作会挪行，按行号就行。
+func (pa PaletteMod) PaletteSel() *int { return &pa.st().Sel }
 
 // PaletteInputs 是命令面板上绑着的值：开着（Esc、点外面时控件关掉它）和输入框里的字。
 func (pa PaletteMod) PaletteInputs() (open *bool, text *string) {

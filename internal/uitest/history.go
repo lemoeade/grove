@@ -35,6 +35,23 @@ func HistPath(h *app.History) string { return h.Path }
 // HistSel 是历史列表里选中的行，零值为没有。
 func HistSel(h *app.History) app.HistKey { return h.Sel }
 
+// HistRow 是一行的键拆开的几样：什么行、哪个仓库（路径模式的本地历史没有）、提交、文件。
+func HistRow(k app.HistKey) (kind app.HistKind, r *app.Repo, hash, path string) {
+	return k.Kind, k.Repo, k.Hash, k.Path
+}
+
+// HistSubject 是提交行 k 的标题；不是提交行、提交不在历史里了是空的。
+func HistSubject(k app.HistKey) string {
+	if k.Kind != app.HistCommit {
+		return ""
+	}
+	h := app.HistOf(k.Repo)
+	if i := h.IndexOf(k.Hash); i >= 0 {
+		return Commits(h)[i].Subject
+	}
+	return ""
+}
+
 // SetHistSel 选中历史列表里的行 k（直接改状态，不走点击）。
 func SetHistSel(h *app.History, k app.HistKey) { h.Sel = k }
 

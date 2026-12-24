@@ -48,7 +48,7 @@ func TestMoveTree(t *testing.T) {
 		t.Fatalf("没直接移过去：confirm=%v open=%v", a.Win().Confirming() != nil, FilesOf(r).Open)
 	}
 	wait("树里换到 lib 下", func() bool {
-		row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel)
+		row, ok := a.Tree().CurRow()
 		return idle(r)() && hasFile(r, "lib/u.txt") && goneFile(r, "u.txt") && ok && row.Path == "lib/u.txt"
 	})
 	if e := a.W.Output[len(a.W.Output)-1]; e.Title != "移动 u.txt → lib/u.txt" || e.Failed {
@@ -159,7 +159,7 @@ func TestDropFiles(t *testing.T) {
 	if testutil.ReadFile(t, filepath.Join(root, "in", "pkg", "sub", "y.txt")) != "y\n" || !FilesOf(r).Open["in"] {
 		t.Errorf("目录没整个复制过来，或 in 没展开：%v", FilesOf(r).Open)
 	}
-	if row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel); !ok || row.Path != "in/x.sh" {
+	if row, ok := a.Tree().CurRow(); !ok || row.Path != "in/x.sh" {
 		t.Errorf("没选中复制进来的第一个：%+v", row)
 	}
 
@@ -229,7 +229,7 @@ func TestDropTreeCopy(t *testing.T) {
 	if testutil.ReadFile(t, in(other, "u 副本.txt")) != "u.txt\n" || testutil.ReadFile(t, in(other, "u.txt")) != "old\n" || !testutil.Exists(in(proj, "u.txt")) || !testutil.Exists(in(proj, "pkg/sub/y.txt")) {
 		t.Fatal("跨仓库复制的结果不对")
 	}
-	if row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel); !ok || row.Repo != or || row.Path != "u 副本.txt" {
+	if row, ok := a.Tree().CurRow(); !ok || row.Repo != or || row.Path != "u 副本.txt" {
 		t.Errorf("没选中复制过去的第一个：%+v", row)
 	}
 	a.Tree().DropTree(TreeDrag{Repo: pr, Paths: []string{"lib/x.txt"}}, or, "pkg", false)

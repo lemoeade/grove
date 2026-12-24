@@ -55,8 +55,8 @@ func TestNewFileAndFolder(t *testing.T) {
 		t.Fatalf("没开输入框：%+v", a.Ws.Tree.Edit)
 	}
 	rows := a.Tree().TreeRows()
-	if a.Ws.Tree.Sel != 0 || !rows[0].Edit || rows[0].Repo != r || rows[0].Depth != 1 {
-		t.Fatalf("只有一个仓库、没有仓库行：输入框应在最上面：sel=%d", a.Ws.Tree.Sel)
+	if a.Tree().TreeSelRow() != 0 || !rows[0].Edit || rows[0].Repo != r || rows[0].Depth != 1 {
+		t.Fatalf("只有一个仓库、没有仓库行：输入框应在最上面：sel=%d", a.Tree().TreeSelRow())
 	}
 	for name, want := range map[string]string{
 		"":          "要有名字",
@@ -77,8 +77,8 @@ func TestNewFileAndFolder(t *testing.T) {
 	if a.Ws.Tree.Edit != nil || slicesHasEdit(a.Tree().TreeRows()) {
 		t.Fatal("取消后输入框还在")
 	}
-	if a.Ws.Tree.Sel != -1 {
-		t.Fatalf("取消后没有仓库行可选回，应什么都没选：%d", a.Ws.Tree.Sel)
+	if a.Tree().TreeSelRow() != -1 {
+		t.Fatalf("取消后没有仓库行可选回，应什么都没选：%d", a.Tree().TreeSelRow())
 	}
 
 	// 新建文件，带子目录：上级目录一起建，文件打开在标签里，树里选中它
@@ -95,7 +95,7 @@ func TestNewFileAndFolder(t *testing.T) {
 		t.Fatalf("新文件没打开：%+v", d)
 	}
 	wait("树里有新文件并选中", func() bool {
-		row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel)
+		row, ok := a.Tree().CurRow()
 		return idle(r)() && hasFile(r, "notes/todo.md") && ok && row.Path == "notes/todo.md"
 	})
 	if r.Status.Untracked != 2 {
@@ -108,8 +108,8 @@ func TestNewFileAndFolder(t *testing.T) {
 	// 新建文件夹（空的，git ls-files 列不出来）：在选中的目录下面建，树里看得到、展开着
 	a.Tree().StartNew(r, "notes", true)
 	rows = a.Tree().TreeRows()
-	if !rows[a.Ws.Tree.Sel].Edit || rows[a.Ws.Tree.Sel-1].Path != "notes" || rows[a.Ws.Tree.Sel].Depth != rows[a.Ws.Tree.Sel-1].Depth+1 {
-		t.Fatalf("输入框不在 notes 下面：%+v", rows[a.Ws.Tree.Sel])
+	if !rows[a.Tree().TreeSelRow()].Edit || rows[a.Tree().TreeSelRow()-1].Path != "notes" || rows[a.Tree().TreeSelRow()].Depth != rows[a.Tree().TreeSelRow()-1].Depth+1 {
+		t.Fatalf("输入框不在 notes 下面：%+v", rows[a.Tree().TreeSelRow()])
 	}
 	a.Ws.Tree.Edit.Name = "drafts"
 	if !a.Tree().CommitEdit() {
@@ -119,7 +119,7 @@ func TestNewFileAndFolder(t *testing.T) {
 		t.Fatalf("文件夹 %v", err)
 	}
 	wait("树里有空文件夹", func() bool {
-		row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel)
+		row, ok := a.Tree().CurRow()
 		return !FilesOf(r).Loading && FilesOf(r).Dir("notes/drafts") != nil && ok && row.Dir && row.Path == "notes/drafts"
 	})
 	// 外面删了它，再读一遍就不在树里了
@@ -255,7 +255,7 @@ func TestRename(t *testing.T) {
 		t.Fatalf("输入框 %q stem=%d", a.Ws.Tree.Edit.Name, a.Ws.Tree.Edit.Stem())
 	}
 	rows := a.Tree().TreeRows()
-	if row := rows[a.Ws.Tree.Sel]; !row.Edit || row.Path != "a.txt" {
+	if row := rows[a.Tree().TreeSelRow()]; !row.Edit || row.Path != "a.txt" {
 		t.Fatalf("重命名的行 %+v", row)
 	}
 	a.Ws.Tree.Edit.Name = "README.md"
@@ -328,7 +328,7 @@ func TestRename(t *testing.T) {
 		t.Fatalf("目录改名后：%q open=%v", m.Rel, FilesOf(r).Open)
 	}
 	wait("树里换成 lib", func() bool {
-		row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel)
+		row, ok := a.Tree().CurRow()
 		return idle(r)() && hasFile(r, "lib/m.go") && ok && row.Dir && row.Path == "lib"
 	})
 

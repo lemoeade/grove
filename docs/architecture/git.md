@@ -171,12 +171,13 @@ and the title bar's Fetch only when the repository has a remote.
 #### Selection, multi-select and inline buttons
 
 A row's identity is `ChangeRow.Key()` (repository + row kind + change kind + path). The list selects by key (`Select`,
-and `SelectMany` over the `ui.Set` in `Git.Chosen`); the app keeps the selection as a row index, `Workspace.Git.Sel`,
-and `GitRows` moves it with its row whenever the rows are rebuilt (a refresh, a repository added, removed or moved,
-worktrees shown), so Stage and Discard never act on whatever took its place; a row that is gone leaves nothing selected.
-`gitList` copies the one to the other: the user's choice goes to `Sel` in `OnChange`, a selection the app moved goes to
-the list on the next beat. `HoverGitRow` tells the app whether the row was clicked or reached with the keyboard: arrow
-keys skip rows that can't be selected, a click on one doesn't move the selection.
+and `SelectMany` over the `ui.Set` in `Git.Chosen`), and so does the app (`Workspace.Git.Sel`): rows can come, go and move
+(a refresh, a repository added, removed or moved, worktrees shown) and Stage and Discard still never act on whatever took
+its place; `GitSelRow` finds where it is now, -1 when the row is gone. `PickGitRow(key, how)` is the one way in for
+the user's choice, and `how` says whether it was the keyboard, a click, a double click or Return (`GitPick`): arrow
+keys skip rows that can't be selected, a click on one doesn't move the selection. A selection the app moved goes to the
+list on the next beat. A row that has no tab of its own (a worktree, a stash, an untracked folder) is `held` together with
+the tab that was open then: the selection stays there until another tab is opened.
 
 - Multi-select operations (`StageChanges` / `UnstageChanges` / `DiscardChanges` / `OpenDiffs`) are first grouped by
   repository (`byRepo`), then queued in each repository's own queue; opening more than 20 Diffs at once asks for confirmation first.
@@ -188,7 +189,7 @@ keys skip rows that can't be selected, a click on one doesn't move the selection
 - When the list has focus, Space / ⌘⌫ are `changes.toggleStage` / `changes.discard` (context `GitList`; the list handles
   the keys itself, `gitKeys`, and they are also available in the Command Palette), acting on `KeyChanges`.
 - The list's `OnActivate` covers both Return and a double click, told apart by the last input the list saw (`gitPress`).
-  Return is `EnterGitRow`; a double click opens the file in a pinned tab (`OnChangeSelected(true)`) or opens the
+  Return is `PickEnter`; a double click (`PickPin`) opens the file in a pinned tab or opens the
   worktree in the workspace. Only Return expands / collapses the selected worktree, stash or untracked folder, so it
   works even with the pointer resting on that row (a click on the row toggles it itself).
 - When staging / unstaging / discarding will move the selected row away, `markGitAfter` first records where the selection

@@ -79,7 +79,7 @@ Why the layers are cut this way:
     live in `internal/uikit`, owned by `ui` and tested headless.
   - Shortcut labels (`⇧⌘P`, `Cmd+Shift+P`) come from the leaf package `internal/keys`, used by `app`'s command registry.
   - Still in `app`: the drop-target geometry for dragging tabs between editor groups (`DropSide` / `DropRect` in `groups.go`).
-  - What `ui` reports about its widgets goes through methods (`HoverGitRow`, `NoteTreeFocus`, `NoteTreeDrag`, ...; see
+  - What `ui` reports about its widgets goes through methods (`PickGitRow`, `NoteTreeFocus`, `NoteTreeDrag`, ...; see
     [app.md](architecture/app.md#frame-phases)), and what only `ui` reads stays in `ui`.
   - That is why `app` also imports mygo's `ui`, but only for key / modifier types and plain data (key sets, `Font`,
     decoded images); lists, inputs and scroll positions are `ui`'s, `app` asks for scrolls through list requests

@@ -68,7 +68,7 @@ func TestSearchFlow(t *testing.T) {
 	}
 
 	// 点第 4 行那一处：预览标签打开 a.go，读完后选中那个 needle
-	s.Sel = 2
+	s.pickRow(2)
 	a.Search().OnSearchRow(true, false)
 	d := a.Ed().CurrentDoc()
 	if d == nil || d.Rel != "a.go" || d.Pinned {
@@ -79,7 +79,7 @@ func TestSearchFlow(t *testing.T) {
 		t.Fatalf("光标 %+v 选中 %q", p, d.SelectedText())
 	}
 	// 同一个文件里再跳到第 30 行，‹ 回到第 4 行，› 又到第 30 行
-	s.Sel = 3
+	s.pickRow(3)
 	a.Search().OnSearchRow(true, false)
 	if p, _ := d.Cursor(); p.Line != 29 || d.SelectedText() != "Needle" {
 		t.Fatalf("跳到第 30 行后光标 %+v 选中 %q", p, d.SelectedText())
@@ -97,7 +97,7 @@ func TestSearchFlow(t *testing.T) {
 	}
 
 	// 另一个仓库的结果：回车固定标签，‹ 回到 a.go 第 30 行
-	s.Sel = len(s.Rows) - 1
+	s.pickRow(len(s.Rows) - 1)
 	a.Search().OnSearchRow(false, true)
 	c := a.Ed().CurrentDoc()
 	if c == nil || c.Root != two.Root || c.Rel != "c.txt" || !c.Pinned {
@@ -113,15 +113,15 @@ func TestSearchFlow(t *testing.T) {
 	}
 
 	// 方向键走到文件行什么都不做；点文件行收起它，选中留在它上面
-	s.Sel = 0
+	s.pickRow(0)
 	a.Search().OnSearchRow(false, false)
 	if !s.Rows[0].Open || len(s.Rows) != 8 {
 		t.Fatalf("键盘走到文件行不该收起")
 	}
-	s.Sel = 2
+	s.pickRow(2)
 	a.Search().ToggleSearchFile(2)
-	if len(s.Rows) != 5 || s.Rows[0].Open || s.Sel != 0 {
-		t.Fatalf("收起 a.go 后 %d 行 open=%v sel=%d", len(s.Rows), s.Rows[0].Open, s.Sel)
+	if len(s.Rows) != 5 || s.Rows[0].Open || s.SelRow() != 0 {
+		t.Fatalf("收起 a.go 后 %d 行 open=%v sel=%d", len(s.Rows), s.Rows[0].Open, s.SelRow())
 	}
 	a.Search().OnSearchRow(true, false)
 	if len(s.Rows) != 8 || !s.Rows[0].Open {

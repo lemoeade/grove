@@ -196,8 +196,10 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   like a flash). `treePress` remembers what the press found: whether the row was already selected (only then can it be
   dragged, and a ⌘ / ⇧ click on it opens nothing), whether the drag selected other rows (the release opens nothing), and
   whether it was the second press of a double click.
-- The cursor goes both ways: the list's `Select` signal is written back to `Tree.Sel` (`takeSel`), and moves made by `app`
-  (reveal, rows added or removed) reach the list on the next beat.
+- The cursor goes both ways: the list's `Select` signal goes to `Tree.Sel` through `PickTreeRow`, and moves made by `app`
+  (reveal, a new file) reach the list on the next beat. Both are the row's `FileKey`, so a row that is hidden for a moment
+  (its folder folded, a filter) is selected again when it is back; `TreeSelRow` remembers which row that is for one version
+  of the rows.
 - Double-click: only file rows recognize it (open pinned, `fileTree.activate`). Folder / repository rows don't recognize
   double-clicks; every single click expands / collapses (like VS Code and Zed).
 - The arrow only expands / collapses: it leaves the selection alone and doesn't switch to a pointing-hand cursor.

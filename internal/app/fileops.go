@@ -80,7 +80,7 @@ func (e *TreeEdit) Stem() int {
 // （files.Tree.OutsideLinks）。
 func (tr TreeMod) FileOpTarget() (*Repo, string) {
 	if tr.st().focused {
-		if row, ok := tr.TreeRowAt(tr.st().Sel); ok && row.Note == "" && !row.Edit {
+		if row, ok := tr.CurRow(); ok && row.Note == "" && !row.Edit {
 			return row.Repo, PasteDir(row)
 		}
 	}

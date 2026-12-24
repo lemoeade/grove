@@ -84,8 +84,12 @@ is expanded) is read by the row itself:
 - The Git panel's items are `ChangeRow.Shape()`, the row without the parts that change all the time (`gitItems`).
 - History rows are keyed by `histKey` and look up where their commit is now (`readCommit`).
 
-The list selects by key; `app` keeps a row index or a key of its own. `OnChange` carries the user's choice to `app`, and an
-`onBeat` carries a selection the app moved to the list. `listLook` (`accent.go`) colors rows for the active and inactive
+The selected row is a key on both sides, in the list and in `app` (`FileKey`, `ChangeKey`, `SearchKey`, the history's own):
+never a row index, which means another row as soon as one above it comes or goes. `OnChange` hands the user's choice to
+one method of the module (`PickTreeRow`, `PickGitRow`, `PickSearchRow`), an `onBeat` carries a selection the app moved to
+the list, and a key whose row isn't there selects nothing. `app` asks where the row is now only when it needs to
+(`TreeSelRow`, `GitSelRow`, `SelRow`). The Problems list keeps its selection in ui (`probView`): nothing in `app` asks
+for it. The Command Palette is the exception, with an index: its rows only change when the query does. `listLook` (`accent.go`) colors rows for the active and inactive
 list, see [look.md](look.md). `lookList` also leaves letters to an input inside a row (`fieldsType`): a labelled list would
 otherwise take them to jump to a row.
 
@@ -94,8 +98,8 @@ otherwise take them to jump to a row.
 - ui reads state and changes it only through commands (`a.Exec(id)`) or named `App` / module methods. It never assigns to
   fields of `app` types: `internal/arch` counts every such write, including taking a field's address, through any pointer
   (`ui/state-writes`, gated at 0; `ARCH_DEBUG=1` lists them).
-- Widgets that edit a field in place (a text field, a list selection, a splitter) get a pointer to it from the binding
-  accessors in `app/bind.go`: `ListSel`, `PanelSize`, `SettingsInput`, `HistQueryInput`, each dialog's `Inputs()`,
+- Widgets that edit a field in place (a text field, a splitter) get a pointer to it from the binding
+  accessors in `app/bind.go`: `PanelSize`, `SettingsInput`, `HistQueryInput`, each dialog's `Inputs()`,
   `EdNode.Share`, `ViewSlot`… `bound` turns such an accessor into the signal the widget binds to: it asks for the pointer
   each time, so it stays right when the field moves (another repository, another tab), and writes the user's edit through
   it. Nothing else hands ui a pointer into `app` state for writing.
@@ -212,8 +216,8 @@ list on the next beat, or when the list is built if it isn't on screen yet.
 
 ## Reporting back to `app`
 
-What ui learns and `app` needs (whether the last Git row was clicked or reached by key, whether the file tree has focus,
-where a drag is) goes to `app` through named methods (`HoverGitRow`, `NoteTreeFocus`, `NoteTreeDrag`, …), from the event
+What ui learns and `app` needs (which row was picked and whether by click or by key, whether the file tree has focus,
+where a drag is) goes to `app` through named methods (`PickGitRow`, `NoteTreeFocus`, `NoteTreeDrag`, …), from the event
 handler or on a beat. `app` reads these facts in commands and at the end of the beat (`EndFrame` / `AfterFrame`, see
 [app.md](app.md#frame-phases)). Keyboard hand-offs go the other way: `app` files one focus request (`RequestFocus`), and
 `takeFocus`, which the view for that target put on its element, takes it on the next beat (`TakeFocus`) and focuses the

@@ -66,10 +66,10 @@ func SearchResult(a *app.App) search.Result { return a.Ws.SearchView().Res }
 func SearchRows(a *app.App) []app.SearchRow { return a.Ws.SearchView().Rows }
 
 // SearchSel 是结果列表里选中的行，-1 为无。
-func SearchSel(a *app.App) int { return a.Ws.SearchView().Sel }
+func SearchSel(a *app.App) int { return a.Ws.SearchView().SelRow() }
 
 // SetSearchSel 选中结果列表里的第 i 行。
-func SetSearchSel(a *app.App, i int) { a.Ws.SearchView().Sel = i }
+func SetSearchSel(a *app.App, i int) { a.Search().SelectSearchRow(i) }
 
 // SearchScope 是搜索限定的范围，nil 为整个工作区。
 func SearchScope(a *app.App) *app.SearchScope { return a.Ws.SearchView().Scope }

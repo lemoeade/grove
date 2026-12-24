@@ -134,6 +134,8 @@ What changed in each version, newest first.
   - What you picked stays picked. In All Repositories the highlight used to slide to another commit when new ones came in,
     a commit picked while the history was being read again could jump back to the one before, and comparing two commits
     could scroll to the wrong place.
+- In the search results, the selection stays on its match when a file above it changes on disk: `⌫` and `⌘↩` used to act on
+  whatever had moved to that line. In the file tree, a selected file is selected again when its folder is opened again.
 - The bottom panel has a header you can find things in, and gives its room to the terminal:
   - Problems and Output are always on the left, the terminal tabs after them with "+" right behind the last one, and Split
     Right, "More", maximize and close on the right. The arrow next to "+" lists the profiles, Run Task and all terminal tabs.

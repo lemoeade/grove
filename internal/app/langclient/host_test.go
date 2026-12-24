@@ -51,7 +51,6 @@ func newHost(t testing.TB, roots ...string) (*fakeHost, Mod) {
 	var ctx context.Context
 	ctx, h.stop = context.WithCancel(context.Background())
 	h.scope = core.Scope{Ctx: ctx, Up: h.q.Post}
-	h.probs.Init()
 	for _, root := range roots {
 		r := repo.New(root)
 		h.repos = append(h.repos, r)

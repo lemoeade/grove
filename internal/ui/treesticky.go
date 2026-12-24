@@ -223,7 +223,7 @@ func (t *fileTree) rowHeight() float32 {
 // uncover 去掉盖着光标那行（↑ 走上去滚到顶的）的层和它下面的，让光标那行看得见。整行都在列表上面的（列表多建的那两行）
 // 看不见，不用让。
 func (p *stickyPins) uncover(g stickyGeom, layers []stickyLayer) []stickyLayer {
-	sel := p.t.index(p.t.sel.Peek())
+	sel := p.t.tree.TreeSelRow()
 	y, h, ok := g.at(sel)
 	if !p.yields(g, sel) || !ok || y+h <= 0.5 {
 		return layers

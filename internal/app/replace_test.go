@@ -93,7 +93,7 @@ func TestReplaceOne(t *testing.T) {
 	}
 
 	// 开着、没改过：改缓冲区，顺手存盘；选中留在原位（同一个文件剩下的那处）
-	s.Sel = 2
+	s.pickRow(2)
 	a.Search().ReplaceOne(matchAt(t, s, "clean.go", 1, 4))
 	waitReplace(wait, a)
 	if clean.Buf.String() != "foo bar\n" || clean.Modified() || testutil.ReadFile(t, filepath.Join(one.Root, "clean.go")) != "foo bar\n" {
@@ -103,8 +103,8 @@ func TestReplaceOne(t *testing.T) {
 	if es := a.Hist().LocalHist().Load(clean.Abs).Entries; len(es) != 2 || es[0].Why != history.WhyDisk || es[1].Why != history.WhySave {
 		t.Errorf("本地历史：%+v", es)
 	}
-	if want := "clean.go×1 1:0 dirty.go×2 1:0 2:0 disk.txt×2 1:2 2:2 t.txt×1 1:0"; rowsOf(s) != want || s.Sel != 2 {
-		t.Fatalf("替换后结果 %q sel=%d", rowsOf(s), s.Sel)
+	if want := "clean.go×1 1:0 dirty.go×2 1:0 2:0 disk.txt×2 1:2 2:2 t.txt×1 1:0"; rowsOf(s) != want || s.SelRow() != 2 {
+		t.Fatalf("替换后结果 %q sel=%d", rowsOf(s), s.SelRow())
 	}
 	if a.Ws.saying.Text != "替换了 1 处，1 个文件" {
 		t.Errorf("提示 %q", a.Ws.saying.Text)

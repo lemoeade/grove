@@ -88,7 +88,7 @@ func (k *treeKit) repo(name string) *app.Repo {
 
 // sel 是光标那行的仓库内路径（仓库行是 "仓库"，没有是 "-"）。
 func (k *treeKit) sel() string {
-	row, ok := k.a.Tree().TreeRowAt(uitest.TreeSel(k.a))
+	row, ok := k.a.Tree().CurRow()
 	switch {
 	case !ok:
 		return "-"

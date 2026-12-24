@@ -160,7 +160,7 @@ func (t *fileTree) listView(items *wui.Memo[[]treeItem]) {
 		}
 	})
 	t.scroll = &uikit.SideScroll{S: ws.scroll(app.ListFiles)}
-	t.sel = wui.NewSignal(t.keyAt(t.wsp.Tree.Sel))
+	t.sel = wui.NewSignal(t.tree.TreeSel())
 	t.guides = read(t.guidesNow)
 	t.dragging = wui.NewSignal(false)
 	t.lk = newListLook(t.win.Settings())
@@ -193,15 +193,11 @@ func (t *fileTree) listView(items *wui.Memo[[]treeItem]) {
 	t.list.OnActivate(t.activate)
 	t.keys()
 
-	// 光标两边对着走：用户点、按键挪的写回 Tree.Sel；应用自己挪的（显示到某个文件、行增减了）下一次跳时给列表。
+	// 光标两边对着走：用户点、按键挪的交给应用；应用自己挪的（显示到某个文件）下一次跳时给列表。
 	mods := wui.Current().Modifiers
-	t.list.OnChange(func() {
-		t.takeSel()
-		t.tree.TreeListChanged(mods()) // ⇧点时锚点可能是应用记的
-	})
-	wui.Watch(t.sel.Get, func(_, _ app.FileKey) { t.takeSel() })
+	t.list.OnChange(func() { t.tree.PickTreeRow(t.sel.Peek(), mods()) })
 	onBeat(func() {
-		t.sel.Set(t.keyAt(t.wsp.Tree.Sel))
+		t.sel.Set(t.tree.TreeSel())
 		t.tree.NoteTreeFocus(t.list.Focused())
 	})
 	listReqs(t.focus.TakeListReq, app.ListFiles, t.list)
@@ -214,37 +210,10 @@ const treeListPad = 2
 // blankTail 是只有一个仓库时列表末尾空着的一行：仓库的右键菜单、放到仓库根上都在空的地方（没有仓库行），列表再长也留得出来。
 const blankTail = treeRowH
 
-// keyAt 是第 i 行的键，没有那一行是零值（哪一行也不是）。
-func (t *fileTree) keyAt(i int) app.FileKey {
-	if tr, ok := t.tree.TreeRowAt(i); ok {
-		return tr.Key()
-	}
-	return app.FileKey{}
-}
-
-// takeSel 把列表的光标写回应用。
-func (t *fileTree) takeSel() {
-	k, at := t.sel.Peek(), t.app.ListSel(app.ListFiles, nil)
-	if t.keyAt(*at) != k {
-		*at = t.index(k)
-	}
-}
-
-// index 是键为 k 的那一行现在的行号，没有是 -1。
-func (t *fileTree) index(k app.FileKey) int {
-	rows := t.tree.TreeRows()
-	if r, ok := t.mounted[k]; ok {
-		if i := wui.Untrack(r.Index); i < len(rows) && rows[i].Key() == k {
-			return i
-		}
-	}
-	return slices.IndexFunc(rows, func(tr app.TreeRow) bool { return tr.Key() == k })
-}
-
 // activate 是双击或回车：文件固定打开，子模块打开，回车在目录 / 仓库行上展开收起。目录 / 仓库行不认双击
 // （VS Code、Zed 也是）：每一下单击都展开 / 收起，双击就是切两次。
-func (t *fileTree) activate(it treeItem) {
-	if tr, ok := t.tree.TreeRowAt(t.index(it.key)); ok && !(t.press.down && tr.Dir) {
+func (t *fileTree) activate(treeItem) {
+	if tr, ok := t.tree.CurRow(); ok && !(t.press.down && tr.Dir) {
 		t.press.twice = t.press.down
 		t.tree.ClickTreeRow(true, false)
 	}
@@ -392,7 +361,7 @@ type treeGuides struct {
 
 func (t *fileTree) guidesNow() treeGuides {
 	g := treeGuides{on: !t.win.Settings().TreeNoGuides && !t.tree.Filtering(), level: -1}
-	if tr, ok := t.tree.TreeRowAt(t.wsp.Tree.Sel); ok && !tr.Root && tr.Note == "" && !tr.Edit {
+	if tr, ok := t.tree.CurRow(); ok && !tr.Root && tr.Note == "" && !tr.Edit {
 		top := tr.Path
 		if len(tr.Chain) > 0 {
 			top = tr.Chain[0]

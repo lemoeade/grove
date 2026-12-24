@@ -65,7 +65,7 @@ func TestHistRefreshSteady(t *testing.T) {
 		}
 	}
 	mustText(t, tt, when)
-	if i := h.IndexOf(uitest.HistSel(h).Hash); i < 0 || uitest.Commits(h)[i].Subject != "提交 30" {
+	if uitest.HistSubject(uitest.HistSel(h)) != "提交 30" {
 		t.Errorf("刷新后选中的是 %v", uitest.HistSel(h))
 	}
 	if n := tt.Untracked(); len(n) > 0 {

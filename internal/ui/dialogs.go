@@ -14,7 +14,7 @@ import (
 // 在栈里就开着，Esc / 点遮罩 / 取消让应用把它拿掉（a.Dismiss）。
 func dialogs(a *app.App) {
 	copyText := copyAndSay(a.W.Proc, a)
-	palette(a.W.Settings(), a.Ws.PaletteView(), a, a.Palette(), a.Win())
+	palette(a.W.Settings(), a.Ws.PaletteView(), a.Palette(), a.Win())
 	wui.For(readList(a.Win().Dialogs), func(d app.Dialog) app.Dialog { return d }, func(d app.Dialog) {
 		switch d := d.(type) {
 		case *app.ConfirmReq, *app.Alert:

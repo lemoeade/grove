@@ -235,8 +235,8 @@ to the window; during the beat it shows the pending toast (`TakeSaid`). A worksp
 background results or a timer there is no beat, and frames the widgets draw on their own (the caret, scrolling, terminal
 output) don't make one.
 
-The UI reports what `app` needs to know about the widgets through methods, never by writing fields: `HoverGitRow` (the
-Git panel row a click chose, -1 when the keyboard moved the selection), `NoteTreeFocus` (the file tree has the keyboard:
+The UI reports what `app` needs to know about the widgets through methods, never by writing fields: `PickGitRow`,
+`PickTreeRow` and `PickSearchRow` (the row the user chose in a list), `NoteTreeFocus` (the file tree has the keyboard:
 ⌘N creates there, `FileTree` commands dispatch), `NoteHistFocus` (the history panel has it: ⌘F searches there),
 `NoteTreeDrag` (a row is being dragged: the tree doesn't follow the
 current file). Commands ask `TreeHasFocus`, `HistHasFocus` and `TermHasFocus` (set by `FocusPane`, which the UI calls for the terminal
@@ -335,9 +335,8 @@ late (a file still loading, a terminal still starting, a sidebar page just switc
 
 ### Bindings and list requests
 
-Some values a widget edits are application state: a text input's string, a checkbox's bool, a list's selected row. The
-UI gets pointers to them from binding accessors (`app/bind.go` and the modules): `ListSel(app.ListFiles, nil)`,
-`TreeSelection`, `ChangeSelection`, `SearchInputs`, `HistQueryInput`, `FilterInput`, `CommitMsgInput(r)`,
+Some values a widget edits are application state: a text input's string, a checkbox's bool, the rows chosen in a
+list. The UI gets pointers to them from binding accessors (`app/bind.go` and the modules): `TreeSelection`, `ChangeSelection`, `SearchInputs`, `HistQueryInput`, `FilterInput`, `CommitMsgInput(r)`,
 `PaletteInputs`, `PanelSize(app.PanelSidebar, def)`, `SettingsInput`, and per-dialog `Inputs()` (`CredReq`,
 `CloneDialog`, `RefDialog`, `WorktreeDialog`), plus `Input()` on an inline edit (`TreeEdit`, `TermRename`) and
 `FindInput()` for a terminal pane's find bar. The UI connects such a field to the widget's signal with `bound` /

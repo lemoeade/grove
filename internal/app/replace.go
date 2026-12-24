@@ -478,7 +478,7 @@ func shiftDismissed(m *search.Matcher, ks []matchKey, data, out []byte, edits []
 }
 
 // splice 把重搜的几个文件的结果换进 Res.Matches（顺序不变，没有结果了的文件去掉），重算文件数和列表的行。
-// 选中留在原来的位置（换掉一处后就是同一个文件的下一处，文件换完了是下一个文件）。
+// 选中的那一处还在就跟着它，换掉了就是顶上来的那一行：同一个文件的下一处，文件换完了是下一个文件（keepSel）。
 func (s *SearchState) splice(fresh map[fileKey][]search.Match) {
 	ms := s.Res.Matches
 	out := make([]search.Match, 0, len(ms))

@@ -6,6 +6,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
@@ -17,15 +18,15 @@ import (
 type searchPin struct {
 	row    searchRow
 	lk     *listLook
-	list   *wui.ListElement[searchItem, searchRowKey]
+	list   *wui.ListElement[searchItem, app.SearchKey]
 	items  *wui.Memo[[]searchItem]
-	starts *[]int                       // 文件行都在第几行
-	sel    *wui.Signal[searchRowKey]    // 列表的光标
-	box    wui.Element                  // 整个盖着列表，自己不接指针
-	el     wui.Element                  // 钉着的那一行
-	what   *wui.Signal[searchItem]      // 钉着哪个文件；没有是零值
-	rows   map[searchRowKey]wui.ListRow // 建着的行（searchRow.build 记的）
-	show   searchRowKey                 // 下一次跳时要露出来的行；没有是零值
+	starts *[]int                        // 文件行都在第几行
+	sel    *wui.Signal[app.SearchKey]    // 列表的光标
+	box    wui.Element                   // 整个盖着列表，自己不接指针
+	el     wui.Element                   // 钉着的那一行
+	what   *wui.Signal[searchItem]       // 钉着哪个文件；没有是零值
+	rows   map[app.SearchKey]wui.ListRow // 建着的行（searchRow.build 记的）
+	show   app.SearchKey                 // 下一次跳时要露出来的行；没有是零值
 }
 
 // attach 建钉着的那一行。建在列表后面（画在它上面）、listReqs 后面（应用请求的滚动先做，再让光标那行露出来）。
@@ -47,7 +48,7 @@ func (p *searchPin) attach() {
 		p.box.Relayout()
 		return nil
 	})
-	wui.Watch(p.sel.Get, func(k, _ searchRowKey) { p.show = k })
+	wui.Watch(p.sel.Get, func(k, _ app.SearchKey) { p.show = k })
 	onBeat(p.uncover)
 }
 
@@ -77,10 +78,10 @@ func (p *searchPin) at(it searchItem) int {
 // uncover 让光标刚走到的行、刚收起的文件露出来，一处露在钉着的那一行底下：列表只管把光标那行滚进来，↑ 走到顶上的正好被盖住。
 func (p *searchPin) uncover() {
 	k := p.show
-	if k == (searchRowKey{}) {
+	if k == (app.SearchKey{}) {
 		return
 	}
-	p.show = searchRowKey{}
+	p.show = app.SearchKey{}
 	items := p.items.Peek()
 	for i := range items {
 		if items[i].key() != k {

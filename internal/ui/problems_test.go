@@ -75,11 +75,13 @@ func TestProblemsPanel(t *testing.T) {
 	above(t, tt, "shadow", "just a note")
 	// 一个文件一段：标题行写文件名、在哪、几条，下面每条先写信息
 	var rows []string
+	n := 0
 	for _, r := range problemRowsOf(list, a.Probs().ProblemDir, false) {
 		if r.head {
 			rows = append(rows, fmt.Sprintf("%s（%s）%d", filepath.Base(r.q.Abs()), r.dir, r.n))
 		} else {
-			rows = append(rows, fmt.Sprintf("%d %s", r.i, r.q.At()))
+			rows = append(rows, fmt.Sprintf("%d %s", n, r.q.At()))
+			n++
 		}
 	}
 	if want := []string{"cart.go（shop）1", "0 4:6", "main.go（shop）1", "1 2:5", "util.go（lib）1", "2 1:1"}; !slices.Equal(rows, want) {
@@ -128,7 +130,7 @@ func TestProblemsPanel(t *testing.T) {
 	})
 	tt.Key(0, wui.KeyDown)
 	tt.Frame()
-	sel := func() int { return *a.ListSel(app.ListProblems, nil) }
+	sel := func() int { return probSel(a) }
 	if got := uitest.Rel(a.Ed().CurrentDoc()); got != "main.go" || sel() != 1 {
 		t.Errorf("↓ 该到 main.go 那条：%s，第 %d 条", got, sel())
 	}
@@ -300,7 +302,7 @@ func TestProblemsErrorsOnly(t *testing.T) {
 		tt.Frame()
 	}
 	set(warn, one, two)
-	sel := func() int { return *a.ListSel(app.ListProblems, nil) }
+	sel := func() int { return probSel(a) }
 	mustClickRow(t, tt, "warn one")
 	wait("开到 a.go", func() bool { tt.Frame(); d := a.Ed().CurrentDoc(); return d != nil && uitest.Ready(d) })
 	if sel() != 0 {
@@ -361,4 +363,19 @@ func TestProblemsErrorsOnly(t *testing.T) {
 	if n := len(uitest.Output(a)); n != 0 {
 		t.Errorf("从“更多”里清空输出：还有 %d 条", n)
 	}
+}
+
+// probSel 是选中的那条在 ProblemList 里的下标，没有为 -1。
+func probSel(a *app.App) int {
+	list, _, _ := a.Probs().ProblemList()
+	i := -1
+	for _, r := range problemRowsOf(list, a.Probs().ProblemDir, false) {
+		if r.head {
+			continue
+		}
+		if i++; r.key() == wsOf(a.W, a.Ws).probs.cur.Peek() {
+			return i
+		}
+	}
+	return -1
 }

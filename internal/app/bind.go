@@ -6,24 +6,9 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 控件绑定：输入框改字、开关切换、列表随键盘和点击改选中，改的是应用的状态。界面从这里（和 SearchInputs）拿
+// 控件绑定：输入框改字、开关切换，改的是应用的状态。界面从这里（和 SearchInputs）拿
 // 它们的指针，包成信号（ui 的 bound）交给控件，改完调对应的"变了"方法
 // （SearchEdited、HistQueryChanged、SetFilter…）。别的改动都走有名字的方法，界面不直接给应用的字段赋值。
-
-// ListSel 是列表 l 选中的行（-1 为无）；ListHistory 是仓库 r 的，别的列表不看 r。
-func (a *App) ListSel(l ListID, r *Repo) *int {
-	switch l {
-	case ListFiles:
-		return a.Ws.Tree.selRef()
-	case ListProblems:
-		return a.Ws.Probs.SelRef()
-	case ListPalette:
-		return a.Ws.Palette.selRef()
-	case ListSearch:
-		return a.Ws.Search.selRef()
-	}
-	panic("app: ListSel: 不认识的列表")
-}
 
 // HistQueryInput 是右栏历史搜索框里的字（变了调 HistQueryChanged）。
 func (a *App) HistQueryInput() *string { return a.Ws.Hist.queryRef() }

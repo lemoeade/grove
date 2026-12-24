@@ -95,7 +95,6 @@ func TestLintFishQuotingAndGhostFiles(t *testing.T) {
 			},
 		},
 	}
-	h2.st.Init()
 	m2 := New(h2)
 	m2.Lint(d)
 	drainUntil(t, h2.uiCh, func() bool { return len(m2.LintRunning()) == 0 })
@@ -115,7 +114,6 @@ func TestLintFishQuotingAndGhostFiles(t *testing.T) {
 			},
 		},
 	}
-	h.st.Init()
 	m := New(h)
 	m.Lint(d)
 	drainUntil(t, h.uiCh, func() bool { return len(m.LintRunning()) == 0 })
@@ -150,7 +148,6 @@ func TestDiagnosticsAtOverflowCapAndReleaseBuf(t *testing.T) {
 	dir := t.TempDir()
 	r := &repo.Repo{Root: dir}
 	h := &fakeHost{repo: r, uiCh: make(chan func(), 4)}
-	h.st.Init()
 	m := New(h)
 
 	d := docs.NewFile(dir, "a.go")
@@ -256,7 +253,6 @@ func TestSyncProblemsMultiSourceDedup(t *testing.T) {
 	dir := t.TempDir()
 	r := &repo.Repo{Root: dir}
 	h := &fakeHost{repo: r, uiCh: make(chan func(), 4)}
-	h.st.Init()
 	m := New(h)
 
 	d := docs.NewFile(dir, "a.go")
@@ -287,7 +283,6 @@ func TestDropProblemsNestedRepo(t *testing.T) {
 	outer := t.TempDir()
 	inner := filepath.Join(outer, "in")
 	h := &fakeHost{repo: &repo.Repo{Root: outer}, uiCh: make(chan func(), 4)}
-	h.st.Init()
 	m := New(h)
 	d := docs.NewFile(inner, "a.go")
 	d.Buf = text.NewBuffer("package main\n")

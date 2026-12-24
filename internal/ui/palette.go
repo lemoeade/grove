@@ -46,7 +46,7 @@ func paletteAt() s.Attr {
 // palette 是快速打开 / 命令面板（⌘P、⇧⌘P）：窗口上方居中的浮层，输入框加列表，说明在最下面。
 // ↑ ↓ 选，回车或点一项执行，Esc 或点外面关掉。不带前缀时文件、仓库、命令一起找；按输入的开头分哪几种模式、每项做什么见 app/palette.go。
 // 开着时执行一条命令可能接着开另一种模式（改名、">git "），浮层不重建，所以里面的字都跟着状态走。
-func palette(set *workspace.Settings, p *app.PaletteState, actApp listSelActs, actPalette app.PaletteMod, actWin app.WinMod) {
+func palette(set *workspace.Settings, p *app.PaletteState, actPalette app.PaletteMod, actWin app.WinMod) {
 	open := bound(func() *bool { on, _ := actPalette.PaletteInputs(); return on }, func() {
 		if !p.Open { // Esc、点外面
 			actPalette.ClosePalette()
@@ -62,7 +62,7 @@ func palette(set *workspace.Settings, p *app.PaletteState, actApp listSelActs, a
 		field := paletteField(p, actPalette)
 		when(func() bool { return len(p.Items) > 0 }, func() {
 			wui.Divider()
-			paletteList(set, p, actPalette, actApp, actWin, panel, field)
+			paletteList(set, p, actPalette, actWin, panel, field)
 		})
 		paletteNote(p) // 在列表下面：说明来了、没了，列表不跳
 	})
@@ -171,7 +171,7 @@ type paletteItem struct {
 // 鼠标和键盘共用一个选中（Spotlight 那样）：指针在面板里动了，选中就跟到它下面那行，所以不画悬停的底，
 // 不然键盘移走选中以后指针下面还剩一块灰，像选中了两行。指针位置拿 panel 的（不随列表滚），
 // 面板开在不动的指针下面、上下键、滚轮都不会把选中拽到指针那行。
-func paletteList(set *workspace.Settings, p *app.PaletteState, actPalette app.PaletteMod, actApp listSelActs, actWin app.WinMod, panel, field wui.Element) {
+func paletteList(set *workspace.Settings, p *app.PaletteState, actPalette app.PaletteMod, actWin app.WinMod, panel, field wui.Element) {
 	items := readList(func() []paletteItem {
 		vs := make([]paletteItem, len(p.Items))
 		for i := range p.Items {
@@ -183,7 +183,7 @@ func paletteList(set *workspace.Settings, p *app.PaletteState, actPalette app.Pa
 	lk := newListLook(set)
 	lk.inset = true
 	under := -1 // 指针下面那一行
-	sel := bound(func() *int { return actApp.ListSel(app.ListPalette, nil) }, nil)
+	sel := bound(func() *int { return actPalette.PaletteSel() }, nil)
 	list := wui.List(items, func(v paletteItem) int { return v.i }, func(v paletteItem, r wui.ListRow) {
 		row := r.Element().Style(s.Cursor(s.CursorPointer)).OnClick(func() { actPalette.AcceptPalette(v.i) })
 		row.OnHover(func(in bool) {

@@ -46,7 +46,8 @@ type SearchState struct {
 	Done    bool          // Res 是一次搜完的结果
 	Res     search.Result // 最近一次搜完的结果
 	Rows    []SearchRow   // 结果列表的行：文件，展开时跟着它的每一处（排除了的不算）
-	Sel     int           // 选中的行，-1 为无
+	sel     SearchKey     // 选中的行，零值为没有
+	selRow  int           // 它在 Rows 里的行号（keepSel）
 
 	resQ          search.Query      // Res 是按它搜出来的：替换按它核对（框里可能已经改了、还没搜）
 	matcher       *search.Matcher   // resQ 编译好的，替换和预览里展开 $1 用
@@ -115,6 +116,69 @@ type SearchRow struct {
 	Match int
 	Count int
 	Open  bool
+}
+
+// SearchKey 是结果列表里一行的身份：一个文件，或文件里的一处。按位置而不是结果的下标认，重搜、排除了别的行以后
+// 没变的行还是它。零值是没有。
+type SearchKey struct {
+	matchKey
+	len  int
+	file bool
+}
+
+// Key 是 r 这一行的键，m 是它的那一处（文件行是第一处）。
+func (r SearchRow) Key(m search.Match) SearchKey {
+	if r.File {
+		return SearchKey{matchKey: matchKey{root: m.Root, path: m.Path}, file: true}
+	}
+	return SearchKey{matchKey: keyOf(m), len: m.Len}
+}
+
+func (s *SearchState) keyAt(r SearchRow) SearchKey { return r.Key(s.Res.Matches[r.Match]) }
+
+// Sel 是选中的那一行，零值为没有；SelRow 是它的行号，没有为 -1。
+func (s *SearchState) Sel() SearchKey { return s.sel }
+
+// SelRow 见 Sel。
+func (s *SearchState) SelRow() int {
+	if s.sel == (SearchKey{}) {
+		return -1
+	}
+	return s.selRow
+}
+
+// CurRow 是选中的那一行，没有为 false。
+func (s *SearchState) CurRow() (SearchRow, bool) {
+	if i := s.SelRow(); i >= 0 {
+		return s.Rows[i], true
+	}
+	return SearchRow{}, false
+}
+
+// pickRow 选中第 i 行，没有这一行就是不选。
+func (s *SearchState) pickRow(i int) {
+	s.sel, s.selRow = SearchKey{}, i
+	if i >= 0 && i < len(s.Rows) {
+		s.sel = s.keyAt(s.Rows[i])
+	}
+}
+
+// keepSel 在行重算以后找回选中的那一行：还在就还是它，收起来了是它的文件，没有了（排除了、换掉了、磁盘上改了）是顶上来的
+// 那一行，接着按 ⌫、⌘↩ 就一处一处往下走。
+func (s *SearchState) keepSel() {
+	if s.sel == (SearchKey{}) {
+		return
+	}
+	head := SearchKey{matchKey: matchKey{root: s.sel.root, path: s.sel.path}, file: true}
+	folded := s.aux.collapsed[fileKey{s.sel.root, s.sel.path}]
+	i := slices.IndexFunc(s.Rows, func(r SearchRow) bool {
+		k := s.keyAt(r)
+		return k == s.sel || folded && k == head
+	})
+	if i < 0 {
+		i = min(s.selRow, len(s.Rows)-1)
+	}
+	s.pickRow(i)
 }
 
 type fileKey struct{ root, path string }
@@ -211,7 +275,8 @@ func (sm SearchMod) search(limit int, more bool) {
 	s.stopFollow()
 	gen := s.gen.Next()
 	if s.Query.Text == "" {
-		s.Running, s.Done, s.Res, s.Rows, s.Sel = false, false, search.Result{}, nil, -1
+		s.Running, s.Done, s.Res, s.Rows = false, false, search.Result{}, nil
+		s.pickRow(-1)
 		s.ver++
 		s.aux.counts = searchCounts{ver: s.ver}
 		return
@@ -252,8 +317,8 @@ func (sm SearchMod) search(limit int, more bool) {
 // Searches 是开始过几次搜索（测试用它等"又搜了一次"）。
 func (s *SearchState) Searches() int { return s.gen.Count() }
 
-// init 是新工作区里搜索的初值：没选中行，搜索编辑器每处前后 2 行。
-func (s *SearchState) init() { s.Sel, s.EditorLines = -1, 2 }
+// init 是新工作区里搜索的初值：搜索编辑器每处前后 2 行。
+func (s *SearchState) init() { s.EditorLines = 2 }
 
 // close 停掉在跑的搜索、跟随定时器、停手计时和后台替换（工作区关了）。
 func (s *SearchState) close() {
@@ -269,9 +334,6 @@ func (s *SearchState) cancelReplace() {
 		s.replaceCancel = nil
 	}
 }
-
-// selRef 是结果列表选中行的绑定（ListSel）。
-func (s *SearchState) selRef() *int { return &s.Sel }
 
 // setText 换掉搜索框里的字（别的开关不动）。
 func (s *SearchState) setText(q string) { s.Query.Text = q }
@@ -360,7 +422,8 @@ func (sm SearchMod) rootsIn(sc *SearchScope) (roots []search.Root, fill func(), 
 
 // show 放进一次搜完的结果（按 q 搜的）：文件都展开，排除的、选中清掉，列表回到顶上。
 func (s *SearchState) show(res search.Result, q search.Query) {
-	s.Res, s.Done, s.Sel = res, true, -1
+	s.Res, s.Done = res, true
+	s.pickRow(-1)
 	s.resQ, s.matcher = q, nil
 	if res.Err == nil {
 		s.matcher, _ = search.Compile(q)
@@ -432,9 +495,7 @@ func (s *SearchState) rebuild() {
 		i = j
 	}
 	s.aux.counts = searchCounts{ver: s.ver, n: len(ms), matches: matches, files: files, dismissed: dismissed}
-	if s.Sel >= len(s.Rows) {
-		s.Sel = len(s.Rows) - 1
-	}
+	s.keepSel()
 }
 
 // Count 是没排除的结果有几处、几个文件。
@@ -515,7 +576,7 @@ func (s *SearchState) Dismissed() int {
 	return n
 }
 
-// ToggleSearchFile 收起 / 展开第 row 行（文件行，或某一处所在的文件），选中留在那个文件上。
+// ToggleSearchFile 收起 / 展开第 row 行（文件行，或某一处所在的文件）；选中的那一处收起来了就选它的文件（keepSel）。
 func (sm SearchMod) ToggleSearchFile(row int) {
 	s := sm.st()
 	if row < 0 || row >= len(s.Rows) {
@@ -528,19 +589,6 @@ func (sm SearchMod) ToggleSearchFile(row int) {
 	}
 	s.aux.collapsed[k] = !s.aux.collapsed[k]
 	s.rebuild()
-	if s.Sel >= 0 {
-		s.selectFile(m)
-	}
-}
-
-// selectFile 选中 m 所在的文件那一行。
-func (s *SearchState) selectFile(m search.Match) {
-	for i, r := range s.Rows {
-		if f := s.Res.Matches[r.Match]; r.File && f.Root == m.Root && f.Path == m.Path {
-			s.Sel = i
-			return
-		}
-	}
 }
 
 // AllSearchFilesFolded 是结果里的文件是不是都收着。每次跳都看：只比两个记着的数。
@@ -549,13 +597,9 @@ func (s *SearchState) AllSearchFilesFolded() bool {
 	return len(s.Rows) > 0 && len(s.Rows) == files
 }
 
-// FoldAllSearchFiles 收起 / 展开结果里所有的文件，选中留在那个文件上。
+// FoldAllSearchFiles 收起 / 展开结果里所有的文件；选中的那一处收起来了就选它的文件（keepSel）。
 func (sm SearchMod) FoldAllSearchFiles(fold bool) {
 	s := sm.st()
-	var at *search.Match
-	if s.Sel >= 0 && s.Sel < len(s.Rows) {
-		at = &s.Res.Matches[s.Rows[s.Sel].Match]
-	}
 	s.aux.collapsed = map[fileKey]bool{}
 	if fold {
 		for _, r := range s.Rows {
@@ -565,35 +609,31 @@ func (sm SearchMod) FoldAllSearchFiles(fold bool) {
 		}
 	}
 	s.rebuild()
-	if at != nil {
-		s.selectFile(*at)
-	}
 }
 
 // FoldSearchFile 是结果列表里的 ← →：← 收起选中行所在的文件，→ 展开选中的文件行。
 func (sm SearchMod) FoldSearchFile(open bool) {
+	row, ok := sm.st().CurRow()
+	if isOpen := !row.File || row.Open; ok && open != isOpen {
+		sm.ToggleSearchFile(sm.st().SelRow())
+	}
+}
+
+// PickSearchRow 是结果列表的选中到了 k 那一行（方向键、按下指针）：选中它，一处就在预览标签里打开。
+func (sm SearchMod) PickSearchRow(k SearchKey) {
 	s := sm.st()
-	if s.Sel < 0 || s.Sel >= len(s.Rows) {
-		return
-	}
-	row := s.Rows[s.Sel]
-	isOpen := !row.File || row.Open
-	if open != isOpen {
-		sm.ToggleSearchFile(s.Sel)
-	}
+	s.pickRow(slices.IndexFunc(s.Rows, func(r SearchRow) bool { return s.keyAt(r) == k }))
+	sm.OnSearchRow(false, false)
 }
 
 // OnSearchRow 处理结果列表的选择：点文件行收起 / 展开它；选中一处就在预览标签里打开并选中那一处，
 // pin（双击、回车）时固定标签。clicked 是鼠标点的（不是方向键走过来的）。
 func (sm SearchMod) OnSearchRow(clicked, pin bool) {
-	s := sm.st()
-	if s.Sel < 0 || s.Sel >= len(s.Rows) {
-		return
-	}
-	row := s.Rows[s.Sel]
+	row, ok := sm.st().CurRow()
 	switch {
+	case !ok:
 	case row.File && (clicked || pin):
-		sm.ToggleSearchFile(s.Sel)
+		sm.ToggleSearchFile(sm.st().SelRow())
 	case !row.File:
 		sm.OpenSearchMatch(row.Match, pin)
 	}
@@ -848,12 +888,10 @@ func (sm SearchMod) State() *SearchState { return sm.st() }
 // Rev 是结果列表的版本：Rows（就地重算）、Res 或排除的变了就递增，界面按它决定要不要重读几千行。
 func (s *SearchState) Rev() int { return s.ver }
 
-// SearchInputs 是搜索页上的控件直接绑着的值：输入框改字、开关切换就写在这里，改完界面调 SearchEdited / SearchNow，
-// 结果列表的选中行跟着键盘和点击走。
+// SearchInputs 是搜索页上的控件直接绑着的值：输入框改字、开关切换就写在这里，改完界面调 SearchEdited / SearchNow。
 type SearchInputs struct {
 	Text, Replace, Include, Exclude  *string
 	Case, Word, Regexp, Ignored, Big *bool
-	Sel                              *int
 }
 
 // SearchInputs 见 SearchInputs 类型。
@@ -863,7 +901,6 @@ func (sm SearchMod) SearchInputs() SearchInputs {
 	return SearchInputs{
 		Text: &q.Text, Replace: &s.Replace, Include: &q.Include, Exclude: &q.Exclude,
 		Case: &q.CaseSensitive, Word: &q.WholeWord, Regexp: &q.Regexp, Ignored: &q.Ignored, Big: &q.Big,
-		Sel: &s.Sel,
 	}
 }
 
@@ -871,7 +908,7 @@ func (sm SearchMod) SearchInputs() SearchInputs {
 func (sm SearchMod) SetReplacing(on bool) { sm.st().Replacing = on }
 
 // SelectSearchRow 选中结果列表的第 i 行（在搜索框里按 ↓ 进结果列表）。
-func (sm SearchMod) SelectSearchRow(i int) { sm.st().Sel = i }
+func (sm SearchMod) SelectSearchRow(i int) { sm.st().pickRow(i) }
 
 // ToggleSearchGlobs 展开 / 收起"包含 / 排除"（页签那一行的按钮）：收起就是不再按它们筛（两个"也搜"一样），有筛的就清掉重搜。
 func (sm SearchMod) ToggleSearchGlobs() {

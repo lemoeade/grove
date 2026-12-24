@@ -304,14 +304,16 @@ func HistQuery(a *app.App) string { return a.Ws.Hist.Query }
 // SetHistQuery 直接换掉右栏历史搜索框里的字（不经过停手计时，截图用）。
 func SetHistQuery(a *app.App, q string) { a.Ws.Hist.Query = q }
 
-// SetProbSel 选中问题列表里的第 i 行。
-func SetProbSel(a *app.App, i int) { a.Ws.Probs.Sel = i }
-
 // TreeSel 是文件树的光标行，-1 为无。
-func TreeSel(a *app.App) int { return a.Ws.Tree.Sel }
+func TreeSel(a *app.App) int { return a.Tree().TreeSelRow() }
 
-// SetTreeSel 把文件树的光标放到第 i 行。
-func SetTreeSel(a *app.App, i int) { a.Ws.Tree.Sel = i }
+// SetTreeSel 把文件树的光标放到第 i 行，-1 是不放。
+func SetTreeSel(a *app.App, i int) {
+	a.Ws.Tree.Sel = app.FileKey{}
+	if row, ok := a.Tree().TreeRowAt(i); ok {
+		a.Ws.Tree.Sel = row.Key()
+	}
+}
 
 // TreeChosen 是文件树里选中的多行。
 func TreeChosen(a *app.App) *wui.Set[app.FileKey] { return a.Ws.Tree.Chosen }

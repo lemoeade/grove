@@ -10,7 +10,7 @@ import (
 )
 
 // 这个文件是文件树的多选：⌘点加减、⇧点一段、⌘A 全选、拖着选都是列表（FileList.Selection）做的，
-// 选中按行的键（FileKey）记，行号变了也跟着项走。动作作用于选中的全部行，跨仓库也行（所有仓库同时可见）；
+// 选中和光标都按行的键（FileKey）记，行号变了也跟着项走。动作作用于选中的全部行，跨仓库也行（所有仓库同时可见）；
 // 光标（FileSel）是最后点的那行，新建文件放在它的目录。
 
 // FileKey 是文件树一行的键：仓库根、仓库内路径，说明行是它的文字、输入框是 "\x00edit"（新的一行，重新开始）。
@@ -32,7 +32,7 @@ const OpenAsk = 20
 func (tr TreeMod) ChosenRows() []TreeRow {
 	var out []TreeRow
 	if tr.st().Chosen.Len() == 0 {
-		if row, ok := tr.TreeRowAt(tr.st().Sel); ok && row.Note == "" && !row.Edit {
+		if row, ok := tr.CurRow(); ok && row.Note == "" && !row.Edit {
 			out = append(out, row)
 		}
 		return out
@@ -67,7 +67,7 @@ func (tr TreeMod) MenuRows(row TreeRow) []TreeRow {
 
 // ClearTreeSel 是点了文件树行下面的空白处：一行也不选（光标也去掉），键盘留在树上。
 func (tr TreeMod) ClearTreeSel() {
-	tr.st().Sel = -1
+	tr.st().Sel = FileKey{}
 	tr.st().Chosen.Clear()
 	tr.a.Win().RequestFocus(FocusFiles)
 	tr.st().anchor = treeAnchor{own: true} // 之后的 ⇧点只选那一行
@@ -76,17 +76,17 @@ func (tr TreeMod) ClearTreeSel() {
 // ClearTreeChosen 是文件树里的 Esc：不再多选，只留光标那行。
 func (tr TreeMod) ClearTreeChosen() {
 	if tr.st().Chosen.Len() > 1 {
-		tr.chooseOnly(tr.st().Sel)
+		tr.chooseCur()
 	}
 }
 
-// chooseOnly 把选中换成第 i 行（应用自己选的：显示文件、新建、重命名之后，键盘 ← →）；-1 清掉。⇧点从它选起。
-func (tr TreeMod) chooseOnly(i int) {
-	tr.st().Chosen.Clear()
-	tr.st().anchor = treeAnchor{own: true}
-	if row, ok := tr.TreeRowAt(i); ok {
-		tr.st().Chosen.Add(row.Key())
-		tr.st().anchor.key = row.Key()
+// chooseCur 把多选换成只有光标那一行（没有光标就清空），⇧点从它选起。
+func (tr TreeMod) chooseCur() {
+	s := tr.st()
+	s.Chosen.Clear()
+	s.anchor = treeAnchor{key: s.Sel, own: true}
+	if s.Sel != (FileKey{}) {
+		s.Chosen.Add(s.Sel)
 	}
 }
 

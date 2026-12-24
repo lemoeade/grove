@@ -70,7 +70,7 @@ func TestTreeFileOps(t *testing.T) {
 	tt.TypeKeys("drafts")
 	tt.Key(0, wui.KeyEnter)
 	wait("文件夹建好、在树里选中", func() bool {
-		row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a))
+		row, ok := a.Tree().CurRow()
 		return ok && row.Path == "notes/drafts" && tt.HasText("drafts")
 	})
 	if fi, err := os.Stat(filepath.Join(root, "notes", "drafts")); err != nil || !fi.IsDir() {
@@ -79,7 +79,7 @@ func TestTreeFileOps(t *testing.T) {
 
 	// 选中 u.txt，F2：输入框里先选中 "u"，打字换掉它
 	mustClickRow(t, tt, "u.txt")
-	wait("选中 u.txt", func() bool { row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "u.txt" })
+	wait("选中 u.txt", func() bool { row, ok := a.Tree().CurRow(); return ok && row.Path == "u.txt" })
 	tt.Key(0, wui.KeyF2)
 	wait("重命名输入框", func() bool { return tt.Focused("新名字") })
 	tt.TypeKeys("v")
@@ -89,7 +89,7 @@ func TestTreeFileOps(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("树里选中 v.txt、焦点回到树", func() bool {
-		row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a))
+		row, ok := a.Tree().CurRow()
 		return ok && row.Path == "v.txt" && a.Tree().TreeHasFocus()
 	})
 

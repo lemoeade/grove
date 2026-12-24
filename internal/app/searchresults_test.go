@@ -39,7 +39,7 @@ func TestContinueSearch(t *testing.T) {
 	first := s.Res.Matches[:search.MaxMatches:search.MaxMatches]
 	a.Search().ToggleSearchFile(0) // 收起 a.txt
 	a.Search().DismissMatch(2000)  // b.txt 第 1 行
-	s.Sel = 2
+	s.pickRow(2)
 	gen := s.Searches()
 	a.Search().SearchMore()
 	wait("再读", func() bool { return s.Searches() > gen && done() })
@@ -51,8 +51,8 @@ func TestContinueSearch(t *testing.T) {
 			t.Fatalf("前面的第 %d 处变了：%+v → %+v", i, m, s.Res.Matches[i])
 		}
 	}
-	if s.Rows[0].Open || s.Sel != 2 || s.Dismissed() != 1 {
-		t.Errorf("收起 %v、选中 %d、排除 %d 没留住", s.Rows[0].Open, s.Sel, s.Dismissed())
+	if s.Rows[0].Open || s.SelRow() != 2 || s.Dismissed() != 1 {
+		t.Errorf("收起 %v、选中 %d、排除 %d 没留住", s.Rows[0].Open, s.SelRow(), s.Dismissed())
 	}
 	if text, _ := a.Search().SearchSummary(); !strings.HasPrefix(text, "5999 处，3 个文件（排除了 1 处）") {
 		t.Errorf("摘要 %q", text)
@@ -534,4 +534,56 @@ func TestSearchFollowsWhileRunning(t *testing.T) {
 	if got := where(s); got != "a.txt:1:0" {
 		t.Errorf("结果 %s", got)
 	}
+}
+
+// 选中按那一处认：上面的文件多了、少了几处，选中的还是它；它自己没了是顶上来的那一处，收起来了是它的文件。
+func TestSearchSelKeepsMatch(t *testing.T) {
+	r := testutil.NewRepo(t, "sel")
+	r.Write("a.txt", "hit\nhit\n")
+	r.Write("b.txt", "hit\nx hit\nhit\n")
+	r.Commit("初始")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	s := &a.Ws.Search
+	s.Query.Text = "hit"
+	a.Search().SearchNow()
+	wait("搜", func() bool { return s.Done && !s.Running })
+	at := func(want string) {
+		t.Helper()
+		got := "没有"
+		if row, ok := s.CurRow(); ok {
+			m := s.Res.Matches[row.Match]
+			got = fmt.Sprintf("%s:%d", m.Path, m.Line+1)
+			if row.File {
+				got = m.Path
+			}
+		}
+		if got != want {
+			t.Errorf("选中 %s，想要 %s（第 %d 行）", got, want, s.SelRow())
+		}
+	}
+	a.Search().PickSearchRow(s.keyAt(s.Rows[5])) // a.txt 1 2，b.txt 1 [2] 3
+	at("b.txt:2")
+	key := fileKey{r.Root, "a.txt"}
+	hits := func(lines ...int) (ms []search.Match) {
+		for _, l := range lines {
+			m := s.Res.Matches[0]
+			m.Path, m.Line = "a.txt", l
+			ms = append(ms, m)
+		}
+		return ms
+	}
+	s.splice(map[fileKey][]search.Match{key: hits(0, 1, 2, 3)})
+	at("b.txt:2")
+	s.splice(map[fileKey][]search.Match{key: nil})
+	at("b.txt:2")
+	row, _ := s.CurRow()
+	a.Search().DismissMatch(row.Match)
+	at("b.txt:3")
+	a.Search().FoldAllSearchFiles(true)
+	at("b.txt")
+	a.Search().FoldAllSearchFiles(false)
+	at("b.txt")
+	a.Search().DismissFile(0)
+	at("没有")
 }

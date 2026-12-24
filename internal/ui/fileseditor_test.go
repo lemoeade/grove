@@ -104,7 +104,7 @@ func TestTreeDragMove(t *testing.T) {
 		t.Fatalf("一个干净的文件应直接移过去：confirm=%+v", a.Win().Confirming())
 	}
 	wait("树里 lib 展开、选中移过去的", func() bool {
-		row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a))
+		row, ok := a.Tree().CurRow()
 		return uitest.Idle(r)() && ok && row.Path == "lib/u.txt" && tt.HasText("x.txt")
 	})
 

@@ -218,7 +218,7 @@ func TestScreenshotPreviewSettings(t *testing.T) {
 	a.Tree().Reveal(r, "src/main.go")
 	wait("展开 src", func() bool { return tt.HasText("main.go") })
 	mustClickRow(t, tt, "main.go")
-	wait("选中 main.go", func() bool { row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "src/main.go" })
+	wait("选中 main.go", func() bool { row, ok := a.Tree().CurRow(); return ok && row.Path == "src/main.go" })
 	tt.Key(0, wui.KeyF2)
 	wait("重命名输入框", func() bool { return tt.Focused("新名字") })
 	tt.Type("app")
@@ -351,7 +351,8 @@ func TestScreenshotGitBar(t *testing.T) {
 	// Git 栏里也有 src/api.ts（工作区的改动），按行选右栏里提交的那个
 	rows := a.Hist().AllHistRows()
 	a.Hist().Pick(app.ListAllHist, nil, rows[slices.IndexFunc(rows, func(k app.HistKey) bool {
-		return k.Kind == app.HistFile && k.Repo == w && k.Path == "src/api.ts"
+		kind, r, _, path := uitest.HistRow(k)
+		return kind == app.HistFile && r == w && path == "src/api.ts"
 	})])
 	wait("提交里的 diff", func() bool {
 		d := a.Ed().CurrentDoc()
@@ -654,7 +655,7 @@ func TestScreenshotFileIcons(t *testing.T) {
 	a.Tree().EnsureFiles(r)
 	wait("状态和文件树", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded && tt.HasText("Makefile") })
 	a.Tree().Reveal(r, "main.go")
-	wait("选中 main.go", func() bool { row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "main.go" })
+	wait("选中 main.go", func() bool { row, ok := a.Tree().CurRow(); return ok && row.Path == "main.go" })
 	side := func() image.Image {
 		tt.Frame()
 		tt.Advance(500 * time.Millisecond)

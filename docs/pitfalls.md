@@ -123,9 +123,11 @@ traps:
   does not fire `OnChange` (only `OnClick`).
 - Duplicate keys in a `wui.List` silently drop the second item with no error. `RowLabel` is non-reactive (read at
   placement; replace items to update it) and backs both VoiceOver and A–Z/0–9/Space type-to-find.
-- mygo's `List` has no API to set its `⇧`-range anchor when `app` moves selection programmatically: `chooseOnly` records
-  `treeAnchor`, and `TreeListChanged(mods)` extends from it on `⇧`-click. In the Git panel, update `Workspace.Git.Sel`
-  and `Git.Chosen` together via `chooseGit`.
+- mygo's `List` has no API to set its `⇧`-range anchor when `app` moves selection programmatically: `setTreeSel`
+  records `treeAnchor`, and `PickTreeRow(key, mods)` extends from it on `⇧`-click. In the Git panel, update
+  `Workspace.Git.Sel` and `Git.Chosen` together via `selectGit`.
+- Keep a list's selection as the row's key, in `app` too. As an index it has to be moved by hand each time the rows are
+  rebuilt, and where that was forgotten (search results after a file changed on disk) `⌫` and `⌘↩` acted on another match.
 - `OnShortcut` on a list hears keys unhandled by child text inputs (including `Esc` inside the commit box or rename
   input): guard list keys with `Focused()` (not `FocusWithin()`).
 - Never mutate the repository list inside a row callback that holds `TreeRows()` — defer via `a.AfterFrame`.

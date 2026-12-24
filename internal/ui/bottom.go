@@ -51,7 +51,7 @@ func bottomBar(a *app.App) {
 			wui.DynamicOn(shown.Get, func(p page) {
 				switch r := repo.Peek(); {
 				case p.which == app.BottomProblems:
-					b.problemsPanel(func() *int { return a.ListSel(app.ListProblems, nil) })
+					b.problemsPanel()
 				case p.which == app.BottomOutput:
 					b.output(winOf(a.W).out)
 				case p.tab == nil:

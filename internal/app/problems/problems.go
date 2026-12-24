@@ -155,7 +155,6 @@ type lintAnchor struct {
 // State 是问题面板的全部（挂在工作区上：Workspace.Probs）：按 仓库 + 语言、再按文件存，Ver 每变一次加一。
 type State struct {
 	Ver     int
-	Sel     int                              // 问题列表里选中的行，-1 为无
 	byFile  map[lintSet]map[string][]Problem // 每份里每个文件（Rel）的问题；切片放进来就不改，换的时候整个换
 	counts  map[lintSet]int                  // 每份一共几条
 	order   map[string][]evictFile           // 到过上限的来源（lintSet.lang）有问题的文件，排好的：见 evictLang
@@ -170,12 +169,6 @@ type State struct {
 	errs    int      // list 里的错误、警告数
 	warns   int
 }
-
-// Init 是新工作区的问题面板：没有选中的行。
-func (p *State) Init() { p.Sel = -1 }
-
-// SelRef 是问题列表选中行的绑定（ListSel）。
-func (p *State) SelRef() *int { return &p.Sel }
 
 // anchor 记下缓冲区 b 里来源 lang 的问题按哪一版文字算（编辑模型沿之后的编辑自己挪）。
 func (p *State) anchor(b *text.Buffer, lang string, an lintAnchor) {

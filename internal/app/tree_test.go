@@ -18,7 +18,7 @@ import (
 
 // selPath 是文件树光标那行的仓库和路径（没有为 nil, ""）。
 func selPath(a *App) (*Repo, string) {
-	row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel)
+	row, ok := a.Tree().CurRow()
 	if !ok {
 		return nil, ""
 	}
@@ -57,14 +57,13 @@ func TestFollowCurrent(t *testing.T) {
 
 	// 文件树自己打开的：光标已经在那行，不再动
 	i := slices.IndexFunc(a.Tree().TreeRows(), func(row TreeRow) bool { return row.Repo == r && row.Path == "u.txt" })
-	a.Ws.Tree.Sel = i
-	a.Tree().chooseOnly(i)
+	a.Tree().setTreeSel(i)
 	a.Tree().ClickTreeRow(false, false)
 	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "u.txt" {
 		t.Fatalf("点了 u.txt 打开的是 %+v", d)
 	}
 	ver := FilesOf(r).Version
-	if frame() || a.Ws.Tree.Sel != i || FilesOf(r).Version != ver {
+	if frame() || a.Tree().TreeSelRow() != i || FilesOf(r).Version != ver {
 		t.Fatal("树自己打开的文件不该再跟")
 	}
 
@@ -202,8 +201,7 @@ func TestCompactTree(t *testing.T) {
 	}
 	// 点这一行：收起只收最深那段
 	i := slices.IndexFunc(a.Tree().TreeRows(), func(row TreeRow) bool { return row.Path == "internal/ui" })
-	a.Ws.Tree.Sel = i
-	a.Tree().chooseOnly(i)
+	a.Tree().setTreeSel(i)
 	a.Tree().ClickTreeRow(false, false)
 	if !FilesOf(r).Open["internal"] || FilesOf(r).Open["internal/ui"] {
 		t.Fatalf("收起合并行：%v", FilesOf(r).Open)
@@ -220,7 +218,7 @@ func TestCompactTree(t *testing.T) {
 
 	// 显示中间那段：选中合并行
 	a.Tree().Reveal(r, "lib/one")
-	if row, _ := a.Tree().TreeRowAt(a.Ws.Tree.Sel); row.Path != "lib/one/two" || len(row.Chain) != 3 {
+	if row, _ := a.Tree().CurRow(); row.Path != "lib/one/two" || len(row.Chain) != 3 {
 		t.Fatalf("显示 lib/one 选中 %+v", row.Row)
 	}
 
@@ -228,7 +226,7 @@ func TestCompactTree(t *testing.T) {
 	a.Tree().StartNew(r, "lib/one", false)
 	want("在 lib/one 新建", "docs", "internal / ui", "lib", "  one", "    [输入框]", "    two")
 	a.Tree().CancelEdit()
-	if row, _ := a.Tree().TreeRowAt(a.Ws.Tree.Sel); row.Path != "lib/one/two" {
+	if row, _ := a.Tree().CurRow(); row.Path != "lib/one/two" {
 		t.Fatalf("取消新建后选中 %+v", row.Row)
 	}
 
@@ -371,10 +369,10 @@ func TestTreeRowParent(t *testing.T) {
 	if idxMain < 0 {
 		t.Fatal("未找到 beta/src/app/main.go")
 	}
-	a.Ws.Tree.Sel = idxMain
+	a.Tree().setTreeSel(idxMain)
 	a.Tree().TreeLeft()
-	if a.Ws.Tree.Sel != rowsAfter[idxMain].Parent {
-		t.Fatalf("TreeLeft 落到 %d，期望 Parent=%d", a.Ws.Tree.Sel, rowsAfter[idxMain].Parent)
+	if a.Tree().TreeSelRow() != rowsAfter[idxMain].Parent {
+		t.Fatalf("TreeLeft 落到 %d，期望 Parent=%d", a.Tree().TreeSelRow(), rowsAfter[idxMain].Parent)
 	}
 }
 

@@ -65,7 +65,7 @@ func TestScreenshotProblems(t *testing.T) {
 	}
 	uitest.SetRightBar(a, false) // 右栏的历史和这版无关，腾地方
 	a.Exec("view.problems")
-	uitest.SetProbSel(a, 1) // 选中 cart.go:8 那条、开到那一行（固定）
+	wsOf(a.W, a.Ws).probs.cur.Set(probKey{q: list[1]}) // 选中 cart.go:8 那条、开到那一行（固定）
 	a.Probs().OpenProblem(list[1], true)
 	tt.Move(1, 1)
 	for _, dark := range []bool{false, true} {

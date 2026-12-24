@@ -41,7 +41,6 @@ type fileTreeActs interface {
 	sayActs
 	AfterFrame(fn func())
 	Exec(id string)
-	ListSel(l app.ListID, r *app.Repo) *int
 }
 
 type gitPanelActs interface {
@@ -62,10 +61,6 @@ type repoForActs interface {
 type repoForSayActs interface {
 	sayActs
 	RepoFor(root string) *app.Repo
-}
-
-type listSelActs interface {
-	ListSel(l app.ListID, r *app.Repo) *int
 }
 
 type areaActs interface {

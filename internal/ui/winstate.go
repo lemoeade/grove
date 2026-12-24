@@ -52,7 +52,7 @@ func winOf(w *app.Window) *winState {
 func wsOf(w *app.Window, space *app.Workspace) *wsView {
 	s := winOf(w)
 	if s.ws.of != space {
-		s.ws = wsView{of: space, probs: probView{errsOnly: wui.NewSignal(false), cur: wui.NewSignal(probKey{}), was: -1}}
+		s.ws = wsView{of: space, probs: probView{errsOnly: wui.NewSignal(false), cur: wui.NewSignal(probKey{})}}
 	}
 	return &s.ws
 }

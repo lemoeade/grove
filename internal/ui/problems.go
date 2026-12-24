@@ -58,11 +58,10 @@ func (b *bottomPanel) noLint() bool {
 }
 
 // probRow 是问题列表的一行：一条问题，或者（head）一个文件的标题行，q 是这个文件的第一条，n 是它有几条。
-// i 是这条在 ProblemList 里的下标，nth 是前面有几条一模一样的（键要各不相同）。
+// nth 是前面有几条一模一样的（键要各不相同）。
 type probRow struct {
 	head bool
 	q    problems.Problem
-	i    int
 	nth  int
 	n    int
 	dir  string // 标题行：在哪个仓库、哪个目录
@@ -85,7 +84,7 @@ func (r probRow) key() probKey {
 func problemRowsOf(list []problems.Problem, dir func(problems.Problem) string, errsOnly bool) []probRow {
 	var out []probRow
 	seen, head := map[problems.Problem]int{}, -1
-	for i, q := range list {
+	for _, q := range list {
 		if errsOnly && q.Sev != text.SeverityError {
 			continue
 		}
@@ -94,7 +93,7 @@ func problemRowsOf(list []problems.Problem, dir func(problems.Problem) string, e
 			out = append(out, probRow{head: true, q: q, dir: dir(q)})
 		}
 		out[head].n++
-		out = append(out, probRow{q: q, i: i, nth: seen[q]})
+		out = append(out, probRow{q: q, nth: seen[q]})
 		seen[q]++
 	}
 	return out
@@ -114,7 +113,7 @@ func sevIcon(t *wui.Theme, s text.Severity) (*wui.SVG, style.Color) {
 // problemsPanel 是底栏的问题页：一个文件一段，标题行贴在顶上；一条一行，图标、信息，后面灰的是来源和行列。
 // 单击开到那一行（预览标签），双击 / 回车固定。一条也没有时能检查当前文件、去设置里开“保存时检查”；只看错误又没有错误时说有几条没列。
 // 选中的行号记在应用里（sel）。
-func (b *bottomPanel) problemsPanel(sel func() *int) {
+func (b *bottomPanel) problemsPanel() {
 	errsOnly := b.errsOnly()
 	type face struct {
 		none bool
@@ -140,7 +139,7 @@ func (b *bottomPanel) problemsPanel(sel func() *int) {
 				pushButton(i18n.T("全部列出"), btnPlain).OnClick(func() { errsOnly.Set(false) })
 			})
 		default:
-			problemRows(b.win.Settings(), wsOf(b.win, b.wsp), sel, b.probs)
+			problemRows(b.win.Settings(), wsOf(b.win, b.wsp), b.probs)
 		}
 	})
 }
@@ -148,12 +147,10 @@ func (b *bottomPanel) problemsPanel(sel func() *int) {
 // probView 是问题页的视图状态，跟着工作区，不存盘：换到别的页、收起底栏再回来都还在。
 type probView struct {
 	errsOnly *wui.Signal[bool]    // 只看错误
-	cur      *wui.Signal[probKey] // 选中的是哪一条
-	was      int                  // 上次对的时候应用记的是第几条（没有是 -1）
-	of       *problems.Problem    // 上次对的时候是哪一份列表
+	cur      *wui.Signal[probKey] // 选中的是哪一条；没列出来（只看错误）时一行也不亮，再列出来还是它
 }
 
-func problemRows(set *workspace.Settings, ws *wsView, sel func() *int, actProbs problems.Mod) {
+func problemRows(set *workspace.Settings, ws *wsView, actProbs problems.Mod) {
 	pv := &ws.probs
 	// 列表排好就不改（变了换一份新的），所以看是不是同一份就知道要不要重来
 	which := read(func() *problems.Problem {
@@ -203,43 +200,10 @@ func problemRows(set *workspace.Settings, ws *wsView, sel func() *int, actProbs 
 	})
 	lookList(lk, list, true).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(4, 0))
 	list.TrackScroll(ws.scroll(app.ListProblems))
-	// 应用记的是第几条问题，列表记的是键。两边对的时候都按整份列表：选中的那条没列出来（只看错误）时一行也不亮，再列出来还是它
-	all := func() []probRow {
-		if !pv.errsOnly.Peek() {
-			return rows.Peek()
-		}
-		list, _, _ := actProbs.ProblemList()
-		return problemRowsOf(list, actProbs.ProblemDir, false)
-	}
-	indexOf := func(k probKey) int {
-		for _, r := range all() {
-			if !r.head && r.key() == k {
-				return r.i
-			}
-		}
-		return -1
-	}
-	keyAt := func(i int) probKey {
-		for _, r := range all() {
-			if !r.head && r.i == i {
-				return r.key()
-			}
-		}
-		return probKey{}
-	}
 	list.OnChange(func() { // 方向键、点击换了行
-		if i := indexOf(cur.Peek()); i >= 0 {
-			*sel() = i
-			actProbs.OpenProblem(cur.Peek().q, false)
+		if k := cur.Peek(); !k.head && k != (probKey{}) {
+			actProbs.OpenProblem(k.q, false)
 		}
-	})
-	onBeat(func() { // 应用换了选中的行；或者列表变了（这一页没画着的时候也算），选中的还是原来那一条
-		if i := *sel(); i != pv.was {
-			cur.Set(keyAt(i))
-		} else if i >= 0 && pv.of != which.Peek() {
-			*sel() = indexOf(cur.Peek())
-		}
-		pv.was, pv.of = *sel(), which.Peek()
 	})
 }
 

@@ -104,11 +104,11 @@ func TestHistDayHeader(t *testing.T) {
 	rows := app.HistRows(r)
 	var days int
 	for _, row := range rows {
-		if row.Kind == app.HistDay {
+		if kind, _, _, _ := uitest.HistRow(row); kind == app.HistDay {
 			days++
 		}
 	}
-	if days != 3 || rows[0].Kind != app.HistDay {
+	if first, _, _, _ := uitest.HistRow(rows[0]); days != 3 || first != app.HistDay {
 		t.Fatalf("段头 %d 个，第一行 %+v", days, rows[0])
 	}
 
@@ -150,7 +150,7 @@ func TestHistDayHeader(t *testing.T) {
 	tt.Key(0, wui.KeyDown)
 	tt.Frame()
 	sel = uitest.HistSel(h)
-	if i := h.IndexOf(sel.Hash); sel.Kind != app.HistCommit || i < 0 || uitest.Commits(h)[i].Subject != "第 1 天 11" {
+	if uitest.HistSubject(sel) != "第 1 天 11" {
 		t.Errorf("方向键落在 %v：%v", sel, app.HistRows(r))
 	}
 }

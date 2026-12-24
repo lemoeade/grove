@@ -22,7 +22,6 @@ import (
 // searchViewAppActs 是搜索页用到的 App 方法。
 type searchViewAppActs interface {
 	Exec(id string)
-	ListSel(l app.ListID, r *app.Repo) *int
 	RepoFor(root string) *app.Repo
 	panelSizeActs
 }
@@ -474,20 +473,8 @@ type searchItem struct {
 	digits int  // 这个文件里最大的行号几位：行号右对齐
 }
 
-// searchRowKey 是结果列表行的稳定键：用匹配本身的文件和位置而非结果下标，重搜或排除别的行导致下标重排时，
-// 没变的行不重做，选中项与打开着的右键菜单不会错位到别处。
-type searchRowKey struct {
-	file              bool
-	root, path        string
-	line, col, length int
-}
-
-func (it searchItem) key() searchRowKey {
-	if it.File {
-		return searchRowKey{file: true, root: it.m.Root, path: it.m.Path}
-	}
-	return searchRowKey{root: it.m.Root, path: it.m.Path, line: it.m.Line, col: it.m.Col, length: it.m.Len}
-}
+// key 是行的键：重搜、排除别的行以后没变的行不重做，打开着的右键菜单不会错位到别处。
+func (it searchItem) key() app.SearchKey { return it.SearchRow.Key(it.m) }
 
 // label 是屏幕阅读器念的：哪个文件，第几行第几列。
 func (sr searchRow) label(it searchItem) string {
@@ -523,7 +510,7 @@ func (p *searchPage) list() {
 		slices.Reverse(starts)
 		return out
 	}, func(a, b []searchItem) bool { return false })
-	row := searchRow{wsp: p.wsp, set: p.win.Settings(), proc: p.win.Proc, st: st, act: actSearch, repos: p.app, width: p.width, rows: map[searchRowKey]wui.ListRow{},
+	row := searchRow{wsp: p.wsp, set: p.win.Settings(), proc: p.win.Proc, st: st, act: actSearch, repos: p.app, width: p.width, rows: map[app.SearchKey]wui.ListRow{},
 		replacing: read(func() bool { return st.Replacing }), can: read(func() bool { return st.Replacing && st.CanReplace() })}
 	pin := &searchPin{row: row, items: items, starts: &starts, rows: row.rows}
 	box := wui.Column().Style(s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip)) // 钉着的那一行叠在列表上面
@@ -533,25 +520,10 @@ func (p *searchPage) list() {
 	list := pin.list
 	clearGrab(pin.lk)
 
-	// 应用记的是行号，列表记的是键
-	sel := wui.NewSignal(searchRowKey{})
-	now := read(func() searchRowKey { // 应用选着的那一行
-		if i := *p.app.ListSel(app.ListSearch, nil); i >= 0 && i < len(st.Rows) {
-			return searchItem{SearchRow: st.Rows[i], m: st.Res.Matches[st.Rows[i].Match]}.key()
-		}
-		return searchRowKey{}
-	})
-	wui.Watch(now.Get, func(k, _ searchRowKey) { sel.Set(k) })
-	wui.Watch(sel.Get, func(k, _ searchRowKey) {
-		if k == now.Peek() {
-			return
-		}
-		if i := slices.IndexFunc(items.Peek(), func(it searchItem) bool { return it.key() == k }); i >= 0 { // 方向键、按下指针挪的
-			*p.app.ListSel(app.ListSearch, nil) = i
-			actSearch.OnSearchRow(false, false)
-		}
-	})
-	list.Select(sel).RowLabel(row.label).OnActivate(func(searchItem) { actSearch.OnSearchRow(false, true) })
+	sel := wui.NewSignal(st.Sel())
+	onBeat(func() { sel.Set(st.Sel()) })
+	list.Select(sel).OnChange(func() { actSearch.PickSearchRow(sel.Peek()) })
+	list.RowLabel(row.label).OnActivate(func(searchItem) { actSearch.OnSearchRow(false, true) })
 	listReqs(p.focus.TakeListReq, app.ListSearch, list)
 	pin.sel = sel
 	box.Children(pin.attach)
@@ -560,8 +532,8 @@ func (p *searchPage) list() {
 	list.OnShortcut(0, wui.KeyRight, func() { actSearch.FoldSearchFile(true) })
 	chosen := func(fn func(r app.SearchRow)) func() {
 		return func() {
-			if i := st.Sel; i >= 0 && i < len(st.Rows) {
-				fn(st.Rows[i])
+			if r, ok := st.CurRow(); ok {
+				fn(r)
 			}
 		}
 	}
@@ -586,9 +558,9 @@ type searchRow struct {
 	st             *app.SearchState
 	act            app.SearchMod
 	repos          repoForActs
-	replacing, can *wui.Memo[bool]              // 替换框开着；开着而且能换（搜完了）
-	width          *wui.Memo[float32]           // 侧栏多宽
-	rows           map[searchRowKey]wui.ListRow // 建着的行，钉文件行时看它们在哪（searchPin）
+	replacing, can *wui.Memo[bool]               // 替换框开着；开着而且能换（搜完了）
+	width          *wui.Memo[float32]            // 侧栏多宽
+	rows           map[app.SearchKey]wui.ListRow // 建着的行，钉文件行时看它们在哪（searchPin）
 }
 
 // replace 替换一行：文件行是这个文件里没排除的全部，一处就是那一处。

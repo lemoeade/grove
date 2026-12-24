@@ -596,7 +596,7 @@ func copyNode(src, dst string, fi fs.FileInfo) error {
 	return friendly(os.Chmod(dst, inFi.Mode().Perm()))
 }
 
-// treeAnchor 是 ⇧点从哪行选起：own 是它是应用记的——应用自己选了一行（chooseOnly）、清掉了选中（ClearTreeSel）时
+// treeAnchor 是 ⇧点从哪行选起：own 是它是应用记的——应用自己选了一行（setTreeSel）、清掉了选中（ClearTreeSel）时
 // mygo 的列表不知道（它没有设锚点的接口），它的锚点还在上一次点的那行，那行可能已经收起看不见了。
 // 列表下一次自己接到没按 ⇧ 的改动时不再是。
 type treeAnchor struct {
@@ -604,22 +604,23 @@ type treeAnchor struct {
 	own bool
 }
 
-// TreeListChanged 是列表自己改了选中（点击、按键、拖着选），mods 是按着的键：没按 ⇧ 的，列表的锚点又对了；
+// PickTreeRow 是列表自己改了选中（点击、按键、拖着选），光标到了 k 那一行，mods 是按着的键：没按 ⇧ 的，列表的锚点又对了；
 // 按着 ⇧、锚点是这里记的，就按这里的锚点重选（列表是从它自己那个旧锚点选的）。
-func (tr TreeMod) TreeListChanged(mods ui.Modifiers) {
+func (tr TreeMod) PickTreeRow(k FileKey, mods ui.Modifiers) {
+	tr.st().Sel = k
 	switch at := &tr.st().anchor; {
 	case mods&ui.Shift == 0:
 		at.own = false
 	case at.own:
-		tr.extendFrom(tr.st().Sel)
+		tr.extendToCur()
 	}
 }
 
-// extendFrom 把选中换成从 anchor 到第 i 行的一段（说明行、输入框不算），光标在 i；
-// 锚点那行不在了（收起了、点空白处清掉了）只选 i，和列表没有锚点时一样。
-func (tr TreeMod) extendFrom(i int) {
-	rows := tr.TreeRows()
-	if i < 0 || i >= len(rows) {
+// extendToCur 把选中换成从 anchor 到光标那一行的一段（说明行、输入框不算）；
+// 锚点那行不在了（收起了、点空白处清掉了）只选光标那行，和列表没有锚点时一样。
+func (tr TreeMod) extendToCur() {
+	rows, i := tr.TreeRows(), tr.TreeSelRow()
+	if i < 0 {
 		return
 	}
 	j := slices.IndexFunc(rows, func(row TreeRow) bool { return row.Key() == tr.st().anchor.key })
@@ -632,5 +633,4 @@ func (tr TreeMod) extendFrom(i int) {
 			tr.st().Chosen.Add(row.Key())
 		}
 	}
-	tr.st().Sel = i
 }
