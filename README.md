@@ -77,10 +77,10 @@ about 79 MiB of memory when idle.
   server.
 - **Rename Symbol** (`F2`) opens a box right under the name, **Code Actions** (`⌘.`) a menu at the caret (type to filter
   it). Both apply single-file edits directly in the open editor (`⌘Z` to undo) and open a multi-repo **refactor
-  preview** for wider changes — nothing changes until you click **Apply**. Open
-  files update in the editor without saving; other files are written atomically to disk, recorded in local history and
-  restorable via **Undo Last Replace or Refactor…**. Setting a language's formatter to `lsp` under Settings → Format & Lint
-  formats through its server.
+  preview** for wider changes — nothing changes until you click **Apply**, and a rename can be recalculated there when
+  files changed in the meantime. Open files update in the editor without saving; other files are written atomically to
+  disk, recorded in local history and restorable via **Undo Last Replace or Refactor…**. Setting a language's formatter to
+  `lsp` under Settings → Format & Lint formats through its server.
 - One shared server process serves every repo (`clangd` and custom servers run one process per repo). The status bar
   shows the active server, loading progress, and a menu to restart, stop or view its log.
 

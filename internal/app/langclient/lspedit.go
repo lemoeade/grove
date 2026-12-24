@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -29,7 +30,8 @@ import (
 //   - 只改这个窗口里一个开着的缓冲区：直接改（一步撤销），不存盘，提示一声。
 //   - 改到没开着的文件、或不止一个文件：先开预览标签（docs.RefactorPreview，一个窗口一个），按仓库分组列出每个文件的 diff
 //     （涉及的仓库都列着），用户按“应用”才写；关掉预览就是取消，什么都不写。
-//   - 按“应用”时再按现在的缓冲区和磁盘核对一遍（recheck），有变的整个不做、说原因。开着的缓冲区一个一步撤销、不存盘；
+//   - 按“应用”时再按现在的缓冲区和磁盘核对一遍（recheck），有变的整个不做、在列表里标出是哪几个；重命名的可以按现在的文件
+//     重新算一遍（RedoRefactor），代码操作得重新选。开着的缓冲区一个一步撤销、不存盘；
 //     没开着的按原来的编码和换行写回（先记本地历史），记进“撤销上次替换或重构”（replaceundo.go，20 MB 上限）。
 //
 // 不问 AskDanger：预览的“应用”就是用户明确的确认，写盘的能撤销（撤销上次重构、本地历史），和搜索页的替换（ReplaceMatches、
@@ -46,6 +48,7 @@ type refactorFile struct {
 	abs       string     // 原始仓库路径（仓库根 + rel）
 	real      string     // 解开符号链接后的规范真实路径：认重复与安全读写用
 	n         int        // 改几处
+	stale     string     // 按“应用”时核对没过的原因（""：没核对过，或过了）
 	es        []lsp.Edit // 改动（偏移是改之前的文字里的）；改之后的文字、要写盘的字节用到时现算（texts、output）
 
 	// 开着的缓冲区
@@ -82,9 +85,9 @@ func (f *refactorFile) output() []byte {
 type refactorPlan struct {
 	editOpts // 应用 / 取消时回 req
 	files    []*refactorFile
-	doc      *docs.Doc // 预览标签
-	sel      int       // 预览里选中的文件
-	dead     string    // 按“应用”时核对没过的原因：预览留着给人看，“应用”灰掉
+	doc      *docs.Doc   // 预览标签
+	sel      int         // 预览里选中的文件
+	asking   core.Latest // 正在重新算（redo）
 
 	row  int                 // 列表里选中的行（RefactorRows 按 sel 算；选中的文件所在的仓库收起时 -1）
 	fold map[*repo.Repo]bool // 收起的仓库
@@ -104,6 +107,7 @@ type editOpts struct {
 	title string                // 提示、预览标签、输出栏里写的
 	req   *lsp.ApplyEditRequest // 服务器（执行命令时）发来的请求；用户自己发起的为 nil
 	after func()                // 应用之后接着做的（代码操作有编辑又有命令：先应用编辑再执行命令）
+	redo  *renameRedo           // 重命名的：预览之后文件又变了时按现在的重新算一遍；代码操作的为 nil
 }
 
 // reply 回服务器的 applyEdit（没有请求时什么都不做）。
@@ -413,15 +417,19 @@ func applyEdits(text string, es []lsp.Edit) string {
 
 // ---- 预览 ----
 
-// openRefactor 开（或换掉）这个窗口的重构预览：之前那个没应用的算取消。
+// openRefactor 开（或换掉）这个窗口的重构预览：之前那个没应用的算取消。先看的是从哪个文件开始的（改名的、选代码操作的
+// 那个），它不在里面时是第一个。
 func (lm Mod) openRefactor(p *refactorPlan) {
 	lm.cancelRefactor(i18n.T("被新的编辑顶掉了"))
+	from := lm.h.CurrentDoc()
+	if p.redo != nil {
+		from = p.redo.d
+	}
 	d := docs.NewRefactorPreview(i18n.Tf("预览: %s", p.title))
 	d = lm.h.ShowTab(d)
 	p.doc = d
 	lm.st().edit.plan = p
-	lm.showRefactorFile(p, 0)
-	lm.h.SayNot(i18n.T("先看预览：按“应用改动”才改"))
+	lm.showRefactorFile(p, max(0, slices.IndexFunc(p.files, func(f *refactorFile) bool { return f.buf != nil && f.d == from })))
 }
 
 // showRefactorFile 在预览里显示第 i 个文件的 diff。
@@ -447,10 +455,11 @@ func (lm Mod) planOf(d *docs.Doc) *refactorPlan {
 // RefactorFile 是预览里列的一个文件。
 type RefactorFile struct {
 	Rel  string
-	N    int  // 几处
-	Open bool // 改的是开着的缓冲区（不写盘）
-	Sel  bool // 现在显示的
-	I    int  // 给 SelectRefactorFile 的下标
+	N    int    // 几处
+	Open bool   // 改的是开着的缓冲区（不写盘）
+	Sel  bool   // 现在显示的
+	I    int    // 给 SelectRefactorFile 的下标
+	Why  string // 预览之后变了，不能照着改：怎么变的（"" 是没变）
 }
 
 // Row 是画在列表里的那一行：现在显示的是哪个文件不算，换一个不用重做行。
@@ -467,6 +476,7 @@ type RefactorGroup struct {
 	N      int  // 这个仓库里一共几处
 	Head   bool // 列表里有它的标题行；工作区只有一个仓库时没有，也就收不起来
 	Folded bool // 在列表里收起了
+	Stale  int  // 几个文件在预览之后变了
 }
 
 // RefactorGroups 是预览 d 按仓库分好组的文件（d 不是现在的预览时 nil）。
@@ -485,7 +495,11 @@ func (lm Mod) RefactorGroups(d *docs.Doc) []RefactorGroup {
 		}
 		g := &out[len(out)-1]
 		g.N += f.n
-		g.Files = append(g.Files, RefactorFile{Rel: f.rel, N: f.n, Open: f.buf != nil, Sel: i == p.sel, I: i})
+		why := f.why()
+		if why != "" {
+			g.Stale++
+		}
+		g.Files = append(g.Files, RefactorFile{Rel: f.rel, N: f.n, Open: f.buf != nil, Sel: i == p.sel, I: i, Why: why})
 	}
 	return out
 }
@@ -580,45 +594,79 @@ func (lm Mod) RefactorSummary(d *docs.Doc) string {
 	return text
 }
 
-// RefactorEffect 是预览顶栏的第二行：按“应用”会怎样——开着的几个文件改在编辑器里（不保存），没开着的几个写盘。
-func (lm Mod) RefactorEffect(d *docs.Doc) string {
+// RefactorEffect 是预览顶栏的第二行：还没改，按“应用”会怎样——开着的改在编辑器里（只有一个时写名字），没开着的写盘。
+// short 是地方窄时写的，只有数。
+func (lm Mod) RefactorEffect(d *docs.Doc) (full, short string) {
 	p := lm.planOf(d)
 	if p == nil {
-		return ""
+		return "", ""
 	}
-	open, disk := 0, 0
+	var open []*refactorFile
 	for _, f := range p.files {
 		if f.buf != nil {
-			open++
-		} else {
-			disk++
+			open = append(open, f)
 		}
 	}
-	var parts []string
-	if open > 0 {
-		parts = append(parts, i18n.Tn("%d 个开着的文件改在编辑器里（不保存，⌘Z 撤销）", open))
+	n, disk := len(open), len(p.files)-len(open)
+	switch {
+	case n == 0:
+		return i18n.Tn("还没改。应用后 %d 个文件写进磁盘。能撤销", disk), i18n.Tf("还没改。%d 个写盘，能撤销", disk)
+	case disk == 0:
+		short = i18n.T("还没改。只改编辑器里的，能撤销")
+	default:
+		short = i18n.Tf("还没改。%d 个改在编辑器里，%d 个写盘，都能撤销", n, disk)
 	}
-	if disk > 0 {
-		parts = append(parts, i18n.Tn("%d 个文件写进磁盘（记本地历史，能撤销）", disk))
+	name := path.Base(open[0].rel)
+	switch {
+	case n == 1 && disk == 0:
+		full = i18n.Tf("还没改。应用后 %s 改在编辑器里，不保存。能撤销", name)
+	case n == 1:
+		full = i18n.Tn("还没改。应用后 %s 改在编辑器里，不保存；另外 %d 个文件写进磁盘。都能撤销", name, disk)
+	case disk == 0:
+		full = i18n.Tn("还没改。应用后 %d 个开着的文件改在编辑器里，不保存。能撤销", n)
+	default:
+		full = i18n.Tn("还没改。应用后 %d 个开着的文件改在编辑器里，不保存；另外 %d 个文件写进磁盘。都能撤销", n, disk)
 	}
-	return i18n.T("按“应用改动”后") + i18n.Colon() + strings.Join(parts, i18n.Comma()) + i18n.T("。在那之前什么都不改")
+	return full, short
 }
 
-// RefactorWhy 是预览 d 现在不能应用的原因（空 = 能）：用过了、核对没过、开着的文件改了（便宜的检查，每帧画）。
+// why 是文件 f 现在不能照着预览改的原因（空 = 能）：核对没过，或者开着的在预览之后改了（便宜的检查，每帧画）。
+func (f *refactorFile) why() string {
+	if f.stale == "" && f.buf != nil && (f.d.Buf != f.buf || f.buf.Version() != f.ver) {
+		return i18n.T("在预览之后改了")
+	}
+	return f.stale
+}
+
+// staleWhy 是 p 现在不能应用的原因（空 = 能）：哪个文件怎么了，不止一个时只写几个（列表里标着）。
+func (lm Mod) staleWhy(p *refactorPlan) string {
+	n, one := 0, ""
+	for _, f := range p.files {
+		if why := f.why(); why != "" {
+			if n++; n == 1 {
+				one = repo.Path(lm.h.Repos(), f.repo.Name, f.rel) + i18n.Colon() + why
+			}
+		}
+	}
+	if n > 1 {
+		one = i18n.Tn("%d 个文件在预览之后变了", n)
+	}
+	if n > 0 && p.redo == nil {
+		return i18n.Tf("%s。关掉预览，再选一次这个操作", one)
+	}
+	return one
+}
+
+// RefactorWhy 是预览 d 现在不能应用的原因（空 = 能）：用过了、正在重新算、有文件在预览之后变了。
 func (lm Mod) RefactorWhy(d *docs.Doc) string {
 	p := lm.planOf(d)
 	switch {
 	case p == nil:
 		return i18n.T("这个预览已经用过或取消了")
-	case p.dead != "":
-		return p.dead
+	case p.asking.Waiting():
+		return i18n.Tf("正在等 %s 给出要改的地方…", p.redo.srv)
 	}
-	for _, f := range p.files {
-		if f.buf != nil && (f.d.Buf != f.buf || f.buf.Version() != f.ver) {
-			return i18n.Tf("%s 在预览之后改了", f.rel)
-		}
-	}
-	return ""
+	return lm.staleWhy(p)
 }
 
 // SelectRefactorFile 是预览左边点了第 i 个文件。
@@ -659,20 +707,21 @@ func (lm Mod) cancelRefactor(why string) {
 		return
 	}
 	lm.st().edit.plan = nil
+	p.asking.Cancel()
 	p.reply(false, why)
 }
 
 // ApplyRefactor 是预览顶栏的“应用”：再核对一遍，都没变才改——开着的改缓冲区（一个一步撤销、不存），没开着的写盘
-// （记本地历史、记进撤销上次重构）。核对没过整个不做，预览留着、顶栏写原因。
+// （记本地历史、记进撤销上次重构）。核对没过整个不做，预览留着：顶栏写原因，列表里标出是哪几个。
 func (lm Mod) ApplyRefactor(d *docs.Doc) {
 	p := lm.planOf(d)
-	if p == nil || p.dead != "" {
+	if p == nil || p.asking.Waiting() || slices.ContainsFunc(p.files, func(f *refactorFile) bool { return f.stale != "" }) {
 		return
 	}
-	if err := lm.recheck(p); err != nil {
-		p.dead = i18n.Tf("没有应用：%v", err)
-		lm.h.SayNot(p.dead)
-		p.reply(false, err.Error())
+	if !lm.recheck(p) {
+		why := lm.staleWhy(p)
+		lm.h.SayNot(i18n.Tf("没有应用：%v", why))
+		p.reply(false, why)
 		p.req = nil
 		return
 	}
@@ -726,55 +775,60 @@ func (lm Mod) writeRefactored(f *refactorFile) (*Rewritten, error) {
 	return &Rewritten{Rel: rel, Before: f.raw, Sum: sha256.Sum256(out), Mode: f.mode}, err
 }
 
-// recheck 按现在的缓冲区和磁盘核对预览里的每个文件：仓库还在，开着的还是那个缓冲区那一版，没开着的磁盘上还是那些字节、
-// 权限没变，期间没在哪个窗口里开着改了。
-func (lm Mod) recheck(p *refactorPlan) error {
+// recheck 按现在的缓冲区和磁盘核对预览里的每个文件，都能照着改时为真；不能的在列表里标出来。
+func (lm Mod) recheck(p *refactorPlan) bool {
+	ok := true
 	for _, f := range p.files {
-		fail := func(msg string) error {
-			return fmt.Errorf("%s%s%s", repo.Path(lm.h.Repos(), f.repo.Name, f.rel), i18n.Colon(), msg)
-		}
-		if lm.h.RepoFor(f.root) != f.repo {
-			return fail(i18n.T("仓库已经不在列表里了"))
-		}
-		if f.buf != nil {
-			if !slices.Contains(lm.h.LiveDocs(), f.d) || f.d.Buf != f.buf {
-				return fail(i18n.T("标签已经关了"))
-			}
-			if f.buf.Version() != f.ver {
-				return fail(i18n.T("在预览之后改了"))
-			}
-			if !f.d.Editable() {
-				return fail(i18n.T("只读"))
-			}
-			continue
-		}
-		if tabs := lm.h.DocsOn(f.real); len(tabs) > 0 {
-			if slices.ContainsFunc(tabs, (*docs.Doc).Modified) {
-				return fail(i18n.T("在编辑器里改了还没保存"))
-			}
-			return fail(i18n.T("在预览之后改了"))
-		}
-		if lm.h.Unsaved(f.real) {
-			return fail(i18n.T("在编辑器里改了还没保存"))
-		}
-		if real, _, err := files.ConfinedPath(f.root, f.abs); err != nil || real != f.real {
-			return fail(i18n.T("路径在预览之后变了"))
-		}
-		raw, fi, err := files.ReadRegular(f.real, lspMaxBytes)
-		switch {
-		case os.IsNotExist(err):
-			return fail(i18n.T("文件不见了"))
-		case errors.Is(err, files.ErrTooLarge):
-			return fail(i18n.T("文件超过 2 MB"))
-		case errors.Is(err, files.ErrNotRegular) || err == nil && fi.Mode().Perm() != f.mode:
-			return fail(i18n.T("权限或类型在预览之后变了"))
-		case err != nil:
-			return fail(err.Error())
-		case sha256.Sum256(raw) != f.sum:
-			return fail(i18n.T("磁盘上的在预览之后改了"))
-		}
+		f.stale = lm.staleFile(f)
+		ok = ok && f.stale == ""
 	}
-	return nil
+	return ok
+}
+
+// staleFile 是文件 f 现在不能照着预览改的原因（空 = 能）：要仓库还在，开着的还是那个缓冲区那一版，没开着的磁盘上还是那些字节、
+// 权限没变，期间没在哪个窗口里开着改了。
+func (lm Mod) staleFile(f *refactorFile) string {
+	if lm.h.RepoFor(f.root) != f.repo {
+		return i18n.T("仓库已经不在列表里了")
+	}
+	if f.buf != nil {
+		if !slices.Contains(lm.h.LiveDocs(), f.d) || f.d.Buf != f.buf {
+			return i18n.T("标签已经关了")
+		}
+		if f.buf.Version() != f.ver {
+			return i18n.T("在预览之后改了")
+		}
+		if !f.d.Editable() {
+			return i18n.T("只读")
+		}
+		return ""
+	}
+	if tabs := lm.h.DocsOn(f.real); len(tabs) > 0 {
+		if slices.ContainsFunc(tabs, (*docs.Doc).Modified) {
+			return i18n.T("在编辑器里改了还没保存")
+		}
+		return i18n.T("在预览之后打开了")
+	}
+	if lm.h.Unsaved(f.real) {
+		return i18n.T("在编辑器里改了还没保存")
+	}
+	if real, _, err := files.ConfinedPath(f.root, f.abs); err != nil || real != f.real {
+		return i18n.T("路径在预览之后变了")
+	}
+	raw, fi, err := files.ReadRegular(f.real, lspMaxBytes)
+	switch {
+	case os.IsNotExist(err):
+		return i18n.T("文件不见了")
+	case errors.Is(err, files.ErrTooLarge):
+		return i18n.T("文件超过 2 MB")
+	case errors.Is(err, files.ErrNotRegular) || err == nil && fi.Mode().Perm() != f.mode:
+		return i18n.T("权限或类型在预览之后变了")
+	case err != nil:
+		return err.Error()
+	case sha256.Sum256(raw) != f.sum:
+		return i18n.T("磁盘上的在预览之后改了")
+	}
+	return ""
 }
 
 // ---- 服务器发来的 applyEdit ----

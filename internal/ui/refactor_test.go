@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -72,9 +74,10 @@ func refactorPreview(t *testing.T) (a *app.App, tt *uitest.Tester, wait func(str
 }
 
 // 文件列表：开预览时键盘在列表上，↓ 换到下一个文件（标题行跳过）、回车把键盘给 diff；← → 收起 / 展开选中的文件的仓库，
-// 点仓库标题也是；开着的文件之后又改了，顶栏换成“不能应用”和原因，“应用”灰掉、点了也不写。
+// 点仓库标题也是；开着的文件之后又改了，顶栏换成“不能应用”和原因，列表里那一行标着，“应用”灰掉、点了也不写；点“重新算一遍”
+// 按现在的文件换掉预览，能应用了。
 func TestRefactorKeys(t *testing.T) {
-	a, tt, _, d, prev, paths := refactorPreview(t)
+	a, tt, wait, d, prev, paths := refactorPreview(t)
 	sel := func() string { return uitest.RefactorShown(a.LSP().RefactorGroups(prev)) }
 	if !tt.Focused("要改的文件") || sel() != "alpha/main.go" {
 		t.Fatalf("开预览时键盘该在列表上：%v，选中 %q", tt.Focused("要改的文件"), sel())
@@ -122,19 +125,71 @@ func TestRefactorKeys(t *testing.T) {
 
 	uitest.Buf(d).Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
 	tt.Frame()
-	if !shows(tt, "不能应用") || !shows(tt, "main.go 在预览之后改了") {
+	stale := "alpha/main.go，2 处改动，编辑器里，不保存，在预览之后改了"
+	if !shows(tt, "不能应用") || !shows(tt, "alpha/main.go：在预览之后改了") || !shows(tt, stale) {
 		t.Fatalf("没写不能应用：%q", tt.Texts())
 	}
+	mustClickRow(t, tt, "alpha（仓库），2 处改动，1 个文件在预览之后变了") // 收起了：标题上也标着
+	if shows(tt, stale) {
+		t.Fatal("alpha 没收起")
+	}
+	mustClickRow(t, tt, "alpha（仓库），2 处改动，1 个文件在预览之后变了")
 	mustClick(t, tt, "应用改动")
 	if a.Ed().CurrentDoc() != prev || testutil.ReadFile(t, paths[1]) != refUse {
 		t.Fatal("不能应用时点“应用”不该做什么")
 	}
+	mustClick(t, tt, "重新算一遍")
+	wait("重新算过", func() bool { tt.Frame(); return a.LSP().RefactorWhy(prev) == "" })
+	if shows(tt, "不能应用") || shows(tt, "重新算一遍") || shows(tt, stale) || a.Ed().CurrentDoc() != prev {
+		t.Fatalf("重新算过之后该和刚开的一样：%q", tt.Texts())
+	}
+	mustClick(t, tt, "应用改动")
+	if got := testutil.ReadFile(t, paths[1]); !strings.Contains(got, "Common") || !strings.HasPrefix(uitest.Text(d), "// x\n") || !strings.Contains(uitest.Text(d), "Common()") {
+		t.Fatalf("应用之后 %q %q", got, uitest.Text(d))
+	}
 }
 
-// 窄窗口里的预览：按钮挪到字下面，“取消”“应用改动”和计数都在窗口里、互不重叠；最窄时文件行只画标签图标，
-// 文件名还在列表里。
+// 改到很多文件时，列表一开始就滚到从哪开始的那个文件（按路径排在很后面）。
+func TestRefactorLongList(t *testing.T) {
+	a, tt, wait, _, paths, _ := refactorUI(t)
+	dir := filepath.Dir(paths[0])
+	var we lsp.WorkspaceEdit
+	add := func(abs string) {
+		we.Files = append(we.Files, lsp.FileEdit{URI: lsp.FileURI(abs), Path: abs, Positions: []lsp.TextEdit{{NewText: "// x\n"}}})
+	}
+	for i := range 60 {
+		abs := filepath.Join(dir, fmt.Sprintf("a%02d.go", i))
+		if err := os.WriteFile(abs, []byte("package alpha\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		add(abs)
+	}
+	add(paths[0])
+	a.LSP().ApplyEdit("T", we)
+	wait("预览", func() bool {
+		tt.Frame()
+		return uitest.Kind(a.Ed().CurrentDoc()) == docs.RefactorPreview && uitest.DiffModel(a.Ed().CurrentDoc()) != nil
+	})
+	tt.Frame()
+	if got := uitest.RefactorShown(a.LSP().RefactorGroups(a.Ed().CurrentDoc())); got != "alpha/main.go" {
+		t.Fatalf("先看的是 %q", got)
+	}
+	if !shows(tt, "alpha/main.go，1 处改动，编辑器里，不保存") || shows(tt, "alpha/a00.go，1 处改动，写盘") {
+		t.Fatalf("列表没滚到 main.go：%q", tt.Texts())
+	}
+}
+
+// 窄窗口里的预览：按钮挪到字下面，“取消”“应用改动”和计数都在窗口里、互不重叠；上面那一条只有两行字，说明换成只有数的短句；
+// 最窄时文件行只画标签图标，文件名还在列表里。
 func TestRefactorNarrow(t *testing.T) {
 	_, tt, _, _, _, _ := refactorPreview(t)
+	full, short := "还没改。应用后 main.go 改在编辑器里，不保存；另外 2 个文件写进磁盘。都能撤销", "还没改。1 个改在编辑器里，2 个写盘，都能撤销"
+	tt.SetSize(1700, 900)
+	tt.Frame()
+	tt.Frame()
+	if !shows(tt, full) {
+		t.Fatalf("宽的时候该写整句：%q", tt.Texts())
+	}
 	for _, sz := range [][2]int{{1000, 700}, {760, 620}} {
 		tt.SetSize(sz[0], sz[1])
 		tt.Frame()
@@ -155,6 +210,11 @@ func TestRefactorNarrow(t *testing.T) {
 					t.Fatalf("%v 宽时 %+v 和 %+v 重叠", sz, p, q)
 				}
 			}
+		}
+		title, _ := tt.Find("重命名 Shared → Common")
+		line, ok := tt.Find(short)
+		if !ok || line.H > 20 || line.Y < title.Y+title.H-1 || boxes[2].Y+boxes[2].H > line.Y+1 {
+			t.Fatalf("%v 宽时该是两行字：标题 %+v，计数 %+v，说明 %+v（%v）", sz, title, boxes[2], line, ok)
 		}
 		if !shows(tt, "def.go") {
 			t.Fatalf("%v 宽时列表里没有 def.go", sz)
@@ -228,7 +288,7 @@ func TestRefactorPreviewUI(t *testing.T) {
 		return a.Ed().CurrentDoc() != nil && uitest.Kind(a.Ed().CurrentDoc()) == docs.RefactorPreview
 	})
 	prev := a.Ed().CurrentDoc()
-	for _, s := range []string{"alpha", "beta", "gamma", "main.go", "use.go", "def.go", "5 处改动 · 3 个文件 · 3 个仓库", "按“应用改动”后：1 个开着的文件改在编辑器里（不保存，⌘Z 撤销），2 个文件写进磁盘（记本地历史，能撤销）。在那之前什么都不改", "应用改动", "取消"} {
+	for _, s := range []string{"alpha", "beta", "gamma", "main.go", "use.go", "def.go", "5 处改动 · 3 个文件 · 3 个仓库", "还没改。应用后 main.go 改在编辑器里，不保存；另外 2 个文件写进磁盘。都能撤销", "应用改动", "取消"} {
 		wait("预览上有 "+s, func() bool { tt.Frame(); return shows(tt, s) })
 	}
 	sel := func() string { return uitest.RefactorShown(a.LSP().RefactorGroups(prev)) }

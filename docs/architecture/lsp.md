@@ -288,8 +288,17 @@ edit with a toast):
 ### Refactor preview
 
 `docs.RefactorPreview` (`ui/refactor.go`): one pinned read-only tab per window showing the summary bar, repository-grouped
-file list (`Editor` / `Disk` tags) and selected file diff (`"Now ↔ After refactor"`). `RefactorWhy` checks staleness on
-every beat.
+file list (files open in a tab carry the `Editor` tag; the others are written to disk) and selected file diff
+(`"Now ↔ After refactor"`). It opens at the file the action started in (`openRefactor`), or the first one when that file
+isn't part of it. That nothing has changed yet is said once, in the bar (`RefactorEffect`: a full sentence, or a short one
+with only the counts when the bar is too narrow for it on one line); there is no toast.
+
+`RefactorWhy` checks the open files on every beat, and `recheck` marks each file that no longer matches (`refactorFile.stale`),
+so the list shows which ones changed, not just the first. A rename can then be worked out again in place:
+**Recalculate** (`RedoRefactor`) follows the name through the edits made since (`renameRedo.now`), asks the server once more
+and refills the same tab. It is refused, and the preview stays as it is, when the old name is no longer there, its tab was
+closed or the server says no. A code action can't be repeated that way, because its edit belongs to the text it was offered
+for; its reason says to choose it again.
 
 Clicking **Apply** (`ApplyRefactor`) re-verifies every tab version, path, permission and unopened-file SHA-256 (`recheck`).
 Open files update in memory (unsaved); unopened files write atomically (`files.WriteAtomicNoSync`) keeping encoding, BOM

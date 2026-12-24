@@ -361,6 +361,10 @@ What changed in each version, newest first.
     and when the server refuses, the box stays with what you typed and the reason.
   - Code Actions open in a menu at the caret, in groups; the ones you can't use say why. Type to filter them. While the
     language server is asked, a spinner shows next to the caret, and `Esc` stops waiting.
+  - The refactor preview opens at the file you started in, and says in one place, in at most two lines, that nothing has
+    changed yet and what **Apply** will do. Only files open in the editor carry a tag.
+  - When files change after the preview was made, the list marks each of them, and a rename has **Recalculate** to work the
+    changes out again without starting over.
 - The editor tells you more without a click:
   - The problem on the line you're on is written after the line; Settings → Editor → "Problems at line end" also has
     all lines or none. `F8` / `⇧F8` go to the next / previous problem, across files and repositories.

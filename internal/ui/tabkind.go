@@ -133,7 +133,7 @@ func docStateOf(d *docs.Doc) docState {
 	case docs.ReplacePreview:
 		return docState{text: i18n.T("只读 · 没有写盘")}
 	case docs.RefactorPreview:
-		return docState{text: i18n.T("只读 · 按“应用改动”之前什么都没改")}
+		return docState{text: i18n.T("只读")}
 	case docs.MDPreview:
 		return docState{text: app.KeyHint("view.markdownSidePreview", "跟着源文件 · %s 关掉", "跟着源文件")}
 	case docs.Term: // 标签和面包屑上写着了

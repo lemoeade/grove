@@ -137,12 +137,18 @@ func pickAction(k *langclient.ActionAsk, title, note string) int {
 // rename 在 main.go 的 Shared 上按 F2，输入 name 回车，等预览开出来。
 func (f *renameFix) rename(t *testing.T, name string) *docs.Doc {
 	t.Helper()
+	return f.renameIn(t, f.main, name)
+}
+
+// renameIn 是在 d（main.go 或 use.go）的 Shared 上改。
+func (f *renameFix) renameIn(t *testing.T, d *docs.Doc, name string) *docs.Doc {
+	t.Helper()
 	a := f.a
-	a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
+	a.Ed().OpenFile(a.Ed().RepoOf(d), d.Rel, true)
 	a.LSP().SyncLSP(f.main)
 	a.LSP().SyncLSP(f.use)
-	cursorAt(t, f.main, "Shared()", 2)
-	a.LSP().RenameSymbol(f.main)
+	cursorAt(t, d, "Shared()", 2)
+	a.LSP().RenameSymbol(d)
 	f.wait("问新名字", func() bool { return renameBox(a) != nil })
 	ra := renameBox(a)
 	if *ra.Input() != "Shared" || ra.Old() != "Shared" {
@@ -160,7 +166,7 @@ func TestRefactorRenameThreeRepos(t *testing.T) {
 	f := newRenameFix(t, lsptest.Config{})
 	a, wait := f.a, f.wait
 	prev := f.rename(t, "Common")
-	if prev.Kind != docs.RefactorPreview || a.Ed().CurrentDoc() != prev || !strings.Contains(a.Ws.saying.Text, "先看预览") {
+	if prev.Kind != docs.RefactorPreview || a.Ed().CurrentDoc() != prev || strings.Contains(a.Ws.saying.Text, "预览") {
 		t.Fatalf("预览标签 %v，现在的 %v，提示 %q", prev.Kind, a.Ed().CurrentDoc().Kind, a.Ws.saying.Text)
 	}
 	f.untouched(t, "预览时")
@@ -263,7 +269,7 @@ func TestRefactorCancelAndStale(t *testing.T) {
 	// 开着的 use.go 在预览之后改了
 	prev = f.rename(t, "Common")
 	f.use.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
-	if why := a.LSP().RefactorWhy(prev); !strings.Contains(why, "use.go 在预览之后改了") {
+	if why := a.LSP().RefactorWhy(prev); !strings.Contains(why, "use.go：在预览之后改了") {
 		t.Fatalf("顶栏的原因 %q", why)
 	}
 	a.LSP().ApplyRefactor(prev)
@@ -292,6 +298,208 @@ func TestRefactorCancelAndStale(t *testing.T) {
 		t.Fatal("核对没过还写了")
 	}
 	a.LSP().CancelRefactor(prev)
+}
+
+// shown 是预览现在显示的文件，marked 是列表里标着变了的那几个（"路径：原因"）。
+func shown(a *App, prev *docs.Doc) (sel string, marked []string) {
+	for _, g := range a.LSP().RefactorGroups(prev) {
+		n := 0
+		for _, x := range g.Files {
+			if x.Sel {
+				sel = x.Rel
+			}
+			if x.Why != "" {
+				marked = append(marked, x.Rel+"："+x.Why)
+				n++
+			}
+		}
+		if n != g.Stale {
+			marked = append(marked, "数不对："+g.Repo)
+		}
+	}
+	return sel, marked
+}
+
+// 预览先看的是从哪个文件开始的，不是按路径排的第一个；那个文件不在里面时才是第一个。
+func TestRefactorStartsWhereYouWere(t *testing.T) {
+	f := newRenameFix(t, lsptest.Config{})
+	a := f.a
+	prev := f.renameIn(t, f.use, "Common")
+	if sel, _ := shown(a, prev); sel != "use.go" {
+		t.Errorf("在 use.go 里改名，先看的是 %q", sel)
+	}
+	a.LSP().CancelRefactor(prev)
+
+	edit := func(abs string) lsp.FileEdit {
+		return lsp.FileEdit{URI: lsp.FileURI(abs), Path: abs, Positions: []lsp.TextEdit{{NewText: "// x\n"}}}
+	}
+	for _, c := range []struct {
+		cur   *docs.Doc
+		paths []string
+		want  string
+	}{
+		{f.use, []string{f.otherAbs, f.use.Abs}, "use.go"},
+		{f.main, []string{f.otherAbs, f.defAbs}, "other.go"},
+	} {
+		a.Ed().OpenFile(a.Ed().RepoOf(c.cur), c.cur.Rel, true)
+		a.LSP().ApplyEdit("T", lsp.WorkspaceEdit{Files: []lsp.FileEdit{edit(c.paths[0]), edit(c.paths[1])}})
+		prev = preview(a)
+		if prev == nil {
+			t.Fatalf("没开预览：%q", a.Ws.saying.Text)
+		}
+		if sel, _ := shown(a, prev); sel != c.want {
+			t.Errorf("在 %s 里选的操作，先看的是 %q", c.cur.Rel, sel)
+		}
+		a.LSP().CancelRefactor(prev)
+	}
+	f.untouched(t, "取消后")
+}
+
+// 预览之后几个文件变了：都标出来；重命名的“重新算一遍”按现在的文件换掉这个预览（还是看着原来那个文件），再按“应用”才改。
+func TestRefactorRedo(t *testing.T) {
+	f := newRenameFix(t, lsptest.Config{})
+	a, sv := f.a, f.sp.Servers()[0]
+	prev := f.rename(t, "Common")
+	a.LSP().SelectRefactorFile(prev, 3)
+	if a.LSP().CanRedoRefactor(prev) {
+		t.Fatal("没变的时候不该有“重新算一遍”")
+	}
+	f.main.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// 前面加一行\n"})
+	f.use.Buf.Edit(text.Edit{Start: f.use.Buf.Len(), End: f.use.Buf.Len(), Text: "\nvar _ = Shared\n"})
+	newDef := fixDef + "\r\nvar _ = Shared\r\n"
+	if err := os.WriteFile(f.defAbs, []byte(newDef), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sv.Index(lsp.FileURI(f.defAbs), newDef)
+	if _, marked := shown(a, prev); len(marked) != 2 || !a.LSP().CanRedoRefactor(prev) {
+		t.Fatalf("开着的两个变了，标着的 %q", marked)
+	}
+	a.LSP().ApplyRefactor(prev)
+	want := []string{"main.go：在预览之后改了", "use.go：在预览之后改了", "def.go：磁盘上的在预览之后改了"}
+	if _, marked := shown(a, prev); !slices.Equal(marked, want) {
+		t.Fatalf("核对过之后标着的 %q", marked)
+	}
+	if why := a.LSP().RefactorWhy(prev); why != "3 个文件在预览之后变了" {
+		t.Fatalf("顶栏 %q", why)
+	}
+
+	redo := func() {
+		t.Helper()
+		a.LSP().RedoRefactor(prev)
+		if a.LSP().RedoWaiting(prev) == "" || !strings.Contains(a.LSP().RefactorWhy(prev), "正在等") {
+			t.Fatalf("在算的时候该写着在等：%q", a.LSP().RefactorWhy(prev))
+		}
+		a.LSP().ApplyRefactor(prev) // 在算的时候按了不算
+		f.wait("算完", func() bool { return a.LSP().RedoWaiting(prev) == "" })
+	}
+	// 服务器出错：预览不动，还能再算
+	sv.SetFail("textDocument/rename", true)
+	redo()
+	if _, marked := shown(a, prev); len(marked) != 3 || !strings.Contains(a.Ws.saying.Text, "没有重新算成") || !a.LSP().CanRedoRefactor(prev) {
+		t.Fatalf("出错之后标着的 %q，提示 %q", marked, a.Ws.saying.Text)
+	}
+	sv.SetFail("textDocument/rename", false)
+	redo()
+	sel, marked := shown(a, prev)
+	if len(marked) != 0 || sel != "def.go" || preview(a) != prev || a.LSP().RefactorWhy(prev) != "" || a.LSP().CanRedoRefactor(prev) {
+		t.Fatalf("重新算过：标着的 %q，看着 %q，原因 %q，提示 %q", marked, sel, a.LSP().RefactorWhy(prev), a.Ws.saying.Text)
+	}
+	if s := a.LSP().RefactorSummary(prev); !strings.Contains(s, "7 处改动 · 4 个文件") {
+		t.Fatalf("重新算过的计数 %q", s)
+	}
+	if strings.Contains(f.main.Buf.String(), "Common") || testutil.ReadFile(t, f.defAbs) != newDef {
+		t.Fatal("重新算不该改文件")
+	}
+	a.LSP().ApplyRefactor(prev)
+	for _, s := range []string{f.main.Buf.String(), f.use.Buf.String(), testutil.ReadFile(t, f.otherAbs), testutil.ReadFile(t, f.defAbs)} {
+		if strings.Contains(strings.ReplaceAll(s, "// Shared 共用", ""), "Shared") || !strings.Contains(s, "Common") {
+			t.Errorf("应用之后 %q", s)
+		}
+	}
+	if !strings.HasPrefix(f.main.Buf.String(), "// 前面加一行\n") || !strings.HasSuffix(testutil.ReadFile(t, f.defAbs), "\r\nvar _ = Common\r\n") {
+		t.Errorf("预览之后写的丢了：%q %q", f.main.Buf.String(), testutil.ReadFile(t, f.defAbs))
+	}
+}
+
+// 重新算不了的：原来的名字改掉了、标签关了，说一声，预览不动；代码操作的没有这个按钮，写着要重新选；算到一半关了预览什么都不做。
+func TestRefactorRedoRefused(t *testing.T) {
+	f := newRenameFix(t, lsptest.Config{})
+	a, sv := f.a, f.sp.Servers()[0]
+	asked := func() int { return sv.Count("textDocument/rename") }
+
+	prev := f.rename(t, "Common")
+	n := asked()
+	at := strings.Index(fixMain, "Shared()")
+	f.main.Buf.Edit(text.Edit{Start: at, End: at + len("Shared"), Text: "Other"})
+	a.LSP().RedoRefactor(prev)
+	if !strings.Contains(a.Ws.saying.Text, "原来的“Shared”已经不在那里了") || a.LSP().RedoWaiting(prev) != "" || asked() != n {
+		t.Fatalf("名字改掉了：提示 %q，又问了 %d 次", a.Ws.saying.Text, asked()-n)
+	}
+	f.main.Buf.Undo()
+	f.main.Buf.Edit(text.Edit{Start: at + len("Shared"), End: at + len("Shared"), Text: "X"}) // 紧挨着名字接着打：变成另一个名字
+	a.Say("")
+	a.LSP().RedoRefactor(prev)
+	if !strings.Contains(a.Ws.saying.Text, "已经不在那里了") || asked() != n {
+		t.Fatalf("名字后面接着打了字：提示 %q", a.Ws.saying.Text)
+	}
+	f.main.Buf.Undo()
+
+	// 算到一半关了预览
+	sv.SetSlow("textDocument/rename", 100*time.Millisecond)
+	a.LSP().RedoRefactor(prev)
+	if a.LSP().RedoWaiting(prev) == "" {
+		t.Fatalf("撤销之后名字还在，该能算：%q", a.Ws.saying.Text)
+	}
+	a.LSP().CancelRefactor(prev)
+	time.Sleep(200 * time.Millisecond)
+	f.wait("回来", func() bool { return true })
+	if preview(a) != nil {
+		t.Fatal("关了的预览又开了")
+	}
+	sv.SetSlow("textDocument/rename", 0)
+	f.untouched(t, "关掉之后")
+
+	// 代码操作的
+	a.LSP().ApplyEdit("提取函数", lsp.WorkspaceEdit{Files: []lsp.FileEdit{
+		{URI: lsp.FileURI(f.otherAbs), Path: f.otherAbs, Positions: []lsp.TextEdit{{NewText: "// x\n"}}}}})
+	prev = preview(a)
+	if err := os.WriteFile(f.otherAbs, []byte(fixOther+"// y\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.LSP().ApplyRefactor(prev)
+	if why := a.LSP().RefactorWhy(prev); a.LSP().CanRedoRefactor(prev) || !strings.Contains(why, "other.go：磁盘上的在预览之后改了。关掉预览，再选一次这个操作") {
+		t.Fatalf("代码操作的原因 %q", why)
+	}
+	a.LSP().CancelRefactor(prev)
+}
+
+// 预览顶栏的第二行：开着的只有一个时写名字，写盘的写几个；窄的只有数。
+func TestRefactorEffect(t *testing.T) {
+	f := newRenameFix(t, lsptest.Config{})
+	a := f.a
+	edit := func(ds ...string) (full, short string) {
+		var we lsp.WorkspaceEdit
+		for _, abs := range ds {
+			we.Files = append(we.Files, lsp.FileEdit{URI: lsp.FileURI(abs), Path: abs, Positions: []lsp.TextEdit{{NewText: "// x\n"}}})
+		}
+		a.LSP().ApplyEdit("T", we)
+		full, short = a.LSP().RefactorEffect(preview(a))
+		a.LSP().CancelRefactor(preview(a))
+		return full, short
+	}
+	for _, c := range []struct {
+		files       []string
+		full, short string
+	}{
+		{[]string{f.main.Abs, f.otherAbs, f.defAbs}, "还没改。应用后 main.go 改在编辑器里，不保存；另外 2 个文件写进磁盘。都能撤销", "还没改。1 个改在编辑器里，2 个写盘，都能撤销"},
+		{[]string{f.main.Abs, f.use.Abs, f.defAbs}, "还没改。应用后 2 个开着的文件改在编辑器里，不保存；另外 1 个文件写进磁盘。都能撤销", "还没改。2 个改在编辑器里，1 个写盘，都能撤销"},
+		{[]string{f.main.Abs, f.use.Abs}, "还没改。应用后 2 个开着的文件改在编辑器里，不保存。能撤销", "还没改。只改编辑器里的，能撤销"},
+		{[]string{f.defAbs}, "还没改。应用后 1 个文件写进磁盘。能撤销", "还没改。1 个写盘，能撤销"},
+	} {
+		if full, short := edit(c.files...); full != c.full || short != c.short {
+			t.Errorf("%d 个文件：%q %q", len(c.files), full, short)
+		}
+	}
 }
 
 // 核对不过的编辑整个不做：每种原因都不碰磁盘和缓冲区，提示里写哪个文件、为什么。
