@@ -39,7 +39,7 @@ is "Failed to load" without a count.
 
 ### Git panel
 
-Code: `app/changes.go` (`GitRows` and the row model), `ui/gitbar.go` (the list and change rows), `ui/githeader.go` (section headers, banner), `ui/commitbox.go`, `ui/gitstash.go`,
+Code: `app/changes.go` (`GitRows` and the row model), `ui/gitbar.go` (the list and change rows), `ui/githeader.go` (section headers), `ui/ongoing.go` (the banner and its buttons), `ui/commitbox.go`, `ui/gitstash.go`,
 `ui/worktrees.go` / `ui/wtrows.go` (drawing).
 
 #### Row layout
@@ -232,8 +232,9 @@ When amending, if the last commit has already been pushed (`HeadPushed`), `AskDa
 
 #### Banner and other buttons
 
-- The in-progress banner's (`ongoingRow`) buttons are small and labeled (`bannerButton`). Only one has the accent
-  background, and it is always the next step (see [Operations in progress](#operations-in-progress)).
+- The in-progress banner's (`ongoingRow`) buttons are small and labeled (`bannerButton`), always in one row: what doesn't fit
+  goes into "More" (`barItems` in `ui/bars.go`), Write a Message… first, never the next step. Only the next step can have the
+  accent background (see [Operations in progress](#operations-in-progress)).
 - The row under an expanded worktree (`wtSummaryRow`) shows "N commits · N files" and +/−.
 - Actions in the other panels (the conflict bar, the Diff line-selection bar and hunk buttons, search's Replace All, the
   rebase wizard, the terminal's exit overlay) all use the same `iconAction` (`ui/widgets.go`): icon only, its screen-reader
@@ -471,12 +472,17 @@ markers counted in the background before asking or staging.
 ## Operations in progress
 
 When a merge, rebase, cherry-pick or revert stops halfway (`git/state.go` recognizes only these four), the top of the
-repository's section shows a banner (`RowOngoing`) with progress (`ReadProgress`: rebase step n of m).
+repository's section shows a banner (`RowOngoing`) with progress (`ReadProgress`). A rebase counts commits
+(`todoProgress`): the `exec` lines Grove adds for changed messages would otherwise make step 2 of 4 read 3 of 6.
+`OngoingNote` says why it stands still: files in conflict, stopped at `edit` or `break` (`Progress.Stop`), an `exec` that
+failed, or nothing left of the commit (`OngoingEmpty`).
 
-The buttons are the next step, Write a Message… (once nothing conflicts), Skip and Abort (`app/ongoing.go`):
+The buttons are the next step, Write a Message… (once nothing conflicts), Skip and Abort (`app/ongoing.go`). The banner and
+the bar of the rebase tab draw the same ones (`stopButtons` in `ui/ongoing.go`), and the conflict bar has "Mark as Resolved".
+When two of them show the same step only one is black (`PrimaryStep`): the one in the tab you are looking at.
 
-- The next step is one button whose label follows what is left to do (`OpsMod.OngoingStep`, `stepButton` in
-  `ui/githeader.go`): "Open <file>" goes to the first conflict of a conflicted file, "Next Conflict" to the next one in
+- The next step is one button whose label follows what is left to do (`OpsMod.OngoingStep`, `stopButtons.step` in
+  `ui/ongoing.go`): "Open <file>" goes to the first conflict of a conflicted file, "Next Conflict" to the next one in
   the open file, "Mark as Resolved" saves and stages the open file once it has no conflicts, and "Continue" appears when no
   file conflicts any more. The button stays in place, so a conflict can be worked through by pressing it again. Because the
   label changes under the pointer, the second press of a double click never runs Mark as Resolved or Continue.
@@ -485,15 +491,20 @@ The buttons are the next step, Write a Message… (once nothing conflicts), Skip
   (`docs.CountConflicts`): if conflict markers are left, the question says how many. Conflicts that never have markers get a
   question that says what staging will keep: a file deleted in the working tree, a file that exists on one side only
   (`Change.Gone`, `Change.OneSide`, both from `git status`), a submodule and a binary file.
-- Skip and Abort go through `AskDanger` first; a merge has no Skip. Both run only if the operation is still stopped at
+- Skip and Abort go through `AskDanger` first; a merge has no Skip. A cherry-pick or revert whose changes are all there
+  already can't be continued: Git refuses the empty commit. Its next step is Skip, which then has nothing to lose and doesn't
+  ask. Both run only if the operation is still stopped at
   the commit it was stopped at when asked (`stillStopped`): a terminal may have finished it and started another one.
-- Continue and Skip go through `runStep`: a non-zero exit code with `CONFLICT (` in the output is treated as stopping
-  again, not as an error; only other non-zero exits are failures.
+- What stopped is read from the repository, not from Git's output: a command with `Op.Halts` leaves an `Op.Halted` (what is
+  in progress, which step, which files conflict) when it ends with something stopped (`readHalt` in `app/queue.go`), in the
+  same queue slot, so the message never describes the state before. `OpsMod.halted` turns it into one sentence and one button,
+  "Open <file>", "Show Output" or "Skip", for a merge, rebase, pull, cherry-pick, revert, Continue and Skip alike. With the
+  tab of that rebase in front there is no message: its bar says the same.
 
 Everyday operations are in `app/gitdaily.go`: `Merge`, `RebaseOnto`, `CherryPick`, `Revert`, `ResetTo` (soft / mixed /
 hard; the question for hard also names the untracked files it would overwrite, `git.ResetOverwrites`), `UndoCommit` (soft-resets one commit and puts its message back in the commit box),
 `PushForce` (`--force-with-lease`), `Sync` (pull, then push). When one stops on a conflict it hands off to the banner
-(`stopOp`). `inHead` tells whether a commit is on the current branch; the set reachable from HEAD through the loaded history is
+(`stopOp`, `haltOp`). `inHead` tells whether a commit is on the current branch; the set reachable from HEAD through the loaded history is
 kept on `History` (`reach`) and recomputed only when HEAD or the loaded history changes, so the branch menu asking it for
 every branch doesn't walk the history each time.
 
@@ -821,7 +832,8 @@ arrow buttons, and edit messages directly.
 - It won't start while the repository has write commands running or queued (they may move HEAD), and when its turn
   comes `rebaseCheck` makes sure HEAD hasn't moved since the wizard opened; otherwise the old todo would silently drop
   the new commits.
-- When it stops on a conflict it hands off to the banner, and `followRebase` follows the progress.
+- When it stops, the bar above the commits says at which step and why, with the banner's buttons, so the whole rebase can be
+  done from its tab. `followRebase` follows the progress, also when it goes on from the banner or a terminal.
 
 ## Clone
 

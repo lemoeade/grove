@@ -1,6 +1,7 @@
 package git
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
@@ -71,7 +72,8 @@ func (o Ongoing) SkipArgs() []string {
 
 // Progress 是进行到一半的操作停在哪（Git 栏的横幅上写的）。读不到的项是零值。
 type Progress struct {
-	Step, Total int    // 变基：停在第几个、一共几个提交；合并、拣选 / 还原为 0
+	Step, Total int    // 变基：停在第几个、一共几个提交（todo 里的 exec 行不算）；合并、拣选 / 还原为 0
+	Stop        string // 变基：不是因为冲突停下的，停在 todo 的哪种行上（"edit"、"break"，没成功的 "exec"）；别的为空
 	Left        int    // 拣选 / 还原好几个提交时，停的这个后面还排着几个（sequencer/todo）
 	Subject     string // 停在的那个提交的标题；合并是 MERGE_MSG 的第一行（"Merge branch 'feature'"）
 	Head        string // 停在的那个提交（完整哈希）；合并是 MERGE_HEAD 的第一个
@@ -101,6 +103,16 @@ func ReadProgress(ctx context.Context, root, gitDir string, op Ongoing) Progress
 			dir, step, total, stopped, msg = "rebase-apply/", "next", "last", "original-commit", "msg-clean"
 		}
 		p.Step, p.Total = num(dir+step), num(dir+total)
+		if dir == "rebase-merge/" {
+			var last string
+			if at, n, cmd := todoProgress(read(dir+"done"), read(dir+"git-rebase-todo")); n > 0 {
+				p.Step, p.Total, last = at, n, cmd
+			}
+			// edit 那个提交自己有冲突时没有 amend 这个文件：那是冲突，不是停下来改
+			if _, err := os.Stat(filepath.Join(gitDir, "rebase-merge", "amend")); last == "exec" || last == "break" || last == "edit" && err == nil {
+				p.Stop = last
+			}
+		}
 		p.Branch = strings.TrimPrefix(read(dir+"head-name"), "refs/heads/")
 		if p.Head = first(read(dir + stopped)); p.Head == "" {
 			p.Head = first(read("REBASE_HEAD"))
@@ -124,6 +136,43 @@ func ReadProgress(ctx context.Context, root, gitDir string, op Ongoing) Progress
 		p.Subject = Subject(ctx, root, p.Head)
 	}
 	return p
+}
+
+// todoCmds 是 todo 里命令的一个字母的写法（git 两种都认）。
+var todoCmds = map[string]string{"p": "pick", "r": "reword", "e": "edit", "s": "squash", "f": "fixup", "d": "drop", "x": "exec", "b": "break", "m": "merge"}
+
+// todoProgress 从 rebase-merge 的 done（做过的，最后一行是停在的那行）和 git-rebase-todo（还没做的）数出停在第几个、一共几个提交，
+// last 是停在的那行的命令。git 自己的 msgnum / end 把 exec 行也数进去，向导给改提交信息加的 exec 会让"第 2 / 4 步"变成"第 3 / 6 步"。
+func todoProgress(done, todo string) (at, total int, last string) {
+	type list struct {
+		commits     int    // 几行是提交
+		first, last string // 头一行、最后一行
+		cmd         string // 最后一行的命令
+		commit      bool   // 最后一行是提交
+	}
+	read := func(s string) (l list) {
+		for line := range strings.Lines(s) {
+			f := strings.Fields(line)
+			if len(f) == 0 || strings.HasPrefix(f[0], "#") {
+				continue
+			}
+			l.cmd, l.last = cmp.Or(todoCmds[f[0]], f[0]), strings.TrimSpace(line)
+			l.first = cmp.Or(l.first, l.last)
+			switch l.cmd {
+			case "pick", "reword", "edit", "squash", "fixup", "drop", "merge":
+				l.commits, l.commit = l.commits+1, true
+			default:
+				l.commit = false
+			}
+		}
+		return l
+	}
+	was, left := read(done), read(todo)
+	total = was.commits + left.commits
+	if was.commit && was.last == left.first { // git 没做成、又排回去的那一行两边都有
+		total--
+	}
+	return was.commits, total, was.cmd
 }
 
 // Subject 是提交 hash 的标题（只读），读不到是空的。

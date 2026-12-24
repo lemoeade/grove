@@ -188,7 +188,7 @@ func TestPullStopsOnConflict(t *testing.T) {
 			if al := a.Win().Alerting(); al != nil {
 				t.Fatalf("停在冲突上弹了红框：%q %q", al.Title, al.Msg)
 			}
-			if got := a.Ws.saying; got.Kind != SayingNot || !strings.HasPrefix(got.Text, "拉取停在了冲突上") {
+			if got := a.Ws.saying; got.Kind != SayingNot || got.Text != "拉取停下了：1 个文件有冲突" || got.Action != "打开 a.txt" {
 				t.Errorf("说的是 %+v", got)
 			}
 

@@ -42,7 +42,7 @@ func TestOngoingBanner(t *testing.T) {
 	if shows(tt, "继续合并") || shows(tt, "提交…") || shows(tt, "写提交信息…") {
 		t.Error("有冲突时横幅上只该有眼下能做的，提交框收着")
 	}
-	mustClick(t, tt, "放弃")
+	mustClick(t, tt, "中止")
 	mustText(t, tt, "中止进行到一半的合并？")
 	mustClick(t, tt, "取消")
 	if uitest.Extra(r).Ongoing != git.Merging {
@@ -84,7 +84,7 @@ func TestOngoingBanner(t *testing.T) {
 	mustClick(t, tt, "继续合并")
 	wait("继续合并", func() bool { return uitest.Idle(r)() && uitest.Extra(r).Ongoing == git.NoOp })
 	tt.Frame()
-	if shows(tt, "合并中：Merge branch 'feature'") || shows(tt, "放弃") {
+	if shows(tt, "合并中：Merge branch 'feature'") || shows(tt, "中止") {
 		t.Error("合并做完横幅应没了")
 	}
 	if parents := strings.Fields(repo.Git("rev-list", "--parents", "-n1", "HEAD")); len(parents) != 3 {
@@ -154,4 +154,58 @@ func TestStepButtonAfterDoubleClick(t *testing.T) {
 	if n := len(strings.Fields(repo.Git("rev-list", "--parents", "-n1", "HEAD"))); n != 3 {
 		t.Errorf("HEAD 不是合并提交：%d", n)
 	}
+}
+
+// 横幅的按钮只有一行：放不下的收进"更多"，先收"写提交信息…"，现在该做的一步总在外面；收起来的在菜单里照样能做。
+func TestStopButtonsFold(t *testing.T) {
+	rb := testutil.RebaseRepo(t, "rebase")
+	a, tt, wait := newUI(t, testutil.Workspace(t, rb.Root), "")
+	r := uitest.Repos(a)[0]
+	a.Exec("view.git")
+	rb.Write("f.txt", "1\nTM\n3\n")
+	rb.Git("add", "f.txt")
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("解决了", func() bool { return uitest.Idle(r)() && uitest.Extra(r).Ongoing == git.Rebasing && uitest.Status(r).Conflicts == 0 })
+	for _, c := range []struct {
+		w    float32
+		out  []string // 在外面的
+		menu []string // 收起来的
+	}{
+		{420, []string{"继续变基", "写提交信息…", "跳过", "中止"}, nil},
+		{280, []string{"继续变基", "跳过", "中止"}, []string{"写提交信息…"}},
+		{200, []string{"继续变基", "中止"}, []string{"写提交信息…", "跳过这个提交…"}},
+	} {
+		*a.PanelSize(app.PanelSidebar, defaultSidebarW) = c.w
+		tt.Frame()
+		tt.Frame()
+		var y float32
+		for i, s := range c.out {
+			b, ok := tt.Find(s)
+			if !ok || b.X+b.W > c.w || i > 0 && abs32(b.Center().Y-y) > 1 {
+				t.Errorf("宽 %v：%s 在 %v（%v），应在同一行、不出侧栏", c.w, s, b, ok)
+			}
+			y = b.Center().Y
+		}
+		for _, s := range c.menu {
+			if shows(tt, s) {
+				t.Errorf("宽 %v：%s 该收起来", c.w, s)
+			}
+		}
+		if len(c.menu) == 0 {
+			continue
+		}
+		mustClick(t, tt, "更多")
+		tt.Frame()
+		if got := strings.Join(shownMenu(t, tt), "|"); got != strings.Join(c.menu, "|") {
+			t.Errorf("宽 %v：更多里是 %q，应为 %q", c.w, got, c.menu)
+		}
+		if c.w > 200 {
+			closeMenu(t, tt)
+		}
+	}
+	if err := chooseMenu(t, tt, "跳过这个提交…"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	mustText(t, tt, "跳过停在的这个提交？")
 }

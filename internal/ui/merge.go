@@ -27,7 +27,7 @@ func mergeBar(actOps app.OpsMod, actEd app.EdMod, d *docs.Doc) {
 			wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(barAlert.ink(theme())), s.Margin(0, 6, 0, 0))
 			when(func() bool { return count() > 0 }, func() {
 				remake(func() bool { return actOps.MineBelow(d) }, func(below bool) { mergeButtons(actOps, d, count, below) })
-			}, func() { mergeDone(actOps, d) })
+			}, func() { mergeDone(actOps, actEd, d) })
 			when(flagged, func() {
 				tip := stagesTip(actEd.RepoOf(d))
 				iconAction(iconDiff, i18n.T("两边的 diff"), tip, nil, s.Color{}, func() { actOps.OpenStagesDiff(actEd.RepoOf(d), d.Rel) })
@@ -36,10 +36,14 @@ func mergeBar(actOps app.OpsMod, actEd app.EdMod, d *docs.Doc) {
 	})
 }
 
-// mergeDone 是冲突标记都处理完了时的条：剩下的就这一步，是主按钮。
-func mergeDone(actOps app.OpsMod, d *docs.Doc) {
+// mergeDone 是冲突标记都处理完了时的条：剩下的就这一步，标签在眼前时它是主按钮，横幅上的让位（app.PrimaryStep）。
+func mergeDone(actOps app.OpsMod, actEd app.EdMod, d *docs.Doc) {
 	wui.Text(i18n.T("冲突标记都处理完了")).Style(s.FontSize(noteFont), oneLine(), s.Grow(1))
-	bannerButton(i18n.T("标记为已解决"), i18n.T("保存并 git add：这个文件的冲突算解决了；冲突都解决了就在 Git 栏的横幅上继续"), nil, true, func() { actOps.MarkResolved(d) })
+	liveBannerButton(func() bannerLook {
+		r := actEd.RepoOf(d)
+		return bannerLook{label: i18n.T("标记为已解决"), tip: i18n.T("保存并 git add：这个文件的冲突算解决了；冲突都解决了就在 Git 栏的横幅上继续"),
+			primary: r == nil || actOps.PrimaryStep(r, d)}
+	}, func() { actOps.MarkResolved(d) })
 }
 
 // mergeButtons 是还有 count 处冲突时的条。解决这一处的写字，前面的点是编辑器里那一段的颜色（我的绿、他们的蓝，conflictFill）；

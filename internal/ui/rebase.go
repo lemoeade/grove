@@ -9,13 +9,14 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 这个文件是交互式变基向导标签（app/rebase.go 跑它）：每个提交一行，最老的在上面；行上是动作按钮、哈希、标题、
 // 推送过的胶囊、上移 / 下移，reword / squash 下面一个信息框。底下一栏是摘要和"开始变基 / 重置 / 关闭"，
-// 跑着、停下时上面一栏说现在怎样（停下以后交给 Git 栏的横幅）。
+// 跑着、停下时上面一栏说现在怎样，停下以后的按钮和 Git 栏的横幅一样（ongoing.go）。
 
 // rebaseKeys 是向导列表有键盘时设动作的字母键（和 git 的 todo 里一样的首字母）。
 var rebaseKeys = []struct {
@@ -30,13 +31,13 @@ var rebaseKeys = []struct {
 var rebaseKeyNames = [...]string{"P", "R", "S", "F", "D", "E"}
 
 // rebaseContent 是交互式变基向导标签的内容；focused 是它在有键盘的那组。
-func rebaseContent(set *workspace.Settings, actEd app.EdMod, actOps app.OpsMod, actWin app.WinMod, d *docs.Doc, focused func() bool) {
+func rebaseContent(set *workspace.Settings, actEd app.EdMod, actOps app.OpsMod, actGit app.GitMod, actWin app.WinMod, d *docs.Doc, focused func() bool) {
 	remake(func() *docs.RebasePlan { return d.Rebase }, func(p *docs.RebasePlan) { // 从历史里重新开一次会换成新的计划
 		if p == nil {
 			return
 		}
 		p.Defaults()
-		rebaseBar(actEd.RepoOf, d, p)
+		rebaseBar(actEd, actOps, actGit, d, p)
 		list := rebaseList(set, actOps, p)
 		takeFocus(list, func() bool { return focused() && actWin.TakeFocus(app.FocusEditor) })
 		rebaseFooter(actEd, actOps, d, p)
@@ -143,7 +144,7 @@ func rebaseRow(actOps app.OpsMod, p *docs.RebasePlan, hash string, locked *wui.M
 			case x.HasMsg():
 				rebaseMsg(p, hash, x, st, locked)
 			case x == docs.RebaseEdit:
-				wui.Text(i18n.T("会停在这里；改完用 Git 栏的横幅继续")).Style(s.FontSize(capFont), mutedText(on), s.Margin(0, 0, 0, rebaseNumW+8))
+				wui.Text(i18n.T("会停在这里等你改，改完再继续")).Style(s.FontSize(capFont), mutedText(on), s.Margin(0, 0, 0, rebaseNumW+8))
 			}
 		})
 	})
@@ -192,37 +193,66 @@ func rebaseMsg(p *docs.RebasePlan, hash string, x docs.RebaseAction, st *wui.Mem
 	ta.Label(func() string { return i18n.Tf(label, st.Get().i+1) }).Style(s.Font(mono()), s.FontSize(noteFont), s.Margin(0, 0, 0, rebaseNumW+8))
 }
 
-// rebaseBar 是向导上面说现在怎样的一栏：跑着、停下了（第几步、为什么）、停下以后结束了。没开始时没有。
-func rebaseBar(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc, p *docs.RebasePlan) {
-	type note struct {
-		text string
-		warn bool
+// rebaseBar 是向导上面说现在怎样的一栏：跑着、停下了（第几步、为什么，和横幅一样的按钮）、停下以后结束了。没开始时没有。
+func rebaseBar(actEd app.EdMod, actOps app.OpsMod, actGit app.GitMod, d *docs.Doc, p *docs.RebasePlan) {
+	type state struct {
+		text    string
+		stopped *app.Repo // 停着：条上是第几步、为什么、按钮
 	}
-	remake(func() note {
-		switch {
+	remake(func() state {
+		switch r := actEd.RepoOf(d); {
 		case p.Running:
-			return note{text: i18n.T("正在变基…（底栏的输出里有 git 说的）")}
+			return state{text: i18n.T("正在变基…（底栏的输出里有 git 说的）")}
 		case p.Stopped && p.Ended:
-			return note{text: i18n.T("这次变基已经结束了，可以关掉这个标签")}
-		case p.Stopped:
-			if r := repoOf(d); r != nil && r.Extra.Progress.Total > 0 {
-				pr := r.Extra.Progress
-				return note{i18n.Tf("停在第 %d / %d 步：%s，解决后用 Git 栏的横幅继续", pr.Step, pr.Total, p.Reason), true}
-			}
-			return note{i18n.Tf("停下了：%s，解决后用 Git 栏的横幅继续", p.Reason), true}
+			return state{text: i18n.T("这次变基已经结束了，可以关掉这个标签")}
+		case p.Stopped && r != nil:
+			return state{stopped: r}
 		}
-		return note{}
-	}, func(n note) {
-		if n.text == "" {
-			return
+		return state{}
+	}, func(st state) {
+		switch {
+		case st.stopped != nil:
+			rebaseStopped(st.stopped, stopButtons{ops: actOps, git: actGit, r: st.stopped, tab: d})
+		case st.text != "":
+			noticeBar(barNote, iconRebase, st.text, nil)
 		}
-		tone := barNote
-		if n.warn {
-			tone = barAlert
-		}
-		noticeBar(tone, iconRebase, n.text, nil)
 	})
 }
+
+// rebaseStopped 是变基停着时的那一条：第几步、为什么停下（app.OngoingNote），右边是和横幅一样的按钮。
+func rebaseStopped(r *app.Repo, b stopButtons) {
+	t := theme()
+	where := read(func() string {
+		if at := r.Extra.Progress; r.Extra.Ongoing == git.Rebasing && at.Total > 0 {
+			return i18n.Tf("停在第 %d / %d 步", at.Step, at.Total)
+		}
+		return i18n.T("变基停下了") // 刚停下，状态还没重读
+	})
+	why := read(func() string {
+		if r.Extra.Ongoing != git.Rebasing {
+			return ""
+		}
+		return app.OngoingNote(r)
+	})
+	bar := wui.Row().Style(barLook(barAlert, false))
+	size := bar.Size()
+	bar.Children(func() {
+		wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(barAlert.ink(t)), s.NoShrink(true))
+		wui.Text(where).Style(s.FontSize(noteFont), s.FontWeight(600), s.SingleLine(true), s.NoShrink(true))
+		wui.Text(why).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), oneLine(), s.Grow(1)).Tooltip(why)
+		b.build(func() float32 { // 按钮先让着字：原因写全了还剩多少
+			w := size.Get().Width
+			if w <= 0 {
+				return 0
+			}
+			words := textWidth(where.Get(), s.FontSize(noteFont), s.FontWeight(600)) + min(textWidth(why.Get(), s.FontSize(noteFont)), stopWhyMax)
+			return max(1, w-2*barPadX-iconRow-3*barGap-words)
+		})
+	})
+}
+
+// stopWhyMax 是停下的原因最多占多宽，再长的截断，不让按钮都收起来。
+const stopWhyMax = 220
 
 // rebaseFooter 是向导底下一栏：几个提交变几个、推送过几个、要不要自动贮藏，"开始变基 / 重置 / 关闭"。
 func rebaseFooter(actEd app.EdMod, actOps app.OpsMod, d *docs.Doc, p *docs.RebasePlan) {

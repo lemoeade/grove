@@ -280,7 +280,7 @@ func TestRebaseRun(t *testing.T) {
 	}
 }
 
-// 停在 edit：不弹失败，向导写停下的原因、临时文件留着（后面 reword 的 exec 还要读），横幅继续完以后向导标成结束、删临时文件。
+// 停在 edit：不弹失败，标签和横幅写停下的原因、临时文件留着（后面 reword 的 exec 还要读），横幅继续完以后向导标成结束、删临时文件。
 func TestRebaseEditStops(t *testing.T) {
 	repo := linearRepo(t, "edit", 3)
 	a, r, wait := rebaseApp(t, repo)
@@ -293,8 +293,14 @@ func TestRebaseEditStops(t *testing.T) {
 	a.Ops().StartRebase(d)
 	a.Win().Accept()
 	wait("停在 edit", func() bool { return idle(r)() && !p.Running && r.Extra.Ongoing == git.Rebasing })
-	if !p.Stopped || p.Ended || p.Reason != "停在 edit 这一步" || a.Win().Alerting() != nil || a.Ws.saying.Text != "变基停下了：停在 edit 这一步" {
-		t.Fatalf("停下：stopped %v reason %q alert %v toast %q", p.Stopped, p.Reason, a.Win().Alerting() != nil, a.Ws.saying.Text)
+	if !p.Stopped || p.Ended || OngoingNote(r) != "停在 edit 这一步，改完再继续" || a.Win().Alerting() != nil {
+		t.Fatalf("停下：stopped %v note %q alert %v", p.Stopped, OngoingNote(r), a.Win().Alerting() != nil)
+	}
+	if a.Ws.saying.Text != "" { // 标签就在眼前，上面写着
+		t.Errorf("标签在眼前还弹了 %q", a.Ws.saying.Text)
+	}
+	if at := r.Extra.Progress; at.Step != 2 || at.Total != 3 || at.Stop != "edit" { // 改提交信息的 exec 不算一步
+		t.Errorf("停在 %+v", at)
 	}
 	if a.Ed().GroupOf(d) == nil || rebaseOf(r).plan != p || len(p.Files) != 2 || RebaseProblem(p) != "这次变基已经开始了" {
 		t.Fatalf("停下后向导 / 计划：%d 个文件", len(p.Files))
@@ -320,7 +326,7 @@ func TestRebaseEditStops(t *testing.T) {
 	}
 }
 
-// 换顺序造出冲突：停下、原因"有冲突"；向导关了临时文件也留着，横幅里放弃以后才删，HEAD 回到原来的。
+// 换顺序造出冲突：停下、写着几个文件有冲突；向导关了临时文件也留着，横幅里放弃以后才删，HEAD 回到原来的。
 func TestRebaseConflictStops(t *testing.T) {
 	repo := testutil.NewRepo(t, "conflict")
 	repo.Write("f.txt", "1\n2\n3\n")
@@ -338,8 +344,8 @@ func TestRebaseConflictStops(t *testing.T) {
 	a.Ops().StartRebase(d)
 	a.Win().Accept()
 	wait("冲突", func() bool { return idle(r)() && !p.Running && r.Extra.Ongoing == git.Rebasing })
-	if !p.Stopped || p.Reason != "有冲突" || a.Win().Alerting() != nil || r.Status.Conflicts == 0 {
-		t.Fatalf("冲突停下：stopped %v reason %q alert %v conflicts %d", p.Stopped, p.Reason, a.Win().Alerting() != nil, r.Status.Conflicts)
+	if !p.Stopped || OngoingNote(r) != "还有 1 个文件有冲突" || a.Win().Alerting() != nil || r.Status.Conflicts == 0 {
+		t.Fatalf("冲突停下：stopped %v note %q alert %v conflicts %d", p.Stopped, OngoingNote(r), a.Win().Alerting() != nil, r.Status.Conflicts)
 	}
 	files := p.Files
 	a.Ed().CloseDoc(d)

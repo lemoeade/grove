@@ -372,23 +372,7 @@ func (om OpsMod) Optimize(r *Repo) {
 		})
 }
 
-// stopOp 排一条可能停在冲突上的命令（合并、变基到、拣选、还原），停下了不算失败（stopEnd）。check 同 Op.Check。
+// stopOp 排一条可能停在冲突上的命令（合并、变基到、拣选、还原），停下了不算失败（haltOp）。check 同 Op.Check。
 func (om OpsMod) stopOp(r *Repo, label string, check func(ctx context.Context, root string) error, args ...string) {
-	om.enqueue(r, &Op{Label: label, Cmd: opCmdLine(args), Args: args, Check: check, End: stopEnd(r, label)})
-}
-
-// stopEnd 是可能停在冲突上的命令的 Op.End：停下了（输出里有 CONFLICT，或 git 目录里有了进行中的记号）不算失败，
-// 输出栏照记，提示到横幅里接着做；真失败照常弹。排队之前就停在半路的不看记号：那不是这条命令停下的。
-func stopEnd(r *Repo, label string) func(out string, err error) Ending {
-	gitDir, idle := r.Extra.GitDir, r.Extra.Ongoing == git.NoOp
-	return func(out string, err error) (e Ending) {
-		switch {
-		case err == nil:
-		case strings.Contains(out, "CONFLICT ("):
-			e.Stopped = i18n.Tf("%s停在了冲突上：在 Git 栏的横幅里解决后继续，或中止", i18n.Gap(label))
-		case idle && gitDir != "" && git.ReadOngoing(gitDir) != git.NoOp:
-			e.Stopped = i18n.Tf("%s停下了：输出栏里有原因，在 Git 栏的横幅里继续、跳过或中止", i18n.Gap(label))
-		}
-		return e
-	}
+	om.enqueue(r, om.haltOp(r, &Op{Label: label, Cmd: opCmdLine(args), Args: args, Check: check}))
 }

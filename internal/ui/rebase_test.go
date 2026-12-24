@@ -2,7 +2,6 @@ package ui
 
 import (
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -102,14 +101,14 @@ func TestRebaseTab(t *testing.T) {
 	tt.Key(0, wui.KeyUp)
 	tt.Key(0, wui.KeyE)
 	tt.Frame()
-	mustText(t, tt, "会停在这里；改完用 Git 栏的横幅继续")
+	mustText(t, tt, "会停在这里等你改，改完再继续")
 	tt.Key(0, wui.KeyS) // 第一条不能并入
 	tt.Frame()
 	if uitest.StepAction(p, 0) != docs.RebaseEdit || !tt.HasText("前面没有能并入的提交") {
 		t.Errorf("第一条 S：%v，没有提示", uitest.StepAction(p, 0))
 	}
 	mustClick(t, tt, "重置")
-	if p.Changed() || tt.HasText("会停在这里；改完用 Git 栏的横幅继续") {
+	if p.Changed() || tt.HasText("会停在这里等你改，改完再继续") {
 		t.Fatal("重置以后还有改动")
 	}
 
@@ -168,10 +167,12 @@ func TestRebaseTab(t *testing.T) {
 		return uitest.Idle(r)() && !uitest.RebaseRunning(p) && uitest.Extra(r).Ongoing == git.Rebasing
 	})
 	tt.Frame()
-	if !slices.ContainsFunc(tt.Texts(), func(s string) bool {
-		return strings.HasPrefix(s, "停在第 1 / 3 步：停在 edit 这一步") && strings.HasSuffix(s, "解决后用 Git 栏的横幅继续")
-	}) {
-		t.Errorf("没有停下的那一栏：%q", tt.Texts())
+	mustText(t, tt, "停在第 1 / 3 步") // 条上写着停在哪、为什么，按钮和横幅的一样
+	mustText(t, tt, "停在 edit 这一步，改完再继续")
+	for _, b := range []string{"继续变基", "跳过", "中止"} {
+		if !shows(tt, b) {
+			t.Errorf("停下的那一栏没有“%s”：%q", b, tt.Texts())
+		}
 	}
 	if shows(tt, "开始变基") || shows(tt, "重置") || !shows(tt, "关闭") {
 		t.Error("停下以后应只剩关闭")

@@ -395,13 +395,9 @@ func (c *ctxMenus) repoMenu(m menu, r *app.Repo, tree bool) {
 			c.ops.ContinueOngoing(r)
 		})
 		if op.SkipArgs() != nil {
-			m.Item(op.SkipLabel() + "…").Do(func() {
-				c.ops.SkipOngoing(r)
-			})
+			skipItem(m, c.ops, r)
 		}
-		m.Item(op.AbortLabel() + "…").Danger().Do(func() {
-			c.ops.AbortOngoing(r)
-		})
+		abortItem(m, c.ops, r)
 	}
 	m.Separator()
 	c.newItems(m, r, "")

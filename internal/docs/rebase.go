@@ -40,7 +40,7 @@ func (x RebaseAction) Text() string {
 	case RebaseDrop:
 		return i18n.T("丢掉这个提交")
 	case RebaseEdit:
-		return i18n.T("停在这里改，改完在 Git 栏的横幅里继续")
+		return i18n.T("停在这里改，改完再继续")
 	}
 	return i18n.T("保留")
 }
@@ -74,8 +74,7 @@ type RebasePlan struct {
 
 	Running bool     // 点了开始、还在跑
 	Stopped bool     // git 停下了（冲突、edit、exec 失败），横幅接手；向导只剩"关闭"
-	Reason  string   // 停下的原因（"有冲突"之类）
-	Ended   bool     // 停下以后在横幅里继续完了或放弃了
+	Ended   bool     // 停下以后继续完了或中止了
 	Files   []string // 这次写的临时文件（todo、信息），变基结束后删
 }
 

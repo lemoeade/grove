@@ -134,7 +134,7 @@ func TestMergeBranch(t *testing.T) {
 
 	a.Ops().Merge(r, branchNamed(t, r, "clash"))
 	wait("合并 clash", func() bool { return idle(r)() && r.Extra.Ongoing == git.Merging })
-	if a.Win().Alerting() != nil || !strings.Contains(a.Ws.saying.Text, "停在了冲突上") {
+	if a.Win().Alerting() != nil || !strings.HasSuffix(a.Ws.saying.Text, "停下了：1 个文件有冲突") || a.Ws.saying.Action != "打开 f.txt" {
 		t.Fatalf("冲突应交给横幅：toast %q alert %v %q", a.Ws.saying.Text, a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
 	}
 	if r.Status.Conflicts != 1 || OngoingTitle(r) == "" {
@@ -223,7 +223,7 @@ func TestRebaseOnto(t *testing.T) {
 	a.Ops().RebaseOnto(r, branchNamed(t, r, "main"))
 	confirm(t, a, wait, "把 topic 变基到 main？")
 	wait("变基停下", func() bool { return idle(r)() && r.Extra.Ongoing == git.Rebasing })
-	if a.Win().Alerting() != nil || !strings.Contains(a.Ws.saying.Text, "停在了冲突上") {
+	if a.Win().Alerting() != nil || !strings.HasSuffix(a.Ws.saying.Text, "停下了：1 个文件有冲突") || a.Ws.saying.Action != "打开 f.txt" {
 		t.Fatalf("冲突应交给横幅：toast %q alert %v %q", a.Ws.saying.Text, a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
 	}
 }

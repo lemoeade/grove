@@ -3,12 +3,14 @@ package app
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 )
 
 // 这个文件是 git 写命令的队列：每个仓库一条队列，同一个仓库里一条跑完再跑下一条，不同仓库各跑各的。
@@ -100,6 +102,7 @@ func (om OpsMod) nextOp(r *Repo) {
 		}
 		return git.RunOpKeep(ctx, r.Root, input, env, keep, args...)
 	}
+	gitDir := r.Extra.GitDir
 	// 不挂仓库的 scope：命令按自己的 ctx（r.ctx 底下的）取消，跑完 opDone 总要跑（仓库没了也在输出栏记一笔、接着收拾）
 	core.Go(keepScope(om.a), func(context.Context) (opResult, error) {
 		if o.Check != nil {
@@ -117,6 +120,9 @@ func (om OpsMod) nextOp(r *Repo) {
 				out = strings.TrimLeft(out+"\n"+more, "\n")
 			}
 		}
+		if o.Halts && !r.Gone() {
+			o.Halted = readHalt(r.Ctx(), r.Root, gitDir)
+		}
 		o.Cancel()
 		var locks []string
 		if errors.Is(err, git.ErrCanceled) && !r.Gone() {
@@ -128,6 +134,24 @@ func (om OpsMod) nextOp(r *Repo) {
 		res.err = err
 		om.opDone(r, o, ask, res)
 	})
+}
+
+// readHalt 看仓库现在停在哪（只读，后台）：进行到一半的操作和有冲突的文件；两样都没有是 nil。
+func readHalt(ctx context.Context, root, gitDir string) *repo.Halt {
+	h := &repo.Halt{}
+	if gitDir != "" {
+		h.Ongoing = git.ReadOngoing(gitDir)
+	}
+	un, _ := git.Unmerged(ctx, root) // 读不了的当作没有：横幅会照重读的状态说
+	h.Conflicts = slices.Sorted(maps.Keys(un))
+	switch {
+	case h.Ongoing != git.NoOp:
+		h.At = git.ReadProgress(ctx, root, gitDir, h.Ongoing)
+		h.Empty = (h.Ongoing == git.CherryPicking || h.Ongoing == git.Reverting) && len(un) == 0 && nothingLeft(ctx, root) == nil
+	case len(un) == 0:
+		return nil
+	}
+	return h
 }
 
 // opDone 是一条命令跑完（主线程）：说结果（ending.go），重读状态，跑下一条。

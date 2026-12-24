@@ -509,18 +509,17 @@ func (om OpsMod) Pull(r *Repo) {
 
 // pullOp 是按设置里的拉取方式拉取的那条命令。git pull 抓完马上就合，会不说一声盖掉被忽略的文件，所以分成两半：先抓取，
 // 核对过再合进来（git.AfterFetch）。输出栏和 reflog 里照样记成 git pull。
-// 拉取方式是合并、变基时会停在冲突上，和合并、变基一样不算失败（stopEnd）。
+// 拉取方式是合并、变基时会停在冲突上，和合并、变基一样不算失败（haltOp）。
 func (om OpsMod) pullOp(r *Repo) *Op {
 	pull := PullArgs(om.a.W.Shared.Settings.PullMode)
-	label := i18n.T("拉取")
-	return &Op{Kind: repo.PullOp, Label: label, End: stopEnd(r, label), Cmd: opCmdLine(pull), Args: []string{"fetch"}, Env: []string{"GIT_REFLOG_ACTION=" + strings.Join(pull, " ")},
+	return om.haltOp(r, &Op{Kind: repo.PullOp, Label: i18n.T("拉取"), Cmd: opCmdLine(pull), Args: []string{"fetch"}, Env: []string{"GIT_REFLOG_ACTION=" + strings.Join(pull, " ")},
 		Rest: func(ctx context.Context, root string) ([]string, error) {
 			rest, over, err := git.AfterFetch(ctx, root, pull)
 			if err == nil && len(over) > 0 {
 				err = wouldOverwrite(over)
 			}
 			return rest, err
-		}}
+		}})
 }
 
 // Push 推送当前分支；没有上游时推到 origin 并设置上游。

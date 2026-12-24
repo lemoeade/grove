@@ -14,6 +14,17 @@ What changed in each version, newest first.
   - Grove no longer tells you that an agent is waiting for you. The "Needs you" bar at the top of the sidebar, the waiting
     mark on terminal tabs and worktrees, and what the bell did to them are gone. Terminal tabs still say "Running" while an
     agent works, and worktrees (off by default) still show their state.
+- **Merging, rebasing and resolving conflicts read as one flow**, from the command that stops to the push that follows.
+  - The tab of an interactive rebase has the buttons of the banner in the Git panel: the next step, Skip and Abort. It used to
+    send you to the banner. The buttons stay in one row, and what doesn't fit is under More.
+  - What you read when something stops is what happened: how many files conflict, that a rebase stopped at `edit` for you to
+    make changes, or which command failed. The message has a button that opens the first file, and it isn't shown when the
+    tab of that rebase is in front. Going on and stopping again says "More conflicts at step 2 / 4", once.
+  - Steps count commits only. Changing messages in an interactive rebase made the numbers too high.
+  - Only one button is black for the same step, the one in front of you, and it stays black with the commit box open as long
+    as files conflict.
+  - A cherry-pick or revert whose changes are all there already says so and offers Skip. Continue used to fail with Git's
+    error.
 - Grove has one look. The second style (rounded cards on a window backdrop) is gone, and with it the Style, Window backdrop
   and Material settings; if you had picked it, Grove now opens in the look everyone else had. Python docstrings are always
   colored as strings.

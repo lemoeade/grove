@@ -87,8 +87,12 @@ func TestContinueStopsAgain(t *testing.T) {
 	a.Ops().SkipOngoing(r) // 问着要不要跳过 topic one 的时候，变基走到了 topic two
 	a.Ops().ContinueOngoing(r)
 	wait("继续变基", func() bool { return idle(r)() && r.Status.Conflicts == 1 })
-	if a.Ws.saying.Text != "继续了，又停在下一处冲突" || r.Extra.Ongoing != git.Rebasing {
-		t.Errorf("toast %q，%v", a.Ws.saying.Text, r.Extra.Ongoing)
+	if got := a.Ws.saying; got.Text != "第 2 / 2 步又有冲突" || got.Action != "打开 f.txt" || r.Extra.Ongoing != git.Rebasing {
+		t.Errorf("提示 %q [%s]，%v", got.Text, got.Action, r.Extra.Ongoing)
+	}
+	a.Ws.saying.Run()
+	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "f.txt" {
+		t.Errorf("提示上的按钮打开的是 %+v", d)
 	}
 	a.Win().Accept()
 	wait("不跳过", idle(r))
@@ -413,5 +417,100 @@ func TestResolveWithoutMarkers(t *testing.T) {
 			a.Win().Accept()
 			wait("解决了", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
 		})
+	}
+}
+
+// 拣选的改动都已经在了：说清楚，该做的一步是跳过，没什么可丢就不问；这时又改了文件的照旧先问，状态没读到新改动的也不会丢掉它。
+func TestSkipEmptyPick(t *testing.T) {
+	setup := func(name string) (*testutil.Repo, *App, *Repo, func(string, func() bool)) {
+		repo := testutil.NewRepo(t, name)
+		repo.Write("f.txt", "1\n")
+		repo.Commit("base")
+		repo.Git("switch", "-q", "-c", "side")
+		repo.Write("f.txt", "2\n")
+		repo.Commit("two")
+		repo.Git("switch", "-q", "main")
+		repo.Write("f.txt", "2\n")
+		repo.Commit("two here")
+		a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+		r := a.Ws.Repos[0]
+		a.Repos().RefreshRepo(r, WhyManual)
+		wait("状态", idle(r))
+		a.Ops().CherryPick(r, git.Commit{Hash: repo.Git("rev-parse", "side"), Parents: []string{"x"}, Subject: "two"})
+		wait("拣选停下", func() bool { return idle(r)() && r.Extra.Ongoing == git.CherryPicking })
+		return repo, a, r, wait
+	}
+
+	_, a, r, wait := setup("empty")
+	if got := a.Ws.saying; a.Win().Alerting() != nil || !strings.HasSuffix(got.Text, "停下了：这个提交的改动都已经在了") || got.Action != "跳过" {
+		t.Fatalf("停下说的是 %q [%s]，弹框 %v", got.Text, got.Action, a.Win().Alerting() != nil)
+	}
+	if got := OngoingNote(r); got != "这个提交的改动都已经在了" {
+		t.Errorf("横幅 %q", got)
+	}
+	if st := a.Ops().OngoingStep(r); st.Kind != StepSkip || !a.Ops().PrimaryStep(r, nil) {
+		t.Errorf("该做的一步 %+v", st)
+	}
+	a.Ops().ContinueOngoing(r)
+	if got := a.Ws.saying; r.Ops.Busy != "" || got.Kind != SayingNot || got.Action != "跳过" {
+		t.Errorf("继续应该不跑，说 %+v", got)
+	}
+	a.Ops().DoOngoingStep(r, a.Ops().OngoingStep(r))
+	if a.Win().Confirming() != nil {
+		t.Fatal("没什么可丢还问")
+	}
+	wait("跳过", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
+
+	repo, a, r, wait := setup("dirty")
+	repo.Write("f.txt", "手改的\n") // 状态还没重读
+	a.Ops().SkipOngoing(r)
+	wait("不跳过", idle(r))
+	if b, _ := os.ReadFile(filepath.Join(repo.Root, "f.txt")); string(b) != "手改的\n" || r.Extra.Ongoing != git.CherryPicking {
+		t.Fatalf("跳过丢了刚改的：%q，%v", b, r.Extra.Ongoing)
+	}
+	a.Win().Dismiss(a.Win().Alerting())
+	if OngoingEmpty(r) {
+		t.Fatal("重读以后还说没剩下改动")
+	}
+	a.Ops().SkipOngoing(r)
+	if a.Win().Confirming() == nil {
+		t.Error("有改动时跳过应先问")
+	}
+}
+
+// 同一步只有一个黑的：标记都处理完的文件在眼前时在它的条上，变基标签在眼前时在标签上，别的时候在横幅上；冲突没了、提交框开着时都不是。
+func TestPrimaryStep(t *testing.T) {
+	repo := testutil.RebaseRepo(t, "primary")
+	a, r, _ := ongoingApp(t, repo, git.Rebasing)
+	ops := a.Ops()
+	only := func(what string, want *docs.Doc, docs ...*docs.Doc) {
+		t.Helper()
+		if got := ops.PrimaryStep(r, nil); got != (want == nil) {
+			t.Errorf("%s：横幅 %v", what, got)
+		}
+		for _, d := range docs {
+			if got := ops.PrimaryStep(r, d); got != (want == d) {
+				t.Errorf("%s：%s 上 %v", what, d.Title, got)
+			}
+		}
+	}
+	only("没开标签", nil)
+	ops.DoOngoingStep(r, ops.OngoingStep(r)) // 打开 f.txt
+	f := a.Ed().CurrentDoc()
+	only("还有冲突标记", nil, f)
+	ops.ResolveAll(f, docs.TakeTheirs)
+	if a.Win().Confirming() != nil {
+		a.Win().Accept()
+	}
+	only("标记处理完了", f, f)
+	plan := docs.NewRebase(r.Root, "变基", &docs.RebasePlan{Stopped: true})
+	rebaseOf(r).plan = plan.Rebase
+	a.Ed().addDoc(plan, true)
+	only("变基标签在眼前", plan, plan, f)
+	r.Status.Conflicts = 0
+	only("没有冲突了，提交框收着", plan, plan, f)
+	a.Git().OpenCommit(r)
+	if ops.PrimaryStep(r, nil) || ops.PrimaryStep(r, plan) {
+		t.Error("提交框开着，提交才是主按钮")
 	}
 }

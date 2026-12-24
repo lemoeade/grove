@@ -23,6 +23,7 @@ import (
 const (
 	ctlHeight    = toolSize
 	barCtlHeight = smallToolSize
+	bannerPadX   = 8 // 横幅按钮的字离边
 	fieldPadX    = 8 // 输入框、下拉里的字离左边
 )
 
@@ -129,10 +130,15 @@ type bannerLook struct {
 	primary         bool
 }
 
+// bannerButtonW 是写着 label 的横幅按钮多宽。
+func bannerButtonW(label string) float32 {
+	return textWidth(label, style.FontSize(noteFont), style.FontWeight(500)) + 2*bannerPadX
+}
+
 // liveBannerButton 是字和做的事会变的横幅按钮：一直是同一个按钮，变了键盘还在它上面。
 func liveBannerButton(look func() bannerLook, fn func()) wui.Element {
 	l := read(look)
-	b := wui.ButtonBase().Label(func() string { return l.Get().label }).Style(style.Height(barCtlHeight), style.Padding(0, 8), style.Dynamic(func() style.Attr {
+	b := wui.ButtonBase().Label(func() string { return l.Get().label }).Style(style.Height(barCtlHeight), style.Padding(0, bannerPadX), style.Dynamic(func() style.Attr {
 		k := btnPlain
 		if l.Get().primary {
 			k = btnPrimary

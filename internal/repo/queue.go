@@ -3,6 +3,8 @@ package repo
 import (
 	"context"
 	"slices"
+
+	"github.com/lemoeade/grove/internal/git"
 )
 
 // OpKind 是哪一种 git 写命令。
@@ -38,12 +40,26 @@ type Op struct {
 	// 拉取用它在抓取和合并之间核对（git.AfterFetch）
 	Rest func(ctx context.Context, root string) ([]string, error)
 
+	// Halts 是可能停在半路的命令（合并、变基、拣选、还原、拉取、继续、跳过、放回贮藏）：跑完看一眼停在哪，写进 Halted
+	Halts  bool
+	Halted *Halt // 跑完停在了哪，End 里看；没停是 nil
+
 	cancel context.CancelFunc
+}
+
+// Halt 是一条命令跑完时仓库停在哪：等不及重读状态，提示里就要说清几个文件有冲突、停在第几步。
+type Halt struct {
+	Ongoing   git.Ongoing  // 进行到一半的操作；放回贮藏有冲突时是 NoOp
+	At        git.Progress // 停在哪一步
+	Conflicts []string     // 有冲突的文件，按路径排
+	Empty     bool         // 停在的拣选 / 还原没剩下改动
 }
 
 // Ending 是一条命令跑完该怎么说和默认的不一样的地方；零值是照默认：取消了、失败了、做成了各说各的。
 type Ending struct {
 	Stopped string // 停在了半路（冲突、edit、exec 失败）等用户接着处理：不算失败，说这句
+	Action  string // 停在了半路、做成了时提示上的按钮（"打开 config.yaml"），空是没有
+	Do      func() // 点了 Action 做的
 	Done    string // 做成了说的，空是"X完成"
 	Err     error  // 代替原来的错误（补一句该怎么办）
 	Log     string // 做成了时输出栏里的正文，空是命令的输出

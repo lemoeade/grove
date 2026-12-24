@@ -26,6 +26,7 @@ type area struct {
 	wsp     *app.Workspace
 	app     areaActs
 	ed      app.EdMod
+	git     app.GitMod
 	hist    app.HistMod
 	lsp     langclient.Mod
 	md      app.MDMod
@@ -275,7 +276,7 @@ func (m *area) content(g *app.Group, focused func() bool, swapping func()) {
 		case viewStart:
 			startPage(m.win, m.wsp, m.app, m.ed, m.palette)
 		case viewRebase:
-			rebaseContent(m.win.Settings(), m.ed, m.ops, m.focus, d, focused)
+			rebaseContent(m.win.Settings(), m.ed, m.ops, m.git, m.focus, d, focused)
 		case viewTerm:
 			m.termContent(d, focused)
 		case viewReplace:

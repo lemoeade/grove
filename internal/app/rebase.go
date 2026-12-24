@@ -329,7 +329,7 @@ func (om OpsMod) StartRebase(d *docs.Doc) {
 	if r.Status.Staged+r.Status.Unstaged > 0 {
 		msg += i18n.T("没提交的改动先自动贮藏，做完再恢复。")
 	}
-	msg += i18n.T("有冲突或停在 edit 时会停下来，在 Git 栏的横幅里继续、跳过或放弃。")
+	msg += i18n.T("有冲突或停在 edit 时会停下来，可以继续、跳过或中止。")
 	ask(om.a.inRepo(r, i18n.Tn("改写 %d 个提交？", n)), msg, i18n.T("开始变基"), func() { om.runRebase(r, d) })
 }
 
@@ -356,16 +356,15 @@ func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 	}
 	n, m := len(p.Steps), RebaseResult(p)
 	label := i18n.T("交互式变基")
-	o := &Op{Label: label, Cmd: i18n.Tn("$ git rebase -i %s（%d 个提交：%s）", from, n, RebaseCounts(p)), Args: args,
+	o := &Op{Label: label, Cmd: i18n.Tn("$ git rebase -i %s（%d 个提交：%s）", from, n, RebaseCounts(p)), Args: args, Halts: true,
 		Env: []string{"GIT_SEQUENCE_EDITOR=cp " + shellQuote(todo)}, Check: rebaseCheck(p.Head)}
-	p.Files, p.Running, p.Stopped, p.Ended, p.Reason = files, true, false, false, ""
+	p.Files, p.Running, p.Stopped, p.Ended = files, true, false, false
 	rebaseOf(r).plan = p
-	gitDir := r.Extra.GitDir
 	o.End = func(out string, err error) Ending {
 		p.Running = false
-		if gitDir != "" && git.ReadOngoing(gitDir) == git.Rebasing { // 冲突、edit、exec 失败：横幅接手，临时文件留到变基结束（后面的 exec 还要读）
-			p.Stopped, p.Reason = true, rebaseReason(out)
-			return Ending{Stopped: i18n.Tf("变基停下了：%s", p.Reason)}
+		if h := o.Halted; h != nil && h.Ongoing == git.Rebasing { // 冲突、edit、exec 失败：横幅和标签上的条接手，临时文件留到变基结束（后面的 exec 还要读）
+			p.Stopped = true
+			return om.halted(r, o, false)
 		}
 		rebaseOf(r).plan = nil
 		om.dropRebaseFiles(p)
@@ -394,20 +393,7 @@ func rebaseCheck(head string) func(ctx context.Context, root string) error {
 	}
 }
 
-// rebaseReason 从 git 的输出里认出为什么停下。
-func rebaseReason(out string) string {
-	switch {
-	case strings.Contains(out, "CONFLICT ("), strings.Contains(out, "could not apply"):
-		return i18n.T("有冲突")
-	case strings.Contains(out, "Execution failed"):
-		return i18n.T("改提交信息的那一步没成功")
-	case strings.Contains(out, "Stopped at"), strings.Contains(out, "You can amend"):
-		return i18n.T("停在 edit 这一步")
-	}
-	return i18n.T("git 停下了")
-}
-
-// followRebase 在状态重读后跟上仓库：停下的变基在横幅里继续完了或放弃了（不再是变基中），向导标成结束、删临时文件
+// followRebase 在状态重读后跟上仓库：停下的变基在横幅里继续完了或中止了（不再是变基中），向导标成结束、删临时文件
 // （向导关了也一样，计划记在 rebaseOf(r) 上）。
 func (om OpsMod) followRebase(r *Repo) {
 	p := rebaseOf(r).plan
@@ -420,4 +406,10 @@ func (om OpsMod) followRebase(r *Repo) {
 	rebaseOf(r).plan = nil
 	p.Ended = true
 	om.dropRebaseFiles(p)
+}
+
+// planFront 是仓库 r 在跑或停着的那次变基的标签就在眼前。
+func (om OpsMod) planFront(r *Repo) bool {
+	d := om.a.Ed().CurrentDoc()
+	return d != nil && d.Rebase != nil && d.Rebase == rebaseOf(r).plan
 }

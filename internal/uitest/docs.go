@@ -203,7 +203,7 @@ func RebaseSel(p *docs.RebasePlan) int { return p.Sel }
 // RebaseRunning 是点了开始变基、还在跑。
 func RebaseRunning(p *docs.RebasePlan) bool { return p.Running }
 
-// RebaseEnded 是停下以后在横幅里继续完了或放弃了。
+// RebaseEnded 是停下以后继续完了或中止了。
 func RebaseEnded(p *docs.RebasePlan) bool { return p.Ended }
 
 // StepCommit 是变基计划第 i 行的提交。
