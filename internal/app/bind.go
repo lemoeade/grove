@@ -74,6 +74,18 @@ type RefInputs struct {
 // Inputs 是 d 的输入框和开关。
 func (d *RefDialog) Inputs() RefInputs { return RefInputs{&d.Name, &d.Text, &d.Also} }
 
+// StashInputs 是贮藏框绑到控件上的两项。
+type StashInputs struct {
+	Message *string
+	New     *bool
+}
+
+// Inputs 是 d 的输入框和勾选框。
+func (d *StashDialog) Inputs() StashInputs { return StashInputs{&d.Message, &d.New} }
+
+// Inputs 是挑中的那条贮藏。
+func (d *StashPick) Inputs() *string { return &d.Hash }
+
 // WtInputs 是工作树框绑到控件上的几项（分支名、已有分支变了调 WtDirFollow，目录改了调 WtDirEdited）。
 type WtInputs struct {
 	Name, Existing, Dir, Reason *string

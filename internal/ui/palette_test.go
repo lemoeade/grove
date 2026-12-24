@@ -275,7 +275,7 @@ func TestPaletteMixed(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	mustText(t, tt, "会改东西，按 ↓ 再回车")
-	mustText(t, tt, "命令 贮藏改动（stash）")
+	mustText(t, tt, "命令 贮藏改动（stash）…")
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	if !uitest.PaletteOpen(a) || !uitest.Idle(r)() || uitest.Status(r).Count != 1 {
@@ -287,6 +287,8 @@ func TestPaletteMixed(t *testing.T) {
 	if uitest.PaletteOpen(a) {
 		t.Fatal("↓ 再回车应执行并关掉面板")
 	}
+	mustText(t, tt, "贮藏 1 个文件") // 先开框，键盘在说明里
+	tt.Key(0, wui.KeyEnter)
 	wait("贮藏好", func() bool { return uitest.Idle(r)() && uitest.Status(r).Count == 0 })
 
 	tt.Key(wui.Cmd, wui.KeyP)

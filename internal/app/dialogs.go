@@ -18,7 +18,7 @@ type WinMod struct{ a *App }
 func (a *App) Win() WinMod { return WinMod{a} }
 
 // 对话框是一个栈（Window.dialogs）：确认（Ask / AskDanger）、出错提示（Fail）、关标签前问存不存、退出或换工作区前的问话、
-// 新建分支、工作树、分支 / 标签 / 远程、克隆、凭据，都是推上去的一项，后推的画在上面。界面每帧按 Dialogs() 从下往上画，
+// 新建分支、工作树、分支 / 标签 / 远程、贮藏、克隆、凭据，都是推上去的一项，后推的画在上面。界面每帧按 Dialogs() 从下往上画，
 // 关掉（取消、Esc、点遮罩、答完）就是 Dismiss——没有各自的"开着"标志。
 //
 // 栈跟着窗口：换工作区时只留下出错提示（别的都问的是旧工作区里的东西，见 switchTo）。
@@ -33,6 +33,8 @@ func (*Leave) dialog()          {}
 func (*WorktreeDialog) dialog() {}
 func (*RefDialog) dialog()      {}
 func (*CloneDialog) dialog()    {}
+func (*StashDialog) dialog()    {}
+func (*StashPick) dialog()      {}
 func (*CredReq) dialog()        {}
 
 // Alert 是 Fail 的出错提示（Err）或一句提示。

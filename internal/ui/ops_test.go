@@ -150,7 +150,7 @@ func TestGitOps(t *testing.T) {
 	mustClickRow(t, tt, "Git 操作")
 	menu = menuWithWhy(t, tt)
 	for _, want := range []string{"抓取（fetch --prune）（没有远程）", "推送并设置上游（没有上游，也没有 origin）", "暂存全部",
-		"贮藏改动（stash）（没有可贮藏的改动）", "新建分支…", "运行 git 命令…"} {
+		"贮藏改动（stash）…", "新建分支…", "运行 git 命令…"} {
 		if !slices.Contains(menu, want) {
 			t.Errorf("Git 菜单里没有 %q: %v", want, menu)
 		}

@@ -212,6 +212,7 @@ func TestStashMovedBeforeRun(t *testing.T) {
 	a.Git().StashPopRef(r, s)
 	failed("弹出贮藏")
 	a.Git().StashDrop(r, s)
+	wait("问丢不丢", func() bool { return a.Win().Confirming() != nil })
 	a.Win().Accept()
 	failed("丢弃贮藏")
 

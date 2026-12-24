@@ -69,10 +69,9 @@ func TestStashPopConflict(t *testing.T) {
 		t.Errorf("说的是 %q", got)
 	}
 	a.Said().Run()
-	if q := a.Win().Confirming(); q == nil || !q.Danger || !strings.Contains(q.Title, "丢弃") {
-		t.Fatalf("丢贮藏该先问：%+v", q)
+	if q := confirm(t, a, wait, "丢弃贮藏“wip”？"); !q.Danger || !strings.Contains(q.Message, " 3 个文件") {
+		t.Fatalf("丢贮藏该先问、说里面有几个文件：%+v", q)
 	}
-	a.Win().Accept()
 	wait("丢掉", func() bool { return idle(r)() && len(r.Extra.Stashes) == 0 })
 }
 
@@ -139,6 +138,7 @@ func TestAutostashResolved(t *testing.T) {
 		t.Errorf("解决完的该是没暂存的：%v", k)
 	}
 	a.Said().Run()
+	wait("问丢不丢", func() bool { return a.Win().Confirming() != nil })
 	a.Win().Accept()
 	wait("丢掉", func() bool { return idle(r)() && len(r.Extra.Stashes) == 1 })
 	if got := r.Extra.Stashes[0].Message; !strings.Contains(got, "先前的一份") {

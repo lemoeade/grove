@@ -44,7 +44,7 @@ func serialRefresh(t *testing.T, root string) RefreshResult {
 		x.Unpushed, x.UnpushedCut, err = UnpushedN(ctx, root, MaxUnpushed)
 		must(err)
 	}
-	x.Stashes = readStashes(ctx, root)
+	x.Stashes, _, _ = readStashes(ctx, root)
 	x.Remotes = ReadRemotes(ctx, root)
 	x.Web = WebFromRemotes(x.Remotes)
 	x.Subs, _ = ReadSubmodules(ctx, root)

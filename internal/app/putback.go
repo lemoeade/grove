@@ -25,10 +25,12 @@ func putBackExtKey() repo.ExtKey[putBack] { return repo.ExtKey[putBack]{Name: "a
 
 func putBackOf(r *Repo) *putBack { return repo.Ext(r, putBackExtKey()) }
 
-// putStash 排一条把贮藏放回来的命令（stash pop / apply）；keep 是贮藏本来就留着的（应用），s 是哪一份，
-// 零值是最新的（跑之前现看是哪一份：有冲突时留下的就是它）。
+// putStash 排一条把贮藏 s 放回来的命令（stash pop / apply）；keep 是贮藏本来就留着的（应用）。做成了说放回的是哪一份。
 func (om OpsMod) putStash(r *Repo, o *Op, s git.Stash, keep bool) {
-	var before []string // 放回之前就暂存着的
+	named := namesOnly(r)
+	om.dropNames(r, named) // 暂存区里有只记了名字的，git 不肯放回
+	var before []string    // 放回之前就暂存着的
+	var name string
 	check := o.Check
 	o.Cmd, o.Halts = opCmdLine(o.Args), true
 	o.Check = func(ctx context.Context, root string) error { // 跑之前现读：前面可能还排着暂存、贮藏
@@ -37,25 +39,28 @@ func (om OpsMod) putStash(r *Repo, o *Op, s git.Stash, keep bool) {
 				return err
 			}
 		}
-		if s.Hash == "" {
-			out, err := git.RunCtx(ctx, root, "rev-parse", "--verify", "-q", "refs/stash")
-			if err != nil {
-				return err
-			}
-			s.Hash = strings.TrimSpace(string(out))
-		}
+		peek, _ := git.PeekStashes(ctx, root, []git.Stash{s}) // 弹出以后就读不到里面有什么了
+		name, _ = stashName(s, peek[s.Hash])
 		var err error
 		before, err = git.StagedEdits(ctx, root)
 		return err
 	}
 	o.End = func(out string, err error) Ending {
-		h := o.Halted
-		if err == nil || h == nil || len(h.Conflicts) == 0 || !strings.Contains(out, "CONFLICT (") {
-			return Ending{}
+		h, back := o.Halted, om.backNames(r, named)
+		switch {
+		case err == nil && keep:
+			return Ending{Done: i18n.Tf("应用了“%s”，贮藏还留着", name), Next: back}
+		case err == nil:
+			return Ending{Done: i18n.Tf("弹出了“%s”", name), Next: back}
+		case h == nil || len(h.Conflicts) == 0 || !strings.Contains(out, "CONFLICT ("):
+			return Ending{Next: back}
 		}
 		*putBackOf(r) = putBack{files: h.Conflicts, hash: s.Hash, ask: !keep}
 		said := i18n.Tn("放回的改动里 %d 个文件有冲突，贮藏还留着", len(h.Conflicts))
-		return om.openFirst(r, Ending{Stopped: said, Next: om.unstageMerged(r, h, before)}, h.Conflicts)
+		return om.openFirst(r, Ending{Stopped: said, Next: func() {
+			om.unstageMerged(r, h, before)
+			back()
+		}}, h.Conflicts)
 	}
 	om.enqueue(r, o)
 }
@@ -69,7 +74,7 @@ func (om OpsMod) keptBack(r *Repo, o *Op, said string) Ending {
 	e := Ending{Mixed: true}
 	if o.Halted != nil {
 		files = o.Halted.Conflicts
-		e.Next = om.unstageMerged(r, o.Halted, nil)
+		e.Next = func() { om.unstageMerged(r, o.Halted, nil) }
 	}
 	*putBackOf(r) = putBack{files: files, ask: true}
 	e.Done = i18n.Tn("%s；没提交的改动放回时 %d 个文件有冲突", said, len(files))
@@ -78,16 +83,42 @@ func (om OpsMod) keptBack(r *Repo, o *Op, said string) Ending {
 
 // unstageMerged 是放回时没冲突的那些文件：没有冲突时 git 把它们放成未暂存的，有冲突时却留在暂存区里，这里照没有冲突时的来。
 // 新加的文件两种情况都是暂存了的，不动；放回之前就暂存着的（before）也不动。
-func (om OpsMod) unstageMerged(r *Repo, h *repo.Halt, before []string) func() {
+func (om OpsMod) unstageMerged(r *Repo, h *repo.Halt, before []string) {
 	paths := slices.DeleteFunc(slices.Clone(h.Merged), func(p string) bool { return slices.Contains(before, p) })
+	om.dropNames(r, paths)
+}
+
+// dropNames 把 paths 从暂存区里拿出来，不说话；没有就不跑。
+func (om OpsMod) dropNames(r *Repo, paths []string) {
 	if len(paths) == 0 {
-		return nil
+		return
 	}
+	o := pathOp(i18n.T("取消暂存"), paths, "reset", "-q")
+	o.End = quietDone
+	om.enqueue(r, o)
+}
+
+// backNames 把为了贮藏、放回而拿出来的 git add -N 的名字记回去（那条命令成没成都记）。
+func (om OpsMod) backNames(r *Repo, named []string) func() {
 	return func() {
-		o := pathOp(i18n.T("取消暂存"), paths, "reset", "-q")
+		if len(named) == 0 {
+			return
+		}
+		o := pathOp(i18n.T("暂存"), named, "add", "-N")
 		o.End = quietDone
 		om.enqueue(r, o)
 	}
+}
+
+// namesOnly 是暂存区里只记了名字的那些文件（onlyNamed）。
+func namesOnly(r *Repo) []string {
+	var out []string
+	for _, ch := range r.Status.Changes {
+		if onlyNamed(ch) {
+			out = append(out, ch.Path)
+		}
+	}
+	return out
 }
 
 // settleArgs 是解决完的冲突文件 rel 怎么记给 git：暂存（git add -A）；放回贮藏时有冲突的只清掉冲突，改动留在工作区里不暂存。

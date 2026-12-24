@@ -27,8 +27,8 @@ func TestConfirmDanger(t *testing.T) {
 		"AbortOngoing", "ApplyStashFiles", "ClearAllLocalHistory", "ClearLocal", "DeleteBranch", "DeleteRemote", "DeleteRemoteBranch",
 		"DiscardAll", "DiscardChanges", "DiscardHunk", "DiscardLines", "DoRemoveWorktree", "DropFile",
 		"PushForce", "RebaseOnto", "RegenSettingsDoc", "ReopenWithEncoding", "ResetTo",
-		"RestoreDeleted", "RestoreLocal", "askOverwrite",
-		"SkipOngoing", "StartRebase", "StashDrop", "TakeSide", "UndoCommit",
+		"RestoreDeleted", "RestoreLocal", "askDrop", "askOverwrite",
+		"SkipOngoing", "StartRebase", "TakeSide", "UndoCommit",
 		"commit", "deleteBranch", "discard", "removeWorktree",
 	}
 	got, asks := funcsUsing(t, ".", "AskDanger", "Ask")
@@ -47,11 +47,13 @@ func TestConfirmInRepo(t *testing.T) {
 	want := []string{
 		"AbortOngoing", "ApplyStashFiles", "Checkout", "DeleteBranch", "DeleteRemote", "DeleteRemoteBranch", "DiscardAll", "DoRemoveWorktree",
 		"InitAllSubmodules", "InitSubmodule", "MergeWorktree", "Optimize", "PruneWorktrees", "PushForce", "RebaseOnto", "ResetTo", "Revert",
-		"SkipOngoing", "StageAll", "StartRebase", "StashDrop", "SwitchBranch", "UndoCommit", "UpdateSubmodule", "askDiverged", "commit", "deleteBranch", "removeWorktree",
+		"SkipOngoing", "StageAll", "StartRebase", "SwitchBranch", "UndoCommit", "UpdateSubmodule", "askDiverged", "askDrop", "commit", "deleteBranch", "removeWorktree",
 	}
 	got, _ := funcsUsing(t, ".", "inRepo", "")
-	// 说结果的（report、failShow）也写仓库名，不是确认
-	got = slices.DeleteFunc(got, func(s string) bool { return s == "inRepo" || s == "report" || s == "failShow" || s == "followPutBack" })
+	// 说结果的（report、failShow、popHash）也写仓库名，不是确认
+	got = slices.DeleteFunc(got, func(s string) bool {
+		return s == "inRepo" || s == "report" || s == "failShow" || s == "followPutBack" || s == "popHash"
+	})
 	if !slices.Equal(got, want) {
 		t.Errorf("用 inRepo 的函数\n  有 %v\n  该 %v", got, want)
 	}

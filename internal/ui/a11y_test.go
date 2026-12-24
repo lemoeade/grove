@@ -43,7 +43,7 @@ func TestAccessProbe(t *testing.T) {
 
 // TestAccessLabels 把主窗口和设置窗口走一遍常见的样子，每一步都查一遍没有名字的按钮：
 // 空的主区、文件树 + 编辑器 + Markdown 预览 + 历史、终端（两个标签、分屏、查找条、退出条）、输出、
-// Git 栏 + Diff + 贮藏、git 队列和全部抓取的进度、退出前的确认、展开的提交、所有仓库的历史、搜索结果、快速打开 / 命令面板、确认框和新建分支框、大纲和编码只读条、设置的每一页。
+// Git 栏 + Diff + 贮藏（和贮藏、挑一条弹出的框）、git 队列和全部抓取的进度、退出前的确认、展开的提交、所有仓库的历史、搜索结果、快速打开 / 命令面板、确认框和新建分支框、大纲和编码只读条、设置的每一页。
 // 都在临时仓库里；终端用 /bin/sh。
 func TestAccessLabels(t *testing.T) {
 	work := testutil.NewRepo(t, "work")
@@ -110,6 +110,21 @@ func TestAccessLabels(t *testing.T) {
 	dd := a.Ed().OpenDiff(r, ch, true)
 	wait("diff", func() bool { return !uitest.Loading(dd) })
 	accessCheck(t, tt, "Git 栏 + Diff + 贮藏")
+	a.Git().Stash(r)
+	tt.Frame()
+	mustText(t, tt, "说明")
+	accessCheck(t, tt, "贮藏改动的框")
+	tt.Key(0, wui.KeyEscape)
+	work.Write("notes.txt", "没跟踪\n贮藏的\n")
+	work.Git("stash", "push", "-q", "-u", "-m", "第二条", "--", "notes.txt") // 弹出时有两条才要挑
+	work.Write("notes.txt", "没跟踪\n")
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("两条贮藏", func() bool { return uitest.Idle(r)() && len(uitest.Extra(r).Stashes) == 2 })
+	a.Git().StashPop(r)
+	tt.Frame()
+	mustText(t, tt, "弹出哪条贮藏？")
+	accessCheck(t, tt, "挑一条贮藏弹出")
+	tt.Key(0, wui.KeyEscape)
 	was := ch
 	was.Path = "提交掉了.txt"
 	a.Ed().OpenDiff(r, was, false)

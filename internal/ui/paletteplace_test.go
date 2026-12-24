@@ -110,7 +110,7 @@ func TestPaletteLines(t *testing.T) {
 	for _, c := range []struct {
 		q, row string
 		at     int // 名字是第几段墨迹
-	}{{"router", "打开 web/src/router.ts", 1}, {"api", "切到仓库 api", 1}, {"stash", "命令 贮藏改动（stash）", 1}, {">stash", "命令 贮藏改动（stash）", 0}} {
+	}{{"router", "打开 web/src/router.ts", 1}, {"api", "切到仓库 api", 1}, {"stash", "命令 贮藏改动（stash）…", 1}, {">stash", "命令 贮藏改动（stash）…", 0}} {
 		open(c.q)
 		if got := x0(ink(c.row, 6)[c.at]); got < want-2.5 || got > want+2.5 { // 字形左边各留一点
 			t.Errorf("%q：%s 的名字从 %v 起，输入的字从 %v 起", c.q, c.row, got, want)
@@ -131,7 +131,7 @@ func TestPaletteLines(t *testing.T) {
 	wait("状态", uitest.Idle(r))
 	open("stash")
 	note, _ := tt.Find("会改东西，按 ↓ 再回车")
-	if last, _ := tt.Find("命令 贮藏改动（stash）"); note.Y < last.Y+last.H {
+	if last, _ := tt.Find("命令 贮藏改动（stash）…"); note.Y < last.Y+last.H {
 		t.Errorf("说明在 %+v，应在列表 %+v 下面", note, last)
 	}
 	open(":")

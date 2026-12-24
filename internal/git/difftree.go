@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"path"
 	"strconv"
 	"strings"
 
@@ -54,6 +55,52 @@ func StashFiles(ctx context.Context, root string, s Stash) ([]Change, error) {
 		files = append(files, untracked...)
 	}
 	return files, nil
+}
+
+// StashPeek 是一条贮藏里有什么：几个文件，和前两个的文件名（不带目录）。
+type StashPeek struct {
+	N     int
+	Names []string
+}
+
+// PeekStashes 一条命令看完 ss 每条里有什么（只读），键是贮藏的提交；连没跟踪的文件，改名的算新名字。
+func PeekStashes(ctx context.Context, root string, ss []Stash) (map[string]StashPeek, error) {
+	if len(ss) == 0 {
+		return nil, nil
+	}
+	args := []string{"log", "--no-walk=unsorted", "-m", "--first-parent", "--root", "--name-only", "-M", "-z", "--format=%x01%H", "--end-of-options"}
+	of := map[string]string{} // 提交 → 是哪条贮藏的
+	out := make(map[string]StashPeek, len(ss))
+	for _, s := range ss {
+		out[s.Hash] = StashPeek{}
+		for _, h := range []string{s.Hash, s.New} {
+			if h != "" {
+				of[h] = s.Hash
+				args = append(args, h)
+			}
+		}
+	}
+	raw, err := RunCtx(ctx, root, append(args, "--")...)
+	if err != nil {
+		return nil, err
+	}
+	at := ""
+	for _, rec := range splitZ(raw) { // "\x01提交"，有文件的接着是 "\n文件"、"文件"…
+		if h, ok := strings.CutPrefix(rec, "\x01"); ok && of[h] != "" {
+			at = of[h]
+			continue
+		}
+		name := strings.TrimPrefix(rec, "\n")
+		if name == "" || at == "" {
+			continue
+		}
+		p := out[at]
+		if p.N++; len(p.Names) < 2 {
+			p.Names = append(p.Names, path.Base(name))
+		}
+		out[at] = p
+	}
+	return out, nil
 }
 
 // diffTreeFiles 列出 from → to 改了哪些文件（只读），from 空是和空树比（--root）；
@@ -112,12 +159,12 @@ func parseDiffTree(out []byte, from, to string) []Change {
 		if len(f) < 3 {
 			continue
 		}
-		path := f[2]
-		if path == "" {
+		name := f[2]
+		if name == "" {
 			next()
-			path = next()
+			name = next()
 		}
-		i, ok := at[path]
+		i, ok := at[name]
 		if !ok {
 			continue
 		}

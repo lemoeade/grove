@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/lemoeade/grove/internal/git"
@@ -186,12 +187,16 @@ func DiscardAllWhy(r *Repo) string {
 	return ""
 }
 
-// StashWhy 是"贮藏改动"不能做的原因：有进行中的操作 → 没有改动。
+// StashWhy 是"贮藏改动"不能做的原因：有进行中的操作 → 有冲突 → 还没有提交 → 没有改动（子模块的不算，git stash 不管它们）。
 func StashWhy(r *Repo) string {
 	switch {
 	case r.Extra.Ongoing != git.NoOp:
 		return i18n.Tf("先处理进行中的%s", r.Extra.Ongoing.String())
-	case r.Status.Staged+r.Status.Unstaged == 0:
+	case r.Status.Conflicts > 0:
+		return i18n.Tn("%d 个文件有冲突", r.Status.Conflicts)
+	case r.Extra.Head == "":
+		return i18n.T("还没有提交")
+	case !slices.ContainsFunc(r.Status.Changes, stashable):
 		return i18n.T("没有可贮藏的改动")
 	}
 	return ""

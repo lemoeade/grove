@@ -143,7 +143,7 @@ func TestPaletteMixHold(t *testing.T) {
 	a.SelectRepo(1)
 
 	got := ask("stash")
-	if len(got) < 2 || got[0] != "命令 贮藏改动（stash）" || p.Sel != -1 || p.Note != "会改东西，按 ↓ 再回车" {
+	if len(got) < 2 || got[0] != "命令 贮藏改动（stash）…" || p.Sel != -1 || p.Note != "会改东西，按 ↓ 再回车" {
 		t.Fatalf("stash：%v sel=%d %q", got, p.Sel, p.Note)
 	}
 	if d := p.Items[0].Detail; !strings.HasPrefix(d, "Git · api · main") { // 写明在哪个仓库、哪个分支上跑

@@ -141,7 +141,7 @@ func TestReadRefsAndStatusFields(t *testing.T) {
 	if err != nil || !refs.HasStash {
 		t.Fatalf("stash 后 HasStash 应为 true：%+v %v", refs, err)
 	}
-	if ss := readStashes(ctx, r.Root); len(ss) != 1 || !strings.Contains(ss[0].Message, "tmp") || ss[0].Date.IsZero() {
+	if ss, _, _ := readStashes(ctx, r.Root); len(ss) != 1 || !strings.Contains(ss[0].Message, "tmp") || ss[0].Date.IsZero() {
 		t.Errorf("readStashes = %+v", ss)
 	}
 	r.Git("stash", "drop", "-q")

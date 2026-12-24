@@ -59,6 +59,7 @@ func (p *gitPanel) view() {
 		wui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 			oneRepoBad(p.wsp)
 			onBeat(p.git.SyncWtAuto)
+			onBeat(p.git.SyncStashPeek)
 			p.gitList()
 		})
 	})
@@ -231,7 +232,8 @@ func gitRowLabel(cr app.ChangeRow) string {
 	case app.RowCommit:
 		return i18n.Tf("%s 的提交框", cr.Repo.Name)
 	case app.RowStash:
-		return cr.Stash.Ref + " " + cr.Stash.Message
+		name, _ := app.StashName(cr.Repo, cr.Stash)
+		return i18n.Tf("贮藏 %s", name)
 	case app.RowWorktree:
 		return i18n.Tf("工作树 %s", wtTitle(cr.Wt))
 	case app.RowWtSummary:
@@ -274,11 +276,11 @@ func (p *gitPanel) gitRow(row wui.ListRow, cr app.ChangeRow) {
 		case app.RowCommit:
 			p.commitRow(r)
 		case app.RowStashes:
-			p.groupHeader(row.Element(), cr, func() int { return len(r.Extra.Stashes) }, nil) // 贮藏的组头没有自己的动作
+			p.stashesHeader(row, cr)
 		case app.RowStash:
 			p.stashRow(row, r, cr.Stash)
 		case app.RowStashFile:
-			p.stashFileRow(row.Element(), cr, p.lk.on(row))
+			p.stashFileRow(row, cr)
 		case app.RowWorktrees:
 			p.worktreesHeader(row, r)
 		case app.RowWorktree:

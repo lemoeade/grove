@@ -107,6 +107,7 @@ func TestStashHiddenStillWorks(t *testing.T) {
 	n := len(r.Extra.Stashes)
 
 	a.Exec("git.stash")
+	stashNow(t, a)
 	wait("贮藏了", func() bool { return idle(r)() && len(r.Extra.Stashes) == n+1 && r.Status.Unstaged == 0 })
 	if hasRow(a.Git().GitRows(), r, RowStashes) {
 		t.Error("关着时不该有贮藏组")

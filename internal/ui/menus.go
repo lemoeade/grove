@@ -163,7 +163,7 @@ func (c *ctxMenus) gitMenu(m menu, r *app.Repo) {
 		c.ops.DiscardAll(r)
 	})
 	m.Separator()
-	shortcut(whyItem(m, i18n.T("贮藏改动（stash）"), app.StashWhy(r)), "git.stash").Do(func() {
+	shortcut(whyItem(m, i18n.T("贮藏改动（stash）…"), app.StashWhy(r)), "git.stash").Do(func() {
 		c.git.Stash(r)
 	})
 	shortcut(whyItem(m, i18n.T("弹出贮藏（stash pop）"), app.StashPopWhy(r)), "git.stashPop").Do(func() {
@@ -768,6 +768,12 @@ func (c *ctxMenus) chosenChangeMenu(m menu, rows []app.ChangeRow) {
 	m.Item(i18n.Tn("丢弃 %d 项改动…", ns)).Disabled(ns == 0).Danger().Do(func() {
 		c.git.DiscardChanges(rows)
 	})
+	stash, why := app.CanStash(rows)
+	label := i18n.Tn("贮藏选中的 %d 个文件…", stash)
+	if stash == 0 { // 选的全是冲突、子模块
+		label = i18n.T("贮藏选中的文件…")
+	}
+	whyItem(m, label, why).Do(func() { c.git.StashChanges(rows) })
 	m.Separator()
 	m.Item(i18n.T("在 Finder 中显示")).Disabled(n > 10).Do(func() { // 每个目录一个访达窗口，多了只是一串窗口
 		c.git.RevealChanges(rows)
@@ -873,6 +879,15 @@ func (c *ctxMenus) changeMenu(m menu, r *app.Repo, ch git.Change) {
 	})
 	m.Separator()
 	c.stageItems(m, r, ch, false)
+	if ch.Kind != git.InCommit && ch.Kind != git.Conflict && ch.Sub == "" {
+		row := []app.ChangeRow{{Kind: app.RowChange, Repo: r, Change: ch}}
+		label := i18n.T("贮藏这个文件…")
+		if ch.Dir {
+			label = i18n.T("贮藏这个目录…")
+		}
+		_, why := app.CanStash(row)
+		whyItem(m, label, why).Do(func() { c.git.StashChanges(row) })
+	}
 	if ch.Kind != git.InCommit {
 		m.Separator()
 	}
@@ -970,6 +985,18 @@ func (c *ctxMenus) commitMenu(m menu, r *app.Repo, cm git.Commit) {
 			c.hist.CompareCommits(r, *from, cm)
 		})
 	}
+}
+
+// stashesMenu 是 Git 栏贮藏组头的右键菜单：再贮藏一份、把最新的弹出来、以后不显示这一组。
+func (c *ctxMenus) stashesMenu(m menu, r *app.Repo) {
+	shortcut(whyItem(m, i18n.T("贮藏改动…"), app.StashWhy(r)), "git.stash").Do(func() { c.git.Stash(r) })
+	pop := i18n.T("弹出贮藏")
+	if len(r.Extra.Stashes) > 1 { // 先挑一条
+		pop = i18n.T("弹出贮藏…")
+	}
+	shortcut(whyItem(m, pop, app.StashPopWhy(r)), "git.stashPop").Do(func() { c.git.StashPop(r) })
+	m.Separator()
+	m.Item(i18n.T("隐藏这一组")).Do(func() { c.app.Exec("view.stashes") })
 }
 
 // stashMenu 是 Git 栏里一条贮藏的右键菜单。

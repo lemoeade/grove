@@ -272,6 +272,20 @@ type Stash struct {
 	Hash    string // 贮藏的提交：丢弃前核对 Ref 还指着它
 	Message string // "WIP on main: 1a2b3c4 上一次的提交" / "On main: 贮藏时写的说明"
 	Date    time.Time
+	New     string // 存着未跟踪文件的那个提交（第三个父提交，stash -u），没有为空
+}
+
+// Note 是贮藏时写的说明，没写为空："On main: " 后面的那段；git 自己起的（"WIP on main: 1a2b3c4 标题"）不算。
+func (s Stash) Note() string {
+	if rest, ok := strings.CutPrefix(s.Message, "On "); ok {
+		if _, note, ok := strings.Cut(rest, ": "); ok {
+			return note
+		}
+	}
+	if strings.HasPrefix(s.Message, "WIP on ") {
+		return ""
+	}
+	return s.Message // git stash store -m 存的、自动贮藏的（"autostash"）
 }
 
 // Extra 是一个仓库状态以外的几样。
@@ -289,6 +303,8 @@ type Extra struct {
 	// 落后的那几个就是改写之前的，拉下来只会又合回去，要的是强制推送。别人推了新的（这里从没有过）时为假。
 	Rewrote   bool
 	Stashes   []Stash     // 贮藏，最新的在前（最多 MaxStashes 条）
+	StashMore int         // 贮藏不止 MaxStashes 条时，还有几条更早的没列
+	StashErr  error       // 读 Stashes 失败时的错误
 	Remotes   []Remote    // 远程，按名字排（git remote -v）
 	Web       Web         // origin（没有就第一个远程）在 GitHub / GitLab 上的网页；不认识的主机为零值
 	GitDir    string      // 这个工作树的 git 目录（绝对路径）
@@ -296,6 +312,9 @@ type Extra struct {
 	Linked    bool        // 这个仓库是 git worktree add 出来的链接工作树（GitDir 在主仓库的 .git/worktrees 下）
 	Subs      []Submodule // 子模块（.gitmodules 里登记的，最多 MaxSubmodules 个）；没有为 nil
 }
+
+// StashCount 是一共有几条贮藏，含没列出来的。
+func (x Extra) StashCount() int { return len(x.Stashes) + x.StashMore }
 
 // HeadPushed 是 HEAD 已经在某个远程分支里了（这时 amend 会改掉别人可能已经拿到的提交）。
 func (x Extra) HeadPushed() bool { return x.Head != "" && x.Pushed(x.Head) }
@@ -429,7 +448,7 @@ func (r *refresh) readRest() {
 		r.wg.Go(func() { x.Head, x.HeadRoot = ReadHead(r.ctx, r.root) })
 	}
 	if refs.HasStash {
-		r.wg.Go(func() { x.Stashes = readStashes(r.ctx, r.root) })
+		r.wg.Go(func() { x.Stashes, x.StashMore, x.StashErr = readStashes(r.ctx, r.root) })
 	}
 	// 上游是远程分支、又不领先它：没有没推送的。两条命令读到的得是同一个 HEAD
 	synced := refs.UpstreamRemote && st.HasAB && st.Ahead == 0 && st.Branch == refs.CurrentBranch && st.HeadOID == refs.Head
@@ -485,19 +504,28 @@ func UnpushedN(ctx context.Context, root string, n int) (set map[string]bool, cu
 	return set, len(hashes) > n, nil
 }
 
-// readStashes 读贮藏列表（git stash list），读不了时为空。
-func readStashes(ctx context.Context, root string) []Stash {
-	out, err := RunCtx(ctx, root, "stash", "list", "-z", "-n", strconv.Itoa(MaxStashes), "--format=%gd%x1f%H%x1f%ct%x1f%gs")
+// readStashes 读贮藏列表（git stash list），more 是超出 MaxStashes、没列的还有几条。
+func readStashes(ctx context.Context, root string) (ss []Stash, more int, err error) {
+	out, err := RunCtx(ctx, root, "stash", "list", "-z", "-n", strconv.Itoa(MaxStashes), "--format=%gd%x1f%H%x1f%P%x1f%ct%x1f%gs")
 	if err != nil {
-		return nil
+		return nil, 0, err
 	}
-	var ss []Stash
 	for _, rec := range splitZ(out) {
-		if f := strings.SplitN(rec, "\x1f", 4); len(f) == 4 {
-			ss = append(ss, Stash{Ref: f[0], Hash: f[1], Date: unixTime(f[2]), Message: f[3]})
+		if f := strings.SplitN(rec, "\x1f", 5); len(f) == 5 {
+			st := Stash{Ref: f[0], Hash: f[1], Date: unixTime(f[3]), Message: f[4]}
+			if ps := strings.Fields(f[2]); len(ps) > 2 {
+				st.New = ps[2]
+			}
+			ss = append(ss, st)
 		}
 	}
-	return ss
+	if len(ss) == MaxStashes { // 可能不止这些
+		out, err := RunCtx(ctx, root, "rev-list", "-g", "--count", "refs/stash", "--")
+		if n, bad := strconv.Atoi(strings.TrimSpace(string(out))); err == nil && bad == nil {
+			more = max(n-len(ss), 0)
+		}
+	}
+	return ss, more, nil
 }
 
 // ReadOngoing 看 git 目录里有没有进行到一半的合并、变基、拣选、还原（链接的工作树看它自己的 git 目录）。

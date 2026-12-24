@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,24 +13,8 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// 这个文件是贮藏（git stash）：贮藏改动、Git 栏里每个仓库段的贮藏列表上的应用 / 弹出 / 丢弃、展开看文件、只应用其中几个文件，
-// 和仓库的网页（GitHub、GitLab、Bitbucket、Gitea 或通用，设置里能按主机指定）。列表本身是 git.ReadRefresh 只读读来的。
-
-// Stash 贮藏改动。
-func (gm GitMod) Stash(r *Repo) {
-	if gm.a.Ops().Blocked(StashWhy(r)) {
-		return
-	}
-	gm.a.Ops().RunOp(r, i18n.T("贮藏"), "stash", "push", "-q")
-}
-
-// StashPop 弹出最新的贮藏。
-func (gm GitMod) StashPop(r *Repo) {
-	if gm.a.Ops().Blocked(StashPopWhy(r)) {
-		return
-	}
-	gm.a.Ops().putStash(r, &Op{Label: i18n.T("弹出贮藏"), Args: []string{"stash", "pop"}}, git.Stash{}, false)
-}
+// 这个文件是贮藏（git stash）：Git 栏里每个仓库段的贮藏列表上的应用 / 弹出 / 丢弃、展开看文件、只应用其中几个文件
+// （贮藏改动、弹出时挑一条在 stashing.go），和仓库的网页（GitHub、GitLab、Bitbucket、Gitea 或通用，设置里能按主机指定）。列表本身是 git.ReadRefresh 只读读来的。
 
 // StashApply 把一条贮藏的改动放回工作区，贮藏留着。按提交（s.Hash）应用，不按 stash@{n}：点下去到排到它之间
 // 别处贮藏 / 弹出过，序号会挪，提交不会。
@@ -43,11 +28,50 @@ func (gm GitMod) StashPopRef(r *Repo, s git.Stash) {
 	gm.a.Ops().putStash(r, &Op{Label: i18n.T("弹出贮藏"), Args: []string{"stash", "pop", s.Ref}, Check: stashCheck(s)}, s, false)
 }
 
-// StashDrop 丢掉一条贮藏；先问。排到它时再核对一次 stash@{n} 还指着它（stashCheck），挪了就不丢。
+// StashDrop 丢掉一条贮藏；先问，说里面有几个文件（没读过的先读）。排到它时再核对一次 stash@{n} 还指着它（stashCheck），
+// 挪了就不丢。丢完的那句上能撤销：提交还在，git stash store 把它记回去。
 func (gm GitMod) StashDrop(r *Repo, s git.Stash) {
-	gm.a.AskDanger(gm.a.inRepo(r, i18n.Tf("丢弃贮藏 %s？", s.Ref)), i18n.Tf("“%s”里的改动会丢掉，不能撤销。", s.Message), i18n.T("丢弃"), func() {
-		gm.a.Ops().runChecked(r, i18n.T("丢弃贮藏"), stashCheck(s), nil, "stash", "drop", "-q", s.Ref)
+	p := PanelOf(r)
+	if peek, ok := p.StashPeek[s.Hash]; ok {
+		gm.askDrop(r, s, peek)
+		return
+	}
+	root := r.Root
+	core.Go(repoScope(gm.a, r), func(ctx context.Context) (map[string]git.StashPeek, error) {
+		return git.PeekStashes(ctx, root, []git.Stash{s})
+	}, func(got map[string]git.StashPeek, _ error) { gm.askDrop(r, s, got[s.Hash]) }) // 读不了的照样问，不说几个
+}
+
+func (gm GitMod) askDrop(r *Repo, s git.Stash, peek git.StashPeek) {
+	name, _ := stashName(s, peek)
+	msg := i18n.T("里面的改动会丢掉，只能在丢完的提示上马上撤销。")
+	if peek.N > 0 {
+		msg = i18n.Tn("里面 %d 个文件的改动会丢掉，只能在丢完的提示上马上撤销。", peek.N)
+	}
+	gm.a.AskDanger(gm.a.inRepo(r, i18n.Tf("丢弃贮藏“%s”？", name)), msg, i18n.T("丢弃"), func() {
+		o := &Op{Label: i18n.T("丢弃贮藏"), Args: []string{"stash", "drop", "-q", s.Ref}, Check: stashCheck(s)}
+		o.Cmd = opCmdLine(o.Args)
+		o.End = func(_ string, err error) Ending {
+			if err != nil {
+				return Ending{}
+			}
+			return Ending{Done: i18n.Tf("丢弃了贮藏“%s”", name), Action: i18n.T("撤销"), Do: func() { gm.undrop(r, s, name) }}
+		}
+		gm.a.Ops().enqueue(r, o)
 	})
+}
+
+// undrop 把刚丢掉的贮藏记回去：成了最新的那条，名字照旧。
+func (gm GitMod) undrop(r *Repo, s git.Stash, name string) {
+	o := &Op{Label: i18n.T("撤销丢弃贮藏"), Args: []string{"stash", "store", "-q", "-m", s.Message, s.Hash}}
+	o.Cmd = opCmdLine(o.Args)
+	o.End = func(_ string, err error) Ending {
+		if err != nil {
+			return Ending{}
+		}
+		return Ending{Done: i18n.Tf("贮藏“%s”回来了", name)}
+	}
+	gm.a.Ops().enqueue(r, o)
 }
 
 // stashCheck 是排到命令、跑之前（后台）核对 s.Ref 还指着 s.Hash：问的时候到排到它之间，别处（终端、别的工具、
@@ -159,7 +183,7 @@ func (gm GitMod) ToggleStash(r *Repo, s git.Stash) {
 	})
 }
 
-// syncStashOpen 在重读了贮藏列表之后：不在了的贮藏（弹出、丢弃）收起，读过的文件也扔掉。
+// syncStashOpen 在重读了贮藏列表之后：不在了的贮藏（弹出、丢弃）收起，读过的文件、里面有什么也扔掉。
 func syncStashOpen(r *Repo) {
 	p := PanelOf(r)
 	has := func(h string) bool {
@@ -178,6 +202,7 @@ func syncStashOpen(r *Repo) {
 			changed = true
 		}
 	}
+	maps.DeleteFunc(p.StashPeek, func(h string, _ git.StashPeek) bool { return !has(h) })
 	if changed {
 		p.ver++
 	}

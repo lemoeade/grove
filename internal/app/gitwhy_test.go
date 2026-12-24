@@ -62,6 +62,8 @@ func TestGitWhy(t *testing.T) {
 		{"丢弃：没有未暂存的", nil, DiscardAllWhy, "没有未暂存的改动"},
 		{"贮藏：没有改动", nil, StashWhy, "没有可贮藏的改动"},
 		{"贮藏：有进行中的合并（比有没有改动根本）", mergeConflict, StashWhy, "先处理进行中的合并"},
+		{"贮藏：没解决的冲突", func(t *testing.T, repo *testutil.Repo) { stashConflict(t, repo) }, StashWhy, "1 个文件有冲突"},
+		{"贮藏：还没有提交", func(t *testing.T, repo *testutil.Repo) { repo.Git("switch", "-q", "--orphan", "空的") }, StashWhy, "还没有提交"},
 		{"弹出贮藏：没有贮藏", nil, StashPopWhy, "没有贮藏"},
 		{"合并子菜单：进行中的合并比 HEAD 分离根本", mergeConflict, RefWhy, "先处理进行中的合并"},
 		{"重命名：HEAD 分离", func(t *testing.T, repo *testutil.Repo) {

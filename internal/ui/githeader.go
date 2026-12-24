@@ -33,7 +33,7 @@ func (p *gitPanel) headOf(r *app.Repo) headState {
 	}
 	if !h.open {
 		if p.win.Settings().ShowStashes {
-			h.stashes = len(r.Extra.Stashes)
+			h.stashes = r.Extra.StashCount()
 		}
 		if p.win.Settings().ShowWorktrees {
 			h.wt = len(r.Wt.List)

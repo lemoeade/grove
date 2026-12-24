@@ -56,14 +56,16 @@ func PanelOf(r *Repo) *RepoPanel { return repo.Ext(r, panelExtKey()) }
 
 // RepoPanel 是 Git 栏里一个仓库段的状态：折叠、点过的分组、展开着的工作树块 / 贮藏 / 未跟踪目录、提交框。
 type RepoPanel struct {
-	Fold       int                     // Git 栏里这个仓库段的折叠：FoldAuto / FoldOpen / FoldClosed
-	Toggled    map[string]bool         // Git 栏里这个仓库段点过、和默认（贮藏收着，别的展开）反过来的分组（GroupKey）
-	CommitOpen bool                    // 用户点开了段底的"提交…"
-	WtOpen     bool                    // Git 栏里"工作树"块展开着（记在会话的 wtOpen）
-	wtAuto     bool                    // 有工作树在跑或可合并：组收着也接着算状态、盯着目录（SyncWtAuto 每帧对）
-	StashOpen  map[string]bool         // 展开看文件的贮藏（Stash.Hash，stash.go，不保存）
-	StashFiles map[string][]git.Change // 读过的贮藏改了的文件（按 Stash.Hash；贮藏的内容不会变，收起了也留着，贮藏没了才删）；展开着却还没有的是在读
-	DirOpen    map[string]bool         // Git 栏里展开着的未跟踪目录（Change.Path，untracked.go），不保存：换了工作区仓库是新的，自然清掉
+	Fold       int                      // Git 栏里这个仓库段的折叠：FoldAuto / FoldOpen / FoldClosed
+	Toggled    map[string]bool          // Git 栏里这个仓库段点过、和默认（贮藏收着，别的展开）反过来的分组（GroupKey）
+	CommitOpen bool                     // 用户点开了段底的"提交…"
+	WtOpen     bool                     // Git 栏里"工作树"块展开着（记在会话的 wtOpen）
+	wtAuto     bool                     // 有工作树在跑或可合并：组收着也接着算状态、盯着目录（SyncWtAuto 每帧对）
+	StashOpen  map[string]bool          // 展开看文件的贮藏（Stash.Hash，stash.go，不保存）
+	StashFiles map[string][]git.Change  // 读过的贮藏改了的文件（按 Stash.Hash；贮藏的内容不会变，收起了也留着，贮藏没了才删）；展开着却还没有的是在读
+	StashPeek  map[string]git.StashPeek // 各条贮藏里有几个文件、叫什么（按 Stash.Hash，stashing.go）；没有的是还没读
+	peeking    bool                     // 正在读 StashPeek
+	DirOpen    map[string]bool          // Git 栏里展开着的未跟踪目录（Change.Path，untracked.go），不保存：换了工作区仓库是新的，自然清掉
 	CommitMsg  string
 	Amend      bool   // 提交框里勾着"修改上一次提交"
 	amendKeep  string // 勾上之前框里写着的（取消勾选时放回去）
@@ -373,6 +375,27 @@ func (gm GitMod) OpenCommit(r *Repo) {
 	gm.a.UseRepo(r)
 }
 
+// ToggleShowWorktrees 开关 Git 栏里的工作树（视图菜单，和设置 → Git 那一项是同一个）；打开时切到 Git 栏，一个都没有时说一句。
+func (gm GitMod) ToggleShowWorktrees() {
+	gm.toggleShown(&gm.a.W.Shared.Settings.ShowWorktrees, i18n.T("现在没有别的工作树，有了会列在 Git 栏里"), (*Repo).HasWorktrees)
+}
+
+// ToggleShowStashes 开关 Git 栏里的贮藏，同上。
+func (gm GitMod) ToggleShowStashes() {
+	gm.toggleShown(&gm.a.W.Shared.Settings.ShowStashes, i18n.T("现在没有贮藏，有了会列在 Git 栏里"), func(r *Repo) bool { return r.Extra.StashCount() > 0 })
+}
+
+func (gm GitMod) toggleShown(on *bool, none string, has func(*Repo) bool) {
+	*on = !*on
+	if *on {
+		gm.a.Ed().ShowSidebar(workspace.ModeGit)
+		if !slices.ContainsFunc(gm.a.Ws.Repos, has) {
+			gm.a.Say(none)
+		}
+	}
+	gm.a.Prefs().SettingsChanged()
+}
+
 // rowsDeps 是 GitRows 由哪些东西定，挨个比一遍就知道要不要重来。读到的状态、贮藏、工作树列表都是整片换的：认那一片
 // 在不在原处就够了，不看里面；展开、收起和展开后读到的文件归 RepoPanel.ver 管。
 func (gm GitMod) rowsDeps() []any {
@@ -383,7 +406,7 @@ func (gm GitMod) rowsDeps() []any {
 	}
 	for _, r := range gm.a.Ws.Repos {
 		deps = append(deps, r, PanelOf(r).ver, gm.GitOpen(r), CommitShown(r), r.Loaded, r.LoadedAt, fmt.Sprint(r.Err),
-			unsafe.SliceData(r.Status.Changes), r.Status.Count, unsafe.SliceData(r.Extra.Stashes), r.Extra.Ongoing, r.Extra.Progress,
+			unsafe.SliceData(r.Status.Changes), r.Status.Count, unsafe.SliceData(r.Extra.Stashes), r.Extra.StashMore, fmt.Sprint(r.Extra.StashErr), r.Extra.Ongoing, r.Extra.Progress,
 			unsafe.SliceData(r.Wt.List))
 		if gm.WtShown(r) {
 			for _, w := range gm.SortedWorktrees(r) { // 顺序跟着各工作树的状态变
@@ -467,12 +490,15 @@ func (gm GitMod) appendWorktrees(rows []ChangeRow, r *Repo) []ChangeRow {
 
 // appendStashes 加上仓库的贮藏（有的话）：一个分组标题，下面每条一行；展开的那条下面是它的文件。
 func appendStashes(rows []ChangeRow, r *Repo, set *workspace.Settings) []ChangeRow {
-	if len(r.Extra.Stashes) == 0 || !set.ShowStashes { // 设置里没开"在 Git 栏显示贮藏"
+	if r.Extra.StashCount() == 0 && r.Extra.StashErr == nil || !set.ShowStashes { // 设置里没开"在 Git 栏显示贮藏"
 		return rows
 	}
-	rows = append(rows, ChangeRow{Kind: RowStashes, Repo: r, Title: i18n.T("贮藏"), Count: len(r.Extra.Stashes), Group: GroupStash})
+	rows = append(rows, ChangeRow{Kind: RowStashes, Repo: r, Title: i18n.T("贮藏"), Count: r.Extra.StashCount(), Group: GroupStash})
 	if !PanelOf(r).GroupOpen(GroupStash) {
 		return rows
+	}
+	if err := r.Extra.StashErr; err != nil {
+		return append(rows, ChangeRow{Kind: RowNote, Repo: r, Group: GroupStash, Title: i18n.Tf("贮藏读不出来：%s", err)})
 	}
 	for _, s := range r.Extra.Stashes {
 		rows = append(rows, ChangeRow{Kind: RowStash, Repo: r, Stash: s})
@@ -489,6 +515,9 @@ func appendStashes(rows []ChangeRow, r *Repo, set *workspace.Settings) []ChangeR
 		for _, ch := range fs {
 			rows = append(rows, ChangeRow{Kind: RowStashFile, Repo: r, Stash: s, Change: ch})
 		}
+	}
+	if n := r.Extra.StashMore; n > 0 {
+		rows = append(rows, ChangeRow{Kind: RowNote, Repo: r, Group: GroupStash, Title: i18n.Tn("还有 %d 条更早的", n)})
 	}
 	return rows
 }

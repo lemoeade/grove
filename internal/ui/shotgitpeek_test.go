@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	wui "github.com/egoist/mygo/ui"
+
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -16,7 +18,9 @@ import (
 //
 //	peek         编辑器装订线上改动块的就地卡：第 1 / 3 处改动、HEAD 里的旧行
 //	peek-del     纯删除的那块：旧行“六”
-//	stash        Git 栏贮藏展开的三个文件（右键菜单是系统菜单，截不到）
+//	stash        Git 栏贮藏展开的三个文件（右键菜单是系统菜单，截不到），指针在组头上：贮藏改动…
+//	stash-dialog 贮藏改动的框：说明、连新文件一起、底下的命令
+//	stash-pick   弹出贮藏时挑一条：写了说明的、没写的（灰的文件名）
 //	search-dots  历史搜 after:2026-10：每行一个点，父子相邻的连短线
 //	query-bad    author:alice 加一个写错的日期：两个点不连，框下面“日期看不懂”
 //	all-graph    所有仓库：两个仓库的提交按时间穿插，各画各的泳道，被隔开的线淡出淡入
@@ -43,6 +47,9 @@ func TestScreenshotGitPeek(t *testing.T) {
 	p.Write("s2.txt", "乙改\n")
 	p.Write("u.txt", "新\n")
 	p.Git("stash", "push", "-q", "-u", "-m", "三个文件")
+	p.Write("s1.txt", "甲又改\n")
+	p.Write("s2.txt", "乙又改\n")
+	p.Git("stash", "push", "-q")
 	p.Git("remote", "add", "origin", "git@git.example.com:team/sub/demo.git")
 	p.Write("a.txt", "一\n贰\n叁\n四\n五\n七\n八\n九\n九点一\n九点二\n十\n")
 
@@ -57,7 +64,7 @@ func TestScreenshotGitPeek(t *testing.T) {
 	}
 	r := uitest.Repos(a)[slices.IndexFunc(uitest.Repos(a), func(r *app.Repo) bool { return uitest.RepoName(r) == "demo" })]
 	wait("状态", func() bool {
-		return uitest.Idle(uitest.Repos(a)[0])() && uitest.Idle(uitest.Repos(a)[1])() && len(uitest.Extra(r).Stashes) == 1
+		return uitest.Idle(uitest.Repos(a)[0])() && uitest.Idle(uitest.Repos(a)[1])() && len(uitest.Extra(r).Stashes) == 2
 	})
 	uitest.SetSelectedRepo(a, slices.Index(uitest.Repos(a), r))
 	if !uitest.RightBar(a) {
@@ -106,11 +113,27 @@ func TestScreenshotGitPeek(t *testing.T) {
 		a.Ed().ClosePeek()
 
 		a.Git().ToggleGitGroup(r, app.GroupStash)
-		a.Git().ToggleStash(r, uitest.Extra(r).Stashes[0])
-		wait("贮藏的文件", func() bool { return len(uitest.StashFiles(r)[uitest.Extra(r).Stashes[0].Hash]) == 3 })
+		a.Git().ToggleStash(r, uitest.Extra(r).Stashes[1])
+		wait("贮藏的文件", func() bool { return len(uitest.StashFiles(r)[uitest.Extra(r).Stashes[1].Hash]) == 3 })
+		wait("没写说明的写文件名", func() bool { tt.Frame(); return tt.HasText("s1.txt、s2.txt") })
+		if at, ok := tt.Visible("贮藏"); ok {
+			tt.Move(at.X+4, at.Y+4)
+		}
 		shot(tt, "stash", dark)
-		a.Git().ToggleStash(r, uitest.Extra(r).Stashes[0])
+		a.Git().ToggleStash(r, uitest.Extra(r).Stashes[1])
 		a.Git().ToggleGitGroup(r, app.GroupStash)
+		p.Write("新的.txt", "n\n")
+		a.Repos().RefreshRepo(r, app.WhyManual)
+		wait("新文件", func() bool { return uitest.Idle(r)() && uitest.Status(r).Untracked == 1 })
+		a.Git().Stash(r)
+		shot(tt, "stash-dialog", dark)
+		tt.Key(0, wui.KeyEscape)
+		p.Git("clean", "-q", "-f", "新的.txt")
+		a.Repos().RefreshRepo(r, app.WhyManual)
+		wait("新文件没了", func() bool { return uitest.Idle(r)() && uitest.Status(r).Untracked == 0 })
+		a.Git().StashPop(r)
+		shot(tt, "stash-pick", dark)
+		tt.Key(0, wui.KeyEscape)
 
 		search("after:2026-10", "两个文件", "登录校验", "修文档")
 		shot(tt, "search-dots", dark)

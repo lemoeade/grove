@@ -26,6 +26,8 @@ type dialogOpts struct {
 	Kind  dlgKind
 	Title string
 	Note  string
+	// LiveTitle（可以没有）是跟着填的变的标题（"贮藏 3 个文件"），Title 还是框的名字（读屏的）。
+	LiveTitle func() string
 	// LiveNote（可以没有）是跟着应用变的说明，写在 Note 的地方：打字时"从 … 新建"跟着变。
 	LiveNote func() string
 	Width    float32
@@ -98,7 +100,11 @@ func dlgHeader(o dialogOpts) {
 				})
 		}
 		wui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2), style.Padding(top, 0, 0, 0)).Children(func() {
-			wui.Text(o.Title).Style(style.FontSize(bodyFont), style.FontWeight(600), style.LineHeight(18.0/bodyFont), style.MinWidth(0))
+			title := func() string { return o.Title }
+			if o.LiveTitle != nil {
+				title = read(o.LiveTitle).Get
+			}
+			wui.Text(title).Style(style.FontSize(bodyFont), style.FontWeight(600), style.LineHeight(18.0/bodyFont), style.MinWidth(0))
 			note := style.Of(style.FontSize(noteFont), style.LineHeight(16.0/noteFont), style.TextColor(style.Palette.TextMuted), style.MinWidth(0))
 			switch {
 			case o.LiveNote != nil:

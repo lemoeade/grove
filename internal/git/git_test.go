@@ -305,7 +305,10 @@ func TestStashFiles(t *testing.T) {
 	r.Git("stash", "push", "-q", "-u", "-m", "带未跟踪的")
 	r.Write("a.txt", "only\n")
 	r.Git("stash", "push", "-q", "-m", "只有 a")
-	ss := readStashes(context.Background(), r.Root)
+	ss, _, err := readStashes(context.Background(), r.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(ss) != 2 {
 		t.Fatalf("贮藏 %+v", ss)
 	}

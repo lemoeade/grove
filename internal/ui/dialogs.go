@@ -10,7 +10,7 @@ import (
 )
 
 // dialogs 画窗口里的对话框：快速打开 / 命令面板在下面，上面是 a.Dialogs() 的栈（确认、出错、新建分支、工作树、
-// 分支 / 标签 / 远程、克隆、关标签和退出时的"没保存"、凭据），后推的在上面。都走 dialogFrame（命令面板是自己的框，脸对齐）；
+// 分支 / 标签 / 远程、贮藏、克隆、关标签和退出时的"没保存"、凭据），后推的在上面。都走 dialogFrame（命令面板是自己的框，脸对齐）；
 // 在栈里就开着，Esc / 点遮罩 / 取消让应用把它拿掉（a.Dismiss）。
 func dialogs(a *app.App) {
 	copyText := copyAndSay(a.W.Proc, a)
@@ -23,6 +23,10 @@ func dialogs(a *app.App) {
 			worktreeDialog(a.Ws, a, a.Win(), a.Wt(), d)
 		case *app.RefDialog:
 			refDialog(a.Ws, a.Ops(), a.Win(), a, d)
+		case *app.StashDialog:
+			stashDialog(a.Ws, a.Git(), a.Win(), a, d)
+		case *app.StashPick:
+			stashPickDialog(a.Ws, a.W.Settings(), a.Git(), a.Win(), a, d)
 		case *app.CloneDialog:
 			cloneDialog(a.Ops(), a.Win(), d)
 		case *app.CloseAsk:

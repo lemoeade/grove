@@ -463,6 +463,10 @@ func buildCommands() []*Command {
 			Checked: func(a *App) bool { return a.W.Shared.Settings.ShowIgnored }, Run: func(a *App) { a.Tree().ToggleShowIgnored() }},
 		{ID: "view.openEditors", Title: "打开的编辑器", Group: "视图", // 侧栏文件模式上面那一段，和设置 → 文件树那一项是同一个
 			Checked: func(a *App) bool { return a.W.Shared.Settings.ShowOpenEditors }, Run: func(a *App) { a.Ed().ToggleOpenEditors() }},
+		{ID: "view.worktrees", Title: "显示工作树列表", Group: "视图", // 和设置 → Git 那两项是同一个
+			Checked: func(a *App) bool { return a.W.Shared.Settings.ShowWorktrees }, Run: func(a *App) { a.Git().ToggleShowWorktrees() }},
+		{ID: "view.stashes", Title: "显示贮藏列表", Group: "视图",
+			Checked: func(a *App) bool { return a.W.Shared.Settings.ShowStashes }, Run: func(a *App) { a.Git().ToggleShowStashes() }},
 	}...)
 	cs = append(cs, treeExpandCommands()...)
 	cs = append(cs, []*Command{
@@ -521,7 +525,7 @@ func buildCommands() []*Command {
 			Enabled: func(a *App) bool { r := a.Ws.GitRepo(); return r != nil && r.Extra.Ongoing != git.NoOp },
 			Run:     withRepo(func(a *App, p0 *Repo) { a.Ops().AbortOngoing(p0) })},
 		{ID: "git.rebaseInteractive", Title: "交互式变基…", Group: "Git", Enabled: canRebaseHere, Run: func(a *App) { a.Ops().RebaseHere() }},
-		{ID: "git.stash", Title: "贮藏改动（stash）", Writes: true, Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(StashWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Git().Stash(p0) })},
+		{ID: "git.stash", Title: "贮藏改动（stash）…", Writes: true, Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(StashWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Git().Stash(p0) })},
 		{ID: "git.stashPop", Title: "弹出贮藏（stash pop）", Writes: true, Group: "Git",
 			Enabled: hasRepo, Why: repoWhy(StashPopWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Git().StashPop(p0) })},
 		{ID: "git.openWeb", Title: "在网页打开仓库", Group: "Git", Sep: true,

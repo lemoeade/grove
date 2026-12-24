@@ -40,7 +40,7 @@ var AppModules = []AppModule{
 		State: []string{"PaletteState", "olCache"}},
 	{Name: "filetree", Facade: "TreeMod", Files: []string{"tree.go", "chosen.go", "dirtip.go", "emptylazy.go", "exclude.go", "filecompare.go", "fileops.go", "fileundo.go", "treeclip.go", "treediff.go", "treedrag.go", "treeload.go", "treecommands.go"},
 		State: []string{"TreeState", "RepoTree"}},
-	{Name: "gitpanel", Facade: "GitMod", Files: []string{"changes.go", "gitchosen.go", "untracked.go", "wtstate.go", "stash.go", "commit.go", "gitcommands.go"},
+	{Name: "gitpanel", Facade: "GitMod", Files: []string{"changes.go", "gitchosen.go", "untracked.go", "wtstate.go", "stash.go", "stashing.go", "commit.go", "gitcommands.go"},
 		State: []string{"GitPanel", "RepoPanel"}},
 	{Name: "editors", Facade: "EdMod", Files: []string{"tabs.go", "docload.go", "groups.go", "tabswitch.go", "openeditors.go", "mirror.go", "held.go", "mdside.go", "mdplace.go", "peek.go", "autosave.go", "edsession.go"},
 		State: []string{"EditorState"}},
