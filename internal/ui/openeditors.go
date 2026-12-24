@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"strconv"
+
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
@@ -9,13 +11,27 @@ import (
 )
 
 // openEditors 是侧栏文件页在文件树上面的“打开的编辑器”（设置 → 文件树、视图菜单开关，默认关）：
-// 头一行左边三角收起（按工作区记），指针在它上面时右边有全部保存、关闭全部（所有组，app.CloseAllEditors）；下面所有组的标签按标签条的顺序各一行，
-// 拆分了每组前面一个“第 N 组”。最多露 app.OpenEditorsMax 行，再多在这一段里滚。不拿键盘、不拖。
+// 头一行左边三角收起（按工作区记），后面是有几个标签（收着又有没保存的再加一个点），指针在它上面时右边有全部保存、关闭全部
+// （所有组，app.CloseAllEditors），右键也有；下面所有组的标签按标签条的顺序各一行，拆分了每组前面一个“第 N 组”。
+// 最多露 app.OpenEditorsMax 行，再多在这一段里滚，换了标签就滚到它那一行。底下一条线和文件树分开。不拿键盘、不拖。
 func (t *fileTree) openEditors() {
 	rows := readList(t.ed.OpenEditorRows)
 	open := read(func() bool { return !t.win.Lay.OpenEditorsFolded })
-	t.openEditorsHead(open.Get, func() bool { return len(rows.Get()) == 0 })
-	wui.Show(func() bool { return open.Get() && len(rows.Get()) > 0 }, func() {
+	none := func() bool { return len(rows.Get()) == 0 }
+	wui.Column().Style(style.NoShrink(true), style.MinWidth(0)).Draw(drawBottomLine).Children(func() {
+		t.openEditorsHead(open.Get, none)
+		wui.Show(func() bool { return open.Get() && none() }, func() {
+			wui.Row().Style(style.Height(treeRowH), style.Padding(0, sidePadR, 0, sideRowX), style.Margin(0, 0, 4, 0), style.Align(style.Center)).Children(func() {
+				wui.Text(i18n.T("没有打开的文件")).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), oneLine())
+			})
+		})
+		t.openEditorRows(rows, open.Get)
+	})
+}
+
+// openEditorRows 是头下面的行。
+func (t *fileTree) openEditorRows(rows *wui.Memo[[]app.OpenEditorRow], open func() bool) {
+	wui.Show(func() bool { return open() && len(rows.Get()) > 0 }, func() {
 		rowH := treeRowH // 和文件树的行一样高
 		split := func() bool { l := rows.Get(); return len(l) > 0 && l[0].Head() }
 		key := func(r app.OpenEditorRow) any {
@@ -24,7 +40,7 @@ func (t *fileTree) openEditors() {
 			}
 			return [2]any{r.G, r.Doc}
 		}
-		wui.ScrollView().Style(style.NoShrink(true), style.MaxHeight(rowH*app.OpenEditorsMax), style.Margin(0, 0, 6, 0)).Children(func() {
+		wui.ScrollView().Style(style.NoShrink(true), style.MaxHeight(treeRowH*app.OpenEditorsMax)).Children(func() { // 露了半行的那一行直接到底下的线
 			wui.For(rows, key, func(r app.OpenEditorRow) {
 				if r.Head() {
 					wui.Row().Style(style.Height(rowH), style.Padding(0, sidePadR, 0, sideRowX), style.Align(style.Center)).Children(func() {
@@ -34,6 +50,7 @@ func (t *fileTree) openEditors() {
 				}
 				t.openEditorRow(r, split)
 			})
+			wui.Box().Style(style.Height(4), style.NoShrink(true))
 		})
 	})
 }
@@ -42,13 +59,22 @@ func (t *fileTree) openEditors() {
 func (t *fileTree) openEditorsHead(open, none func() bool) {
 	name := i18n.T("打开的编辑器")
 	hover := wui.NewSignal(false)
+	count := read(func() int { return len(t.ed.AllDocs()) })
+	dirty := read(func() bool { return t.ed.UnsavedEditors() > 0 })
 	head := wui.Row().Style(style.Height(sideHeadH), style.Padding(0, sidePadR, 0, sideArrowX), style.Gap(treeGap), style.Align(style.Center), style.NoShrink(true))
 	head.OnHover(hover.Set)
+	ctxMenu(head, t.menus.openEditorsMenu)
 	head.Children(func() {
 		// 三角 + 名字一起是收起的开关
 		wui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(treeGap), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(foldName(name, open)).OnClick(t.ed.ToggleOpenEditorsFolded).Children(func() {
 			arrowBox(iconRow, open, style.TextColor(faintIcon(theme())))
 			groupTitle(name)
+			wui.Show(func() bool { return count.Get() > 0 }, func() {
+				wui.Text(func() string { return strconv.Itoa(count.Get()) }).Style(style.FontSize(noteFont), style.TextColor(faintInk(theme())), oneLine(), style.NoShrink(true))
+			})
+			wui.Show(func() bool { return dirty.Get() && !open() }, func() {
+				tooltip(wui.Box().Style(style.NoShrink(true), style.PaddingLeft(2)), i18n.T("有没保存的改动")).Children(unsavedDot)
+			})
 		})
 		wui.Show(func() bool { return hover.Get() || head.FocusWithin() }, func() {
 			rowTools(nil, func() {
@@ -80,6 +106,11 @@ func (t *fileTree) openEditorRow(r app.OpenEditorRow, split func() bool) {
 		}
 		return style.Padding(0, closePad, 0, sideRowX)
 	})).Label(read(func() string { return i18n.Tf("打开的编辑器 %s", d.FullTitle()) }))
+	wui.Effect(func() { // 换到了这个标签（或者这一段刚展开）：滚到它；自己滚开了、关了别的标签不拉回来
+		if cur.Get() {
+			el.ScrollIntoView(wui.ScrollIntoViewOptions{NearestContainer: true})
+		}
+	})
 	ctxMenu(el, func(m menu) { t.menus.tabMenu(m, d) })
 	tooltip(el, read(d.Where))
 	el.OnHover(hover.Set)

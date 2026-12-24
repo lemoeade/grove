@@ -22,7 +22,9 @@ import (
 func (t *fileTree) filesView() {
 	wui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
 		when(func() bool { return len(t.wsp.Repos) > 0 }, t.treeFilter)
-		when(func() bool { return t.win.Settings().ShowOpenEditors }, t.openEditors)
+		when(func() bool { // 空工作区里什么也没开时不画：那一页整个空着
+			return t.win.Settings().ShowOpenEditors && (len(t.wsp.Repos) > 0 || len(t.ed.AllDocs()) > 0)
+		}, t.openEditors)
 		when(func() bool { return t.wsp.WsPath != "" }, func() { cloneRows(t.wsp.NetView(), t.ops.CancelClone) }) // 空工作区写在主区（clonePage）
 		when(func() bool { return len(t.wsp.Repos) > 0 }, func() {
 			bad := read(t.tree.TreeError) // 几个仓库时写在它那一行下面

@@ -808,9 +808,11 @@ func (em EdMod) closeDocs(ds []*docs.Doc, keep *docs.Doc) {
 func (em EdMod) CloseOthers(keep *docs.Doc) { em.closeDocs(em.st().Docs, keep) }
 
 // CloseSaved 关掉有键盘的这组里没改过的标签（包括预览标签），改过的留着（"关闭已保存的标签"，⌥⌘W）。
-func (em EdMod) CloseSaved() {
+func (em EdMod) CloseSaved() { em.closeSaved(em.st().Docs) }
+
+func (em EdMod) closeSaved(ds []*docs.Doc) {
 	n, left, busy := 0, 0, 0
-	for _, d := range slices.Clone(em.st().Docs) { // 关完这组可能收起、Editor.Docs 换成兄弟的：按拷贝数
+	for _, d := range slices.Clone(ds) { // 关完这组可能收起、Editor.Docs 换成兄弟的：按拷贝数
 		switch {
 		case unsaved(d):
 			left++

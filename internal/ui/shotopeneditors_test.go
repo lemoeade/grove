@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -15,7 +16,10 @@ import (
 //
 //	open-editors        左栏文件模式上面的“打开的编辑器”：一组四个标签（当前的 cart.go 改过、README.md 是预览的斜体、
 //	                    cart.go 的 Diff），灰字是仓库 / 目录，鼠标在头上（露出全部保存、关闭全部）；浅色、深色各一张
+//	open-editors-folded 收起来：头上还写着有几个，有没保存的加一个点（只拍浅色）
 //	open-editors-split  拆成两组：“第 1 组 / 第 2 组”，键盘在第二组（只拍浅色）
+//	open-editors-many   十二个标签：露九行半，当前的整行露着（只拍浅色）
+//	open-editors-none   一个也没开（只拍浅色）
 func TestScreenshotOpenEditors(t *testing.T) {
 	dir := shotDir(t)
 	now := time.Now()
@@ -24,6 +28,9 @@ func TestScreenshotOpenEditors(t *testing.T) {
 	shop.Write("src/cart/cart.go", "package cart\n\n// Cart 是购物车。\ntype Cart struct{ Items []string }\n")
 	shop.Write("README.md", "# Shop\n\n一个小店。\n")
 	shop.Write("notes.txt", "待办\n")
+	for i := range 12 {
+		shop.Write(fmt.Sprintf("many/f%02d.txt", i), "x\n")
+	}
 	shop.CommitAt("初始", now.Add(-5*time.Hour))
 	shop.Write("src/cart/cart.go", "package cart\n\n// Cart 是购物车。\ntype Cart struct{ Items []string }\n\n// Add 放一件。\nfunc (c *Cart) Add(s string) { c.Items = append(c.Items, s) }\n")
 	ws := testutil.Workspace(t, shop.Root)
@@ -60,6 +67,12 @@ func TestScreenshotOpenEditors(t *testing.T) {
 	}
 
 	tt.SetDark(false)
+	tt.Move(1, 1)
+	a.Ed().ToggleOpenEditorsFolded()
+	tt.Frame()
+	tt.Frame()
+	writeShot(t, tt, dir, "open-editors-folded-light.png")
+	a.Ed().ToggleOpenEditorsFolded()
 	a.Ed().OpenFileSide(r, "notes.txt")
 	wait("notes.txt 在第二组", func() bool {
 		tt.Frame()
@@ -69,4 +82,17 @@ func TestScreenshotOpenEditors(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	writeShot(t, tt, dir, "open-editors-split-light.png")
+
+	a.Exec("file.saveAll")
+	a.Ed().CloseAllEditors()
+	tt.Frame()
+	tt.Frame()
+	writeShot(t, tt, dir, "open-editors-none-light.png")
+	for i := range 12 {
+		a.Ed().OpenFile(r, fmt.Sprintf("many/f%02d.txt", i), true)
+	}
+	a.Ed().SelectDoc(6)
+	wait("第七个读进来", func() bool { tt.Frame(); return uitest.Buf(a.Ed().CurrentDoc()) != nil })
+	tt.Frame()
+	writeShot(t, tt, dir, "open-editors-many-light.png")
 }

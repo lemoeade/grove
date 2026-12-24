@@ -107,6 +107,29 @@ func TestOpenEditors(t *testing.T) {
 	if !uitest.Layout(a).OpenEditorsFolded || shows(tt, row("a.txt")) {
 		t.Fatal("收起以后行还在")
 	}
+	// 收着也写着有几个；有没保存的加一个点（标签条和别处的点不算：数多出来的）
+	mustText(t, tt, "2")
+	tt.Move(700, 400)
+	tt.Frame()
+	dots := func() (n int) {
+		for _, e := range tt.AccessAll() {
+			if e.Name == "有没保存的改动" {
+				n++
+			}
+		}
+		return n
+	}
+	was := dots()
+	uitest.Buf(a.Ed().CurrentDoc()).Edit(text.Edit{Text: "y"})
+	tt.Frame()
+	if n := dots() - was; n != 2 { // 标签上一个、这一段的头上一个
+		t.Errorf("收着又有没保存的，多了 %d 个点", n)
+	}
+	a.Exec("file.save")
+	tt.Frame()
+	if dots() != was {
+		t.Error("保存以后点还在")
+	}
 	mustClick(t, tt, i18n.Tf("展开 %s", "打开的编辑器"))
 	if !shows(tt, row("a.txt")) {
 		t.Fatal("展开以后没有行")
@@ -120,6 +143,14 @@ func TestOpenEditors(t *testing.T) {
 	if shows(tt, row("a.txt")) || shows(tt, "第 1 组") {
 		t.Error("关闭全部以后行还在")
 	}
+	mustText(t, tt, "没有打开的文件")
+	mustRightClick(t, tt, "打开的编辑器")
+	for _, want := range []string{"全部保存（没有打开的文件）", "关闭已保存的（没有打开的文件）", "关闭全部（没有打开的文件）", "隐藏这一段"} {
+		if m := menuWithWhy(t, tt); !slices.Contains(m, want) {
+			t.Errorf("什么也没开时右键没有 %q：%q", want, m)
+		}
+	}
+	closeMenu(t, tt)
 
 	a.Exec("view.openEditors")
 	tt.Frame()
@@ -128,7 +159,65 @@ func TestOpenEditors(t *testing.T) {
 	}
 }
 
-// 打开的编辑器最多露 9 行，再多在段里滚，下面的文件树不被挤走。
+// 打开的编辑器头上的右键管所有组的标签：全部保存、关闭已保存的（改过的留着）、隐藏这一段。
+func TestOpenEditorsMenu(t *testing.T) {
+	r0 := testutil.NewRepo(t, "oemenu")
+	for _, f := range []string{"a.txt", "b.txt", "c.txt"} {
+		r0.Write(f, "x\n")
+	}
+	r0.Commit("初始提交")
+	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	uitest.Settings(a).ShowOpenEditors = true
+	first := a.Ed().OpenFile(r, "a.txt", true)
+	a.Ed().OpenFile(r, "b.txt", true)
+	a.Ed().OpenFileSide(r, "c.txt")
+	wait("读进来", func() bool {
+		tt.Frame()
+		return !slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return uitest.Buf(d) == nil })
+	})
+	menu := func() []string {
+		t.Helper()
+		mustRightClick(t, tt, "打开的编辑器")
+		return menuWithWhy(t, tt)
+	}
+	if m := menu(); !slices.Contains(m, "全部保存（都保存了）") || !slices.Contains(m, "关闭已保存的") {
+		t.Errorf("都保存了时的右键：%q", m)
+	}
+	closeMenu(t, tt)
+	uitest.Buf(first).Edit(text.Edit{Text: "y"}) // 键盘在第二组，改过的在第一组
+	tt.Frame()
+	mustRightClick(t, tt, "打开的编辑器")
+	if err := chooseMenu(t, tt, "关闭已保存的"); err != nil {
+		t.Fatal(err)
+	}
+	if ds := a.Ed().AllDocs(); len(ds) != 1 || ds[0] != first {
+		t.Fatalf("两组里该只剩改过的 a.txt：%d 个", len(ds))
+	}
+	tt.Frame()
+	if m := menu(); !slices.Contains(m, "关闭已保存的（都有没保存的改动）") {
+		t.Errorf("只剩改过的时的右键：%q", m)
+	}
+	if err := chooseMenu(t, tt, "全部保存"); err != nil {
+		t.Fatal(err)
+	}
+	if n := a.Ed().DirtyDocs(); n != 0 {
+		t.Errorf("还有 %d 个没保存", n)
+	}
+	mustRightClick(t, tt, "打开的编辑器")
+	if err := chooseMenu(t, tt, "隐藏这一段"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if uitest.Settings(a).ShowOpenEditors || shows(tt, "打开的编辑器") {
+		t.Error("隐藏以后还在")
+	}
+}
+
+// 打开的编辑器最多露 9 行半，再多在段里滚，下面的文件树不被挤走；换到露不全的标签就滚到它，自己滚开了不拉回来。
 func TestOpenEditorsCap(t *testing.T) {
 	r0 := testutil.NewRepo(t, "oecap")
 	for i := range 12 {
@@ -146,16 +235,37 @@ func TestOpenEditorsCap(t *testing.T) {
 	uitest.Settings(a).ShowOpenEditors = true
 	wait("文件树画出行", func() bool { tt.Frame(); _, ok := treeBox(a, 0); return ok })
 	tt.Frame()
-	first, ok1 := tt.Find(i18n.Tf("打开的编辑器 %s", "f00.txt"))
-	head, ok2 := treeBox(a, 0) // 文件树的第一行
-	if !ok1 || !ok2 || treeOf(a).rowHeight() <= 0 {
-		t.Fatalf("没找到第一行或文件树的第一行（行高 %v）：%q", treeOf(a).rowHeight(), tt.Texts())
+	top, ok1 := tt.Find(i18n.Tf("收起 %s", "打开的编辑器"))
+	tree, ok2 := treeBox(a, 0) // 文件树的第一行
+	rowH := treeOf(a).rowHeight()
+	if !ok1 || !ok2 || rowH <= 0 {
+		t.Fatalf("没找到这一段的头或文件树的第一行（行高 %v）：%q", rowH, tt.Texts())
 	}
-	if h := head.Y - first.Y; h > treeOf(a).rowHeight()*app.OpenEditorsMax+16 {
-		t.Errorf("12 个标签把这一段撑到了 %.0f（行高 %.0f，最多 9 行）", h, treeOf(a).rowHeight())
+	from, to := top.Y+top.H/2+sideHeadH/2, tree.Y // 头下面到文件树
+	if h := to - from; h < rowH*app.OpenEditorsMax || h > rowH*app.OpenEditorsMax+16 {
+		t.Errorf("12 个标签这一段高 %.0f（行高 %.0f，该是 9 行半）", h, rowH)
 	}
-	if h := head.Y - first.Y; h < treeOf(a).rowHeight()*(app.OpenEditorsMax-1) {
-		t.Errorf("这一段只有 %.0f 高，不到 9 行（行高 %.0f）", h, treeOf(a).rowHeight())
+	// 一行整个露着
+	whole := func(name string) bool {
+		rc, ok := tt.Find(i18n.Tf("打开的编辑器 %s", name))
+		return ok && rc.Y >= from-1 && rc.Y+rc.H <= from+rowH*app.OpenEditorsMax+1
+	}
+	if !whole("f11.txt") || whole("f00.txt") {
+		t.Error("一展开该滚到当前的 f11.txt")
+	}
+	a.Ed().SelectDoc(0)
+	tt.Frame()
+	tt.Frame()
+	if !whole("f00.txt") || whole("f11.txt") {
+		t.Error("换到 f00.txt 以后该滚回顶上")
+	}
+	tt.Scroll(top.X+20, from+rowH, 0, 1000)
+	tt.Frame()
+	a.Ed().CloseDoc(a.Ed().AllDocs()[5]) // 自己滚开以后关了别的：不拉回当前的
+	tt.Frame()
+	tt.Frame()
+	if whole("f00.txt") || !whole("f11.txt") {
+		t.Error("关别的标签把列表拉回去了")
 	}
 }
 

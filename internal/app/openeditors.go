@@ -12,8 +12,8 @@ import (
 // 打开的编辑器（gaps 1.4）：侧栏文件模式“仓库”头上面一段，所有组的标签各一行（ui/openeditors.go）。
 // 默认关（设置 → 文件树“显示打开的编辑器”、视图菜单），折叠记在工作区的布局里（Panels.OpenEditorsFolded）。
 
-// OpenEditorsMax 是这一段最多露出几行，再多在段里滚。
-const OpenEditorsMax = 9
+// OpenEditorsMax 是这一段最多露出几行，再多在段里滚：第十行只露半行，看得出下面还有。
+const OpenEditorsMax = 9.5
 
 // OpenEditorRow 是打开的编辑器里的一行：拆分了时每组前面一个小标题（Doc 为 nil，N 是第几组，1 起），然后是这组的标签（I 是在组里的下标）。
 type OpenEditorRow struct {
@@ -91,6 +91,20 @@ func (em EdMod) OpenEditorDetail(d *docs.Doc) string {
 // CloseAllEditors 是打开的编辑器头上的“关闭全部”：所有组的标签照“关闭全部标签”的规矩关（那个命令 ⇧⌘W 只关有键盘的那组），
 // 改过的、终端还在跑的留着，合起来提示一次。
 func (em EdMod) CloseAllEditors() { em.closeDocs(em.AllDocs(), nil) }
+
+// CloseSavedEditors 是那里的“关闭已保存的”：所有组里没改过的标签（⌥⌘W 只关有键盘的那组）。
+func (em EdMod) CloseSavedEditors() { em.closeSaved(em.AllDocs()) }
+
+// UnsavedEditors 是有几个标签有没保存的改动（和每一行的圆点数的一样，Diff 里改着的也算）。
+func (em EdMod) UnsavedEditors() int {
+	n := 0
+	for _, d := range em.AllDocs() {
+		if unsaved(d) {
+			n++
+		}
+	}
+	return n
+}
 
 // ToggleOpenEditors 开关打开的编辑器（视图菜单、设置 → 文件树）；打开时侧栏切到文件，看得见它。
 func (em EdMod) ToggleOpenEditors() {

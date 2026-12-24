@@ -1099,6 +1099,28 @@ func (c *ctxMenus) tabMenu(m menu, d *docs.Doc) {
 	c.pathItems(m, d)
 }
 
+// openEditorsMenu 是"打开的编辑器"那一行的右键菜单：管所有组的标签（标签自己的右键只管它那一组）。
+func (c *ctxMenus) openEditorsMenu(m menu) {
+	n := len(c.ed.AllDocs())
+	none := ""
+	if n == 0 {
+		none = i18n.T("没有打开的文件")
+	}
+	saved, save := none, none
+	if n > 0 && c.ed.UnsavedEditors() == n {
+		saved = i18n.T("都有没保存的改动")
+	}
+	if n > 0 && c.ed.DirtyDocs() == 0 {
+		save = i18n.T("都保存了")
+	}
+	shortcut(whyItem(m, i18n.T("全部保存"), save), "file.saveAll").Do(func() { c.app.Exec("file.saveAll") })
+	m.Separator()
+	whyItem(m, i18n.T("关闭已保存的"), saved).Do(c.ed.CloseSavedEditors)
+	whyItem(m, i18n.T("关闭全部"), none).Do(c.ed.CloseAllEditors)
+	m.Separator()
+	m.Item(i18n.T("隐藏这一段")).Do(func() { c.app.Exec("view.openEditors") })
+}
+
 // localHistItem 是标签、编辑器、文件树文件行右键里的"查看本地历史"：仓库外、未跟踪的也能用。
 func (c *ctxMenus) localHistItem(m menu, abs string) {
 	if abs != "" {
