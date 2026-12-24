@@ -42,8 +42,12 @@ type Options struct {
 	// ImageVer 可选：有图读好了、可能换了就变的信号。给了它，视图只跟着它再问露在窗口里的图，看不见的不问
 	// （问了就算刚用过，调用方的缓存分不出哪些在看）。
 	ImageVer func()
-	// ImageError 把图片加载失败的错误转成占位块上的悬停提示文案；nil 或返回空串时不显示错误提示。
-	ImageError func(error) string
+	// ImageError 说图 url 为什么读不出来（写在占位的那一小块里）；nil 或返回空串时只画图标和说明。
+	ImageError func(url string, err error) string
+	// OnImage 在画出一张读好了的图时告诉调用方：el 是它的元素（没了的话 el 失效），url 是源码里写的地址。
+	OnImage func(el wui.Element, url string)
+	// Menu 往视图自己的右键菜单最上面加几项（ShareSelection 的视图没有自己的菜单，归选区的主人）。
+	Menu func(menu *wui.Menu)
 
 	// CodeBlock 接手代码块的画法，Code 按语言接手（"mermaid"）；DefaultCodeBlock 是不接手时的样子。
 	// 钩子在块建的时候跑一次，代码改了要跟着变的在绑定里读 b.Code()。

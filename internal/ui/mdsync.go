@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -85,16 +86,21 @@ func (v *mdView) blockLines(ch *mdChunk, b gmd.Block) (line, next int) {
 	return line, max(next, line+1)
 }
 
-// track 在预览的滚动容器上接指针：在不在上面（滚它时编辑器才跟），双击回到源码那一行。
+// track 在预览的滚动容器上接指针：在不在上面（滚它时编辑器才跟），按在哪里（右键菜单看），双击回到源码那一行。
 func (m *mdPane) track(el wui.Element) {
 	el.OnHover(func(in bool) { m.over = in })
 	el.ObserveInput(func(ev wui.InputEvent) {
 		m.copy.seen(el, ev)
-		if ev.Kind != wui.InputPointerDown || ev.Button != 0 || ev.Clicks != 2 {
+		if ev.Kind != wui.InputPointerDown {
 			return
 		}
-		if L, ok := m.lineAt(el.Bounds().Y + ev.Y); ok {
-			m.h.c.Post(m.h.act(func() { m.ed.RevealSource(m.d, int(L)) })) // 等这一下点完再换标签
+		r := el.Bounds()
+		m.press = wui.Point{X: r.X + ev.X, Y: r.Y + ev.Y}
+		if ev.Button != 0 || ev.Clicks != 2 {
+			return
+		}
+		if L, ok := m.sourceLine(m.press.Y); ok {
+			m.h.c.Post(m.h.act(func() { m.ed.RevealSource(m.d, L) })) // 等这一下点完再换标签
 		}
 	})
 }
@@ -103,6 +109,29 @@ func (m *mdPane) track(el wui.Element) {
 func (m *mdPane) lineAt(y float32) (float64, bool) {
 	m.v.blocks = m.v.laidBlocks()
 	return m.v.lineAt(y)
+}
+
+// sourceLine 是窗口坐标 y 那里的字在源码的哪一行（从 0 起）。块管到下一块的顶，后面的空行也在里面：按在一行字的
+// 下半边，按比例会算到空行上，退回到有字的那行。
+func (m *mdPane) sourceLine(y float32) (int, bool) {
+	at, ok := m.lineAt(y)
+	L := int(at)
+	for ok && L > 0 && m.v.blankLine(L) {
+		L--
+	}
+	return L, ok
+}
+
+// blankLine 是源码第 i 行没有字。
+func (v *mdView) blankLine(i int) bool {
+	if i >= len(v.lines) || v.prep == nil {
+		return true
+	}
+	end := len(v.prep.Src)
+	if i+1 < len(v.lines) {
+		end = v.lines[i+1]
+	}
+	return strings.TrimSpace(v.prep.Src[v.lines[i]:end]) == ""
 }
 
 // followEditor 跟着源文件的编辑器滚：顶上那一行变了，预览把它在块里按比例滚到顶上。

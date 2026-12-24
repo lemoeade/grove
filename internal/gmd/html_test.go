@@ -1,14 +1,12 @@
 package gmd
 
 import (
-	"errors"
 	"fmt"
 	"image"
 	"math"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
@@ -787,8 +785,8 @@ func TestHTMLPictureDarkLightAndSrcset(t *testing.T) {
 	}
 }
 
-// 徽章行（仅图片与图片链接）按居中对齐加间距横排；图片失败时保留 RoleImage/alt 占位并通过 ImageError 显示悬停提示。
-func TestHTMLBadgeRowAndImageErrorTooltip(t *testing.T) {
+// 徽章行（仅图片与图片链接）按居中对齐加间距横排。
+func TestHTMLBadgeRow(t *testing.T) {
 	badgePic := image.NewRGBA(image.Rect(0, 0, 80, 20))
 	for i := range badgePic.Pix {
 		badgePic.Pix[i] = 0x80
@@ -817,29 +815,6 @@ func TestHTMLBadgeRowAndImageErrorTooltip(t *testing.T) {
 	tt.Frame()
 	if !slices.Equal(clicked, []string{"https://ci.example"}) {
 		t.Errorf("点击徽章链接未触发 OnLink：%q", clicked)
-	}
-
-	// 图片加载失败：保留 RoleImage + alt，悬停显示 ImageError 提示
-	errOpts := &Options{
-		Image: func(string) (wui.ImageSource, float32, float32, error, bool) {
-			return nil, 0, 0, errors.New("remote disabled"), true
-		},
-		ImageError: func(err error) string {
-			return "Image error: " + err.Error()
-		},
-	}
-	errTT := show(t, `<p><img src="https://x.test/a.png" alt="远程截图"></p>`, errOpts, testW, 200, false)
-	ph, ok := errTT.AccessByRole(wui.RoleImage, "远程截图")
-	if !ok || !errTT.HasText("远程截图") {
-		t.Fatalf("加载失败时应展示 alt 占位与 RoleImage：ok=%v texts=%q", ok, errTT.Texts())
-	}
-	errTT.MoveTo(pt(ph.Bounds.X+ph.Bounds.W/2, ph.Bounds.Y+ph.Bounds.H/2))
-	errTT.Frame()
-	errTT.Advance(time.Second)
-	errTT.Frame()
-	errTT.Frame()
-	if !errTT.HasText("Image error: remote disabled") {
-		t.Fatalf("悬停失败图片未显示 ImageError 提示：%q", errTT.Texts())
 	}
 }
 

@@ -20,6 +20,7 @@ type look struct {
 	color, bg             Color
 	radius, padX, padY    float32
 	spacing               float32
+	shift                 float32 // 离开基线多少，往上是正的
 }
 
 func (l *look) attr() s.Attr {
@@ -53,6 +54,9 @@ func (l *look) attr() s.Attr {
 	}
 	if l.spacing != 0 {
 		at = append(at, s.LetterSpacing(l.spacing))
+	}
+	if l.shift != 0 {
+		at = append(at, s.BaselineShift(l.shift))
 	}
 	return s.Of(at...)
 }

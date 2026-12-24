@@ -49,6 +49,7 @@ type mdView struct {
 	macros *wui.Signal[string]     // 全文的公式里定义的宏（gmd.DocMacros）
 	chunks *wui.Signal[[]*mdChunk] // 分段，至少一段
 	big    *wui.Signal[bool]       // 大文件：分了段，用虚拟列表
+	blank  *wui.Signal[bool]       // 空文件：没有可画的，写一句话
 	rev    *wui.Signal[int]        // 换了一份整理结果、各段也跟上了（mdEnv.codeBlock）
 	scroll *wui.ScrollState        //
 
@@ -86,7 +87,7 @@ func mdViewOf(d, src *docs.Doc) *mdView {
 	v := docs.Ext(d, mdViewKey())
 	if v.src != src {
 		*v = mdView{
-			src: src, css: wui.NewSignal(""), macros: wui.NewSignal(""), big: wui.NewSignal(false), rev: wui.NewSignal(0), scroll: wui.NewScrollState(),
+			src: src, css: wui.NewSignal(""), macros: wui.NewSignal(""), blank: wui.NewSignal(false), big: wui.NewSignal(false), rev: wui.NewSignal(0), scroll: wui.NewScrollState(),
 			chunks: wui.NewSignalFunc([]*mdChunk(nil), slices.Equal),
 		}
 	}
@@ -132,7 +133,9 @@ type mdPane struct {
 	view   wui.Element // 滚动的那个
 	jump   func(k int) // 大文件：先把第 k 段滚到顶上
 	nested []gmd.Blocks
-	copy   mdCopy // 大文件里复制（mdcopy.go）
+	copy   mdCopy    // 大文件里复制（mdcopy.go）
+	press  wui.Point // 指针最近按在窗口哪里：右键菜单是对着那里的（mdmenu.go）
+	pics   mdPics    // 画出来的图片
 	seeks  *wui.FrameLoop
 	held   bool   // 上一个 view 收掉时带着键盘（keys）
 	over   bool   // 指针在预览上
@@ -239,15 +242,19 @@ func (m *mdPane) show() {
 		}
 	})
 	type shape struct {
+		blank     bool   // 一个字也没有
 		big, rend bool   // 渲染器有了、没了整个重做：$…$ 认不认是解析的时候定的
 		code      string // 代码的字体（设置里的编辑器字体）：换了重排
 	}
 	code := read(func() string { return m.md.EditorFont().Family })
-	wui.DynamicOn(func() shape { return shape{v.big.Get(), m.rend.Get().r != nil, code.Get()} }, func(s shape) {
+	wui.DynamicOn(func() shape { return shape{v.blank.Get(), v.big.Get(), m.rend.Get().r != nil, code.Get()} }, func(s shape) {
 		m.th = mdTheme(s.code)
-		if s.big {
+		switch {
+		case s.blank:
+			m.blank()
+		case s.big:
 			m.list()
-		} else {
+		default:
 			m.page()
 		}
 	})
@@ -278,6 +285,14 @@ func (m *mdPane) show() {
 // label 是预览给读屏的名字：就地的和旁边的一个写法。
 func (m *mdPane) label() *wui.Memo[string] {
 	return read(func() string { return i18n.Tf("预览 %s", m.d.Title) })
+}
+
+// blank 是空文件：说一声，不留一片白；写了字就换成 page。
+func (m *mdPane) blank() {
+	m.jump = func(int) {}
+	m.view = wui.Column().Style(style.Grow(1), style.MinHeight(0)).Label(m.label())
+	m.keys()
+	m.view.Children(func() { message(iconFile, i18n.T("这个文件是空的"), "") })
 }
 
 // page 是不分段的整篇。
@@ -417,6 +432,7 @@ func (v *mdView) adopt(src string) {
 	}
 	v.chunks.Set(mdMatch(v.chunks.Peek(), parts, v.lineOf))
 	v.big.Set(big)
+	v.blank.Set(strings.TrimSpace(src) == "")
 }
 
 // lineOf 是 prep.Src 里偏移 off 在第几行（从 0 起）。

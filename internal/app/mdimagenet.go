@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -50,7 +49,7 @@ func checkImageHost(ctx context.Context, host string) ([]netip.Addr, error) {
 	}
 	for _, ip := range ips {
 		if !isSafeImageIP(ip) {
-			return nil, errors.New(i18n.Tf("不连本机或链路本地地址 %s", ip.Unmap()))
+			return nil, imgSaid(i18n.Tf("不连本机或链路本地地址 %s", ip.Unmap()))
 		}
 	}
 	return ips, nil
@@ -78,7 +77,7 @@ func checkedProxy(proxy func(*http.Request) (*url.URL, error)) func(*http.Reques
 		host := req.URL.Hostname()
 		if ip, perr := netip.ParseAddr(host); perr == nil {
 			if !isSafeImageIP(ip) {
-				return nil, errors.New(i18n.Tf("不连本机或链路本地地址 %s", ip.Unmap()))
+				return nil, imgSaid(i18n.Tf("不连本机或链路本地地址 %s", ip.Unmap()))
 			}
 		} else if _, herr := checkImageHost(req.Context(), host); herr != nil {
 			var dnsErr *net.DNSError
@@ -144,7 +143,7 @@ func newImageClient(proxy func(*http.Request) (*url.URL, error)) *http.Client {
 		},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
-				return errors.New(i18n.T("重定向超过 5 次，停下了"))
+				return errRedirects
 			}
 			if !strings.EqualFold(req.URL.Scheme, "https") {
 				return errInsecure
@@ -212,14 +211,14 @@ func fetchImageWith(client *http.Client, u string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s", resp.Status)
+		return nil, imgStatus{resp.StatusCode, resp.Status}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, imageMaxBytes+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(data) > imageMaxBytes {
-		return nil, errors.New(i18n.T("图片太大"))
+		return nil, errTooLarge
 	}
 	return data, nil
 }

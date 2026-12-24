@@ -35,6 +35,9 @@ func (st *viewState) view(src func() string) wui.Element {
 			return true
 		})
 		root.ContextMenu(func(m *wui.Menu) {
+			if o.Menu != nil {
+				o.Menu(m)
+			}
 			m.EditItems()
 			m.Item(o.Strings.or(o.Strings.CopyAsMarkdown, "Copy as Markdown")).OnClick(copyMarkdown)
 		})
@@ -289,7 +292,7 @@ type blockRow struct {
 	number *wui.Signal[int]         // 列表项、脚注的号，表格的第几行、第几格
 	task   *wui.Signal[parser.Task] // 列表项的勾选框
 	width  *wui.Signal[float32]     // 列表标号的宽
-	text   *wui.Signal[string]      // HTML、公式块的源码
+	text   *wui.Signal[string]      // HTML、公式块的源码，任务项的字
 	code   *codeState
 	dims   *wui.Signal[tableDims]
 	imgs   *wui.Signal[[]imageRef]
@@ -560,9 +563,12 @@ func (st *viewState) syncList(r *blockRow, j int, base spanStyle) {
 		item := st.rowOf(r, k)
 		item.setNumber(n)
 		if item.task == nil {
-			item.task = wui.NewSignal(parser.NoTask)
+			item.task, item.text = wui.NewSignal(parser.NoTask), wui.NewSignal("")
 		}
 		item.task.Set(d.Block(k).Task)
+		if d.Block(k).Task != parser.NoTask && k+1 < d.Block(k).Next {
+			item.text.Set(parser.PlainText(d.Inlines(k + 1)))
+		}
 		top := float32(0)
 		if len(items) > 0 {
 			top = em(th, th.BlockSpacing)
@@ -726,7 +732,7 @@ func (st *viewState) alert(r *blockRow) {
 	a := r.key.alert
 	color := th.Alerts[a-1]
 	wui.Column().Style(quoteBar(th, color)).Children(func() {
-		wui.Row().Style(s.Align(s.Center), s.Gap(em(th, 0.5)), s.TextColor(color), s.Margin(0, 0, em(th, th.ItemSpacing*2), 0)).Children(func() {
+		wui.Row().Style(s.Align(s.Center), s.Gap(em(th, 0.5)), s.TextColor(color)).Children(func() {
 			if icon := alertIcon(a); icon != nil {
 				wui.Icon(icon)
 			}
@@ -770,7 +776,7 @@ func (st *viewState) marker(list, item *blockRow, depth int) {
 		wui.DynamicOn(item.task.Get, func(task parser.Task) {
 			switch {
 			case task != parser.NoTask:
-				st.checkBox(task == parser.Checked)
+				st.checkBox(task == parser.Checked).Label(item.text.Get)
 			case list.key.ordered:
 				wui.Text(func() string { return orderedMarker(item.number.Get(), list.key.marker) }).
 					Style(s.TextColor(th.Muted), width(em(th, 0.4)), s.TextAlign(s.End), s.FontFeatures("tnum"))
@@ -782,17 +788,16 @@ func (st *viewState) marker(list, item *blockRow, depth int) {
 	})
 }
 
-func (st *viewState) checkBox(checked bool) {
+func (st *viewState) checkBox(checked bool) wui.Element {
 	th := &st.th
 	size := em(th, 0.95)
 	lineH := th.FontSize * th.LineHeight * 1.2
 	cb := wui.Box().Style(s.Width(size), s.Height(size), s.Radius(max(3, size/5)), s.Margin(max(0, (lineH-size)/2-1), 0, 0, 0)).
 		Role(wui.RoleCheckBox).Checked(checked).ReadOnly(true)
 	if !checked {
-		cb.Style(s.BorderWidth(1.5), s.BorderColor(th.Muted))
-		return
+		return cb.Style(s.BorderWidth(1.5), s.BorderColor(th.Muted))
 	}
-	cb.Style(s.Background(th.Checkbox)).Draw(func(p *wui.Painter, r wui.Rect) {
+	return cb.Style(s.Background(th.Checkbox)).Draw(func(p *wui.Painter, r wui.Rect) {
 		path := &wui.Path{}
 		path.MoveTo(r.X+r.W*0.25, r.Y+r.H*0.52)
 		path.LineTo(r.X+r.W*0.43, r.Y+r.H*0.7)
@@ -845,7 +850,7 @@ func (st *viewState) syncFootnotes() {
 // footnote 画一条脚注：它的号，然后是里面的块。
 func (st *viewState) footnote(r *blockRow) {
 	th := &st.th
-	r.el = wui.Row().Style(s.Align(s.Start), s.Margin(em(th, 0.25), 0, 0, 0)).Children(func() {
+	r.el = wui.Row().Style(s.Align(s.Baseline), s.Margin(em(th, 0.25), 0, 0, 0)).Children(func() {
 		wui.Text(func() string { return orderedMarker(r.number.Get(), '.') }).
 			Style(s.TextColor(th.Muted), s.FontSize(em(th, 0.875)), s.Width(em(th, 1.6)), s.NoShrink(true)).Unselectable()
 		wui.Column().Style(s.Grow(1), s.MinWidth(0), s.TextColor(th.Muted)).Children(func() { st.blocks(r) })

@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -77,12 +79,99 @@ type imgErr string
 func (e imgErr) Error() string { return i18n.T(string(e)) }
 
 var (
-	errRemoteOff error = imgErr("设置里关了网上的图片")
-	errInsecure  error = imgErr("不读 http 的图片（只读 https）")
+	errRemoteOff  error = imgErr("设置里关了网上的图片")
+	errInsecure   error = imgErr("不读 http 的图片（只读 https）")
+	errTooLarge   error = imgErr("图片太大")
+	errBadAddress error = imgErr("不支持这样的图片地址")
+	errBadData    error = imgErr("图片的 data: 地址写错了")
+	errRedirects  error = imgErr("重定向超过 5 次，停下了")
+	errNotImage   error = imgErr("认不出这种图片，或者文件坏了")
 )
 
-// RemoteImagesOff 是图片读不出来是因为设置里关了网上的图片（预览里换一句提示）。
-func RemoteImagesOff(err error) bool { return errors.Is(err, errRemoteOff) }
+// imgSaid 是带着名字、数字的原因，说清楚了，照原话给人看。
+type imgSaid string
+
+func (e imgSaid) Error() string { return string(e) }
+
+// imgStatus 是网站没给图，回的是别的状态（"404 Not Found"）。
+type imgStatus struct {
+	code int
+	text string
+}
+
+func (e imgStatus) Error() string { return e.text }
+
+// imgFetchErr 是从网上取图没取成（和取到了、解不出来分开）。
+type imgFetchErr struct{ error }
+
+func (e imgFetchErr) Unwrap() error { return e.error }
+
+// ImageProblem 说 d 里写的图 u 为什么读不出来，一句话：本地的路径从仓库写起，网上的只说是哪个网站。
+func (md MDMod) ImageProblem(d *docs.Doc, u string, err error) string {
+	if err == nil {
+		return ""
+	}
+	if strings.TrimSpace(u) == "" {
+		return i18n.T("没写图片的地址")
+	}
+	var known imgErr
+	var said imgSaid
+	var status imgStatus
+	var fetch imgFetchErr
+	switch {
+	case errors.As(err, &known):
+		return known.Error()
+	case errors.As(err, &said):
+		return said.Error()
+	case errors.As(err, &status):
+		if status.code == http.StatusNotFound || status.code == http.StatusGone {
+			return i18n.Tf("%s 上没有这张图", imageHost(u))
+		}
+		return i18n.Tf("%s 没给图，回的是 %s", imageHost(u), status.text)
+	case errors.As(err, &fetch):
+		return i18n.Tf("没连上 %s", imageHost(u))
+	case errors.Is(err, fs.ErrNotExist):
+		return i18n.Tf("找不到 %s", imagePath(d.Root, d.Dir(), u))
+	case errors.Is(err, fs.ErrPermission):
+		return i18n.Tf("没有权限读 %s", imagePath(d.Root, d.Dir(), u))
+	}
+	for _, e := range []error{files.ErrOutsideRoot, files.ErrDotGit, files.ErrNotRegular} {
+		if errors.Is(err, e) {
+			return e.Error()
+		}
+	}
+	return i18n.Tf("读不出图片：%v", err)
+}
+
+// imageHost 是网上的图 u 在哪个网站上。
+func imageHost(u string) string {
+	if p, err := url.Parse(u); err == nil && p.Host != "" {
+		return p.Host
+	}
+	return u
+}
+
+// imagePath 是写着 u 的本地图片给人看的路径：从仓库的根写起，仓库外的文件从文件所在的目录写起。
+func imagePath(root, dir, u string) string {
+	p := imageFile(u)
+	if root == "" {
+		return p
+	}
+	if rel, err := filepath.Rel(root, filepath.Join(dir, filepath.FromSlash(p))); err == nil {
+		return filepath.ToSlash(rel)
+	}
+	return p
+}
+
+// imageFile 是图片地址 u 里的路径：去掉 ?查询 和 #片段，解码 %xx。
+func imageFile(u string) string {
+	p, _, _ := strings.Cut(u, "#")
+	p, _, _ = strings.Cut(p, "?")
+	if s, err := url.PathUnescape(p); err == nil {
+		p = s
+	}
+	return p
+}
 
 // imgCacheKey 是图片缓存键：PNG/JPEG/原生 SVG 的 scale 为 0（界面缩放不失效、不重复解码），
 // 仅原生解析失败改走 WebKit 兜底渲染的 SVG 按像素密度 scale 单独入键。
@@ -222,7 +311,7 @@ func (md MDMod) imageKey(root, dir, u string) (key string, remote bool, err erro
 	switch {
 	case hasPrefixFold(u, "data:"):
 		if len(u) > maxDataURLBytes {
-			return "", false, errors.New(i18n.T("图片太大"))
+			return "", false, errTooLarge
 		}
 		return u, false, nil
 	case isRemote(u):
@@ -234,7 +323,7 @@ func (md MDMod) imageKey(root, dir, u string) (key string, remote bool, err erro
 		}
 		return u, true, nil
 	case strings.Contains(u, "://"), hasPrefixFold(u, "file:"):
-		return "", false, errors.New(i18n.Tf("不支持的图片地址：%s", u))
+		return "", false, errBadAddress
 	}
 	key, err = md.a.W.Proc.shared.images.pathKey(imgPathKey{root: root, dir: dir, u: u})
 	return key, false, err
@@ -297,15 +386,11 @@ func isRemote(u string) bool {
 // 拒绝 file:、绝对路径、逃出仓库根（仓库外文件为文档目录）或经过 .git 的路径。
 func localPath(root, dir, u string) (string, error) {
 	if hasPrefixFold(u, "file:") {
-		return "", errors.New(i18n.Tf("不支持的图片地址：%s", u))
+		return "", errBadAddress
 	}
-	p, _, _ := strings.Cut(u, "#")
-	p, _, _ = strings.Cut(p, "?")
-	if s, err := url.PathUnescape(p); err == nil {
-		p = s
-	}
+	p := imageFile(u)
 	if p == "" || dir == "" || filepath.IsAbs(p) {
-		return "", errors.New(i18n.Tf("不支持的图片地址：%s", u))
+		return "", errBadAddress
 	}
 	cand := filepath.Join(dir, filepath.FromSlash(p))
 	base := root
@@ -332,14 +417,14 @@ func readLocalImage(root, dir, u string) ([]byte, error) {
 	}
 	defer f.Close()
 	if fi.Size() > imageMaxBytes {
-		return nil, errors.New(i18n.T("图片太大"))
+		return nil, errTooLarge
 	}
 	data, err := io.ReadAll(io.LimitReader(f, imageMaxBytes+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(data) > imageMaxBytes {
-		return nil, errors.New(i18n.T("图片太大"))
+		return nil, errTooLarge
 	}
 	return data, nil
 }
@@ -356,7 +441,7 @@ func loadImage(c *imageCache, fetch func(string) ([]byte, error), root, dir, u s
 		data, err = fetch(u)
 		<-c.sem
 		if err != nil {
-			return &MDImage{Err: err}, false
+			return &MDImage{Err: imgFetchErr{err}}, false
 		}
 	}
 	c.dec <- struct{}{}
@@ -391,18 +476,18 @@ func decodeNative(data []byte, sq squeeze) (img *MDImage, svgErr error) {
 		return &MDImage{Src: svg, W: w, H: h, svg: len(data)}, nil
 	}
 	if err := docs.CheckPixels(data); err != nil {
-		return &MDImage{Err: err}, nil // 图头写着几万×几万的：不解码（文件大小的上限管不住压缩得很小的）
+		return &MDImage{Err: imgSaid(err.Error())}, nil // 图头写着几万×几万的：不解码（文件大小的上限管不住压缩得很小的）
 	}
 	if sq.side > 0 {
 		bmp, err := ui.DecodeBitmapScaled(data, sq.side)
 		if err != nil {
-			return &MDImage{Err: err}, nil
+			return &MDImage{Err: fmt.Errorf("%w: %w", errNotImage, err)}, nil
 		}
 		return &MDImage{Src: bmp, W: sq.w, H: sq.h}, nil
 	}
 	bmp, err := ui.DecodeBitmap(data)
 	if err != nil {
-		return &MDImage{Err: err}, nil
+		return &MDImage{Err: fmt.Errorf("%w: %w", errNotImage, err)}, nil
 	}
 	w, h := bmp.Size()
 	return &MDImage{Src: bmp, W: float32(w), H: float32(h)}, nil
@@ -464,14 +549,14 @@ func isSVG(data []byte) bool {
 // decodeDataURL 解 data: 地址，限制输入与解码后大小。
 func decodeDataURL(u string) ([]byte, error) {
 	if len(u) > maxDataURLBytes {
-		return nil, errors.New(i18n.T("图片太大"))
+		return nil, errTooLarge
 	}
 	data, ok := render.DecodeDataURL(u)
 	if !ok {
-		return nil, errors.New(i18n.T("图片的 data: 地址写错了"))
+		return nil, errBadData
 	}
 	if len(data) > imageMaxBytes {
-		return nil, errors.New(i18n.T("图片太大"))
+		return nil, errTooLarge
 	}
 	return data, nil
 }

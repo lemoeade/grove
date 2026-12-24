@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/render"
 	"github.com/lemoeade/grove/internal/testutil"
 )
@@ -214,5 +216,67 @@ func TestDecodeDataURL(t *testing.T) {
 		if got, err := decodeDataURL(u); err == nil {
 			t.Errorf("decodeDataURL(%q) = %q，应出错", u, got)
 		}
+	}
+}
+
+// 图读不出来时那句话：本地的说从仓库写起的路径，网上的说是哪个网站，自己不读的说为什么不读。
+func TestImageProblem(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	a, wait := newTestApp(t, ws)
+	a.W.Proc.ForgetImages()
+	t.Cleanup(a.W.Proc.ForgetImages)
+	os.MkdirAll(filepath.Join(root, "docs", "images"), 0o755)
+	os.WriteFile(filepath.Join(root, "docs", "bad.png"), []byte("不是图"), 0o644)
+	a.W.Proc.FetchImage = func(u string) ([]byte, error) {
+		switch {
+		case strings.HasSuffix(u, "/404.svg"):
+			return nil, imgStatus{404, "404 Not Found"}
+		case strings.HasSuffix(u, "/503.svg"):
+			return nil, imgStatus{503, "503 Service Unavailable"}
+		case strings.HasSuffix(u, "/home.svg"):
+			return nil, &url.Error{Op: "Get", URL: u, Err: imgSaid("不连本机或链路本地地址 127.0.0.1")}
+		case strings.HasSuffix(u, "/page"):
+			return []byte("<html></html>"), nil
+		}
+		return nil, &url.Error{Op: "Get", URL: u, Err: errOffline}
+	}
+	in := docs.NewFile(root, "docs/guide.md")
+	out := docs.NewPath(filepath.Join(t.TempDir(), "note.md"))
+	for _, c := range []struct {
+		d       *docs.Doc
+		u, want string
+	}{
+		{in, "images/gone.png", "找不到 docs/images/gone.png"},
+		{in, "../logo%20big.png?raw=1#x", "找不到 logo big.png"},
+		{out, "images/gone.png", "找不到 images/gone.png"},
+		{in, "../../x.png", "路径超出仓库根目录"},
+		{in, "../.git/config", "不允许访问 .git 目录"},
+		{in, "images", "不是普通文件"},
+		{in, "bad.png", "认不出这种图片，或者文件坏了"},
+		{in, "", "没写图片的地址"},
+		{in, "/etc/x.png", "不支持这样的图片地址"},
+		{in, "file:///etc/x.png", "不支持这样的图片地址"},
+		{in, "data:image/png;base64,***", "图片的 data: 地址写错了"},
+		{in, "http://a.test/x.png", "不读 http 的图片（只读 https）"},
+		{in, "https://img.shields.io/x.svg", "没连上 img.shields.io"},
+		{in, "https://a.test/404.svg", "a.test 上没有这张图"},
+		{in, "https://a.test/503.svg", "a.test 没给图，回的是 503 Service Unavailable"},
+		{in, "https://a.test/home.svg", "不连本机或链路本地地址 127.0.0.1"},
+		{in, "https://a.test/page", "认不出这种图片，或者文件坏了"},
+	} {
+		load := a.MD().ImageSource(c.d)
+		var err error
+		wait("读 "+c.u, func() (ok bool) { _, _, _, err, ok = load(c.u); return ok })
+		if got := a.MD().ImageProblem(c.d, c.u, err); got != c.want {
+			t.Errorf("%q：%q，应为 %q（%v）", c.u, got, c.want, err)
+		}
+	}
+	a.W.Shared.Settings.NoRemoteImages = true
+	_, _, _, err, _ := a.MD().ImageSource(in)("https://img.shields.io/x.svg")
+	if got := a.MD().ImageProblem(in, "https://img.shields.io/x.svg", err); got != "设置里关了网上的图片" {
+		t.Errorf("关了网上的图：%q", got)
+	}
+	if got := a.MD().ImageProblem(in, "x.png", nil); got != "" {
+		t.Errorf("没有错却说 %q", got)
 	}
 }

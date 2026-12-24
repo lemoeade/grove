@@ -155,7 +155,10 @@ func (m *mdPane) rendered(req func() render.Request, label string, fallback func
 						DrawOver(func(p *wui.Painter, _ wui.Rect) { m.seenScale(p) })
 				default:
 					fallback()
-					wui.Text(i18n.T("渲染中…")).Style(style.FontSize(noteFont), style.TextColor(faintInk(theme())))
+					wui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+						spinner(iconInline)
+						wui.Text(i18n.T("渲染中…")).Style(style.FontSize(noteFont), style.TextColor(faintInk(theme())))
+					})
 				}
 			})
 		})

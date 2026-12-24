@@ -76,13 +76,14 @@ func (r *hctx) img(h *hnode, url string) *slot {
 	pic := st.o.Picture(url)
 	return changing(pic.Look, func(im PictureLook) ui.Element {
 		if !im.OK || im.Err != nil {
-			return st.imagePlaceholder(alt, title, im.Err, em(th, 0.3), em(th, 0.5), r.fontSize(h.st)*0.875)
+			return st.o.ImageNote(th, ImageNote{URL: url, Alt: alt, Title: title, Err: im.Err, Size: r.fontSize(h.st) * 0.875})
 		}
 		img := pic.Box(alt)
 		r.imageLook(img, h, im.W, im.H)
 		if title != "" {
 			img.Tooltip(title)
 		}
+		st.o.drawn(img, url)
 		return img
 	})
 }

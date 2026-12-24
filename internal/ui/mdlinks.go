@@ -87,7 +87,7 @@ func mdLinkPath(d *docs.Doc, u string) (string, bool) {
 	return filepath.Clean(p), true
 }
 
-// linkMenu 是链接 u 的右键菜单：打开、复制链接；本地文件还有复制路径、在 Finder 中显示；后面是选中文字的拷贝、全选。
+// linkMenu 是链接 u 的右键菜单：打开、复制链接；本地文件还有复制路径、在 Finder 中显示；后面是转到源码和选中文字的复制、全选。
 func (m *mdPane) linkMenu(wm *wui.Menu, u string) {
 	mn := &wuiMenu{m: wm, h: m.h}
 	mn.Item(i18n.T("打开链接")).Do(func() { m.md.MarkdownLink(m.d, u) })
@@ -102,6 +102,7 @@ func (m *mdPane) linkMenu(wm *wui.Menu, u string) {
 		})
 	}
 	wm.Separator()
+	m.sourceItem(mn)
 	wm.EditItems()
 }
 

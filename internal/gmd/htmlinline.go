@@ -344,7 +344,11 @@ func (b *inliner) look(s *css.Style, x inlineLook) look {
 		l.color = r.st.th.Link
 	}
 	switch s.Get("vertical-align") {
-	case "sub", "super":
+	case "super":
+		l.shift = l.size * supRaise
+		l.size *= 0.8
+	case "sub":
+		l.shift = l.size * subRaise
 		l.size *= 0.8
 	}
 	return l

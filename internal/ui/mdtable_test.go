@@ -30,7 +30,7 @@ func TestMarkdownImageTable(t *testing.T) {
 	wait("图片读好", func() bool {
 		ra, okA := tt.Find("甲图")
 		rb, okB := tt.Find("乙图")
-		return okA && okB && ra.H > 0 && rb.H > 0 && ra.W/ra.H > 1.9 && rb.W/rb.H > 1.9 // 400×200；占位是一小块字
+		return okA && okB && ra.H > 100 && rb.H > 100 // 400×200；占位是一小块字
 	})
 	ra, _ := tt.Find("甲图")
 	rb, _ := tt.Find("乙图")

@@ -1,11 +1,14 @@
 package gmd
 
 import (
+	"cmp"
+	"errors"
 	"reflect"
 	"slices"
 
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
@@ -48,7 +51,7 @@ func (o *Options) Picture(url string) *Picture {
 	return NewPicture(PictureSource{
 		Get: func() (wui.ImageSource, float32, float32, error, bool) {
 			if o.Image == nil || url == "" {
-				return nil, 0, 0, nil, false
+				return nil, 0, 0, errNoImages, true // 等也等不来
 			}
 			return o.Image(url)
 		},
@@ -157,7 +160,7 @@ func (st *viewState) images(r *blockRow) {
 			pic := st.o.Picture(ref.dest)
 			wui.DynamicOn(pic.Look, func(im PictureLook) {
 				if !im.OK || im.Err != nil {
-					st.imagePlaceholder(ref.alt, ref.title, im.Err, em(th, 0.5), em(th, 0.75), em(th, 0.875))
+					st.o.ImageNote(th, ImageNote{URL: ref.dest, Alt: ref.alt, Title: ref.title, Err: im.Err, Size: em(th, 0.875)})
 					return
 				}
 				img := pic.Box(ref.alt).Style(s.Radius(em(th, 0.3)), s.Overflow(s.Clip), s.Width(im.W), s.MaxWidth(s.Percent(100)))
@@ -167,26 +170,58 @@ func (st *viewState) images(r *blockRow) {
 				if ref.title != "" {
 					img.Tooltip(ref.title)
 				}
+				st.o.drawn(img, ref.dest)
 			})
 		})
 	})
 }
 
-// imagePlaceholder 画还没读好、读不出来的图：它的说明，读不出来的悬停说为什么。
-func (st *viewState) imagePlaceholder(alt, title string, err error, padY, padX, size float32) wui.Element {
-	th := &st.th
-	label := alt
-	if label == "" {
-		label = st.o.Strings.or(st.o.Strings.Image, "Image")
+// drawn 告诉调用方画出了一张读好的图。
+func (o *Options) drawn(el wui.Element, url string) {
+	if o.OnImage != nil {
+		o.OnImage(el, url)
 	}
-	ph := wui.Row().Style(s.Padding(padY, padX), s.Radius(em(th, 0.3)), s.Background(th.CodeBackground)).Role(wui.RoleImage).Label(alt)
-	ph.Children(func() { wui.Text(label).Style(s.TextColor(th.Muted), s.FontSize(size)) })
-	if err != nil && st.o.ImageError != nil {
-		if tip := st.o.ImageError(err); tip != "" {
-			ph.Tooltip(tip)
+}
+
+// ImageNote 是图还没有时占着它位置的一小块要写的：Err 是 nil 就是还在读。
+type ImageNote struct {
+	URL, Alt, Title string
+	Err             error
+	Size            float32 // 字号
+}
+
+// errNoImages 是没有地方取图：Options.Image 没给。
+var errNoImages = errors.New("no images")
+
+var brokenIcon = wui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2.5h7A1.5 1.5 0 0 1 13.5 4v7M13 13.4a1.5 1.5 0 0 1-1 .1H4A1.5 1.5 0 0 1 2.5 12V4c0-.4.1-.7.4-1"/><path d="M4 11.5l3-3.6 2.8 3.3"/><path d="M1.8 1.8l12.4 12.4"/></svg>`))
+
+// ImageNote 画 n：正在读的转着圈，读不出来的是划掉的图片，后面是图的说明和为什么（Options.ImageError）。
+// 预览里的图片都用它，Grove 自己排的那几处也是。
+func (o *Options) ImageNote(th *markdown.Theme, n ImageNote) wui.Element {
+	why := ""
+	if n.Err != nil && o.ImageError != nil {
+		why = o.ImageError(n.URL, n.Err)
+	}
+	name := cmp.Or(n.Alt, o.Strings.or(o.Strings.Image, "Image"))
+	box := wui.Row().Style(s.Align(s.Center), s.Gap(n.Size*0.5), s.MaxWidth(s.Percent(100)), s.Padding(n.Size*0.35, n.Size*0.6),
+		s.Radius(em(th, 0.3)), s.Background(th.CodeBackground), s.TextColor(th.Muted), s.FontSize(n.Size)).Role(wui.RoleImage).Label(name)
+	box.Children(func() {
+		if n.Err == nil {
+			wui.Spinner().AccessHidden(true).Style(s.Width(n.Size), s.Height(n.Size), s.NoShrink(true))
+		} else {
+			wui.Icon(brokenIcon).AccessHidden(true).Style(s.FontSize(n.Size*1.1), s.NoShrink(true))
 		}
-	} else if title != "" {
-		ph.Tooltip(title)
+		text := []wui.Span{{Text: name}}
+		if why != "" { // 一段字：窄了接着往下折
+			text = append(text, wui.Span{Text: "  " + why, Style: s.FontSize(n.Size * 0.875)})
+		}
+		wui.Spans(text).Style(s.MinWidth(0))
+	})
+	if why != "" {
+		box.Description(why)
 	}
-	return ph
+	if n.Title != "" {
+		box.Tooltip(n.Title)
+	}
+	return box
 }

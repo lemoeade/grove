@@ -39,13 +39,20 @@ type para struct {
 	measured        bool
 }
 
+// 上标抬起、下标放低的比例：小字的顶和大写字母差不多齐，行不被撑高。
+const (
+	supRaise = 0.33
+	subRaise = -0.14
+)
+
 // spanStyle is the style inlines set as the builder descends.
 type spanStyle struct {
 	weight         int
 	italic, strike bool
 	underline      bool
 	code           bool
-	sub            bool
+	sub            bool    // 小一号：上下标、<small>
+	raise          float32 // 上下标离开基线多少，按外面的字号算（supRaise、subRaise）
 	mark           bool
 	color          Color
 	size           float32
@@ -137,6 +144,7 @@ func (sb *spanBuilder) add(text string, src, end int, exact bool, s spanStyle, l
 		sp.weight = int(th.LinkWeight)
 	}
 	if s.sub {
+		sp.shift = sp.size * s.raise
 		sp.size *= 0.75
 	}
 	if s.mark {
@@ -338,7 +346,7 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 			sb.add(n.Text, mathStart(sb.d.Source(), n), n.End, false, cs, link)
 		case parser.FootnoteRef:
 			cs := s
-			cs.sub = true
+			cs.sub, cs.raise = true, supRaise
 			cs.color = sb.th.Link
 			num := 0
 			if sb.notes != nil {
@@ -447,8 +455,12 @@ func (sb *spanBuilder) htmlStyle(s spanStyle) spanStyle {
 			s.code = true
 		case "mark":
 			s.mark = true
-		case "sub", "sup", "small":
+		case "small":
 			s.sub = true
+		case "sup":
+			s.sub, s.raise = true, supRaise
+		case "sub":
+			s.sub, s.raise = true, subRaise
 		}
 	}
 	return s

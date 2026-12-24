@@ -55,6 +55,7 @@ func (m *mdPane) copying(list wui.Element) wui.Element {
 	})
 	list.ContextMenu(func(wm *wui.Menu) {
 		c.menu = true
+		m.menuTop(wm)
 		wm.EditItems()
 		wm.Item(m.strings.CopyAsMarkdown).OnClick(markdown)
 	})

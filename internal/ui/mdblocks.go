@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
-	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/gmd"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/mdprep"
@@ -35,7 +34,9 @@ func (m *mdPane) env(prep func() *mdprep.Doc, depth int, align style.Alignment, 
 	e := &mdEnv{mdPane: m, prep: prep, depth: depth, align: align, textW: textW}
 	o := &gmd.Options{
 		Theme: m.th, Strings: m.strings, ShareSelection: true, TextWidth: textW, Backdrop: editorBg(theme()),
-		Image: m.md.ImageSource(m.d), ImageVer: m.h.pulse.Follow, ImageError: mdImageError,
+		Image: m.md.ImageSource(m.d), ImageVer: m.h.pulse.Follow,
+		ImageError: func(u string, err error) string { return m.md.ImageProblem(m.d, u, err) },
+		OnImage:    m.keepPic, Menu: m.menuTop,
 		OnLink:   m.openLink,
 		LinkMenu: m.linkMenu,
 		Preview:  m.linkTip,
@@ -317,17 +318,6 @@ func (e *mdEnv) nested(body func() string, align style.Alignment, textW float32)
 	e.keepNested(bs)
 }
 
-// mdImageError 把图片加载错误转成占位块上的悬停提示文案（gmd 的图和 image 共用）。
-func mdImageError(err error) string {
-	switch {
-	case app.RemoteImagesOff(err):
-		return i18n.T("设置里关了网上的图片")
-	case err != nil:
-		return i18n.Tf("读不出图片：%v", err)
-	}
-	return ""
-}
-
 // mdImg 是一排图片里的一张。
 type mdImg struct {
 	src, alt, title, href string
@@ -398,34 +388,28 @@ func (e *mdEnv) images(items []mdImg) {
 	})
 }
 
-// image 是一张图片：读好了按本来的大小、最宽一栏宽；没好时是写着说明的一小块；包在链接里的点了开链接。
+// image 是一张图片：读好了按本来的大小、最宽一栏宽；没好时是一小块说明（gmd.ImageNote）；包在链接里的点了开链接。
 func (e *mdEnv) image(it mdImg) {
 	th := e.th
 	pic := e.o.Picture(it.src)
 	wui.DynamicOn(pic.Look, func(im gmd.PictureLook) {
 		var box wui.Element
 		tip := it.title
-		if im.W > 0 && im.H > 0 {
-			box = pic.Box(it.alt).Style(style.MaxWidth(style.Percent(100)), style.Width(im.W), style.AspectRatio(im.W/im.H), style.Shrink(1))
+		if im.OK && im.Err == nil {
+			box = pic.Box(it.alt).Style(style.MaxWidth(style.Percent(100)), style.Width(im.W), style.Shrink(1))
+			if im.W > 0 && im.H > 0 {
+				box.Style(style.AspectRatio(im.W / im.H))
+			}
 			if im.H >= 48 && im.W >= 48 {
 				box.Style(style.Radius(e.em(0.3)), style.Overflow(style.Clip))
 			}
+			e.keepPic(box, it.src)
 		} else {
-			label := it.alt
-			if label == "" {
-				label = e.strings.Image
-			}
-			box = wui.Row().Style(style.Padding(e.em(0.3), e.em(0.6)), style.Radius(e.em(0.3)), style.Background(th.CodeBackground)).Role(wui.RoleImage).Label(it.alt)
-			box.Children(func() {
-				wui.Text(label).Style(style.TextColor(th.Muted), style.FontSize(e.em(0.8)), style.SingleLine(true))
-			})
-			if it.href == "" && it.title == "" {
-				tip = mdImageError(im.Err)
-			}
+			box = e.o.ImageNote(th, gmd.ImageNote{URL: it.src, Alt: it.alt, Err: im.Err, Size: e.em(0.875)})
 		}
 		if it.href != "" {
 			tip = strings.TrimSpace(it.title + "\n" + it.href)
-			box.Style(style.Cursor(style.CursorPointer)).Description(it.href).OnClick(func() { e.openLink(it.href) })
+			box.Style(style.Cursor(style.CursorPointer)).OnClick(func() { e.openLink(it.href) })
 		}
 		if tip != "" {
 			box.Tooltip(tip)

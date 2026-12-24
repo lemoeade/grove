@@ -29,10 +29,11 @@ func mdTheme(code string) *markdown.Theme {
 	th.QuoteBarWidth = 3.5
 	th.TableCellPadding = [2]float32{0.75, 0.45}
 	sizes := [6]float32{2, 1.5, 1.25, 1.05, 0.95, 0.88}
-	tops := [6]float32{1.6, 1.5, 1.35, 1.2, 1.2, 1.2}
+	tops := [6]float32{1.6, 1.5, 1.35, 1.2, 1.1, 1} // 字小的上下也收：六级的上面和两段之间一样
+	bottoms := [6]float32{0.6, 0.6, 0.6, 0.5, 0.4, 0.3}
 	for i := range th.Headings {
 		h := &th.Headings[i]
-		h.Size, h.Top, h.Bottom = sizes[i], tops[i], 0.6
+		h.Size, h.Top, h.Bottom = sizes[i], tops[i], bottoms[i]
 		h.Rule = i < 2
 	}
 	th.Headings[0].Weight = 600
