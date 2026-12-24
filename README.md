@@ -31,7 +31,8 @@ about 79 MiB of memory when idle.
 
 ### Workspace and file tree
 
-- Open a `.code-workspace` file or a folder, with multiple windows and recent workspaces on the Dock icon menu.
+- Open a `.code-workspace` file or a folder, and save the repositories in the list as a `.code-workspace` file, with multiple
+  windows and recent workspaces on the Dock icon menu.
 - Grove first opens with just the sidebar and the editor. `⌥⌘B` opens the history panel, `⌘J` the terminals, and each
   workspace keeps the layout you leave it in.
 - With no tabs open, the editor area shows a keyboard-navigable start page (`↑↓ ⏎`): Quick Open, Search and New File with

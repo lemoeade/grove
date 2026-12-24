@@ -15,7 +15,7 @@ import (
 // 菜单栏是整个应用的：几个窗口时只有前台的那个同步它（换到前台时 Windows.Focus 让它重建），
 // 点了交给 Click 带来的那个窗口（target），不是建菜单的那个。
 
-// menuSignature 是决定菜单长什么样的状态：勾选项、仓库列表、最近和开着的工作区、终端配置、语言、快捷键。
+// menuSignature 是决定菜单长什么样的状态：勾选项、仓库列表、移除了的仓库、最近和开着的工作区、终端配置、语言、快捷键。
 func (a *App) menuSignature() string {
 	var b strings.Builder
 	add := func(parts ...string) {
@@ -32,6 +32,9 @@ func (a *App) menuSignature() string {
 	}
 	for _, r := range a.Ws.Repos {
 		add("repo", r.Root, r.Name)
+	}
+	for _, h := range a.Repos().HiddenRepos() {
+		add("hidden", h.Root)
 	}
 	add(a.W.Shared.RecentWs...)
 	for _, w := range a.Space().RecentWorkspaces() { // 磁盘上没有了、又接回来了：灰着、能点
@@ -128,6 +131,12 @@ func (a *App) BuildMenu() *mygo.Menu {
 			if c.Sep && len(items) > 0 {
 				items = append(items, mygo.Separator())
 			}
+			if c.ID == "repo.showHidden" { // 有移除过的时换成子菜单：放回哪一个
+				if m := a.hiddenMenu(); m != nil {
+					items = append(items, m)
+					continue
+				}
+			}
 			if item := a.menuItem(c); item != nil {
 				items = append(items, item)
 			}
@@ -203,6 +212,28 @@ func (a *App) openFromDock(p string) {
 		return
 	}
 	a.W.Windows.Route([]string{p})
+}
+
+// hiddenMenu 是仓库菜单里的"显示移除的工作区仓库"：点哪个放回哪个，不止一个时最后一条是全部；没有移除过的是 nil。
+func (a *App) hiddenMenu() *mygo.MenuItem {
+	hidden := a.Repos().HiddenRepos()
+	if len(hidden) == 0 {
+		return nil
+	}
+	on := func(fn func(ReposMod)) func(*mygo.MenuItem, *mygo.Window) {
+		return func(_ *mygo.MenuItem, win *mygo.Window) {
+			t := a.Space().target(win)
+			t.W.Update(func() { fn(t.Repos()) })
+		}
+	}
+	var items []*mygo.MenuItem
+	for _, h := range hidden {
+		items = append(items, &mygo.MenuItem{Label: h.Label, ToolTip: h.Root, Click: on(func(rm ReposMod) { rm.ShowRepo(h.Root) })})
+	}
+	if len(hidden) > 1 {
+		items = append(items, mygo.Separator(), &mygo.MenuItem{Label: i18n.T("全部"), Click: on(ReposMod.ShowAllRepos)})
+	}
+	return &mygo.MenuItem{Label: i18n.T("显示移除的工作区仓库"), Submenu: items}
 }
 
 // profileMenu 是终端菜单里的"用配置新建终端"：默认的 shell，再是设置里的每个终端配置，点了在当前仓库开一个；

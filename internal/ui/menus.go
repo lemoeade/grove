@@ -73,9 +73,19 @@ func (c *ctxMenus) wsMenu(m menu) {
 	m.Item(i18n.T("克隆仓库…")).Do(func() { // 空工作区也能：克隆完当工作区打开
 		c.ops.OpenClone()
 	})
-	m.Item(i18n.T("显示移除的工作区仓库")).Disabled(none || len(c.wsp.Hidden) == 0).Do(func() {
-		c.repos.ShowAllRepos()
-	})
+	if hidden := c.repos.HiddenRepos(); len(hidden) == 0 {
+		m.Item(i18n.T("显示移除的工作区仓库")).Disabled(true)
+	} else {
+		m.Submenu(i18n.T("显示移除的工作区仓库"), func(m menu) {
+			for _, h := range hidden {
+				m.Item(h.Label).Do(func() { c.repos.ShowRepo(h.Root) })
+			}
+			if len(hidden) > 1 {
+				m.Separator()
+				m.Item(i18n.T("全部")).Do(c.repos.ShowAllRepos)
+			}
+		})
+	}
 	m.Item(i18n.T("刷新所有仓库")).Disabled(len(c.wsp.Repos) == 0).Do(func() {
 		c.app.Exec("git.refresh")
 	})

@@ -27,7 +27,7 @@ func (sp SpaceMod) sessionKey() string {
 
 // session 是现在的样子。
 func (sp SpaceMod) session() *workspace.Session {
-	s := &workspace.Session{Active: -1, Added: slices.Clone(sp.a.Ws.Added), Hidden: slices.Clone(sp.a.Ws.Hidden)}
+	s := &workspace.Session{Active: -1, Added: slices.Clone(sp.a.Ws.Added), Hidden: slices.Clone(sp.a.Ws.Hidden), Order: slices.Clone(sp.st().order)}
 	sp.a.Ed().saveTabs(s)
 	p := sp.a.keptPanels()
 	s.Panels = &p
@@ -45,6 +45,40 @@ func (sp SpaceMod) session() *workspace.Session {
 		}
 	}
 	return s
+}
+
+// keepOrder 记下文件夹里的仓库现在的先后 roots（拖过、上移下移过的）：文件夹没有地方写顺序，往里面放文件又是动用户的东西，
+// 所以记在会话里。移除了的（不在 roots 里）留在原来的位置。
+func (sp SpaceMod) keepOrder(roots []string) {
+	all, k := slices.Clone(sp.a.Ws.WsRoots), 0
+	for i, root := range all {
+		if slices.Contains(roots, root) {
+			all[i] = roots[k]
+			k++
+		}
+	}
+	sp.a.Ws.WsRoots, sp.st().order = all, all
+	if slices.IsSorted(all) { // 又排回按名字的了，和没排过一样：以后多出来的仓库照名字插进去
+		sp.st().order = nil
+	}
+	sp.a.MarkDirty()
+}
+
+// ordered 是文件夹里找到的仓库 roots 照会话 s 里记的先后排好的；没记过的（后来才有的）排在后面。
+func (sp SpaceMod) ordered(roots []string, s *workspace.Session) []string {
+	if s == nil || len(s.Order) == 0 {
+		return roots
+	}
+	sp.st().order = s.Order
+	at := func(root string) int {
+		if i := slices.Index(s.Order, root); i >= 0 {
+			return i
+		}
+		return len(s.Order)
+	}
+	out := slices.Clone(roots)
+	slices.SortStableFunc(out, func(x, y string) int { return at(x) - at(y) })
+	return out
 }
 
 // restoreTree 放回当前仓库和文件树的展开状态（New 里，仓库列表建好之后）。

@@ -40,14 +40,31 @@ func Reorder(path string, roots []string) error {
 // errFolders 是 folders 找不到或不是数组：不认识的写法不动它。
 var errFolders = errors.New("工作区文件里的 folders 不是认得的写法")
 
-// reorderFolders 是 Reorder 对文件内容 data 做的（base 是相对路径的起点）：返回换好的内容，不用换是 nil。
-func reorderFolders(data []byte, base string, roots []string) ([]byte, error) {
+// folderItem 是 folders 数组里的一项：原文是 [from, to)，path、name 是读出来的（认不出时 path 为空）。
+type folderItem struct {
+	from, to   int
+	path, name string
+}
+
+// abs 是这一项指的文件夹（base 是相对路径的起点）；认不出时是空的。
+func (it folderItem) abs(base string) string {
+	switch {
+	case it.path == "":
+		return ""
+	case filepath.IsAbs(it.path):
+		return filepath.Clean(it.path)
+	}
+	return filepath.Join(base, it.path)
+}
+
+// findFolders 在工作区文件的内容 data 里找 folders：数组的原文是 [from, to)，里面有哪几项。不认识的写法报 errFolders。
+func findFolders(data []byte) (from, to int, items []folderItem, err error) {
 	s := scanner{data: data, i: textenc.BOMLen(data)} // BOM 跳过去、原样留着（只换 folders 里的几段）
 	s.space()
 	if !s.eat('{') {
-		return nil, errFolders
+		return 0, 0, nil, errFolders
 	}
-	start := -1
+	from = -1
 	for {
 		s.space()
 		if s.eat('}') || s.done() {
@@ -55,64 +72,69 @@ func reorderFolders(data []byte, base string, roots []string) ([]byte, error) {
 		}
 		key, ok := s.str()
 		if !ok {
-			return nil, errFolders
+			return 0, 0, nil, errFolders
 		}
 		s.space()
 		if !s.eat(':') {
-			return nil, errFolders
+			return 0, 0, nil, errFolders
 		}
 		s.space()
 		if key == "folders" {
-			start = s.i
+			from = s.i
 		}
 		if !s.value() {
-			return nil, errFolders
+			return 0, 0, nil, errFolders
+		}
+		if key == "folders" {
+			to = s.i
 		}
 		s.space()
 		s.eat(',')
 	}
-	if start < 0 || data[start] != '[' {
-		return nil, errFolders
+	if from < 0 || data[from] != '[' {
+		return 0, 0, nil, errFolders
 	}
-	// 数组里每一项的原文 [from, to)
-	type item struct{ from, to, slot int }
-	var items []item
-	s.i = start + 1
-	for {
+	for s.i = from + 1; ; {
 		s.space()
 		if s.eat(']') {
-			break
+			return from, to, items, nil
 		}
 		if s.done() {
-			return nil, errFolders
+			return 0, 0, nil, errFolders
 		}
-		from := s.i
+		it := folderItem{from: s.i}
 		if !s.value() {
-			return nil, errFolders
+			return 0, 0, nil, errFolders
 		}
-		items = append(items, item{from: from, to: s.i, slot: -1})
+		it.to = s.i
+		var f struct {
+			Path string `json:"path"`
+			Name string `json:"name"`
+		}
+		// 项里的注释（// 行尾、/* */）和末尾逗号都去掉再认：Load 也是这么读的，认不出就会被漏掉、留在原地
+		if json.Unmarshal(StripJSONC(data[it.from:it.to]), &f) == nil {
+			it.path, it.name = f.Path, f.Name
+		}
+		items = append(items, it)
 		s.space()
 		s.eat(',')
+	}
+}
+
+// reorderFolders 是 Reorder 对文件内容 data 做的（base 是相对路径的起点）：返回换好的内容，不用换是 nil。
+func reorderFolders(data []byte, base string, roots []string) ([]byte, error) {
+	_, _, items, err := findFolders(data)
+	if err != nil {
+		return nil, err
 	}
 	// 认出每一项指向 roots 里的哪一个（同一个出现两次只认第一个）
 	var slots []int // 指向 roots 的那些项，按在文件里的先后
+	slot := map[int]int{}
 	seen := map[int]bool{}
 	for i, it := range items {
-		var f struct {
-			Path string `json:"path"`
-		}
-		text := data[it.from:it.to]
-		// 项里的注释（// 行尾、/* */）和末尾逗号都去掉再认：Load 也是这么读的，认不出就会被漏掉、留在原地
-		if json.Unmarshal(StripJSONC(text), &f) != nil || f.Path == "" {
-			continue
-		}
-		p := f.Path
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(base, p)
-		}
-		if k := slices.Index(roots, filepath.Clean(p)); k >= 0 && !seen[k] {
+		if k := slices.Index(roots, it.abs(base)); k >= 0 && !seen[k] {
 			seen[k] = true
-			items[i].slot = k
+			slot[i] = k
 			slots = append(slots, i)
 		}
 	}
@@ -121,7 +143,7 @@ func reorderFolders(data []byte, base string, roots []string) ([]byte, error) {
 	}
 	// 这些位置按 roots 的先后放上它们的原文
 	order := slices.Clone(slots)
-	slices.SortStableFunc(order, func(x, y int) int { return items[x].slot - items[y].slot })
+	slices.SortStableFunc(order, func(x, y int) int { return slot[x] - slot[y] })
 	if slices.Equal(order, slots) {
 		return nil, nil
 	}

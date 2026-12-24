@@ -92,7 +92,7 @@ once.
 | repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `repoload.go`, `ready.go`, `wtwatch.go`, `docstatus.go` | the `Repo` values themselves (`internal/repo`) |
 | gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `conflictwhole.go`, `queue.go`, `ending.go`, `landed.go`, `putback.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `changeops.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `repoRebase` (`rebaseOf(r)`), `putBack` (`putBackOf(r)`), `wtMerge` (`wtMergeOf(r)`), `NetJobs` (`Workspace.Net`) |
 | worktrees | `Wt()` `WtMod` | `worktrees.go` | `Repo.Wt` |
-| workspaces | `Space()` `SpaceMod` | `workspaces.go`, `session.go`, `openarg.go`, `windows.go`, `recentws.go`, `emptyws.go`, `allopen.go`, `updates.go` | the `Workspace` and the window registry, `QuitState` (`Workspace.Quit`), `SpaceState` (`Workspace.Space`) |
+| workspaces | `Space()` `SpaceMod` | `workspaces.go`, `session.go`, `openarg.go`, `windows.go`, `recentws.go`, `emptyws.go`, `savews.go`, `allopen.go`, `updates.go` | the `Workspace` and the window registry, `QuitState` (`Workspace.Quit`), `SpaceState` (`Workspace.Space`) |
 | settings | `Prefs()` `PrefsMod` | `settings.go`, `settingsfile.go`, `keybind.go` | `workspace.Settings` (state.json) |
 | markdown | `MD()` `MDMod` | `markdown.go`, `mdimages.go`, `mdimagenet.go`, `render.go`, `image.go`, `links.go` | the renderer (`Window.Rend`) |
 | window | `Win()` `WinMod` | `dialogs.go`, `focus.go`, `lists.go`, `zen.go`, `bottommax.go` | the dialog stack, focus request and list requests on `Window`, `ZenMode` (`Workspace.Zen`), `Workspace.BottomMax` |

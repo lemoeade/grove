@@ -351,6 +351,7 @@ func buildCommands() []*Command {
 		{ID: "file.openFolder", Title: "打开文件夹…", Group: "文件", Mods: cmd, Key: ui.KeyO, Run: func(a *App) { a.Space().ChooseFolder() }},
 		{ID: "file.openWsFile", Title: "打开工作区文件…", Group: "文件", Run: func(a *App) { a.Space().ChooseWsFile() }},
 		{ID: "file.clearRecent", Title: "清除最近工作区", Writes: true, Group: "文件", Enabled: func(a *App) bool { return len(a.W.Shared.RecentWs) > 0 }, Run: func(a *App) { a.Space().ClearRecentWs() }},
+		{ID: "file.saveWsAs", Title: "工作区另存为…", Group: "文件", Enabled: func(a *App) bool { return hasWs(a) && len(a.Ws.Repos) > 0 }, Run: func(a *App) { a.Space().SaveWsAs() }},
 		{ID: "file.newWindow", Title: "新建窗口", Group: "文件", Sep: true, Mods: alt | cmd, Key: ui.KeyN, Run: func(a *App) { a.Space().NewWindow() }},
 		{ID: "file.openFolderNewWindow", Title: "在新窗口中打开文件夹…", Group: "文件", Mods: alt | cmd, Key: ui.KeyO, Run: func(a *App) { a.Space().ChooseFolderNewWindow() }},
 		{ID: "file.openWsFileNewWindow", Title: "在新窗口中打开工作区文件…", Group: "文件", Run: func(a *App) { a.Space().ChooseWsFileNewWindow() }},
@@ -548,7 +549,7 @@ func buildCommands() []*Command {
 		&Command{ID: "repo.add", Title: "添加仓库…", Group: "仓库", Sep: true, Mods: shift | cmd, Key: ui.KeyO, Enabled: hasWs, Run: func(a *App) { a.Repos().ChooseRepoDir() }},
 		&Command{ID: "repo.clone", Title: "克隆仓库…", Group: "仓库", Run: func(a *App) { a.Ops().OpenClone() }}, // 空工作区也能克隆：克隆完当工作区打开
 		&Command{ID: "repo.showHidden", Title: "显示移除的工作区仓库", Group: "仓库",
-			Enabled: func(a *App) bool { return len(a.Ws.Hidden) > 0 }, Run: func(a *App) { a.Repos().ShowAllRepos() }},
+			Enabled: func(a *App) bool { return len(a.Repos().HiddenRepos()) > 0 }, Run: func(a *App) { a.Repos().ShowAllRepos() }},
 
 		// 应用菜单（菜单栏最左边那个）
 		&Command{ID: "app.about", Title: "关于 Grove", Group: AppGroup, Run: func(a *App) {

@@ -173,7 +173,7 @@ func TestRepoMenuAddRemove(t *testing.T) {
 	if err := tt.Click("工作区 " + a.Ws.WsName()); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("显示移除的工作区仓库"); err != nil {
+	if err := chooseMenu(t, tt, "显示移除的工作区仓库", uitest.RepoName(victim)); err != nil {
 		t.Fatalf("%v；菜单=%q", err, tt.Menu())
 	}
 	tt.Frame()

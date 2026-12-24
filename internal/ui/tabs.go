@@ -262,6 +262,17 @@ func fileViewOf(d *docs.Doc) docView {
 	return viewNone
 }
 
+// noRepos 是列表里一个仓库都没有时主区写的：怎么加一个；有移除过的（hidden）还能放回来。
+func (m *area) noRepos(hidden bool) {
+	emptyNote(iconLayers, i18n.T("没有仓库"), "", faintIcon(theme()), func() {
+		pushButton(i18n.T("添加仓库…"), btnPrimary).Tooltip(app.Tip(i18n.T("添加仓库"), "repo.add")).OnClick(func() { m.app.Exec("repo.add") })
+		pushButton(i18n.T("克隆仓库…"), btnPlain).Tooltip(i18n.T("从地址克隆一个 Git 仓库，克隆完加进列表")).OnClick(func() { m.app.Exec("repo.clone") })
+		if hidden {
+			pushButton(i18n.T("显示移除的工作区仓库"), btnPlain).OnClick(m.repos.ShowAllRepos)
+		}
+	})
+}
+
 // content 是一组的当前标签的内容：编辑器、图片、预览、终端、Diff…；没有标签时是空状态。focused 是这组有键盘
 // （给编辑器的焦点请求只归那组）；swapping 在换内容之前跑，旧的那些元素还在。
 func (m *area) content(g *app.Group, focused func() bool, swapping func()) {
@@ -273,7 +284,7 @@ func (m *area) content(g *app.Group, focused func() bool, swapping func()) {
 		case viewNoWorkspace:
 			emptyPage(m.wsp.NetView(), m.app, m.space, m.ops)
 		case viewNoRepos:
-			message(iconLayers, i18n.T("没有仓库"), app.KeyHint("repo.add", "用侧栏的 + 或 %s 添加一个 Git 仓库", "用侧栏的 + 添加一个 Git 仓库"))
+			remake(func() bool { return len(m.repos.HiddenRepos()) > 0 }, m.noRepos)
 		case viewStart:
 			startPage(m.win, m.wsp, m.app, m.ed, m.palette)
 		case viewRebase:

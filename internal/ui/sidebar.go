@@ -16,7 +16,7 @@ var sidebarModes = []string{workspace.ModeFiles, workspace.ModeSearch, workspace
 // sidebar 是左侧栏：顶上左边是 文件 | 搜索 | Git | 大纲 四个页签，右边是这一页的按钮（pageToolBar），下面是这一页。
 func sidebar(a *app.App, mn *ctxMenus) {
 	w := panelSize(a, app.PanelSidebar, defaultSidebarW)
-	none := emptySide{wsp: a.Ws, repos: a.Repos(), ops: a.Ops(), space: a.Space()}
+	none := emptySide{wsp: a.Ws, space: a.Space()}
 	files := &fileTree{win: a.W, none: none, wsp: a.Ws, app: a, ed: a.Ed(), ops: a.Ops(), repos: a.Repos(),
 		term: a.Term(), tree: a.Tree(), focus: a.Win(), menus: mn}
 	git := &gitPanel{win: a.W, none: none, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), ops: a.Ops(),
@@ -61,14 +61,12 @@ func sidebar(a *app.App, mn *ctxMenus) {
 // emptySide 是列表里一个仓库都没有时侧栏的样子，文件、搜索、Git 三页一样。
 type emptySide struct {
 	wsp   *app.Workspace
-	repos app.ReposMod
-	ops   app.OpsMod
 	space app.SpaceMod
 }
 
 func (e emptySide) view() {
 	when(func() bool { return e.wsp.WsPath == "" }, e.noFolder, func() {
-		remake(func() bool { return len(e.wsp.Hidden) > 0 }, e.noRepos)
+		message(iconFolder, i18n.T("列表里没有仓库"), "") // 怎么加，主区写着（area.noRepos）
 	})
 }
 
@@ -83,26 +81,6 @@ func (e emptySide) noFolder() {
 		name := app.WsName(v.root)
 		emptyNote(iconFolder, i18n.T("还没有打开文件夹"), i18n.Tf("%s 在仓库 %s 里", v.file, name), faintIcon(theme()), func() {
 			pushButton(i18n.Tf("打开 %s", name), btnPlain).Tooltip(v.root).OnClick(e.space.OpenAround)
-		})
-	})
-}
-
-func (e emptySide) noRepos(hidden bool) {
-	wui.Column().Style(style.Grow(1), style.MinHeight(0), style.Justify(style.Center), style.Align(style.Center), style.Gap(8), style.Padding(16)).Children(func() {
-		wui.Icon(iconFolder).Style(style.FontSize(iconEmpty), style.TextColor(faintIcon(theme())))
-		wui.Text(i18n.T("列表里没有仓库")).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted))
-		wui.Column().Style(style.Gap(8), style.Align(style.Stretch)).Children(func() {
-			pushButton(i18n.T("添加仓库…"), btnPrimary).Tooltip(app.Tip(i18n.T("添加仓库"), "repo.add")).OnClick(func() {
-				e.repos.ChooseRepoDir()
-			})
-			pushButton(i18n.T("克隆仓库…"), btnPlain).Tooltip(i18n.T("从地址克隆一个 Git 仓库，克隆完加进列表")).OnClick(func() {
-				e.ops.OpenClone()
-			})
-			if hidden {
-				pushButton(i18n.T("显示移除的工作区仓库"), btnPlain).OnClick(func() {
-					e.repos.ShowAllRepos()
-				})
-			}
 		})
 	})
 }

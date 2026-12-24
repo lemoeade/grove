@@ -14,6 +14,9 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
+// keysH 是这些测试里设置窗口的高：快捷键页里“命令面板…”那一行要整个露着，不然点不到。
+const keysH = 640
+
 // 设置 → 快捷键：搜到命令面板，选中点“改…”开录键卡片；单按 ⌘ 不算；按 ⌘R 提示和“刷新 Git 状态”冲突，回车写进 keybindings.json，
 // 行上换成 ⌘R、有“自定义”，git.refresh 那行写着被谁占了；录着的时候菜单栏不带键。再录 ⌫ 是去掉、Esc 不改、
 // 菜单栏“编辑”的键（⌘C 作为命令送来）也录得到；“重置”回到默认。设置的搜索框里也搜得到命令。
@@ -36,7 +39,7 @@ func TestKeyRecorder(t *testing.T) {
 		}
 		return string(b)
 	}
-	st := newTester(t, SettingsView(a), 720, 520)
+	st := newTester(t, SettingsView(a), 720, keysH)
 	st.Frame()
 	mustClick(t, st, "快捷键")
 	if !st.HasText("命令面板…") || !st.HasText("⇧⌘P") {
@@ -129,7 +132,7 @@ func TestKeyRecorder(t *testing.T) {
 	}
 
 	// 设置的搜索框：搜 cmd+shift+p 出命令面板那行
-	st2 := newTester(t, SettingsView(a), 720, 520)
+	st2 := newTester(t, SettingsView(a), 720, keysH)
 	st2.Frame()
 	mustClick(t, st2, "搜索设置")
 	st2.Type("cmd+shift+p")
@@ -144,7 +147,7 @@ func TestKeyRecorder(t *testing.T) {
 func TestKeyRecordingResetOnReopen(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, _, _ := newUI(t, ws, "")
-	st := newTester(t, SettingsView(a), 720, 520)
+	st := newTester(t, SettingsView(a), 720, keysH)
 	st.Frame()
 	mustClick(t, st, "快捷键")
 	mustClick(t, st, "命令面板…")
@@ -153,7 +156,7 @@ func TestKeyRecordingResetOnReopen(t *testing.T) {
 		t.Fatal("录键卡片没开")
 	}
 	// 窗口关了：这个 Tester 不再画；再开是新的一份 SettingsView
-	st2 := newTester(t, SettingsView(a), 720, 520)
+	st2 := newTester(t, SettingsView(a), 720, keysH)
 	st2.Frame()
 	if a.W.Proc.Keys().Recording() {
 		t.Error("再开设置还录着键，菜单栏的快捷键回不来")
@@ -166,7 +169,7 @@ func TestKeyRowMenu(t *testing.T) {
 	a, _, _ := newUI(t, ws, t.TempDir())
 	var copied string
 	a.W.Proc.CopyText = func(s string) { copied = s }
-	st := newTester(t, SettingsView(a), 720, 520)
+	st := newTester(t, SettingsView(a), 720, keysH)
 	st.Frame()
 	mustClick(t, st, "快捷键")
 	pick := func(item string) error {

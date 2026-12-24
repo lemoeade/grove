@@ -257,7 +257,7 @@ func TestStateSessions(t *testing.T) {
 			Terms: map[string]*Terms{"/a": {Tabs: []TermTab{{Name: "构建", Dir: "/a/docs"}, {Sids: []string{"s1", "s2"}},
 				{Split: &TermSplit{Row: true, Ratio: 0.4, A: &TermSplit{Hist: "1793001600000-3.vt"}, B: &TermSplit{Dir: "/a/src", Sid: "s3", Profile: "fish"}}},
 				{InEditor: true, Num: 4}}, Active: 1}},
-			Added: []string{"/x"}, Hidden: []string{"/b"},
+			Added: []string{"/x"}, Hidden: []string{"/b"}, Order: []string{"/b", "/a"},
 			WtOpen: []string{"/a"},
 			Layout: &Layout{Row: true, Ratio: 0.5, A: &Layout{Tabs: []int{0}}, B: &Layout{Tabs: []int{1, 2}, Sel: 1, Focus: true}},
 			Panels: &Panels{Sidebar: true, BottomBar: true, SidebarMode: ModeGit, SidebarW: 300, TermW: 420, Diff: DiffUnified, DiffTrim: true, HistAll: true, HistNoGraph: true, OpenEditorsFolded: true},

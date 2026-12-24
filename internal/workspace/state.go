@@ -94,6 +94,7 @@ type Shared struct {
 type Session struct {
 	Added  []string            `json:"added,omitempty"`  // 用"添加仓库"加进这个工作区的仓库根
 	Hidden []string            `json:"hidden,omitempty"` // 从列表移除的这个工作区的仓库
+	Order  []string            `json:"order,omitempty"`  // 打开的是文件夹时，用户给它下面的仓库排的先后；没排过的不记（工作区文件的顺序写在它自己里）
 	Tabs   []Tab               `json:"tabs,omitempty"`
 	Active int                 `json:"active"`           // 当前标签在 Tabs 里的下标，-1 为没有（或当前是 Diff 等不记的标签）
 	Repo   string              `json:"repo,omitempty"`   // 当前仓库的根
@@ -476,7 +477,7 @@ func (s *Session) clamp() {
 	if s.Panels != nil {
 		s.Panels.Clamp()
 	}
-	s.Added, s.Hidden = slices.DeleteFunc(s.Added, rel), slices.DeleteFunc(s.Hidden, rel)
+	s.Added, s.Hidden, s.Order = slices.DeleteFunc(s.Added, rel), slices.DeleteFunc(s.Hidden, rel), slices.DeleteFunc(s.Order, rel)
 	s.Open, s.WtOpen = slices.DeleteFunc(s.Open, rel), slices.DeleteFunc(s.WtOpen, rel)
 	if rel(s.Repo) {
 		s.Repo = ""

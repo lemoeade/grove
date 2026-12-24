@@ -79,6 +79,14 @@ What changed in each version, newest first.
     its disk is back. Trying to open it used to remove it from the list. The error says that the disk may not be connected.
   - The message after Clear Recent Workspaces has Undo. The menu of the workspace name no longer has an empty Recent group.
   - The Open panel says that it replaces the current workspace only when there is one.
+- **Removing a repository from the list can be undone.** The message says which one it was and has Undo, which puts it back
+  where it was. It used to disappear without a word.
+  - Show Removed Workspace Repositories lists them by name, so you can bring back one; it used to bring back all of them.
+  - When a folder is open, the order you drag its repositories into is still there the next time. Grove keeps it in its own
+    settings, not in your folder.
+  - File → Save Workspace As… writes the repositories in the list, with the ones you added and in their order, to a
+    `.code-workspace` file you can take with you.
+  - With no repository left, the buttons that add one are in the middle of the window, and the sidebar has one sentence.
 - Grove has one look. The second style (rounded cards on a window backdrop) is gone, and with it the Style, Window backdrop
   and Material settings; if you had picked it, Grove now opens in the look everyone else had. Python docstrings are always
   colored as strings.

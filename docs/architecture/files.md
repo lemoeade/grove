@@ -244,7 +244,9 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   `.code-workspace`'s `folders` (`workspace.Reorder`, swapping only those entries and leaving everything else as is;
   entries are read the way `Load` reads them, comments inside an entry included; if a repository isn't found among the
   entries or the file can't be written, nothing is written and the change is rolled back); those added with "Add
-  Repository" are recorded in the session; when a folder is open as the workspace, only memory changes. In the UI,
+  Repository" are recorded in the session, and so is the order of the repositories in a folder that is open as the
+  workspace (`keepOrder`; nothing is written into the folder). Removing one says so, and Undo puts it back where it was,
+  expanded as it was (`putBack`; its terminals were closed and stay closed). In the UI,
   dragging and removing repositories only queue the move / removal with `a.AfterFrame`, which `a.EndFrame()` runs once
   the UI has caught up, so the list isn't changed from inside a handler of one of its own rows.
 

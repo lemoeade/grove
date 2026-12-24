@@ -252,7 +252,7 @@ func TestCommandWrites(t *testing.T) {
 	harmless := strings.Fields(`
 		git.refresh git.command git.amend git.rebaseInteractive git.openWeb git.newBranch git.newWorktree git.refreshWorktrees
 		diff.unified diff.full diff.ignoreTrim diff.nextFile diff.prevFile diff.compareWithSel diff.nextHunk diff.prevHunk diff.peekHunk
-		file.new file.newFolder file.open file.openFolder file.openWsFile file.newWindow file.openFolderNewWindow file.openWsFileNewWindow
+		file.new file.newFolder file.open file.openFolder file.openWsFile file.newWindow file.openFolderNewWindow file.openWsFileNewWindow file.saveWsAs
 		file.quickOpen file.close file.closeAll file.closeSaved file.reopen file.history file.localHistory file.restoreFromHistory
 		file.revealCurrent tree.expandChangedAll search.openInEditor
 		term.find term.findNext term.findPrev term.splitRight term.splitDown term.prevTab term.nextTab term.prevTabAlt term.nextTabAlt

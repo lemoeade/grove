@@ -49,7 +49,7 @@ var AppModules = []AppModule{
 		"askpass.go", "gitwhy.go", "ongoing.go", "hunks.go", "lines.go", "changeops.go", "diffedit.go", "diffnav.go"},
 		State: []string{"NetJobs", "repoRebase", "putBack", "wtMerge"}},
 	{Name: "worktrees", Facade: "WtMod", Files: []string{"worktrees.go"}},
-	{Name: "workspaces", Facade: "SpaceMod", Files: []string{"workspaces.go", "session.go", "openarg.go", "windows.go", "recentws.go", "emptyws.go", "allopen.go", "updates.go"},
+	{Name: "workspaces", Facade: "SpaceMod", Files: []string{"workspaces.go", "session.go", "openarg.go", "windows.go", "recentws.go", "emptyws.go", "savews.go", "allopen.go", "updates.go"},
 		State: []string{"QuitState", "SpaceState"}},
 	{Name: "settings", Facade: "PrefsMod", Files: []string{"settings.go", "settingsfile.go", "keybind.go"}},
 	{Name: "markdown", Facade: "MDMod", Files: []string{"markdown.go", "mdimages.go", "mdimagenet.go", "render.go", "image.go", "links.go"}},

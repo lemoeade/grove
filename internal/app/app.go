@@ -303,6 +303,8 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 	if s != nil && (s.Added != nil || s.Hidden != nil) {
 		a.Ws.Added, a.Ws.Hidden = slices.Clone(s.Added), slices.Clone(s.Hidden)
 	}
+	roots = a.Space().ordered(roots, s)
+	a.Ws.WsRoots = roots
 	for _, root := range roots {
 		if !slices.Contains(a.Ws.Hidden, root) {
 			a.Ws.Repos = append(a.Ws.Repos, repo.New(root))

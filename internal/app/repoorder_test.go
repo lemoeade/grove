@@ -112,7 +112,7 @@ func TestMoveRepo(t *testing.T) {
 	os.Chmod(filepath.Dir(ws), 0o755)
 	wait("状态", func() bool { return idle(repo(rc))() })
 
-	// 打开的是文件夹：只改内存
+	// 打开的是文件夹：记在会话里，不往文件夹里写东西；再打开还是这个顺序，后来才有的在后面，排回按名字的就不记了
 	dir := t.TempDir()
 	for _, n := range []string{"p", "q"} {
 		testutil.GitOut(t, dir, "init", "-q", n)
@@ -126,12 +126,30 @@ func TestMoveRepo(t *testing.T) {
 		return names
 	}
 	was := entries()
-	b, _ := newTestAppIn(t, dir, t.TempDir())
+	state := t.TempDir()
+	b, _ := newTestAppIn(t, dir, state)
 	p, q := b.Ws.Repos[0], b.Ws.Repos[1]
 	b.Repos().MoveRepo(p, 1)
 	if !slices.Equal(b.Ws.Repos, []*Repo{q, p}) || (b.Win().Alerting() != nil) || !slices.Equal(entries(), was) {
 		t.Errorf("文件夹工作区：%v alert=%q 目录 %v", repoRoots(b), b.Win().AlertShown().Msg, entries())
 	}
+	testutil.GitOut(t, dir, "init", "-q", "o")
+	b, wait = newTestAppIn(t, dir, state)
+	o := filepath.Join(dir, "o")
+	if got := repoRoots(b); !slices.Equal(got, []string{q.Root, p.Root, o}) {
+		t.Fatalf("再打开的顺序：%v", got)
+	}
+	b.Repos().RemoveRepo(b.Ws.Repos[0]) // 移除了的留在原来的位置
+	b.Repos().MoveRepo(b.RepoFor(o), 0)
+	if !slices.Equal(b.Ws.WsRoots, []string{q.Root, o, p.Root}) {
+		t.Errorf("移除 q 以后把 o 挪到前面：%v", b.Ws.WsRoots)
+	}
+	b.Repos().ShowAllRepos()
+	b.Repos().MoveRepo(b.RepoFor(q.Root), 2)
+	if st, _ := loadState(state); st.Sessions[dir] == nil || len(st.Sessions[dir].Order) != 0 || !slices.Equal(repoRoots(b), []string{o, p.Root, q.Root}) {
+		t.Errorf("排回按名字的：%v，会话 %+v", repoRoots(b), st.Sessions[dir])
+	}
+	wait("状态", idle(b.RepoFor(q.Root)))
 }
 
 // 用户挑的目录（⇧⌘O 多选、打开工作树、添加子模块）：rev-parse 在后台跑，调用当下列表不变（主线程不等 git），

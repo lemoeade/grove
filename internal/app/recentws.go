@@ -30,6 +30,8 @@ type SpaceState struct {
 	look   core.Latest
 
 	around aroundRepo // 空工作区里开着的文件在哪个仓库里（emptyws.go）
+
+	order []string // 打开的是文件夹时，用户给它下面的仓库排的先后（keepOrder）；没排过为 nil
 }
 
 func (sp SpaceMod) st() *SpaceState { return &sp.a.Ws.Space }

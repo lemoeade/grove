@@ -15,7 +15,13 @@ A workspace is either a `.code-workspace` file (each entry in `folders` is a rep
 - Earlier versions kept the folder's path as the workspace. When such a session is opened, the repository takes it over unless
   it has one of its own, and the folder leaves the recent workspaces (`wsTarget.takeOver`).
 - Repositories added temporarily outside the workspace, and hidden repositories, are recorded in the session's `added` /
-  `hidden`; the workspace file is not changed.
+  `hidden`; the workspace file is not changed. When a folder is open as the workspace, the order its repositories were
+  dragged into is the session's `order` (none while they are in the order of their names; repositories that appear later
+  come last). Nothing is written into the folder.
+- "Save Workspace As…" (`app/savews.go`) writes the repositories in the list, in their order, to a `.code-workspace`
+  (`workspace.FileOf`): relative paths below the file's own folder, absolute ones elsewhere. Starting from a workspace file,
+  only `folders` is replaced; its settings, comments and names stay. The window keeps its workspace, and the message offers
+  to open the file. Saving over the open workspace file empties `added` and `hidden`, since the file says it all now.
 
 ### Empty windows and recent workspaces
 
@@ -203,7 +209,7 @@ Logs are not here but in `~/Library/Logs/Grove/` (changeable with `WORKBENCH_LOG
                                 "zls":{"on":true,"command":"/opt/zls/zls","extensions":[".zig",".zon"],"languageId":"zig"}},
              "languageServerIdleMinutes":30},
  "sessions":{"/abs/x.code-workspace":{
-   "added":["/abs/extra"],"hidden":["/abs/other"],
+   "added":["/abs/extra"],"hidden":["/abs/other"],"order":["/abs/b","/abs/a"],
    "tabs":[{"path":"/abs/a.md","pinned":true,"preview":true,"line":3,"col":1,"top":0},
            {"path":"/abs/a.go","enc":"gbk","lang":"Go","indent":"tab","hex":false,"copy":1},
            {"path":"/abs/repo","kind":"version","repo":"/abs/repo","change":{"kind":"commit","path":"a.go","code":"M","commit":"5fd1…","parent":"d1e9…"}},
@@ -276,7 +282,7 @@ read as `noInlineBlame`); the old `softWrap` switch (written by v0.1.0) is read 
 
 - Empty session keys and `null` sessions are dropped.
 - Relative paths where absolute paths are expected are dropped: `recentWs`, `recent`, `windows` (`""` is kept), the
-  repository in `taskHistory`, `added` / `hidden`; in sessions (those in `loose` too), tabs by their `path`, `repo` (cleared), `open` and
+  repository in `taskHistory`, `added` / `hidden` / `order`; in sessions (those in `loose` too), tabs by their `path`, `repo` (cleared), `open` and
   `wtOpen`, the repository-root keys of `dirs` / `git` / `groups` / `terms`, a terminal tab's `dir` (the whole tab is
   dropped) and a split pane's `dir` (cleared). Folders in `dirs` are paths within the repository, so absolute ones are
   dropped; `git` accepts only `open` / `closed`.
