@@ -50,18 +50,3 @@ func (gm GitMod) stopOnDir(r *Repo, dir string) {
 	gm.hold(ChangeKey{r.Root, RowChange, git.Untracked, dir})
 	gm.syncChangeSel()
 }
-
-// FoldGitDir 是 Git 栏里的 ← →：选中停在未跟踪目录上时收起 / 展开它；停在展开的目录里的文件上时 ← 回到目录那行。
-func (gm GitMod) FoldGitDir(open bool) {
-	rows := gm.GitRows()
-	i := gm.GitSelRow()
-	if i < 0 {
-		return
-	}
-	switch cr := rows[i]; {
-	case cr.Kind == RowChange && cr.Change.Dir:
-		gm.setDirOpen(cr.Repo, cr.Change.Path, open)
-	case cr.InDir != "" && !open:
-		gm.stopOnDir(cr.Repo, cr.InDir)
-	}
-}

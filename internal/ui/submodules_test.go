@@ -48,6 +48,15 @@ func TestSubmodules(t *testing.T) {
 	if !shows(tt, "子模块") || !shows(tt, "未初始化") {
 		t.Errorf("子模块那两行右边没写状态：%q", tt.Texts())
 	}
+	// 没初始化的那一行：打不开的灰着、写原因
+	if err := rightClickRow(tt, "lib 2"); err != nil {
+		t.Fatal(err)
+	}
+	if m := menuWithWhy(t, tt); !slices.Contains(m, "添加为仓库（还没初始化）") || !slices.Contains(m, "在新窗口中打开（还没初始化）") || !slices.Contains(m, "初始化并更新…") {
+		t.Errorf("没初始化的子模块的菜单：%q", m)
+	}
+	closeMenu(t, tt)
+	tt.Frame()
 
 	// 回车：问添加为仓库，确认后加进来、跳过去；再回车直接跳，不再问
 	a.Tree().ClickTreeRow(true, false)

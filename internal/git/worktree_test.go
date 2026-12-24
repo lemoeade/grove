@@ -282,3 +282,17 @@ func TestUnderFoldsCase(t *testing.T) {
 		t.Errorf("Under = %q，要 SubDir/WorkTree", got)
 	}
 }
+
+// 目录没了的说一句就够；记录坏了（gitdir 文件不对）才附上 git 的原话。
+func TestPruneText(t *testing.T) {
+	t.Parallel()
+	for reason, want := range map[string]string{
+		"": "目录没了，只剩 Git 里的记录",
+		"gitdir file points to non-existent location": "目录没了，只剩 Git 里的记录",
+		"invalid gitdir file":                         "Git 里的记录坏了：invalid gitdir file",
+	} {
+		if got := (Worktree{Prunable: true, PruneReason: reason}).PruneText(); got != want {
+			t.Errorf("%q：%q，要 %q", reason, got, want)
+		}
+	}
+}

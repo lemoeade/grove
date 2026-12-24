@@ -78,7 +78,7 @@ func TestWorktreeListedOnce(t *testing.T) {
 	if !hasRow(a.Git().GitRows(), lr, RowWorktree) {
 		t.Fatal("主仓库不在了，自己该列")
 	}
-	wait("算状态、盯目录", func() bool { a.Git().SyncWtAuto(); return lr.Wt.Info != nil && lr.Wt.Watched() == 2 })
+	wait("算状态、盯目录", func() bool { a.Git().SyncWtAuto(); return lr.Wt.Info != nil && !lr.Wt.Loading && lr.Wt.Watched() == 2 })
 
 	a.Repos().AddRepoDirs([]string{m.Root}, func([]string) {})
 	wait("又打开了", func() bool { return len(a.Ws.Repos) == 2 && idle(a.Ws.Repos[0])() && idle(a.Ws.Repos[1])() })

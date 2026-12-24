@@ -13,7 +13,7 @@ func wt(name string, main bool) Worktree {
 	return Worktree{Worktree: git.Worktree{Path: "/w/" + name, Branch: name, Head: "h-" + name, Main: main}}
 }
 
-// 七种状态怎么算：agent 的压过改动，有改动压过可合并，领先 0、落后 ≥ 1 的是已合并，目录没了的也算已合并；
+// 八种状态怎么算：agent 的压过改动，有改动压过可合并，领先 0、落后 ≥ 1 的是已合并，目录没了的是自己一种；
 // 刚建、还没提交的（领先、落后都是 0）不算已合并。
 func TestWtStateOf(t *testing.T) {
 	clean := &WtInfo{}
@@ -42,7 +42,8 @@ func TestWtStateOf(t *testing.T) {
 		{"还没算", AgentNone, wt("a", false), nil, WtPlain},
 		{"已合并", AgentNone, wt("a", false), merged, WtMerged},
 		{"刚建的不算已合并", AgentNone, wt("a", false), clean, WtPlain},
-		{"可清理并进已合并", AgentNone, gone, nil, WtMerged},
+		{"目录没了", AgentNone, gone, nil, WtGone},
+		{"目录没了的不看原来读到的", AgentNone, gone, merged, WtGone},
 		{"分离 HEAD 不算已合并", AgentNone, detached, merged, WtPlain},
 		{"主工作树不会可合并", AgentNone, wt("main", true), ahead, WtPlain},
 		{"主工作树有改动", AgentNone, wt("main", true), dirty, WtDirty},
@@ -53,11 +54,11 @@ func TestWtStateOf(t *testing.T) {
 	}
 }
 
-// 组里按 运行中 → 待审查 → 可合并 → 有改动 → 空闲 → 没有 agent → 已合并 排，主工作树仍在最前，同一档保持原来的顺序。
+// 组里按名字排，不分大小写，在跑、有改动不影响顺序；主工作树在最前，已合并的、目录没了的依次在最后。
 func TestSortWts(t *testing.T) {
-	st := map[string]WtState{"m": WtPlain, "a": WtMerged, "b": WtDirty, "c": WtReview, "d": WtMergeable, "e": WtDirty, "f": WtRunning, "g": WtIdle}
+	st := map[string]WtState{"m": WtPlain, "a": WtMerged, "b": WtDirty, "C": WtReview, "d": WtMergeable, "e": WtDirty, "f": WtRunning, "g": WtIdle, "0": WtGone}
 	var in []Worktree
-	for _, n := range []string{"a", "b", "m", "c", "d", "e", "f", "g"} {
+	for _, n := range []string{"0", "g", "a", "b", "m", "f", "d", "e", "C"} {
 		in = append(in, wt(n, n == "m"))
 	}
 	out := SortWts(in, func(w Worktree) WtState { return st[w.Branch] })
@@ -65,10 +66,10 @@ func TestSortWts(t *testing.T) {
 	for _, w := range out {
 		got = append(got, w.Branch)
 	}
-	if want := []string{"m", "f", "c", "d", "b", "e", "g", "a"}; !slices.Equal(got, want) {
+	if want := []string{"m", "b", "C", "d", "e", "f", "g", "a", "0"}; !slices.Equal(got, want) {
 		t.Errorf("排序 %v，要 %v", got, want)
 	}
-	if in[0].Branch != "a" {
+	if in[0].Branch != "0" {
 		t.Error("SortWts 改了传进来的切片")
 	}
 }

@@ -88,6 +88,9 @@ func WorktreeInfo(r *app.Repo) map[string]*app.WtInfo { return r.Wt.Info }
 // WorktreesLoading 是正在算工作树信息。
 func WorktreesLoading(r *app.Repo) bool { return r.Wt.Loading }
 
+// FailWorktrees 让工作树列表看着像没读出来（真的读不出来要弄坏仓库，别的也跟着坏）。
+func FailWorktrees(r *app.Repo, err error) { r.Wt.Err = err }
+
 // LinkedWorktree 是仓库自己是链接的工作树；MainWorktree 是那时主工作树的目录。
 func LinkedWorktree(r *app.Repo) bool { return r.Wt.Linked }
 

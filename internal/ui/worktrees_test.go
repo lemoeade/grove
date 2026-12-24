@@ -47,12 +47,12 @@ func TestWorktreeBlock(t *testing.T) {
 	}
 
 	// 展开：两行，状态懒算出来；组头只有图标和个数。wt/feat 有改动（文件夹加改动数徽标），分离 HEAD 的写短哈希、
-	// 没有 agent（文件夹）；路径、分支都只在悬停提示里
+	// 就是一个文件夹；路径、分支都只在悬停提示里
 	mustClick(t, tt, "展开 工作树")
 	wait("懒算的状态", func() bool {
-		return uitest.WorktreeInfo(pr) != nil && tt.HasText(i18n.Tf("%s 处未提交的改动", "1"))
+		return uitest.WorktreeInfo(pr) != nil && !uitest.WorktreesLoading(pr) && tt.HasText(i18n.Tn("%d 处未提交的改动", 1))
 	})
-	for _, s := range []string{"wt/feat", git.DetachedName(head), "2", i18n.T("有改动"), i18n.T("没有 agent")} {
+	for _, s := range []string{"wt/feat", git.DetachedName(head), "2", i18n.T("有改动")} {
 		mustText(t, tt, s)
 	}
 	if tt.HasText("proj-demo") || tt.HasText("proj-feat") || tt.HasText(i18n.Tf("%s 有改动", "1")) {
@@ -154,8 +154,9 @@ func TestWorktreeBlock(t *testing.T) {
 }
 
 // TestWorktreeKeys：工作树的行是 Git 栏列表里能选中的行。临时仓库 aaa 有两处改动、proj 旁边两个工作树
-// （wt/feat 和一个分离 HEAD 的）。从 aaa 最后一项改动按 ↓ 跳过提交框、段头、块头停在第一个工作树上，右栏看它的历史，
-// 开着的 Diff 不动；再 ↓ 到下一个；回车在工作区中打开；↑ 回到改动，右栏回到当前仓库；单击也让它成为选中行。
+// （wt/feat 和一个分离 HEAD 的）。从 aaa 最后一项改动按 ↓ 跳过提交框、段头，先停在"工作树"组头，再是第一个工作树：
+// 右栏看它的历史，开着的 Diff 不动，也不展开；→ 展开、← 收起、再 ← 回到组头；回车展开 / 收起；↑ 回到改动，
+// 右栏回到当前仓库；单击也让它成为选中行，展开它。
 func TestWorktreeKeys(t *testing.T) {
 	ra := testutil.NewRepo(t, "aaa")
 	ra.Write("a.txt", "一\n")
@@ -184,7 +185,7 @@ func TestWorktreeKeys(t *testing.T) {
 	mustClick(t, tt, "展开 工作树")
 	wait("懒算的状态", func() bool { return uitest.WorktreeInfo(pr) != nil && !uitest.WorktreesLoading(pr) })
 	tt.Frame()
-	ws := a.Git().SortedWorktrees(pr) // 组里按状态排：可合并的 wt/feat 在没有 agent 的分离 HEAD 前面
+	ws := a.Git().SortedWorktrees(pr) // 组里按名字排
 	w1, w2 := ws[0], ws[1]
 	title := func(w app.Worktree) string {
 		if w.Branch != "" {
@@ -225,7 +226,16 @@ func TestWorktreeKeys(t *testing.T) {
 		t.Fatalf("点了 b.txt 选中的是 %v %q", uitest.GitRowKind(cr), uitest.GitRowChange(cr).Path)
 	}
 
-	// ↓：跳过 aaa 的提交框、proj 的段头和"工作树"块头，停在第一个工作树；Diff 标签不动
+	// ↓：跳过 proj 的段头和提交框，停在"工作树"组头；再 ↓ 是第一个工作树；Diff 标签不动
+	onHead := func(what string) {
+		t.Helper()
+		tt.Frame()
+		if cr := selRow(); uitest.GitRowKind(cr) != app.RowWorktrees || a.Ws.Current() != pr {
+			t.Fatalf("%s：选中的是 %v，当前仓库 %s", what, uitest.GitRowKind(cr), uitest.RepoName(a.Ws.Current()))
+		}
+	}
+	tt.Key(0, wui.KeyDown)
+	onHead("↓ 到组头")
 	tt.Key(0, wui.KeyDown)
 	onWt("↓ 到第一个工作树", w1)
 	if a.Ed().CurrentDoc() != diff || len(a.Ed().AllDocs()) != 1 {
@@ -233,18 +243,61 @@ func TestWorktreeKeys(t *testing.T) {
 	}
 	accessCheck(t, tt, "选中工作树的行")
 
-	// 选中就展开：下面是摘要（不停）和 main...wt/feat 的文件 b.txt；再 ↓ 停在那个文件上，开它的 Diff
-	wait("读 main...wt/feat", func() bool { return a.Git().WtExpanded(pr, w1) && !uitest.WtExpLoading(a) })
+	// 停上去不展开；→ 展开：下面是摘要（不停）和比主分支多出的文件；← 收起，再 ← 回到组头；组头上 ← → 收起 / 展开这一段
+	if a.Git().WtExpanded(pr, w1) {
+		t.Fatal("方向键停上去就展开了")
+	}
+	tt.Key(0, wui.KeyRight)
+	wait("→ 展开", func() bool { return a.Git().WtExpanded(pr, w1) && !uitest.WtExpLoading(a) })
+	tt.Frame()
+	accessCheck(t, tt, "展开的工作树")
+	tt.Key(0, wui.KeyLeft)
+	onWt("← 收起，还在它上面", w1)
+	if a.Git().WtExpanded(pr, w1) {
+		t.Error("← 没有收起")
+	}
+	tt.Key(0, wui.KeyLeft)
+	onHead("← 回到组头")
+	tt.Key(0, wui.KeyLeft)
+	onHead("← 收起这一段")
+	if a.Git().WtShown(pr) {
+		t.Error("组头上 ← 没有收起这一段")
+	}
+	tt.Key(0, wui.KeyRight)
+	onHead("→ 展开这一段")
+	if !a.Git().WtShown(pr) {
+		t.Error("组头上 → 没有展开这一段")
+	}
+
+	// 有文件的那个展开着，↓ 停在文件上，开它的 Diff；← 从文件回到它的工作树
+	feat := w1
+	if feat.Branch == "" {
+		feat = w2
+	}
+	tt.Key(0, wui.KeyDown)
+	if feat.Path != w1.Path {
+		tt.Key(0, wui.KeyDown)
+	}
+	onWt("到 wt/feat", feat)
+	tt.Key(0, wui.KeyRight)
+	wait("读 main...wt/feat", func() bool { return a.Git().WtExpanded(pr, feat) && !uitest.WtExpLoading(a) })
 	tt.Frame()
 	tt.Key(0, wui.KeyDown)
 	wait("↓ 到展开的工作树的文件", func() bool {
 		cr := selRow()
-		return uitest.GitRowKind(cr) == app.RowWtFile && uitest.GitRowChange(cr).Path == "b.txt" && uitest.GitRowWt(cr).Path == w1.Path
+		return uitest.GitRowKind(cr) == app.RowWtFile && uitest.GitRowChange(cr).Path == "b.txt" && uitest.GitRowWt(cr).Path == feat.Path
 	})
+	tt.Frame()
+	tt.Key(0, wui.KeyLeft)
+	onWt("← 从文件回到它的工作树", feat)
+	tt.Key(0, wui.KeyLeft)
+	tt.Frame()
 
-	// 再 ↓：下一个工作树（上一个收起来，选中仍在它上面）
-	tt.Key(0, wui.KeyDown)
-	onWt("↓ 到第二个工作树", w2)
+	// 停在第二个工作树上
+	if feat.Path != w2.Path {
+		tt.Key(0, wui.KeyDown)
+	}
+	onWt("到第二个工作树", w2)
 
 	// 状态重读（行号会变）选中还在这个工作树上
 	a.Repos().RefreshRepo(pr, app.WhyManual)
@@ -253,9 +306,11 @@ func TestWorktreeKeys(t *testing.T) {
 		t.Fatalf("重读状态后选中跑到 %v %q", uitest.GitRowKind(cr), uitest.GitRowWt(cr).Path)
 	}
 
-	// 回车：收起 / 展开这个工作树（选中时已经展开了，回车收起）
+	// 回车：展开 / 收起这个工作树
+	tt.Key(0, wui.KeyEnter)
+	tt.Frame()
 	if !a.Git().WtExpanded(pr, w2) {
-		t.Fatalf("选中 %s 应展开它", title(w2))
+		t.Fatalf("回车应展开 %s", title(w2))
 	}
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
@@ -282,9 +337,14 @@ func TestWorktreeKeys(t *testing.T) {
 		savePNG(t, filepath.Join(dir, "worktree-selected.png"), tt.Image())
 	}
 
-	// ↑ 两下：回到第一个工作树，再跳过块头、段头、提交框回到 b.txt；右栏回到当前仓库自己的历史
+	// ↑ 三下：回到第一个工作树、组头，再跳过提交框、段头回到 b.txt；右栏回到当前仓库自己的历史
 	tt.Key(0, wui.KeyUp)
 	onWt("↑ 回到第一个工作树", w1)
+	tt.Key(0, wui.KeyUp)
+	onHead("↑ 回到组头")
+	if uitest.HistAtPath(pr) != "" {
+		t.Error("停在组头上右栏还在看工作树的历史")
+	}
 	tt.Key(0, wui.KeyUp)
 	wait("↑ 回到改动", func() bool { return uitest.HistAtPath(pr) == "" && a.Ws.Current() == pa })
 	tt.Frame()

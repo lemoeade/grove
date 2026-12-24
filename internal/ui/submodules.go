@@ -22,11 +22,14 @@ func subTip(r *app.Repo, p string) string {
 // submoduleMenu 是文件树里子模块那一行的右键菜单。
 func (c *ctxMenus) submoduleMenu(m menu, r *app.Repo, p string) {
 	s, _ := r.Submodule(p)
-	inited := s.Inited()
-	m.Item(i18n.T("添加为仓库…")).Disabled(!inited).Do(func() {
+	inited, why := s.Inited(), ""
+	if !inited {
+		why = i18n.T("还没初始化")
+	}
+	whyItem(m, i18n.T("添加为仓库…"), why).Do(func() {
 		c.ops.AddSubmoduleRepo(r, p)
 	})
-	m.Item(i18n.T("在新窗口中打开")).Disabled(!inited).Do(func() {
+	whyItem(m, i18n.T("在新窗口中打开"), why).Do(func() {
 		c.ops.SubmoduleWindow(r, p)
 	})
 	m.Separator()
@@ -45,7 +48,11 @@ func (c *ctxMenus) submoduleMenu(m menu, r *app.Repo, p string) {
 			c.win.Hooks().InFinder(dir)
 		}
 	})
-	m.Item(i18n.T("复制 URL")).Disabled(s.URL == "").Do(func() {
+	noURL := ""
+	if s.URL == "" {
+		noURL = i18n.T(".gitmodules 里没写它的地址")
+	}
+	whyItem(m, i18n.T("复制 URL"), noURL).Do(func() {
 		c.win.Proc.CopyText(s.URL)
 		c.app.Say(i18n.Tf("已复制 %s 的地址", p))
 	})
@@ -55,7 +62,15 @@ func (c *ctxMenus) submoduleMenu(m menu, r *app.Repo, p string) {
 }
 
 // submoduleItems 是仓库菜单里"子模块"下面的：每个子模块一项（点了在文件树里选中它），最后全部初始化并更新。
+// 读不出来时头一项是灰的一句，原因在提示里。
 func (c *ctxMenus) submoduleItems(m menu, r *app.Repo) {
+	if err := r.Extra.SubsErr; err != nil {
+		whyItem(m, i18n.T("子模块读不出来"), err.Error())
+		if len(r.Extra.Subs) == 0 {
+			return
+		}
+		m.Separator()
+	}
 	if len(r.Extra.Subs) == 0 {
 		m.Item(i18n.T("没有子模块")).Disabled(true)
 		return

@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -76,8 +75,9 @@ func buildWtList(root string, all []git.Worktree, times map[string]time.Time, er
 	return l
 }
 
-// setWorktrees 放进读到的工作树列表（主线程，RefreshRepo 读完状态时）：套在里面的目录变了就重读文件树；
-// 块展开着就重新懒算（算完之前还显示上一次的数）、收着就把算过的扔掉（下次展开再算）；右栏在看的那个工作树没了就不看了。
+// setWorktrees 放进读到的工作树列表（主线程，RefreshRepo 读完状态时）：读失败了留着上一次的列表，那一组里写一句
+// （appendWorktrees）；套在里面的目录变了就重读文件树；块展开着就重新懒算（算好之前还显示上一次的数）、收着就把算过的
+// 扔掉（下次展开再算）；右栏在看的那个工作树没了就不看了。
 func (wm WtMod) setWorktrees(r *Repo, x git.Extra, l wtList) {
 	if l.err != nil && r.Ctx().Err() == nil {
 		r.Wt.Err = l.err
@@ -125,46 +125,42 @@ func (wm WtMod) clearWorktrees(r *Repo) {
 	wm.a.Repos().syncWtWatch(r)
 }
 
-// loadWtInfo 在后台算每个工作树的改动数和领先 / 落后（并发 WtConcurrency 路），全算完一起放进 WtInfo。
-// 新一轮或收起工作树时会经 Latest.NextCtx 立即取消上一轮还在跑的 git 命令。
+// loadWtInfo 在后台算每个工作树的改动数和领先 / 落后（并发 WtConcurrency 路），算好一个放进一个（WtInfo，之前的数留到新的
+// 来为止），全算完了才不转圈。新一轮或收起工作树时会经 Latest.NextCtx 立即取消上一轮还在跑的 git 命令。
 // 设置里没开"在 Git 栏显示工作树"时不算（WtTracked 是假的时候调用方本来也不调，这里再挡一道）。
 func (wm WtMod) loadWtInfo(r *Repo) {
 	if !wm.a.W.Shared.Settings.ShowWorktrees {
 		return
 	}
-	wts := slices.Clone(r.Wt.List)
 	root, base := r.Root, wtBase(r)
-	r.Wt.Loading = true
-	core.GoLatest(r.Wt.Gen(), repoScope(wm.a, r), func(ctx context.Context) (map[string]*WtInfo, error) {
-		res := make(map[string]*WtInfo, len(wts))
-		var mu sync.Mutex
-		var wg sync.WaitGroup
-		sem := make(chan struct{}, WtConcurrency)
-	loop:
-		for _, w := range wts {
+	sc := repoScope(wm.a, r)
+	_, sc.Ctx = r.Wt.Gen().NextCtx(sc.Ctx)
+	had := r.Wt.Info
+	r.Wt.Info = make(map[string]*WtInfo, len(r.Wt.List))
+	left := len(r.Wt.List)
+	r.Wt.Loading = left > 0
+	sem := make(chan struct{}, WtConcurrency)
+	for _, w := range r.Wt.List {
+		if old := had[w.Path]; old != nil {
+			r.Wt.Info[w.Path] = old
+		}
+		var info *WtInfo
+		core.Do(sc, func(ctx context.Context) {
 			select {
 			case sem <- struct{}{}:
 			case <-ctx.Done():
-				break loop
+				return
 			}
-			wg.Add(1)
-			core.Spawn(func() { // 干活的，结果交给上面汇总，不回主线程
-				defer func() { <-sem; wg.Done() }()
-				info := wtInfo(ctx, root, base, w.Worktree)
-				mu.Lock()
-				res[w.Path] = info
-				mu.Unlock()
-			})
-		}
-		wg.Wait()
-		return res, ctx.Err()
-	}, func(res map[string]*WtInfo, err error) {
-		if err != nil || r.Gone() {
-			return
-		}
-		r.Wt.Info, r.Wt.Loading = res, false
-		wm.a.Git().wtInfoRead(r, "")
-	})
+			defer func() { <-sem }()
+			info = wtInfo(ctx, root, base, w.Worktree)
+		}, func() { // 新的一轮开始了、仓库移除了就不来了
+			r.Wt.Info[w.Path] = info
+			if left--; left == 0 {
+				r.Wt.Loading = false
+				wm.a.Git().wtInfoRead(r, "")
+			}
+		})
+	}
 }
 
 // wtBase 是算领先 / 落后时比的基准：主工作树的 HEAD；自己是链接的就用列表里主的那条。
@@ -201,6 +197,19 @@ func (wm WtMod) WtRepo(w Worktree) *Repo {
 		}
 	}
 	return nil
+}
+
+// OpenWorktreeWhy 是"在工作区中打开"不能点的原因：没有目录可打开。已经打开着的总能跳过去。
+func (wm WtMod) OpenWorktreeWhy(w Worktree) string {
+	switch {
+	case wm.WtRepo(w) != nil:
+		return ""
+	case w.Prunable:
+		return i18n.T("目录没了")
+	case w.Bare:
+		return i18n.T("bare 仓库没有工作目录")
+	}
+	return ""
 }
 
 // OpenWorktree 是"在工作区中打开"：已经是工作区里的一段就跳过去，否则加进来（和添加仓库一样记进 added）。
@@ -242,7 +251,7 @@ func wtRev(w git.Worktree) string {
 	return w.Head
 }
 
-// wtName 是工作树在右栏标题里的名字：分支，分离 HEAD 写"分离 HEAD · 短哈希"。
+// wtName 是工作树在右栏标题里的名字：分支，分离 HEAD 写"分离 HEAD · 短哈希"（列表里的是 WtTitle）。
 func wtName(w git.Worktree) string {
 	if w.Branch != "" {
 		return w.Branch

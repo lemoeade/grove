@@ -178,9 +178,9 @@ func (gm GitMod) hold(k ChangeKey) {
 func (gm GitMod) ChangeSelection() *ui.Set[ChangeKey] { return gm.st().Chosen }
 
 // 这个文件是侧栏 Git 模式的变更列表：工作区里所有仓库同时列出，一个仓库一段（段头贴在顶上），
-// 段头下面是横幅、"工作树"块头（设置里开了"在 Git 栏显示工作树"才有，默认收着），接着是这个仓库的提交框，再按冲突 / 已暂存 / 改动分组（未跟踪的文件
-// 和未暂存的改动同在"改动"一组，接在已跟踪的后面），最后是贮藏（设置里开了"在 Git 栏显示贮藏"才有，默认收着）。选中一项就在主区的
-// 预览 Diff 标签里看它（"diff 跟着选择走"），并把当前仓库切到它所在的仓库。
+// 段头下面是横幅、这个仓库的提交框，再按冲突 / 已暂存 / 改动分组（未跟踪的文件和未暂存的改动同在"改动"一组，接在已跟踪的后面），
+// 然后是工作树、贮藏（设置里开了"在 Git 栏显示工作树 / 贮藏"才有，默认收着）。选中一项就在主区的预览 Diff 标签里看它
+// （"diff 跟着选择走"），并把当前仓库切到它所在的仓库。
 
 // RowKind 是 Git 栏一行的种类。
 type RowKind int
@@ -190,7 +190,7 @@ const (
 	RowGroup                    // 段里的分组标题：冲突 / 已暂存 / 未暂存（含未跟踪）
 	RowChange                   // 一项变更
 	RowNote                     // 说明：没有未提交的变更、读取失败
-	RowCommit                   // 提交框（工作树块下面、改动分组上面）
+	RowCommit                   // 提交框（横幅下面、改动分组上面）
 	RowStashes                  // 贮藏的分组标题
 	RowStash                    // 一条贮藏
 	RowWorktrees                // "工作树"块的标题（worktrees.go）
@@ -407,9 +407,9 @@ func (gm GitMod) rowsDeps() []any {
 	for _, r := range gm.a.Ws.Repos {
 		deps = append(deps, r, PanelOf(r).ver, gm.GitOpen(r), CommitShown(r), r.Loaded, r.LoadedAt, fmt.Sprint(r.Err),
 			unsafe.SliceData(r.Status.Changes), r.Status.Count, unsafe.SliceData(r.Extra.Stashes), r.Extra.StashMore, fmt.Sprint(r.Extra.StashErr), r.Extra.Ongoing, r.Extra.Progress,
-			unsafe.SliceData(r.Wt.List), gm.WtListed(r))
+			unsafe.SliceData(r.Wt.List), gm.WtListed(r), fmt.Sprint(r.Wt.Err))
 		if gm.WtShown(r) {
-			for _, w := range gm.SortedWorktrees(r) { // 顺序跟着各工作树的状态变
+			for _, w := range gm.SortedWorktrees(r) { // 合并了、目录没了的会挪到后面
 				deps = append(deps, w.Path, gm.a.Term().agentHasPane(gm.WtAgent(r, w)))
 			}
 		}
@@ -466,10 +466,13 @@ func (gm GitMod) appendRepo(rows []ChangeRow, r *Repo) []ChangeRow {
 	return appendStashes(rows, r, set)
 }
 
-// appendWorktrees 加上仓库的"工作树"块：一行组头，展开时下面每个工作树一行（按状态排，SortedWorktrees）；
-// 展开着的那个工作树下面是摘要、比主分支多出的文件和（有 agent 时）终端。
+// appendWorktrees 加上仓库的"工作树"块：一行组头，展开时下面每个工作树一行（按名字排，SortedWorktrees）；
+// 展开着的那个工作树下面是摘要、比主分支多出的文件和（有 agent 时）终端。列表读不出来时组头下面写一句，收着也写。
 func (gm GitMod) appendWorktrees(rows []ChangeRow, r *Repo) []ChangeRow {
 	rows = append(rows, ChangeRow{Kind: RowWorktrees, Repo: r, Title: i18n.T("工作树"), Count: len(r.Wt.List)})
+	if err := r.Wt.Err; err != nil {
+		rows = append(rows, ChangeRow{Kind: RowNote, Repo: r, Title: i18n.Tf("工作树读不出来：%s", err)})
+	}
 	if !gm.WtShown(r) {
 		return rows
 	}
@@ -496,11 +499,11 @@ func appendStashes(rows []ChangeRow, r *Repo, set *workspace.Settings) []ChangeR
 		return rows
 	}
 	rows = append(rows, ChangeRow{Kind: RowStashes, Repo: r, Title: i18n.T("贮藏"), Count: r.Extra.StashCount(), Group: GroupStash})
+	if err := r.Extra.StashErr; err != nil { // 收着也写
+		return append(rows, ChangeRow{Kind: RowNote, Repo: r, Group: GroupStash, Title: i18n.Tf("贮藏读不出来：%s", err)})
+	}
 	if !PanelOf(r).GroupOpen(GroupStash) {
 		return rows
-	}
-	if err := r.Extra.StashErr; err != nil {
-		return append(rows, ChangeRow{Kind: RowNote, Repo: r, Group: GroupStash, Title: i18n.Tf("贮藏读不出来：%s", err)})
 	}
 	for _, s := range r.Extra.Stashes {
 		rows = append(rows, ChangeRow{Kind: RowStash, Repo: r, Stash: s})
@@ -585,11 +588,13 @@ const (
 	PickEnter                // 回车
 )
 
-// PickGitRow 处理 Git 栏里的点击 / 方向键 / 双击 / 回车：选中挪到 k 那一行，落在一项变更、一个工作树、一条贮藏或贮藏里的文件上。
-// 键盘走到段头、分组标题、说明或提交框时按方向跳到下一个能停的行（那边没有了就留在原处）；点在它们上面不算选中。
+// PickGitRow 处理 Git 栏里的点击 / 方向键 / 双击 / 回车：选中挪到 k 那一行，落在一项变更、一个工作树、一条贮藏或贮藏里的文件上；
+// 键盘还停在分组标题上（回车、← → 收起 / 展开它），鼠标点标题不算选中。走到段头、说明或提交框时按方向跳到下一个能停的行
+// （那边没有了就留在原处）；点在它们上面不算选中。
 // 选中一项变更（或贮藏里的文件）就把当前仓库切到它的仓库，在预览 Diff 标签里显示；双击、回车时固定这个标签。
-// 选中一个工作树是展开它、右栏看它的分支历史，开着的 Diff 不动；回车展开 / 收起它（双击在工作区中打开由那一行管）。
-// 选中一条贮藏、一个未跟踪目录只是停在上面（点它展开 / 收起由那一行自己管），回车展开 / 收起。
+// 选中一个工作树是右栏看它的分支历史，开着的 Diff 不动；点它、回车展开（方向键只是停在上面，不然每过一行下面都跟着跳），
+// 双击在工作区中打开由那一行管。
+// 选中一条贮藏、一个未跟踪目录只是停在上面（点它展开 / 收起由那一行自己管），回车展开 / 收起。← → 见 FoldGitRow。
 // 选了好几行（⌘点、⇧点、⌘A，见 gitchosen.go）时点击不预览，回车把选中的改动都开成固定的 Diff。
 func (gm GitMod) PickGitRow(k ChangeKey, how GitPick) {
 	g := gm.st()
@@ -611,7 +616,11 @@ func (gm GitMod) PickGitRow(k ChangeKey, how GitPick) {
 	g.after = gitAfter{} // 用户自己挪了选中
 	rows := gm.GitRows()
 	sel := keyRow(rows, k)
-	if sel >= 0 && !canStop(rows[sel].Kind) {
+	stop := canStop
+	if how == PickKeys || enter {
+		stop = keyStop
+	}
+	if sel >= 0 && !stop(rows[sel].Kind) {
 		if how != PickKeys {
 			gm.syncChangeSel()
 			return
@@ -620,7 +629,7 @@ func (gm GitMod) PickGitRow(k ChangeKey, how GitPick) {
 		if sel < from {
 			d = -1
 		}
-		if sel = nextStop(rows, sel, d); sel < 0 && from >= 0 && canStop(rows[from].Kind) {
+		if sel = nextStop(rows, sel, d, keyStop); sel < 0 && from >= 0 && keyStop(rows[from].Kind) {
 			sel = from
 		}
 	}
@@ -633,18 +642,18 @@ func (gm GitMod) PickGitRow(k ChangeKey, how GitPick) {
 	switch cr.Kind {
 	case RowWorktree:
 		gm.hold(cr.Key())
-		gm.pickWorktree(cr, pin, enter)
+		gm.pickWorktree(cr, how)
 		return
 	case RowWtFile: // main...分支 的一个文件：开它的 Diff，选中跟着那个 Diff 标签（docChangeRow）
 		gm.a.Ops().openInList(cr.Repo, cr.Change, g.WtExp.Files, pin)
 		return
 	}
 	gm.a.Hist().clearRefHistories(nil) // "点别处"：右栏不再看工作树的历史
-	if cr.Kind == RowStash {
+	if cr.Kind == RowStash || isHead(cr.Kind) {
 		gm.a.UseRepo(cr.Repo)
 		gm.hold(cr.Key())
 		if enter { // 鼠标的单击、双击是那一行自己的
-			gm.ToggleStash(cr.Repo, cr.Stash)
+			gm.setRowOpen(cr, !gm.rowOpen(cr))
 		}
 		return
 	}
@@ -654,15 +663,17 @@ func (gm GitMod) PickGitRow(k ChangeKey, how GitPick) {
 	}
 }
 
-// pickWorktree：选中工作树那一行就展开它（同时只展开一个）；回车展开 / 收起，双击在工作区中打开（那一行自己管）。
-func (gm GitMod) pickWorktree(cr ChangeRow, pin, enter bool) {
-	if pin {
-		if enter {
-			gm.ToggleWorktree(cr.Repo, cr.Wt)
-		}
+// pickWorktree：右栏看工作树那一行的历史；点它就展开（同时只展开一个），回车展开 / 收起，双击在工作区中打开（那一行自己管）。
+func (gm GitMod) pickWorktree(cr ChangeRow, how GitPick) {
+	switch how {
+	case PickEnter:
+		gm.ToggleWorktree(cr.Repo, cr.Wt)
 		return
+	case PickPin:
+		return
+	case PickClick:
+		gm.ExpandWorktree(cr.Repo, cr.Wt)
 	}
-	gm.ExpandWorktree(cr.Repo, cr.Wt)
 	gm.a.Hist().clearRefHistories(cr.Repo)
 	gm.a.Hist().viewWorktree(cr.Repo, cr.Wt)
 }
@@ -672,14 +683,96 @@ func canStop(k RowKind) bool {
 	return k == RowChange || k == RowWorktree || k == RowStash || k == RowStashFile || k == RowWtFile
 }
 
-// nextStop 是从 i 往 d 方向（1 下、-1 上）第一个能停的行，没有为 -1。
-func nextStop(rows []ChangeRow, i, d int) int {
+// isHead 是分组的标题：冲突 / 已暂存 / 改动、工作树、贮藏。
+func isHead(k RowKind) bool { return k == RowGroup || k == RowWorktrees || k == RowStashes }
+
+// keyStop 是键盘能停的行：能选中的，加上分组的标题。
+func keyStop(k RowKind) bool { return canStop(k) || isHead(k) }
+
+// nextStop 是从 i 往 d 方向（1 下、-1 上）第一个 stop 说能停的行，没有为 -1。
+func nextStop(rows []ChangeRow, i, d int, stop func(RowKind) bool) int {
 	for i += d; i >= 0 && i < len(rows); i += d {
-		if canStop(rows[i].Kind) {
+		if stop(rows[i].Kind) {
 			return i
 		}
 	}
 	return -1
+}
+
+// rowDepth 是一行在段里第几层：分组标题 0，标题下面的 1，展开的目录、贮藏、工作树里面的 2。
+func rowDepth(cr ChangeRow) int {
+	switch {
+	case isHead(cr.Kind):
+		return 0
+	case cr.InDir != "", cr.Kind == RowStashFile, cr.Kind == RowWtFile:
+		return 2
+	}
+	return 1
+}
+
+// rowFolds 是这一行能展开：分组标题、贮藏、未跟踪目录、工作树（主工作树不能）。
+func rowFolds(cr ChangeRow) bool {
+	return isHead(cr.Kind) || cr.Kind == RowStash || cr.Kind == RowChange && cr.Change.Dir || cr.Kind == RowWorktree && !cr.Wt.Main
+}
+
+// rowOpen 是能展开的一行（rowFolds）展开着。
+func (gm GitMod) rowOpen(cr ChangeRow) bool {
+	p := PanelOf(cr.Repo)
+	switch cr.Kind {
+	case RowGroup, RowStashes:
+		return p.GroupOpen(cr.Group)
+	case RowWorktrees:
+		return gm.WtShown(cr.Repo)
+	case RowWorktree:
+		return gm.WtExpanded(cr.Repo, cr.Wt)
+	case RowStash:
+		return p.StashOpen[cr.Stash.Hash]
+	}
+	return p.DirOpen[cr.Change.Path]
+}
+
+// setRowOpen 展开 / 收起能展开的一行；本来就是那样时不动。
+func (gm GitMod) setRowOpen(cr ChangeRow, open bool) {
+	if gm.rowOpen(cr) == open {
+		return
+	}
+	switch cr.Kind {
+	case RowGroup, RowStashes:
+		gm.ToggleGitGroup(cr.Repo, cr.Group)
+	case RowWorktrees:
+		gm.ToggleWorktrees(cr.Repo)
+	case RowWorktree:
+		gm.ToggleWorktree(cr.Repo, cr.Wt)
+	case RowStash:
+		gm.ToggleStash(cr.Repo, cr.Stash)
+	default:
+		gm.setDirOpen(cr.Repo, cr.Change.Path, open)
+	}
+}
+
+// FoldGitRow 是 Git 栏里的 ← →：→ 展开选中的那行（分组标题、工作树、贮藏、未跟踪目录），← 收起它；收着的、不能展开的
+// ← 走到上一层（文件回到它的目录、贮藏、工作树，再到分组标题）。
+func (gm GitMod) FoldGitRow(open bool) {
+	rows := gm.GitRows()
+	i := gm.GitSelRow()
+	if i < 0 {
+		return
+	}
+	cr := rows[i]
+	if rowFolds(cr) && (open || gm.rowOpen(cr)) {
+		gm.setRowOpen(cr, open)
+		return
+	}
+	if open {
+		return
+	}
+	for j := i - 1; j >= 0 && rows[j].Repo == cr.Repo; j-- {
+		if up := rows[j]; keyStop(up.Kind) && rowDepth(up) < rowDepth(cr) {
+			gm.selectGit(rows, j) // 列表自己挪光标时先换好了"选了哪几行"，这里要自己换：不然当成 ⌘点取消了原来那行
+			gm.PickGitRow(up.Key(), PickKeys)
+			return
+		}
+	}
 }
 
 // dirsUpdated 在后台补齐未跟踪目录列表（lateDirs）后失效 GitRows 缓存并同步选中项。
@@ -776,7 +869,7 @@ func (gm GitMod) revealSel() { gm.a.Win().ListDoAt(ListChanges, ScrollIntoView, 
 // docChangeRow 是 syncChangeSel 要选中的行（见它的说明），没有为 -1。
 func (gm GitMod) docChangeRow(rows []ChangeRow) int {
 	g, d := gm.st(), gm.a.Ed().CurrentDoc()
-	if g.held != (ChangeKey{}) { // 停在工作树、贮藏、未跟踪目录上：标签没换、那一行还在，就不跟着标签走
+	if g.held != (ChangeKey{}) { // 停在分组标题、工作树、贮藏、未跟踪目录上：标签没换、那一行还在，就不跟着标签走
 		if i := keyRow(rows, g.held); i >= 0 && d == g.heldDoc {
 			return i
 		}

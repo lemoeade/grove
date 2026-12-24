@@ -189,7 +189,7 @@ func (gm GitMod) markGitAfter(r *Repo, paths []string) {
 	at := rows[sel]
 	after := gitAfter{set: true, at: sel, root: r.Root, path: at.Change.Path}
 	near := func(d int, ok func(ChangeRow) bool) ChangeKey {
-		for i := nextStop(rows, sel, d); i >= 0; i = nextStop(rows, i, d) {
+		for i := nextStop(rows, sel, d, canStop); i >= 0; i = nextStop(rows, i, d, canStop) {
 			if k := rows[i].Key(); !gm.st().Chosen.Has(k) && ok(rows[i]) {
 				return k
 			}
@@ -238,10 +238,10 @@ func (g gitAfter) pick(rows []ChangeRow) int {
 	if canStop(rows[at].Kind) {
 		return at
 	}
-	if i := nextStop(rows, at, 1); i >= 0 {
+	if i := nextStop(rows, at, 1, canStop); i >= 0 {
 		return i
 	}
-	return nextStop(rows, at, -1)
+	return nextStop(rows, at, -1, canStop)
 }
 
 // KeyChanges 是 Git 栏键盘上的暂存 / 丢弃键（命令面板里的同一条）作用于哪些行：选中的变更；

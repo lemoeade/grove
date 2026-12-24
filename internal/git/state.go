@@ -311,6 +311,7 @@ type Extra struct {
 	CommonDir string      // 公共 git 目录：普通仓库和 GitDir 一样，链接的工作树是主仓库的 .git
 	Linked    bool        // 这个仓库是 git worktree add 出来的链接工作树（GitDir 在主仓库的 .git/worktrees 下）
 	Subs      []Submodule // 子模块（.gitmodules 里登记的，最多 MaxSubmodules 个）；没有为 nil
+	SubsErr   error       // 读 Subs 失败时的错误（Subs 里可能还有读到的）
 }
 
 // StashCount 是一共有几条贮藏，含没列出来的。
@@ -388,7 +389,7 @@ func ReadRefresh(ctx context.Context, root string, wantExtra bool, onStatus func
 	x := &r.res.Extra
 	r.wg.Go(func() { r.tags, _ = ReadTags(ctx, root) })
 	r.wg.Go(func() { x.Remotes = ReadRemotes(ctx, root) })
-	r.wg.Go(func() { x.Subs, _ = ReadSubmodules(ctx, root) })
+	r.wg.Go(func() { x.Subs, x.SubsErr = ReadSubmodules(ctx, root) })
 	r.wg.Go(r.readDirs)
 	first.Wait()
 	if statusErr == nil {

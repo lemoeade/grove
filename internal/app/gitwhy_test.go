@@ -149,7 +149,7 @@ func TestRemoveWorktreeWhy(t *testing.T) {
 		want string
 	}{
 		{git.Worktree{Main: true, Prunable: true, Locked: true}, "主工作树不能删"},
-		{git.Worktree{Prunable: true}, "目录已经没了，用“清理”"},
+		{git.Worktree{Prunable: true}, "目录已经没了，用“清理失效的工作树…”"},
 		{git.Worktree{Locked: true}, ""}, // 锁着的不灰：git 不肯时再问要不要强制
 	} {
 		if got := RemoveWorktreeWhy(r, Worktree{Worktree: c.w}); got != c.want {

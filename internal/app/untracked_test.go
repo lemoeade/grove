@@ -57,11 +57,11 @@ func TestUntrackedDirExpand(t *testing.T) {
 	if got := shown(); !slices.Equal(got, want) || a.Git().GitSelRow() != rowOf("harness/") {
 		t.Fatalf("回车展开：%q，选中 %d", got, a.Git().GitSelRow())
 	}
-	a.Git().FoldGitDir(false)
+	a.Git().FoldGitRow(false)
 	if got := shown(); len(got) != 2 || a.Git().GitSelRow() != rowOf("harness/") {
 		t.Fatalf("← 收起：%q，选中 %d", got, a.Git().GitSelRow())
 	}
-	a.Git().FoldGitDir(true)
+	a.Git().FoldGitRow(true)
 	if got := shown(); !slices.Equal(got, want) {
 		t.Fatalf("→ 展开：%q", got)
 	}
@@ -83,7 +83,7 @@ func TestUntrackedDirExpand(t *testing.T) {
 	if a.Git().GitSelRow() != rowOf("harness/sub/b.md") {
 		t.Errorf("重读后选中该跟着标签：%d", a.Git().GitSelRow())
 	}
-	a.Git().FoldGitDir(false) // 子行上 ← 回到目录行，不收起
+	a.Git().FoldGitRow(false) // 子行上 ← 回到目录行，不收起
 	if a.Git().GitSelRow() != rowOf("harness/") || !PanelOf(r).DirOpen["harness/"] {
 		t.Errorf("子行上 ←：选中 %d，展开 %v", a.Git().GitSelRow(), PanelOf(r).DirOpen)
 	}

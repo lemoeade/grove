@@ -745,9 +745,9 @@ func TestScreenshotTreeMulti(t *testing.T) {
 
 // TestScreenshotWorktrees 是 worktrees.png（WORKBENCH_SHOT=目录 时才跑）：临时仓库 api-server 旁边四个工作树——
 // wt/fix-io（领先 2、干净，可合并，在工作区里打开着，段头有"工作树"标签）、
-// wt/search（3 处改动：文件夹加改动数徽标）、分离 HEAD 的 demo（锁着，没有 agent）、目录删掉了的 wt/old（已合并，半透明）；
-// 组里按状态排。Git 栏里工作树组展开，wt/search 展开着（摘要、审查、合并到 main、main...分支 的文件），右栏看它的分支历史。
-// 深色的同一画面是 worktrees-dark.png。
+// wt/search（3 处改动：文件夹加改动数徽标）、分离 HEAD 的 demo（锁着，没有 agent）、目录删掉了的 wt/old（写着"目录没了"，半透明，
+// 排在最后）；别的按名字排。Git 栏里工作树组展开，wt/search 展开着（摘要、审查、合并到 main、main...分支 的文件），右栏看它的分支历史。
+// 深色的同一画面是 worktrees-dark.png；worktrees-gone.png 点开了 wt/old（一句说明和"清理…"），worktrees-narrow.png 侧栏窄到 240。
 func TestScreenshotWorktrees(t *testing.T) {
 	dir := shotDir(t)
 	now := time.Now().Truncate(time.Minute)
@@ -821,6 +821,13 @@ func TestScreenshotWorktrees(t *testing.T) {
 	tt.SetDark(true)
 	writeShot(t, tt, dir, "worktrees-dark.png")
 	tt.SetDark(false)
+	mustClickRow(t, tt, "wt/old")
+	hoverOn(t, tt, "wt/fix-io")
+	writeShot(t, tt, dir, "worktrees-gone.png")
+	uitest.Layout(a).SidebarW = 240
+	tt.Move(1000, 600)
+	tt.Frame()
+	writeShot(t, tt, dir, "worktrees-narrow.png")
 }
 
 // TestScreenshotSplitEditors 是 split-editors.png（WORKBENCH_SHOT=目录 时才跑）：临时仓库 api-server，编辑器分成三组——

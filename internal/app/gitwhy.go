@@ -295,7 +295,7 @@ func RemoveWorktreeWhy(r *Repo, w Worktree) string {
 	case w.Main:
 		return i18n.T("主工作树不能删")
 	case w.Prunable:
-		return i18n.T("目录已经没了，用“清理”")
+		return i18n.T("目录已经没了，用“清理失效的工作树…”")
 	case r.Running() != nil:
 		return i18n.T("有 git 命令在跑")
 	}

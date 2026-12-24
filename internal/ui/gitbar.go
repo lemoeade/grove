@@ -201,8 +201,8 @@ func gitItems(rows func() []app.ChangeRow) *wui.Memo[[]app.ChangeRow] {
 // gitKeys 是列表自己有键盘时的键；焦点在行里的提交框上时都归提交框。
 func (p *gitPanel) gitKeys(list wui.Element, chosen func() int) {
 	listKey(list, 0, wui.KeyEscape, func() bool { return chosen() > 1 }, p.git.ClearGitChosen) // 选了好几行时收回多选
-	listKey(list, 0, wui.KeyLeft, nil, func() { p.git.FoldGitDir(false) })                     // ← → 收起 / 展开未跟踪目录
-	listKey(list, 0, wui.KeyRight, nil, func() { p.git.FoldGitDir(true) })
+	listKey(list, 0, wui.KeyLeft, nil, func() { p.git.FoldGitRow(false) })                     // ← → 收起 / 展开这一行
+	listKey(list, 0, wui.KeyRight, nil, func() { p.git.FoldGitRow(true) })
 	// 空格暂存 / 取消暂存、⌘⌫ 丢弃：作用于选中的变更（多选是全部），和行内按钮一样
 	for _, id := range []string{"changes.toggleStage", "changes.discard"} {
 		if mods, key, ok := app.KeyOf(id); ok {
@@ -235,11 +235,11 @@ func gitRowLabel(cr app.ChangeRow) string {
 		name, _ := app.StashName(cr.Repo, cr.Stash)
 		return i18n.Tf("贮藏 %s", name)
 	case app.RowWorktree:
-		return i18n.Tf("工作树 %s", wtTitle(cr.Wt))
+		return i18n.Tf("工作树 %s", app.WtTitle(cr.Wt))
 	case app.RowWtSummary:
-		return i18n.Tf("%s 的摘要", wtTitle(cr.Wt))
+		return i18n.Tf("%s 的摘要", app.WtTitle(cr.Wt))
 	case app.RowWtTerm:
-		return i18n.Tf("%s 的终端", wtTitle(cr.Wt))
+		return i18n.Tf("%s 的终端", app.WtTitle(cr.Wt))
 	case app.RowOngoing:
 		return app.OngoingTitle(cr.Repo)
 	}
@@ -286,11 +286,11 @@ func (p *gitPanel) gitRow(row wui.ListRow, cr app.ChangeRow) {
 		case app.RowWorktree:
 			p.worktreeRow(row, r, cr.Wt)
 		case app.RowWtSummary:
-			p.wtSummaryRow(r, cr.Wt)
+			p.wtSummaryRow(row, r, cr.Wt)
 		case app.RowWtFile:
-			p.wtFileRow(cr.Change, p.lk.on(row))
+			p.wtFileRow(row, cr)
 		case app.RowWtTerm:
-			p.wtTermRow(r, cr.Wt)
+			p.wtTermRow(row, r, cr.Wt)
 		case app.RowOngoing:
 			p.ongoingRow(r)
 		}

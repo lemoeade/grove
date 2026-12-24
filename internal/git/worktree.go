@@ -42,6 +42,14 @@ func (w Worktree) Name() string {
 	return filepath.Base(w.Path)
 }
 
+// PruneText 是可清理的原因：几乎总是目录没了，别的（记录坏了）附上 git 的原话。
+func (w Worktree) PruneText() string {
+	if w.PruneReason == "" || w.PruneReason == "gitdir file points to non-existent location" {
+		return i18n.T("目录没了，只剩 Git 里的记录")
+	}
+	return i18n.Tf("Git 里的记录坏了：%s", w.PruneReason)
+}
+
 // Worktrees 列出仓库的所有工作树（主的在最前），root 可以是其中任何一个。
 func Worktrees(ctx context.Context, root string) ([]Worktree, error) {
 	out, err := RunCtx(ctx, root, "worktree", "list", "--porcelain", "-z")

@@ -8,13 +8,12 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
-	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
 // Git 栏里工作树的界面：状态符号、展开的工作树（摘要、main...分支 的文件、终端）。状态都是次要灰的字（stateWord）。
 
-// wtStateName 是工作树状态的名字（悬停提示、读屏）。
+// wtStateName 是工作树状态的名字（悬停提示、读屏）；没什么可说的（还没读到、读不出来的也是）是空的。
 func wtStateName(s app.WtState) string {
 	switch s {
 	case app.WtRunning:
@@ -29,8 +28,10 @@ func wtStateName(s app.WtState) string {
 		return i18n.T("agent 空闲")
 	case app.WtMerged:
 		return i18n.T("已合并")
+	case app.WtGone:
+		return i18n.T("目录没了")
 	}
-	return i18n.T("没有 agent")
+	return ""
 }
 
 // wtMark 画工作树状态 st 的符号（放在 16 见方的格子里），都是次要灰：运行中是中间有点的圆环（不动），空闲是空心圆，
@@ -38,7 +39,10 @@ func wtStateName(s app.WtState) string {
 func wtMark(st app.WtState) {
 	c, name := theme().TextMuted, wtStateName(st)
 	icon := func(ic *wui.SVG) {
-		wui.Icon(ic).Style(s.FontSize(iconRow), s.TextColor(c), s.NoShrink(true)).Label(name).Tooltip(name)
+		el := wui.Icon(ic).Style(s.FontSize(iconRow), s.TextColor(c), s.NoShrink(true))
+		if name != "" {
+			el.Label(name).Tooltip(name)
+		}
 	}
 	ring := func(fn func()) {
 		wui.Box().Style(s.Width(10), s.Height(10), s.Radius(pillRadius), s.BorderWidth(1.5), s.BorderColor(c), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).
@@ -56,20 +60,26 @@ func wtMark(st app.WtState) {
 	}
 }
 
-// wtWord 是工作树状态 st 的词：运行中、待审查、可合并是灰字，别的不写。on 见 listLook.on。
-func wtWord(st app.WtState, on func() bool) {
-	word := ""
+// wtWordOf 是工作树状态 st 的词：运行中、待审查、可合并、目录没了，别的没有。
+func wtWordOf(st app.WtState) string {
 	switch st {
 	case app.WtRunning:
-		word = i18n.T("运行中")
+		return i18n.T("运行中")
 	case app.WtReview:
-		word = i18n.T("待审查")
+		return i18n.T("待审查")
 	case app.WtMergeable:
-		word = i18n.T("可合并")
-	default:
-		return
+		return i18n.T("可合并")
+	case app.WtGone:
+		return i18n.T("目录没了")
 	}
-	stateWord(word, on).Label(wtStateName(st)).Tooltip(wtStateName(st))
+	return ""
+}
+
+// wtWord 写状态 st 的词（灰字），没有的不写。on 见 listLook.on。
+func wtWord(st app.WtState, on func() bool) {
+	if word := wtWordOf(st); word != "" {
+		stateWord(word, on).Label(wtStateName(st)).Tooltip(wtStateName(st))
+	}
 }
 
 // sinceDur 是从 t 到现在多久的短写（shortDur），到下一次变的时候再看一遍。在绑定里调。
@@ -123,11 +133,22 @@ func shortDur(d time.Duration) string {
 	return strconv.Itoa(int(d/(24*time.Hour))) + "d"
 }
 
-// wtSummaryRow 是展开的工作树下面的摘要行（高 headerHeight）：左边提交数、文件数和 +增 −删（main...分支，加上没提交的；其中几个没提交在提示里），右边是审查（灰底眼睛）
-// 和合并到 main（强调色实心、白色合并图标；灰着时提示里写原因，点了先问）。
-func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
+// wtSummaryRow 是展开的工作树下面的摘要行（高 headerHeight）：左边提交数、文件数和 +增 −删（main...分支，加上没提交的；其中几个没提交在提示里），
+// 右边是审查和合并到 main（强调色的图标，点了先问）；不能点的灰着、提示里写原因。目录没了的只有一句说明和"清理…"。
+// 右键和上面那一行一样。
+func (p *gitPanel) wtSummaryRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 	t := theme()
-	wui.Row().Style(s.Height(headerHeight), s.Padding(0, sidePadR, 0, 0), p.from(gitNestX), s.Gap(8), s.Align(s.Center)).Children(func() {
+	ctxMenu(row.Element(), func(m menu) { p.menus.worktreeMenu(m, r, w) })
+	box := wui.Row().Style(s.Height(headerHeight), s.Padding(0, sidePadR, 0, 0), p.from(gitNestX), s.Gap(8), s.Align(s.Center))
+	if w.Prunable {
+		box.Children(func() {
+			wui.Text(w.PruneText()).Tooltip(w.PruneText()).Style(s.FontSize(noteFont), oneLine(), s.Shrink(1), s.TextColor(t.TextMuted))
+			wui.Spacer()
+			textButton(i18n.T("清理…"), i18n.T("清理失效的工作树…"), func() { p.wt.PruneWorktrees(r) }).Style(endText())
+		})
+		return
+	}
+	box.Children(func() {
 		remake(func() wtSummary { return wtSummaryOf(p.wsp.GitView().WtExp) }, func(v wtSummary) {
 			line := s.Of(s.FontSize(noteFont), oneLine(), s.Shrink(1))
 			switch {
@@ -149,7 +170,8 @@ func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
 		})
 		wui.Spacer()
 		endTools(p.lk, midToolSize, func() {
-			squareButton(iconEye, i18n.T("审查"), wtReviewTip(), midToolSize, iconRow, nil, func() { p.git.ReviewWorktree(r, w) })
+			tip, why, review := p.reviewAct(r, w)
+			iconActionSize(midToolSize, iconEye, i18n.T("审查"), tip, why, s.Color{}, review)
 			// 合并：普通图标按钮、强调色的图标；不能合并时灰着、提示里写原因
 			remake(r.HeadName, func(into string) {
 				if into == "" {
@@ -162,14 +184,17 @@ func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
 	})
 }
 
-// wtReviewTip 是"审查"按钮的提示。
-func wtReviewTip() string {
-	return i18n.T("审查：在主区看它比主分支多出的改动（main...分支，加上没提交的）")
+// reviewAct 是工作树 w 的"审查"按钮的提示、灰着的原因（没有文件可看）和点了做什么。
+func (p *gitPanel) reviewAct(r *app.Repo, w app.Worktree) (tip string, why func() string, fn func()) {
+	return i18n.T("在主区看它比主分支多出的改动（main...分支，加上没提交的）"),
+		func() string { return p.git.ReviewWorktreeWhy(r, w) }, func() { p.git.ReviewWorktree(r, w) }
 }
 
 // wtFileRow 是展开的工作树比主分支多出的一个文件：状态徽标、文件名、灰色的目录、+/− 计数；
-// 有没提交改动的最左边一个蓝的小点（别的行留着那个位置，图标对得齐）。选中开它的 Diff。
-func (p *gitPanel) wtFileRow(ch git.Change, on func() bool) {
+// 有没提交改动的最左边一个蓝的小点（别的行留着那个位置，图标对得齐）。选中开它的 Diff，右键是 worktreeFileMenu。
+func (p *gitPanel) wtFileRow(row wui.ListRow, cr app.ChangeRow) {
+	ch, on := cr.Change, p.lk.on(row)
+	ctxMenu(row.Element(), func(m menu) { p.menus.worktreeFileMenu(m, cr.Repo, cr.Wt, ch) })
 	dirty := ch.Work != ""
 	tip := ch.Path
 	if dirty {
@@ -191,9 +216,11 @@ func (p *gitPanel) wtFileRow(ch git.Change, on func() bool) {
 	})
 }
 
-// wtTermRow 是展开的工作树上 agent 的终端：终端图标、前台进程名、状态（空闲是“做完了”），加多久以前；点它跳到那个终端。
-func (p *gitPanel) wtTermRow(r *app.Repo, w app.Worktree) {
+// wtTermRow 是展开的工作树上 agent 的终端：终端图标、前台进程名、状态（空闲是“做完了”），加多久以前；点它跳到那个终端，
+// 右键和工作树那一行一样。
+func (p *gitPanel) wtTermRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 	t := theme()
+	ctxMenu(row.Element(), func(m menu) { p.menus.worktreeMenu(m, r, w) })
 	wui.Row().Style(plainRow(nil, false), s.Height(treeRowH), s.Padding(0, sidePadR, 0, 0), p.from(gitNestX), s.Gap(treeGap)).
 		Label(i18n.T("跳到终端")).Tooltip(i18n.T("跳到这个工作树上的 agent 终端")).OnClick(func() {
 		if ag := p.git.WtAgent(r, w); ag.Pane != nil {

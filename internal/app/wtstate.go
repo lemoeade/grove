@@ -1,8 +1,11 @@
 package app
 
 import (
+	"cmp"
 	"context"
+	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -10,10 +13,10 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// 这个文件是 Git 栏的工作树组：每个工作树算成七种状态之一（WtStateOf），组里按状态排，收起的组头只放最靠前的那一档；
+// 这个文件是 Git 栏的工作树组：每个工作树算成八种状态之一（WtStateOf），组里按名字排，收起的组头只放最靠前的那一档；
 // 点一个工作树展开看它比主分支多出的改动（main...分支），能审查、合并。
 
-// WtState 是一个工作树在 Git 栏里的状态，组里就按这个顺序排。
+// WtState 是一个工作树在 Git 栏里的状态，从最要看的排到最不要看的（WtGroupTop 取最前的）。
 type WtState int
 
 const (
@@ -23,8 +26,9 @@ const (
 	WtDirty                    // 有未提交的改动，没有 agent（主工作树上有没有都算这个：它的改动就在上面列着）
 	WtIdle                     // 前台是 agent，但闲着
 	WtPlain                    // 别的情况（没有 agent）
-	WtMerged                   // 分支已经合进主分支、主分支又往前走了（领先 0、落后 ≥ 1），目录没了的（可清理）也算；
+	WtMerged                   // 分支已经合进主分支、主分支又往前走了（领先 0、落后 ≥ 1）；
 	//                            刚建、还没提交的工作树（领先、落后都是 0）不算已合并，是 WtPlain
+	WtGone // 目录没了，只剩 Git 里的记录（可清理）
 )
 
 // WtStateOf 是工作树 w 的状态：ag 是它上面的 agent（WtAgent），info 是懒算的改动数和领先 / 落后（还没算为 nil）。
@@ -34,7 +38,7 @@ func WtStateOf(ag AgentKind, w Worktree, info *WtInfo) WtState {
 		return WtRunning
 	}
 	if w.Prunable && !w.Main {
-		return WtMerged
+		return WtGone
 	}
 	known := info != nil && info.Err == nil && !w.Bare
 	switch {
@@ -52,24 +56,43 @@ func WtStateOf(ag AgentKind, w Worktree, info *WtInfo) WtState {
 	return WtPlain
 }
 
-// SortWts 把一个仓库的工作树按状态排（稳定：同一档里保持原来的顺序）：主工作树仍然在最前。
+// SortWts 把一个仓库的工作树按名字排（不分大小写）：主工作树在最前，已经合并的、目录没了的依次在最后。在跑、有改动不影响
+// 顺序：状态一直在变，行跟着跳就找不着刚才看的那一个。
 func SortWts(wts []Worktree, state func(Worktree) WtState) []Worktree {
-	out := slices.Clone(wts)
-	st := make(map[string]WtState, len(out))
-	for _, w := range out {
-		st[w.Path] = state(w)
+	type at struct {
+		w    Worktree
+		rank int
+		name string
 	}
-	slices.SortStableFunc(out, func(a, b Worktree) int {
-		switch {
-		case a.Main != b.Main:
-			if a.Main {
-				return -1
-			}
-			return 1
+	ws := make([]at, len(wts))
+	for i, w := range wts {
+		ws[i] = at{w: w, name: strings.ToLower(WtTitle(w))}
+		switch st := state(w); {
+		case w.Main:
+			ws[i].rank = -1
+		case st >= WtMerged:
+			ws[i].rank = int(st)
 		}
-		return int(st[a.Path]) - int(st[b.Path])
+	}
+	slices.SortStableFunc(ws, func(a, b at) int {
+		return cmp.Or(cmp.Compare(a.rank, b.rank), cmp.Compare(a.name, b.name), cmp.Compare(a.w.Path, b.w.Path))
 	})
+	out := make([]Worktree, len(ws))
+	for i := range ws {
+		out[i] = ws[i].w
+	}
 	return out
+}
+
+// WtTitle 是工作树的名字：分支，分离 HEAD 是"分离 HEAD · 短哈希"，bare 是目录名。
+func WtTitle(w Worktree) string {
+	switch {
+	case w.Branch != "":
+		return w.Branch
+	case w.Head != "":
+		return git.DetachedName(w.Head)
+	}
+	return filepath.Base(w.Path)
 }
 
 // WtState 是仓库 r 里工作树 w 现在的状态。
@@ -140,14 +163,14 @@ func (gm GitMod) WtAgent(r *Repo, w Worktree) AgentState {
 // WtGroupTop 是仓库 r 的工作树组收起时组头右边的那一档：组里最靠前的状态，只算运行中、待审查、可合并；
 // 都没有 ok 为假。
 func (gm GitMod) WtGroupTop(r *Repo) (top WtState, ok bool) {
-	top = WtMerged
+	top = WtGone
 	for _, w := range r.Wt.List {
 		top = min(top, gm.WtState(r, w))
 	}
 	return top, top <= WtMergeable
 }
 
-// SortedWorktrees 是 Git 栏里仓库 r 的工作树，按状态排好（SortWts）；一帧内同一个仓库只排一次。
+// SortedWorktrees 是 Git 栏里仓库 r 的工作树，排好（SortWts）；一帧内同一个仓库只排一次。
 func (gm GitMod) SortedWorktrees(r *Repo) []Worktree {
 	f := &gm.st().wtAg
 	var ptr *Worktree
@@ -169,10 +192,10 @@ func (gm GitMod) SortedWorktrees(r *Repo) []Worktree {
 	return ws
 }
 
-// WtListed 是 Git 栏里仓库 r 这一段有工作树组：设置里开着，有别的工作树，而且它不是一个主仓库也开着的链接的工作树——
-// 那样同一批工作树主仓库那一段已经列着了，不再列一遍。
+// WtListed 是 Git 栏里仓库 r 这一段有工作树组：设置里开着，有别的工作树（或者读不出来，要说一声），而且它不是一个主仓库也
+// 开着的链接的工作树——那样同一批工作树主仓库那一段已经列着了，不再列一遍。
 func (gm GitMod) WtListed(r *Repo) bool {
-	return gm.a.W.Shared.Settings.ShowWorktrees && r.HasWorktrees() && !gm.wtMainOpen(r)
+	return gm.a.W.Shared.Settings.ShowWorktrees && (r.HasWorktrees() || r.Wt.Err != nil) && !gm.wtMainOpen(r)
 }
 
 // wtMainOpen 是 r 是链接的工作树，它的主仓库也是工作区里的一段。
@@ -202,7 +225,7 @@ func (gm GitMod) SyncWtAuto() {
 			PanelOf(r).wtAuto = false
 		} else {
 			_, auto := gm.WtGroupTop(r)
-			PanelOf(r).wtAuto = auto || r.Wt.Info == nil && gm.idleAgentIn(r)
+			PanelOf(r).wtAuto = auto || (r.Wt.Info == nil || r.Wt.Loading) && gm.idleAgentIn(r) // 还没算到它也接着算
 		}
 		switch now := gm.wtTracked(r); {
 		case !was && now, now && r.Wt.Info == nil && !r.Wt.Loading && len(r.Wt.List) > 0: // 后一种是主仓库刚移除，这一段又有了
@@ -345,6 +368,20 @@ func (gm GitMod) syncWtExpand(r *Repo) {
 		nx.heads = append(nx.heads, x.heads...)
 		nx.review = x.review && x.Loading // 点了"审查"还没读完：新的读完照样开第一个文件
 	}
+}
+
+// ReviewWorktreeWhy 是"审查"不能点的原因：展开着的工作树 w 读完了，却没有文件可看。没展开、还在读时能点（读完再开）。
+func (gm GitMod) ReviewWorktreeWhy(r *Repo, w Worktree) string {
+	x := gm.st().WtExp
+	switch {
+	case !gm.WtExpanded(r, w) || x.Loading:
+		return ""
+	case x.Err != nil:
+		return i18n.T("读不出来")
+	case len(x.Files) == 0:
+		return i18n.T("没有比主分支多出的改动")
+	}
+	return ""
 }
 
 // ToggleWorktree 展开 / 收起工作树 w（回车、点已经展开的那行）。

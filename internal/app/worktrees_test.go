@@ -95,7 +95,7 @@ func TestRepoWorktrees(t *testing.T) {
 	if n := len(slices.DeleteFunc(slices.Clone(a.Git().GitRows()), func(cr ChangeRow) bool { return cr.Repo != mr || cr.Kind != RowWorktree })); n != 3 || !mr.Wt.Loading {
 		t.Fatalf("展开后 %d 行、loading=%v", n, mr.Wt.Loading)
 	}
-	wait("懒算", func() bool { return mr.Wt.Info != nil })
+	wait("懒算", func() bool { return mr.Wt.Info != nil && !mr.Wt.Loading })
 	if info := mr.Wt.Info[wtAt(t, mr, feat).Path]; info == nil || info.Ahead != 1 || info.Behind != 0 || info.Dirty != 0 || info.Err != nil {
 		t.Errorf("wt/feat：%+v", info)
 	}
@@ -139,7 +139,7 @@ func TestRepoWorktrees(t *testing.T) {
 		t.Errorf("重开后 wtOpen：%v %v %v", PanelOf(b.Ws.Repos[0]).WtOpen, PanelOf(b.Ws.Repos[1]).WtOpen, PanelOf(b.Ws.Repos[2]).WtOpen)
 	}
 	b.Repos().RefreshAll(WhyOpen)
-	wait2("重开后懒算", func() bool { return idle(b.Ws.Repos[0])() && b.Ws.Repos[0].Wt.Info != nil })
+	wait2("重开后懒算", func() bool { return idle(b.Ws.Repos[0])() && b.Ws.Repos[0].Wt.Info != nil && !b.Ws.Repos[0].Wt.Loading })
 }
 
 // wtAt 是仓库工作树列表里目录为 dir 的那条。

@@ -87,18 +87,23 @@ func TestGitRowsAllRepos(t *testing.T) {
 	a.Git().SetAllGitOpen(true)
 	rows = a.Git().GitRows()
 
-	// 键盘从 notes.md 往下：跳过段头、提交框、分组标题，落到 beta.go，当前仓库切到 beta
-	notes := rowIndex(t, rows, "notes.md")
+	// 键盘从 notes.md 往下：跳过段头、提交框，先停在 beta 的分组标题上，再到 beta.go，当前仓库切到 beta
+	notes, b := rowIndex(t, rows, "notes.md"), rowIndex(t, rows, "beta.go")
 	pickGit(a, notes, PickKeys)
 	pickGit(a, notes+1, PickKeys) // beta 的段头
-	if b := rowIndex(t, rows, "beta.go"); a.Git().GitSelRow() != b {
-		t.Fatalf("往下应跳到 beta.go（%d），停在 %d", b, a.Git().GitSelRow())
+	if a.Git().GitSelRow() != b-1 || rows[b-1].Kind != RowGroup {
+		t.Fatalf("往下应停在 beta 的分组标题（%d），停在 %d", b-1, a.Git().GitSelRow())
+	}
+	pickGit(a, b, PickKeys)
+	if a.Git().GitSelRow() != b {
+		t.Fatalf("再往下应是 beta.go（%d），停在 %d", b, a.Git().GitSelRow())
 	}
 	if a.Ws.Current() != beta || a.Ed().CurrentDoc() == nil || a.Ed().CurrentDoc().Root != beta.Root {
 		t.Errorf("选 beta.go 后当前仓库 %s", a.Ws.Current().Name)
 	}
-	// 往上：跳回 notes.md，当前仓库回到 alpha
-	pickGit(a, a.Git().GitSelRow()-1, PickKeys) // beta 的分组标题
+	// 往上：先是标题，再跳过提交框、段头回到 notes.md，当前仓库回到 alpha
+	pickGit(a, b-1, PickKeys) // beta 的分组标题
+	pickGit(a, b-2, PickKeys) // beta 的提交框
 	if a.Git().GitSelRow() != notes || a.Ws.Current() != alpha {
 		t.Errorf("往上应回到 notes.md（%d）: sel=%d 当前 %s", notes, a.Git().GitSelRow(), a.Ws.Current().Name)
 	}

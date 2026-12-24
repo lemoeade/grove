@@ -268,3 +268,18 @@ func TestReadSubmodulesRejectsUnsafePaths(t *testing.T) {
 		t.Fatalf("ReadSubmodules 未拦住危险路径：%+v", subs)
 	}
 }
+
+// 状态读不出来（索引里有一个 .gitmodules 没登记的子模块，git submodule status 整个停下）：错误要返回，列表照样有，
+// 初始化过的不能说成没初始化。
+func TestReadSubmodulesStatusError(t *testing.T) {
+	t.Parallel()
+	m, lib := testutil.SubmoduleRepo(t, "main")
+	m.Git("update-index", "--add", "--cacheinfo", "160000,"+lib.Git("rev-parse", "HEAD")+",aaa")
+	subs, err := ReadSubmodules(context.Background(), m.Root)
+	if err == nil || len(subs) != 2 {
+		t.Fatalf("读到 %+v，错误 %v", subs, err)
+	}
+	if !subs[0].Inited() || subs[0].StateText() != "读不出来" || subs[1].Inited() {
+		t.Errorf("状态：%+v", subs)
+	}
+}

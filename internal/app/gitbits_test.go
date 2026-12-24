@@ -355,12 +355,13 @@ func TestChosenChanges(t *testing.T) {
 		t.Errorf("换了标签后还选着 %d 行（sel %d）", a.Ws.Git.Chosen.Len(), a.Git().GitSelRow())
 	}
 
-	// 键盘走到分组标题上跳到下一项：选中跟过去
-	g := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowGroup && cr.Repo == beta })
+	// 键盘走到段头、提交框上跳到下一个能停的（分组标题能停）：选中跟过去
+	head := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowRepo && cr.Repo == beta })
 	a.Ws.Git.Sel = rows[note].Key()
-	pickGit(a, g, PickKeys)
-	if b := rowIndex(t, rows, "beta.go"); a.Git().GitSelRow() != b || !a.Ws.Git.Chosen.Has(rows[b].Key()) || a.Ws.Git.Chosen.Len() != 1 {
-		t.Errorf("键盘跳过分组标题后 sel %d chosen %d", a.Git().GitSelRow(), a.Ws.Git.Chosen.Len())
+	pickGit(a, head, PickKeys)
+	g := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowGroup && cr.Repo == beta })
+	if a.Git().GitSelRow() != g || !a.Ws.Git.Chosen.Has(rows[g].Key()) || a.Ws.Git.Chosen.Len() != 1 {
+		t.Errorf("键盘跳过段头后 sel %d chosen %d（分组标题在 %d）", a.Git().GitSelRow(), a.Ws.Git.Chosen.Len(), g)
 	}
 }
 

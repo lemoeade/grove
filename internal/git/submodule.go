@@ -23,7 +23,7 @@ const MaxSubmodules = 200
 type Submodule struct {
 	Path, Name, URL string
 	Head            string // 父仓库索引里记的那次提交
-	// State 是 git submodule status 的第一位：' ' 正常、'-' 未初始化、'+' 检出的不是记的那次、'U' 有冲突。
+	// State 是 git submodule status 的第一位：' ' 正常、'-' 未初始化、'+' 检出的不是记的那次、'U' 有冲突；'?' 是读不出来。
 	State    byte
 	Describe string // 记的那次提交的 git describe（括号里那段），可能为空
 }
@@ -40,12 +40,15 @@ func (s Submodule) StateText() string {
 		return i18n.T("检出的不是记录的")
 	case 'U':
 		return i18n.T("冲突")
+	case '?':
+		return i18n.T("读不出来")
 	}
 	return i18n.T("正常")
 }
 
 // ReadSubmodules 读仓库的子模块：没有 .gitmodules 时为 nil（不跑命令）。路径和地址来自
 // `git config -f .gitmodules`，记的提交和状态来自 `git submodule status --cached`（两条只读命令并发执行）。最多 MaxSubmodules 个。
+// 状态读不出来时列表照样返回：git 说到一半的填上，没说到的看目录在不在（初始化过的记成 '?'），错误一起返回。
 func ReadSubmodules(ctx context.Context, root string) ([]Submodule, error) {
 	if _, err := os.Stat(filepath.Join(root, ".gitmodules")); err != nil {
 		return nil, nil
@@ -56,18 +59,25 @@ func ReadSubmodules(ctx context.Context, root string) ([]Submodule, error) {
 	wg.Go(func() { status, statusErr = RunCtx(ctx, root, "submodule", "status", "--cached") })
 	conf, err := RunCtx(ctx, root, "config", "-f", ".gitmodules", "-z", "--get-regexp", `^submodule\..*\.(path|url)$`)
 	wg.Wait()
-	if err != nil { // 一项都没有时 git config 也是退出码 1
-		return nil, nil
+	if err != nil {
+		if answeredNo(err) { // 一项都没有
+			return nil, nil
+		}
+		return nil, err
 	}
 	subs := parseGitmodules(conf)
 	if len(subs) == 0 {
 		return nil, nil
 	}
-	if statusErr != nil {
-		return subs, statusErr
-	}
 	applySubmoduleStatus(subs, status)
-	return subs, nil
+	if statusErr != nil {
+		for i, s := range subs {
+			if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(s.Path), ".git")); err == nil && s.Head == "" {
+				subs[i].State = '?'
+			}
+		}
+	}
+	return subs, statusErr
 }
 
 // parseGitmodules 拆 `git config -z --get-regexp` 列的 submodule.<名字>.path / .url（键和值之间是换行）。
