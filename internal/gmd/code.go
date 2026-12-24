@@ -111,6 +111,15 @@ func (b *CodeBlockView) Fit(fill func()) wui.Element {
 	})
 }
 
+// TextColumn 把 Fit 里的一段字限在字的那一栏里：长了在那里换行，不把这一栏撑宽。
+func (b *CodeBlockView) TextColumn() s.Attr {
+	st, r := b.st, b.r
+	if st.o.TextWidth <= 0 {
+		return s.Attr{}
+	}
+	return s.MaxWidth(func() float32 { return st.o.TextWidth - st.inset(r) })
+}
+
 // codeBoxLook 是代码块外框的样子（圆角另给），codeTextLook 是里面的字。
 func codeBoxLook(th *Theme) s.Attr {
 	return s.Of(s.Background(th.CodeBlockBackground), s.BorderWidth(1), s.BorderColor(th.CodeBlockBorder), s.AlignSelf(s.Stretch), s.Overflow(s.Clip))

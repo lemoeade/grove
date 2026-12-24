@@ -63,12 +63,12 @@ func (m *mdPane) renderHooks(o *gmd.Options) {
 			b.Fit(func() { // 在字的那一栏里居中，图比它宽才往右多占
 				m.rendered(func() render.Request {
 					return render.Request{Kind: render.Mermaid, Src: b.Code(), Dark: m.ink.dark, Scale: m.rend.Get().scale, Palette: m.ink.palette}
-				}, i18n.T("Mermaid 图"), func() { gmd.DefaultCodeBlock(b) })
+				}, i18n.T("Mermaid 图"), b.TextColumn(), func() { gmd.DefaultCodeBlock(b) })
 			})
 		},
 	}
 	o.Math = func(tex string) {
-		m.rendered(func() render.Request { return m.mathRequest(render.Math, tex, m.ink.size) }, tex, func() {
+		m.rendered(func() render.Request { return m.mathRequest(render.Math, tex, m.ink.size) }, tex, style.Attr{}, func() {
 			wui.Row().Style(style.Overflow(style.ScrollX), style.AlignSelf(style.Stretch)).Children(func() {
 				wui.Text(tex).Style(style.Font("monospace"), style.FontSize(m.ink.size*0.875), style.TextColor(style.Palette.TextMuted), style.NoWrap(true), style.Margin(0, style.AutoMargin))
 			})
@@ -120,8 +120,9 @@ type mdRenderErr string
 func (e mdRenderErr) Error() string { return string(e) }
 
 // rendered 是块级的一张：好了居中画图（比外面宽时按比例缩小）；在渲染时先显示 fallback（代码块 / TeX）和一行淡字；
-// 坏了显示 fallback，上面一行红字（错误信息）。req 在绑定里读，变了（改了源码、换了像素密度）重新要。
-func (m *mdPane) rendered(req func() render.Request, label string, fallback func()) {
+// 坏了显示 fallback，上面一行红字（错误信息，column 限它多宽；公式整块已经在字的那一栏里，不用限）。req 在绑定里读，
+// 变了（改了源码、换了像素密度）重新要。
+func (m *mdPane) rendered(req func() render.Request, label string, column style.Attr, fallback func()) {
 	pic := gmd.NewPicture(gmd.PictureSource{
 		Get: func() (wui.ImageSource, float32, float32, error, bool) {
 			r := m.rend.Get().r
@@ -148,7 +149,7 @@ func (m *mdPane) rendered(req func() render.Request, label string, fallback func
 					if im.Err == mdRenderErr(render.OldWebKit) {
 						msg = i18n.T("画 Mermaid 图要 Safari 17.4 或更新的版本：在“系统设置 → 通用 → 软件更新”里更新")
 					}
-					wui.Text(msg).Style(style.FontSize(noteFont), style.TextColor(style.Palette.Danger)).Selectable()
+					wui.Text(msg).Style(style.FontSize(noteFont), style.TextColor(style.Palette.Danger), column).Selectable()
 					fallback()
 				case im.OK:
 					pic.Box(label).Style(style.AlignSelf(style.Center), style.Width(im.W), style.MaxWidth(style.Percent(100)), style.AspectRatio(im.W/im.H), style.NoShrink(true)).

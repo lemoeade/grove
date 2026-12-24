@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -30,6 +31,7 @@ type fakeRender struct {
 	kinds    map[string]int
 	palettes []string
 	macros   map[string]string // 公式 → 收到的宏
+	err      string            // 源码错说什么，空的是 Parse error…
 	closed   int
 }
 
@@ -48,7 +50,7 @@ func (f *fakeRender) Render(ctx context.Context, q render.Request, maxPixels int
 	}
 	f.mu.Unlock()
 	if strings.Contains(q.Src, "bad") {
-		return render.Output{}, &render.SourceError{Msg: "Parse error on line 1:\nbad\n^"}
+		return render.Output{}, &render.SourceError{Msg: cmp.Or(f.err, "Parse error on line 1:\nbad\n^")}
 	}
 	w, h := float32(len(q.Src)*8), float32(40)
 	if q.Kind == render.Inline {

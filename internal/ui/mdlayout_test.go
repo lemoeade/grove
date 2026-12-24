@@ -19,11 +19,11 @@ func TestMdLayout(t *testing.T) {
 	wide := "graph LR; " + strings.Repeat("A-->B; ", 18) // fakeRender 一个字符画 8 宽，末尾的换行也算
 	writeDoc(t, root, "m.md", "---\nid: 7\nlast_reviewed_by: someone\ntags: [a, b]\n---\n\n"+
 		"正文一段\n\n<details>\n<summary>细节</summary>\n\n藏着的\n\n</details>\n\n```go\nx := 1\n```\n\n"+
-		"```mermaid\ngraph TD; A-->B\n```\n\n```mermaid\n"+wide+"\n```\n")
+		"```mermaid\ngraph TD; A-->B\n```\n\n```mermaid\n"+wide+"\n```\n\n```mermaid\nbad\n```\n")
 	a, tt, wait := newUI(t, ws, "")
 	tt.SetSize(1600, 1000)
 	uitest.SetRightBar(a, false)
-	f := &fakeRender{gate: make(chan struct{}), kinds: map[string]int{}}
+	f := &fakeRender{gate: make(chan struct{}), kinds: map[string]int{}, err: "Expecting " + strings.Repeat("'STADIUMEND', ", 20) + "got '1'"}
 	close(f.gate)
 	uitest.FakeRenderer(t, a, func() (render.Backend, error) { return f, nil })
 	d := a.Ed().OpenFile(uitest.Repos(a)[0], "m.md", true)
@@ -73,6 +73,10 @@ func TestMdLayout(t *testing.T) {
 	}
 	if big, w := pics[1], float32(len(wide)+1)*8; !near(big.X, left) || !near(big.W, w) || w <= mdTextW {
 		t.Errorf("大图在 %v，应从 %v 起宽 %v", big, left, w)
+	}
+
+	if r := at(i18n.Tf("画不出来：%s", f.err)); !near(r.X, left) || r.X+r.W > edge+1.5 {
+		t.Errorf("出错那行在 %v，应从 %v 起，到 %v 就换行", r, left, edge)
 	}
 
 	mustText(t, tt, "YAML · 3 项")
