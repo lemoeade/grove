@@ -316,36 +316,29 @@ func encodingChoices(ed app.EdMod, m menu, d *docs.Doc) {
 	}
 }
 
-// languageMenu 是状态栏语言那项的菜单："纯文本"和 mygo 认识的语言（按英文名排，中文界面也一样），当前的打勾；
-// 手动选过的多一项"按文件名自动识别"。
+// languageMenu 是状态栏语言那项的菜单：当前的打着勾在最上面（几十种语言，窗口矮了要滚，不用去找它），手动选过的跟一项
+// "按文件名自动识别"；下面是别的："纯文本"和 mygo 认识的语言，按英文名排，中文界面也一样。
 func languageMenu(repos app.ReposMod, m menu, d *docs.Doc) {
 	if d == nil || d.Buf == nil {
 		return
 	}
 	cur := d.Buf.LanguageName()
-	m.Item(i18n.T("纯文本")).Checked(cur == "").Do(func() {
-		if cur != "" {
-			repos.SetDocLang(d, docs.PlainLang)
-		}
-	})
+	m.Item(cmp.Or(cur, i18n.T("纯文本"))).Checked(true)
+	if d.Lang != "" {
+		m.Item(i18n.T("按文件名自动识别")).Do(func() { repos.SetDocLang(d, "") })
+	}
 	m.Separator()
+	if cur != "" {
+		m.Item(i18n.T("纯文本")).Do(func() { repos.SetDocLang(d, docs.PlainLang) })
+	}
 	langs := slices.Clone(highlight.Languages())
 	slices.SortFunc(langs, func(x, y *text.Language) int {
 		return strings.Compare(strings.ToLower(text.LanguageName(x)), strings.ToLower(text.LanguageName(y)))
 	})
 	for _, l := range langs {
-		name := text.LanguageName(l)
-		m.Item(name).Checked(name == cur).Do(func() {
-			if name != cur {
-				repos.SetDocLang(d, name)
-			}
-		})
-	}
-	if d.Lang != "" {
-		m.Separator()
-		m.Item(i18n.T("按文件名自动识别")).Do(func() {
-			repos.SetDocLang(d, "")
-		})
+		if name := text.LanguageName(l); name != cur {
+			m.Item(name).Do(func() { repos.SetDocLang(d, name) })
+		}
 	}
 }
 
