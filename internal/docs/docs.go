@@ -114,7 +114,7 @@ type Doc struct {
 	fromSource bool
 	anchorStep bool
 
-	dol [2]diffOutline // Diff 两边的大纲（0 旧 1 新，derived.go）
+	dol [2]parsedOutline // Diff 两边的大纲（0 旧 1 新）
 	// StickyCur 是粘性滚动上一帧看到的光标：变了、光标那一行落在吸着的行底下，就往上滚到露出来；-1 是下一帧再看一遍
 	StickyCur int
 
@@ -569,7 +569,7 @@ func (d *Doc) Moved(rel string) {
 		d.Buf.SetLanguage(d.language())
 		d.label = i18n.Tf("编辑 %s", d.Title)
 	}
-	d.derived.olBuf = nil // 语言可能换了
+	d.derived.ol.buf = nil // 语言可能换了
 }
 
 // Mirror 是 d（文件标签）的另一份：共用 d 的 Document（缓冲区、对比基准、从磁盘读来的状态），光标、滚动、折叠、
@@ -677,20 +677,13 @@ func (d *Doc) ConflictBlocks() []ConflictBlock {
 // Outline 是文件 / 历史版本标签的大纲（outline.Parse 再 Build）：缓冲区变了才重新解析。没读好、Diff、大文件、
 // 没有大纲的语言、超过 outline.MaxBytes 的为 nil（先看这几样，不为它们把整个缓冲区拼成字符串）。
 func (d *Doc) Outline() *outline.Tree {
-	name := d.outlineName()
-	if d.Kind == Diff || d.Kind == TermText || d.Kind == SearchDoc || d.Buf == nil || d.Big || d.Hex || !outline.Supported(name) || d.Buf.Len() > outline.MaxBytes {
+	if d.Kind == Diff || d.Kind == TermText || d.Kind == SearchDoc || d.Buf == nil || d.Big || d.Hex || !outlines(d.Buf, d.outlineName()) {
 		return nil
 	}
 	if d.derived.srvTree != nil {
 		return d.derived.srvTree
 	}
-	if v := d.Buf.Version(); d.derived.olBuf != d.Buf || v != d.derived.olVer {
-		t0 := time.Now()
-		d.derived.olTree, d.derived.olVer, d.derived.olBuf = outline.Build(outline.Parse(name, d.Buf.String())), v, d.Buf
-		d.derived.olCost = time.Since(t0)
-		outlineParses.Add(1)
-	}
-	return d.derived.olTree
+	return d.derived.ol.of(d.Buf, d.outlineName())
 }
 
 // DiffOutline 是 Diff 旧的一边（DiffModel.Old）的大纲：折叠条上写藏着的行之后那段在哪个函数里（像 GitHub 块头 @@ 后面那段）。
@@ -700,51 +693,36 @@ func (d *Doc) DiffOutline() *outline.Tree { return d.DiffOutlineOf(0) }
 
 // DiffOutlineOf 是 Diff 一边（0 旧、1 新）的大纲，规则同 DiffOutline。新的一边就地编辑时跟着打字变，换了版本才重新解析。
 func (d *Doc) DiffOutlineOf(side int) *outline.Tree {
-	if d.DiffModel == nil || side < 0 || side > 1 {
+	b := d.diffSide(side)
+	if b == nil || !outlines(b, d.outlineName()) {
 		return nil
 	}
-	b := d.DiffModel.Old
-	if side == 1 {
-		b = d.DiffModel.New
-	}
-	if b == nil || b.Len() == 0 || b.Len() > outline.MaxBytes || !outline.Supported(d.outlineName()) {
-		return nil
-	}
-	o := &d.dol[side]
-	if v := b.Version(); b != o.buf || v != o.ver {
-		t0 := time.Now()
-		o.tree, o.buf, o.ver = outline.Build(outline.Parse(d.outlineName(), b.String())), b, v
-		o.cost = time.Since(t0)
-		outlineParses.Add(1)
-	}
-	return o.tree
+	return d.dol[side].of(b, d.outlineName())
 }
 
-// DiffStickyOutline 是 Diff 一边粘性滚动用的大纲（ui/gedview.go）：和 StickyOutline 一样，大的、上次解析慢的那边改着的时候
-// （就地编辑改的是新的一边）先给旧的那棵，停手 StickyPause 再重新解析；wait > 0 时过这么久再来问。
+// DiffStickyOutline 是 Diff 一边粘性滚动用的大纲（ui/gedview.go），规则同 StickyOutline。
 func (d *Doc) DiffStickyOutline(side int, now time.Time) (t *outline.Tree, wait time.Duration) {
+	if b := d.diffSide(side); b != nil {
+		if t, wait, ok := d.dol[side].old(b, now); ok {
+			return t, wait
+		}
+	}
+	return d.DiffOutlineOf(side), 0
+}
+
+// diffSide 是 Diff 一边（0 旧、1 新）的文字；没有这一边、是空的为 nil。
+func (d *Doc) diffSide(side int) *text.Buffer {
 	if d.DiffModel == nil || side < 0 || side > 1 {
-		return nil, 0
+		return nil
 	}
 	b := d.DiffModel.Old
 	if side == 1 {
 		b = d.DiffModel.New
 	}
-	o := &d.dol[side]
-	if b == nil || o.buf != b || b.Len() <= StickyQuick && o.cost < StickySlow {
-		return d.DiffOutlineOf(side), 0
+	if b == nil || b.Len() == 0 {
+		return nil
 	}
-	v := b.Version()
-	if v == o.ver {
-		return o.tree, 0
-	}
-	if v != o.seen {
-		o.seen, o.edit = v, now
-	}
-	if wait := o.edit.Add(StickyPause).Sub(now); wait > 0 {
-		return o.tree, wait
-	}
-	return d.DiffOutlineOf(side), 0
+	return b
 }
 
 // LastOutline 是上次解析出的大纲（可能比内容旧一点），从没解析过为 nil；不解析（打字时每个键都要的地方用，比如补全的种类）。
@@ -752,10 +730,21 @@ func (d *Doc) LastOutline() *outline.Tree {
 	if d.derived.srvTree != nil {
 		return d.derived.srvTree
 	}
-	if d.derived.olBuf == nil || d.derived.olBuf != d.Buf {
-		return nil
+	if ol := &d.derived.ol; ol.buf != nil && ol.buf == d.Buf {
+		return ol.tree
 	}
-	return d.derived.olTree
+	return nil
+}
+
+// StickyOutline 是粘性滚动（ui/gedfile.go）和侧栏大纲页（ui/outline.go）用的大纲：小文件和 Outline 一样；大的、解析慢的
+// 改着的时候先给旧的那棵（行号可能差几行），wait > 0 时过这么久再来问。
+func (d *Doc) StickyOutline(now time.Time) (t *outline.Tree, wait time.Duration) {
+	if d.derived.srvTree == nil && d.Buf != nil {
+		if t, wait, ok := d.derived.ol.old(d.Buf, now); ok {
+			return t, wait
+		}
+	}
+	return d.Outline(), 0
 }
 
 // SetServerOutline 换上语言服务器给的大纲 t（对应缓冲区版本 ver）；t 为 nil 回到解析的。
@@ -765,44 +754,6 @@ func (d *Doc) SetServerOutline(t *outline.Tree, ver uint64) {
 
 // ServerOutline 是语言服务器给的大纲和它对应的版本；没有为 nil。
 func (d *Doc) ServerOutline() (*outline.Tree, uint64) { return d.derived.srvTree, d.derived.srvVer }
-
-// outlineParses 数 Outline 真解析了几次（测试看打字时是不是每个键都整篇解析）。
-var outlineParses atomic.Int64
-
-// OutlineParses 是到现在为止大纲整篇解析的次数（只给测试用）。
-func OutlineParses() int64 { return outlineParses.Load() }
-
-// 粘性滚动用的大纲：大于 StickyQuick 的文件，或上次解析超过 StickySlow 的，敲字的时候先用旧的，停手 StickyPause 再重新解析
-// （900 KB 的 Go 文件解析一遍 20 多 ms，200 KB 的也要几 ms，每敲一个字在主线程上来一遍会掉帧）。几百行的小文件解析远不到 1 ms，照旧每次都算。
-const (
-	StickyQuick = 256 << 10
-	StickyPause = 500 * time.Millisecond
-)
-
-// StickySlow 是解析多慢就算“慢”（120 Hz 一帧 8.3 ms，留给光栅化）。变量只为测试能改小。
-var StickySlow = time.Millisecond
-
-// StickyOutline 是粘性滚动（ui/gedfile.go）和侧栏大纲页（ui/outline.go）用的大纲：小文件和 Outline 一样；大的、解析慢的改着的时候先给旧的那棵（行号可能差几行），
-// wait > 0 时过这么久再来问。
-func (d *Doc) StickyOutline(now time.Time) (t *outline.Tree, wait time.Duration) {
-	if d.derived.srvTree != nil {
-		return d.Outline(), 0
-	}
-	if d.Buf == nil || d.derived.olBuf != d.Buf || d.Buf.Len() <= StickyQuick && d.derived.olCost < StickySlow {
-		return d.Outline(), 0
-	}
-	v := d.Buf.Version()
-	if v == d.derived.olVer {
-		return d.derived.olTree, 0
-	}
-	if v != d.derived.olSeen {
-		d.derived.olSeen, d.derived.olEdit = v, now
-	}
-	if wait := d.derived.olEdit.Add(StickyPause).Sub(now); wait > 0 {
-		return d.derived.olTree, wait
-	}
-	return d.Outline(), 0
-}
 
 // outlineName 是认大纲用的文件名：手动选了语言时换成那种语言的扩展名（纯文本没有大纲）。
 func (d *Doc) outlineName() string {
@@ -866,7 +817,7 @@ func (d *Doc) SetLang(name string) {
 	if name != "" && name != PlainLang && highlight.LanguageNamed(name) == nil {
 		name = "" // 会话里存的、这个版本不认识的语言：照文件名认
 	}
-	d.Lang, d.derived.olBuf = name, nil
+	d.Lang, d.derived.ol.buf = name, nil
 	if d.Buf != nil {
 		d.Buf.SetLanguage(d.language())
 	}
