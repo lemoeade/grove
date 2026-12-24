@@ -20,14 +20,33 @@ import (
 // 下面三个把 ged 的视图当 docs 的 DiffView、EditorView 用。改视图的方法都接着 Refresh：应用从菜单、命令、跳转里调它们，
 // 不经过 ged 的输入。
 
-// gedFindView 是两种视图都有的查找条，在 ged 的 Search 上。
-type gedFindView struct{ *ged.Diff }
+// gedFindView 是两种视图都有的查找条（在 ged 的 Search 上）和预看（在 Viewport 上）。
+type gedFindView struct {
+	*ged.Diff
+	h *winHook // 画在哪个窗口里
+}
 
 // FindShown 是查找条开着、有要找的字。
 func (v gedFindView) FindShown() bool       { return v.Find.Open && v.Find.Text != "" }
 func (v gedFindView) OpenFind()             { v.Search().Open(); v.Refresh() }
 func (v gedFindView) OpenReplace()          { v.Search().OpenReplace(); v.Refresh() }
 func (v gedFindView) FindStep(dir int) bool { defer v.Refresh(); return v.Search().Step(dir) }
+
+// Peek 预看第 line 行，露在命令面板下面。
+func (v gedFindView) Peek(line int)     { v.Viewport().Peek(line, v.covered()); v.Refresh() }
+func (v gedFindView) PeekEnd(back bool) { v.Viewport().PeekEnd(back); v.Refresh() }
+
+// covered 是视图顶上多高被开着的命令面板盖着，左右错开的不算。多算两行：面板的列表这一拍可能刚长出来，还没摆过。
+func (v gedFindView) covered() float32 {
+	if v.h == nil || !v.h.palette.Valid() {
+		return 0
+	}
+	p, b := v.h.palette.Bounds(), v.Bounds()
+	if p.X >= b.X+b.W || p.X+p.W <= b.X {
+		return 0
+	}
+	return max(0, p.Y+p.H+2*paletteRowH-b.Y)
+}
 
 // gedDiffView 把 ged 的 Diff 当 docs.DiffView 交给 Diff 模型（当前那处、跳到哪、查找条都照 ged 的）。
 // ged.Diff.Hunks 的转换结果留着，改动没重算就不再拷一遍。
@@ -107,6 +126,7 @@ type diffState struct {
 func (m *area) gedDiff(d *docs.Doc, actions func() bool) wui.Element {
 	h, v := hook(), edViewOf(d)
 	g := v.differ()
+	v.diffView.h = h
 	if actions == nil {
 		actions = func() bool { return false }
 	}

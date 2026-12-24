@@ -585,7 +585,7 @@ func (d *Diff) SelectAll(side int) {
 }
 
 // GoToLine 跳到新的一边第 line 行（从 0 起，夹到范围里；新的一边是空的时按旧的一边）：在折起来的段里时展开那段，
-// 滚到离顶上三行，选择收成那一行行首（就地编辑时光标在那），键盘给视图。
+// 看不见时滚到离顶上三行，选择收成那一行行首（就地编辑时光标在那），键盘给视图。
 func (d *Diff) GoToLine(line int) {
 	side := 1
 	if len(d.lines[1]) == 0 {
@@ -603,6 +603,9 @@ func (d *Diff) GoToLine(line int) {
 	d.nav.pick(i)
 	p := pos{line: line}
 	d.sel, d.extra, d.side, d.focus, d.goalX = selection{side: side, a: p, b: p}, nil, side, true, -1
+	if y := float32(d.wrap.top(i)) * d.lh; d.lh > 0 && y >= d.ScrollY && y+d.lh <= d.ScrollY+d.h {
+		return // 看得见（预看着它）：不动
+	}
 	d.vp.goTo(i, side)
 }
 

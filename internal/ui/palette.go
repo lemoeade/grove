@@ -9,6 +9,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/keys"
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -55,6 +56,7 @@ func palette(set *workspace.Settings, p *app.PaletteState, actApp listSelActs, a
 		back.Style(s.Justify(s.Start), paletteAt())
 		panel.Style(s.Width(func() float32 { return paletteWidth(size.Get().Width) }), s.Padding(6), s.Gap(4))
 		observe(floatLook(panel, floatDialog)) // 和 dialogFrame 一样；磨砂的（frost.go）
+		hook().palette = panel
 		paletteHeading(p)
 		field := paletteField(p, actPalette)
 		when(func() bool { return len(p.Items) > 0 }, func() {
@@ -89,21 +91,7 @@ func paletteField(p *app.PaletteState, actPalette app.PaletteMod) wui.Element {
 				return i18n.T("找文件、命令和仓库；> 只找命令，:行号 跳行")
 			}
 			return i18n.T("找文件和命令；> 只找命令，:行号 跳行")
-		}).OnTextKey(func(k wui.TextKey) bool {
-			switch {
-			case k.Mods == wui.Alt && k.Key == wui.KeyEnter:
-				actPalette.AcceptPaletteSide(p.Sel) // 文件项在侧边打开
-			case k.Mods != 0:
-				return false
-			case k.Key == wui.KeyDown:
-				actPalette.MovePalette(1)
-			case k.Key == wui.KeyUp:
-				actPalette.MovePalette(-1)
-			default:
-				return false
-			}
-			return true
-		}).OnSubmit(func() { actPalette.AcceptPalette(p.Sel) })
+		}).OnTextKey(func(k wui.TextKey) bool { return actPalette.PaletteKey(k.Mods, k.Key, paletteRows) }).OnSubmit(func() { actPalette.AcceptPalette(p.Sel) })
 		in.Label(func() string {
 			switch mode.Get() {
 			case app.PaletteRename:
@@ -115,9 +103,9 @@ func paletteField(p *app.PaletteState, actPalette app.PaletteMod) wui.Element {
 		}).Style(s.FontSize(titleFont), s.Grow(1), s.MinWidth(0), s.Height(headerHeight), s.PlaceholderColor(faintInk(theme()))).AutoFocus()
 	})
 	onBeat(func() {
-		if p.TakeSelectAll() { // 改名：旧名字选着，直接打字就换掉
+		if from, to, ok := p.TakeCaret(); ok {
 			in.Focus()
-			in.SetTextSelection(0, len([]rune(p.Text)))
+			in.SetTextSelection(from, to)
 		}
 	})
 	return in.Element
@@ -312,7 +300,7 @@ func paletteRow(set *workspace.Settings, v paletteItem, on, picked func() bool, 
 		if it.Side() {
 			wui.Box().Style(s.Width(rowToolSize), s.Height(rowToolSize), s.NoShrink(true), s.MarginRight(-float32(rowToolSize-iconRow+1)/2)).Children(func() {
 				wui.Show(picked, func() {
-					rowButton(iconColumns, i18n.T("在侧边打开"), i18n.T("在侧边打开")+" ⌥⏎", openSide)
+					rowButton(iconColumns, i18n.T("在侧边打开"), i18n.T("在侧边打开")+" "+keys.Label(wui.Cmd, wui.KeyEnter), openSide)
 				}, func() {})
 			})
 		}

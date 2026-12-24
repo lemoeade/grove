@@ -212,6 +212,7 @@ func (d *Diff) settle(g geom, s *Style) {
 	d.vp.apply(g)
 	d.revealCaret(g, s)
 	d.search.scroll(g, s)
+	d.vp.showPeek(g, s)
 	d.vp.clamp(g)
 }
 

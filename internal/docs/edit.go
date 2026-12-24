@@ -15,9 +15,16 @@ type Finder interface {
 	FindShown() bool       // 查找条开着、有要找的字
 }
 
+// Peeker 预看一行：滚过去、标出来，光标和选择不动（命令面板里敲行号、挑符号时）。
+type Peeker interface {
+	Peek(line int)     // 从 0 起；Diff 是新的一边的行
+	PeekEnd(back bool) // 收掉；back 是滚回预看以前的地方
+}
+
 // EditorView 是界面画这个标签用的单栏编辑器（ui 给 ged 包一层，每帧画之前 SetEditorView）。
 type EditorView interface {
 	Finder
+	Peeker
 	VisibleLines() (first, last int)
 	TopLine() (line float64, ok bool)
 	RowOf(line float64) float64
@@ -83,6 +90,34 @@ func (d *Doc) ScrollToFrac(line float64) {
 func (d *Doc) ScrollTo(line int) {
 	if d.UsingEd() {
 		d.edView.ScrollToLine(line)
+	}
+}
+
+// peeker 是画着这个标签的部件：Diff 的，或者编辑器的；还没画过为 nil。
+func (d *Doc) peeker() Peeker {
+	switch {
+	case d.UsingGed():
+		return d.DiffModel.View
+	case d.UsingEd():
+		return d.edView
+	}
+	return nil
+}
+
+// CanPeek 是画过了，能预看。
+func (d *Doc) CanPeek() bool { return d.peeker() != nil }
+
+// Peek 预看第 line 行（从 0 起，Diff 是新的一边的）：滚过去、标出来，光标不动。没画过的不做。
+func (d *Doc) Peek(line int) {
+	if v := d.peeker(); v != nil {
+		v.Peek(line)
+	}
+}
+
+// PeekEnd 收掉预看；back 是滚回预看以前的地方。
+func (d *Doc) PeekEnd(back bool) {
+	if v := d.peeker(); v != nil {
+		v.PeekEnd(back)
 	}
 }
 

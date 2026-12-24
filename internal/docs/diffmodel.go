@@ -13,6 +13,7 @@ import (
 // DiffView 是画着这个 Diff 的部件（ui 给 ged 包一层）。
 type DiffView interface {
 	Finder
+	Peeker
 	Hunks() []text.DiffHunk
 	Current() (cur int, inside bool)
 	GoToHunk(i int)

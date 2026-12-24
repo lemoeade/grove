@@ -49,7 +49,7 @@ func lspServerCommands() []*Command {
 	return []*Command{
 		// 代码片段（snippets.go）：命令面板里列当前语言和所有语言的，回车插到光标处；敲前缀时补全里也有
 		{ID: "edit.insertSnippet", Title: "插入片段…", Context: Editor,
-			Enabled: func(a *App) bool { return a.LSP().CanInsertSnippet() }, Run: func(a *App) { a.Palette().OpenPalette(">snip ") }},
+			Enabled: func(a *App) bool { return a.LSP().CanInsertSnippet() }, Run: func(a *App) { a.Palette().FindWith(">snip ") }},
 		// 语言服务器（lsp.go）：只进命令面板，没有快捷键；开关是设置里那一项（存进 state.json）
 		{ID: "lsp.restart", Title: "重启语言服务器", Writes: true, Context: Editor, Run: func(a *App) { a.LSP().LSPRestart("") }},
 		{ID: "lsp.stop", Title: "停止所有语言服务器", Writes: true, Context: Editor, Run: func(a *App) { a.LSP().LSPStop("") }},

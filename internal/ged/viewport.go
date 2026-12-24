@@ -23,6 +23,7 @@ type Viewport struct {
 	hdragOff float32 // 按下的地方离横滑块左边多远
 	hover    int     // 指针在哪边的横滚动条上：边 + 1，0 不在
 	x        float32 // 上次夹完两边横着滚到的（clamp 按它认出这回动的是哪边）
+	peek     peek    // 正预看着哪行（peek.go）
 }
 
 // goTo 让下一帧滚到第 i 行（rows 的下标）离顶上三行；side 是要看的是哪边的行（见 wantSide）。

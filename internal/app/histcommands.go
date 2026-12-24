@@ -26,7 +26,7 @@ func localHistCommands() []*Command {
 		{ID: "file.localHistory", Title: "查看本地历史", Group: "文件", Enabled: func(a *App) bool { return a.Hist().CanShowLocalHistory() },
 			Run: func(a *App) { a.Hist().ShowLocalHistory(a.Ed().CurrentDoc().Abs) }},
 		{ID: "file.restoreFromHistory", Title: "从本地历史恢复文件…", Group: "文件", Enabled: hasLocalHist,
-			Run: func(a *App) { a.Palette().OpenPalette(">restore ") }},
+			Run: func(a *App) { a.Palette().FindWith(">restore ") }},
 	}
 }
 

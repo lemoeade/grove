@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
@@ -64,16 +65,18 @@ type PaletteState struct {
 	Items   []PaletteItem
 	Note    string // 输入框下面的一行提示（怎么用、没有匹配、不能跳行的原因……）
 	hold    bool   // 这次的第一项不预选（palettemix.go）：回车什么都不做，按 ↓ 才选中它
-	first   int    // 这次预选第几项（名字@符号 是第一个符号）
+	first   int    // 这次预选第几项（名字@符号 是第一个符号，@ 是光标所在的符号）
 	reading bool   // Note 说的是还在后台读（文件列表、大纲、本地历史、符号索引）：前面转圈
 	moved   bool   // 这次的输入下用户自己挪过选中：列表重算时留在原来那一项上
 	listed  string // 上次算 Items 时的输入
 
 	onDisk map[string]diskSeen // 最近打开的里不在文件列表上的，磁盘上有没有（palettequery.go）
 
+	peek palettePeek // 编辑器跟着选着的行、符号预看到哪（palettepeek.go）
+
 	History []string // 跑过的 git 命令的参数，最新的在最后
 	sig     string   // 上次算 Items 时的输入和文件数，变了才重算
-	// 和 sig 一起比的两个指针（"@" 列的是哪个标签的符号、">snip " 用的是哪一份片段目录）：存成带类型的指针留着引用，
+	// 和 sig 一起比的两个指针（"@"、":" 看的是哪个标签、">snip " 用的是哪一份片段目录）：存成带类型的指针留着引用，
 	// 关掉的标签、换下的目录不会被回收后让新的占了同一个地址（以前把地址写进 sig，撞上了就不重算）
 	sigDoc   *docs.Doc
 	sigSnips *snippets.Set
@@ -92,8 +95,17 @@ type PaletteState struct {
 	askServer string                // 标题里的语言服务器名
 	busyPick  int                   // 代码操作模式里正在向服务器要改动的那一项（-1 = 没在等）：那一行转圈
 	busyNote  string                // 等的时候输入框下面的那句
-	selectAll bool                  // 下一帧选中输入框里的字（改名模式开的时候：旧名字选着，打字就换掉）
+	caret     paletteCaret          // 下一帧输入框里的光标放哪
 }
+
+// paletteCaret 是面板自己换了输入框里的字以后，光标放哪。
+type paletteCaret int8
+
+const (
+	caretStay paletteCaret = iota // 没换过，不动
+	caretEnd                      // 末尾，接着打（开着时换了找法：开头已经填好了）
+	caretAll                      // 全选着，打字就换掉（改名：旧名字）
+)
 
 // selRef 是面板列表的选中行（ListSel 绑它）。
 func (p *PaletteState) selRef() *int { return &p.Sel }
@@ -119,7 +131,7 @@ func (pa PaletteMod) showDefs(word string, from *docs.Doc, qual string, items []
 func (pa PaletteMod) askRename(ask *langclient.RenameAsk, old, server string) {
 	pa.OpenPalette("")
 	p := pa.st()
-	p.rename, p.Text, p.selectAll = ask, old, true
+	p.rename, p.Text, p.caret = ask, old, caretAll
 	p.askSym, p.askServer = old, server
 }
 
@@ -153,15 +165,19 @@ func (pa PaletteMod) symbolsChanged() {
 // resetAsk 清掉跳到定义、改名、代码操作这几种面板的状态（开、关面板时）。
 func (p *PaletteState) resetAsk() {
 	p.defs, p.defFrom, p.defQual, p.lspDefs, p.lspNote = "", nil, "", nil, ""
-	p.rename, p.actions, p.selectAll = nil, nil, false
+	p.rename, p.actions, p.caret = nil, nil, caretStay
 	p.askSym, p.askServer, p.busyPick, p.busyNote = "", "", -1, ""
 }
 
-// TakeSelectAll 是这一帧要不要选中输入框里的字（只回一次 true，界面调）。
-func (p *PaletteState) TakeSelectAll() bool {
-	s := p.selectAll
-	p.selectAll = false
-	return s
+// TakeCaret 是这一帧输入框里该选着的一段（按字符数；from == to 是光标），不用动时 ok 是 false。只回一次，界面调。
+func (p *PaletteState) TakeCaret() (from, to int, ok bool) {
+	c := p.caret
+	p.caret = caretStay
+	to = utf8.RuneCountInString(p.Text)
+	if c == caretEnd {
+		from = to
+	}
+	return from, to, c != caretStay
 }
 
 // Heading 是改名、代码操作模式在输入框上面的标题：做什么（“重命名”“代码操作”）、对着的符号（改名时的旧名字）、
@@ -221,6 +237,7 @@ func (pa PaletteMod) OpenPalette(prefix string) {
 	}
 	p.Open, p.Text, p.Sel, p.sig, p.moved = true, prefix, 0, "\x00", false
 	p.resetAsk()
+	p.caret = caretEnd
 	pa.a.Hist().forgetDeleted()
 	pa.a.Tree().EnsureAllFiles()
 }
@@ -228,6 +245,7 @@ func (pa PaletteMod) OpenPalette(prefix string) {
 // ClosePalette 关掉面板。
 func (pa PaletteMod) ClosePalette() {
 	p := pa.st()
+	pa.endPeek(true)
 	p.Open, p.Text, p.Items, p.Note, p.sig, p.sigDoc, p.sigSnips = false, "", nil, "", "", nil, nil // 关了不再留着标签
 	p.resetAsk()
 	pa.a.Hist().forgetDeleted()
@@ -248,6 +266,7 @@ func (p *PaletteState) Item(i int) *PaletteItem { return &p.Items[i] }
 
 // UpdatePalette 在输入或文件列表变了之后重算列表；界面每帧画面板前调。
 func (pa PaletteMod) UpdatePalette() {
+	defer pa.syncPeek()
 	p := pa.st()
 	q := p.query()
 	var b strings.Builder // 列表跟着变的东西拼成一串：和上次的不一样就重算
@@ -258,10 +277,12 @@ func (pa PaletteMod) UpdatePalette() {
 	}
 	var doc *docs.Doc
 	var snips *snippets.Set
-	if strings.HasPrefix(q, "@") {
-		if d := pa.a.Ed().CurrentDoc(); d != nil && d.Buf != nil {
+	if strings.HasPrefix(q, "@") || strings.HasPrefix(q, ":") {
+		if d := pa.a.Ed().CurrentDoc(); d != nil {
 			doc = d
-			fmt.Fprintf(&b, "\x00@%d", d.Buf.Version()) // 符号跟着当前标签和它的内容
+			if d.Buf != nil {
+				fmt.Fprintf(&b, "\x00@%d", d.Buf.Version()) // 符号、有几行跟着当前标签和它的内容
+			}
 		}
 	}
 	if strings.HasPrefix(q, "#") {
@@ -313,6 +334,10 @@ func (pa PaletteMod) relist() {
 	p.Sel = min(p.first, len(p.Items)-1)
 	if p.hold {
 		p.Sel = -1
+	}
+	if p.Sel > 0 { // "@" 从光标所在的符号开始
+		pa.a.Win().ListDo(ListPalette, ScrollCenter, p.Sel)
+		return
 	}
 	pa.a.Win().ListDo(ListPalette, ScrollStart, 0)
 }
@@ -458,10 +483,10 @@ func (pa PaletteMod) lineItems(text string) ([]PaletteItem, string) {
 	if j.Line >= n {
 		it.Text, it.Detail, it.jump = i18n.T("跳到最后一行"), i18n.Tn("%s 只有 %d 行", d.Title, n), docs.Jump{Line: n - 1}
 	}
-	return []PaletteItem{it}, ""
+	return []PaletteItem{it}, pa.peekNote(d, it.jump.Line, lineText(it.jump))
 }
 
-// symbolItems 是 "@"：当前文件大纲里模糊匹配 q 的符号（匹配"父 › 子"，名字里命中的靠前）；q 为空时按文件里的顺序。
+// symbolItems 是 "@"：当前文件大纲里模糊匹配 q 的符号（匹配"父 › 子"，名字里命中的靠前）；q 为空时按文件里的顺序，先选着光标所在的那个。
 func (pa PaletteMod) symbolItems(q string) ([]PaletteItem, string) {
 	d := pa.a.Ed().CurrentDoc()
 	if d == nil || d.IsChangeDiff() || d.Buf == nil {
@@ -477,6 +502,9 @@ func (pa PaletteMod) symbolItems(q string) ([]PaletteItem, string) {
 	items := symbolsOf(tree.Flat, q, 0)
 	if len(items) == 0 {
 		return nil, i18n.T("没有匹配的符号")
+	}
+	if c, ok := d.Cursor(); ok && q == "" {
+		pa.st().first = max(tree.At(c.Line), 0)
 	}
 	return items, ""
 }
@@ -814,6 +842,7 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 		}
 		pa.a.Win().RequestFocus(FocusEditor)
 	case ItemLine, ItemSymbol:
+		pa.endPeek(false) // 预看着的地方就是要去的：看得见，跳过去不再滚
 		pa.ClosePalette()
 		pa.a.Ed().JumpHere(it.jump)
 		pa.a.Win().RequestFocus(FocusEditor)

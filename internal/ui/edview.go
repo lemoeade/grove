@@ -53,7 +53,7 @@ func (v *edView) editor() *ged.Diff {
 func (v *edView) differ() *ged.Diff {
 	if v.diff == nil {
 		v.diff = ged.NewDiff()
-		v.diffView = &gedDiffView{gedFindView: gedFindView{v.diff}}
+		v.diffView = &gedDiffView{gedFindView: gedFindView{Diff: v.diff}}
 	}
 	return v.diff
 }

@@ -976,6 +976,8 @@
   "回滚": "Scrollback",
   "回答": "Answer",
   "回车打开并跳到%s": "Enter opens it at %s",
+  "%s · 回车留在这里，Esc 回到原处": "%s · Enter stays here, Esc goes back",
+  "%s · 回车留在这里，Esc 回到第 %d 行": "%s · Enter stays here, Esc goes back to line %d",
   "回车插到光标处，Tab / ⇧Tab 在跳位之间走": "Return inserts at the cursor; Tab / ⇧Tab move between the tab stops",
   "固定打开文件": "Open File (Pinned)",
   "固定标签": "Pin Tab",

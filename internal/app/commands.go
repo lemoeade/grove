@@ -189,7 +189,7 @@ func findIn(cmd text.Command, dir int) func(a *App) {
 // goToLine 是跳到行的 Run：ged 上开命令面板的 ":"（Diff 跳的是新的一边的行），别的在编辑器里开它的跳行条。
 func goToLine(a *App) {
 	if gedFind(a) {
-		a.Palette().OpenPalette(":")
+		a.Palette().FindWith(":")
 		return
 	}
 	a.Ed().CurrentDoc().Run(text.GoToLine)
@@ -340,7 +340,7 @@ func buildCommands() []*Command {
 		{ID: "file.clearLocalHistory", Title: "清理本地历史…", Writes: true, Group: "文件", Enabled: hasLocalHist, Run: func(a *App) { a.Hist().ClearAllLocalHistory() }},
 		{ID: "git.refresh", Title: "刷新 Git 状态", Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyR, Run: func(a *App) { a.Repos().RefreshAll(WhyManual) }},
 		{ID: "git.command", Title: "运行 git 命令…", Group: "文件",
-			Enabled: hasRepo, Run: func(a *App) { a.Palette().OpenPalette(">git ") }},
+			Enabled: hasRepo, Run: func(a *App) { a.Palette().FindWith(">git ") }},
 
 		// 视图
 		{ID: "view.sidebar", Title: "侧栏", Group: "视图", Mods: cmd, Key: ui.KeyB,
@@ -537,7 +537,7 @@ func buildCommands() []*Command {
 		&Command{ID: "edit.goToLine", Title: "跳到行…", Mods: ctrl, Key: ui.KeyG, Context: Editor, Enabled: canFind, Run: goToLine, ed: text.GoToLine},
 		// ⇧⌘O 是添加仓库，跳到符号换成 ⌃⇧O
 		&Command{ID: "editor.symbol", Title: "跳到符号…", Mods: ctrl | shift, Key: ui.KeyO, Context: Editor, Enabled: hasEditor,
-			Run: func(a *App) { a.Palette().OpenPalette("@") }},
+			Run: func(a *App) { a.Palette().FindWith("@") }},
 	)
 	cs = append(cs, lspEditorCommands()...)
 	cs = append(cs, lintEditorCommands()...)

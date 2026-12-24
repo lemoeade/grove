@@ -37,8 +37,9 @@ type winHook struct {
 	before  func()      // 每次跳之前：应用的 BeginFrame
 	after   func() bool // 界面改完之后：应用的 EndFrame，真为还要再跳一次
 	pending bool
-	wake    time.Time // 排着的下一次定时跳（wakeIn）
-	unwake  func()    // 取消它
+	wake    time.Time   // 排着的下一次定时跳（wakeIn）
+	unwake  func()      // 取消它
+	palette wui.Element // 开着的命令面板：编辑器预看一行时让开它（gedview.go）
 }
 
 // hooks 是开着的窗口；建元素时按 wui.Current() 找到自己的（都在主线程上）。

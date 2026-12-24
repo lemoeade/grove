@@ -174,7 +174,9 @@ func (c *cell) paintBack() {
 			p.Fill(bar, mark, 0)
 		}
 	}
-	if c.hasCaret() { // 光标那一行垫一层（VS Code 的 current line highlight）
+	if c.peeked() {
+		p.Fill(c.box, s.Code.Match, 0)
+	} else if c.hasCaret() { // 光标那一行垫一层（VS Code 的 current line highlight）
 		p.Fill(c.box, s.Code.ActiveLine, 0)
 	}
 	if d.lsel.has(c.side, c.line) || d.unified && !c.changed() && d.lsel.has(1-c.side, lineOf(c.row, 1-c.side)) {
@@ -191,7 +193,7 @@ func (c *cell) paintGutter() {
 	switch {
 	case c.changed() && !s.PlainNumbers:
 		nc = mark
-	case c.hasCaret():
+	case c.peeked() || c.hasCaret():
 		nc = s.Code.ActiveLineNumber
 	}
 	base := g.baseline(c.box.Y)
