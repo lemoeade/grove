@@ -88,6 +88,7 @@ func (v *mdView) blockLines(ch *mdChunk, b gmd.Block) (line, next int) {
 func (m *mdPane) track(el wui.Element) {
 	el.OnHover(func(in bool) { m.over = in })
 	el.ObserveInput(func(ev wui.InputEvent) {
+		m.copy.seen(el, ev)
 		if ev.Kind != wui.InputPointerDown || ev.Button != 0 || ev.Clicks != 2 {
 			return
 		}

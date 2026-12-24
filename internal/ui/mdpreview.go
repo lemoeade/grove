@@ -132,6 +132,7 @@ type mdPane struct {
 	view   wui.Element // 滚动的那个
 	jump   func(k int) // 大文件：先把第 k 段滚到顶上
 	nested []gmd.Blocks
+	copy   mdCopy // 大文件里复制（mdcopy.go）
 	seeks  *wui.FrameLoop
 	held   bool   // 上一个 view 收掉时带着键盘（keys）
 	over   bool   // 指针在预览上
@@ -321,8 +322,7 @@ func (m *mdPane) list() {
 		row.Children(func() { m.chunk(ch) })
 	}).EstimatedRowHeight(mdEm(th, 24))
 	list.Style(style.Grow(1), style.MinHeight(0))
-	list.TrackScroll(v.scroll).Selectable().Label(m.label())
-	m.view = list.Element
+	m.view = m.copying(list.TrackScroll(v.scroll).Label(m.label()))
 	view = m.view.Size()
 	m.jump = func(k int) { list.ScrollTo(k, style.Start) }
 	m.track(m.view)
