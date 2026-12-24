@@ -15,6 +15,7 @@ import (
 // 这个文件是签名帮助：光标在函数调用的括号里时，在 "(" 上方提示这个函数的签名，标出正在填的参数。
 //   - ⇧⌘Space（editor.signatureHelp）手动开；打了服务器的触发字符（gopls 的 "(" ","）自动开。
 //   - 开着时接着打字、光标在调用里挪，重新问（Retrigger），跟上正在填的参数。
+//   - 有几个重载时 ↑ ↓ 换着看（StepSignature）；用户换过的，在这个调用里接着填参数也还是那个。
 //   - 按 Esc、光标出了这个调用（callOpen 换了）、打字以外的改动（撤销、粘贴、别处改了）关掉。
 //   - 提示挂在 Popups.Tip 上（Keyboard：指针离开编辑器不关）。
 // 没开语言服务器、没就绪、它不支持时命令灰着（SignatureWhy），自动的也不触发。
@@ -29,11 +30,14 @@ type lspSig struct {
 	d        *docs.Doc
 	buf      *text.Buffer
 	seq      core.Latest
-	active   bool          // 开着（或在等第一次结果）
-	explicit bool          // 是命令开的（没有结果时提示一声）
-	open     int           // 调用的 "(" 在哪
-	has      bool          // 有结果
-	info     SignatureInfo // 结果（去掉了 Markdown 标记）
+	active   bool // 开着（或在等第一次结果）
+	explicit bool // 是命令开的（没有结果时提示一声）
+	open     int  // 调用的 "(" 在哪
+	has      bool // 有结果
+	res      lsp.SignatureHelp
+	srv      string        // 谁给的结果
+	pick     int           // 用户用 ↑ ↓ 换到的那个重载加一；0 是没换过，用服务器说的
+	info     SignatureInfo // 结果里正显示的那个
 	tip      *docs.Tip     // 显示着的那个提示（被别的换掉就是关了）
 }
 
@@ -127,18 +131,38 @@ func (lm Mod) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
 			lm.lspCloseSig()
 			return
 		}
-		s.has, s.info = true, buildSignatureInfo(res, srv.Name())
+		if len(res.Signatures) != len(s.res.Signatures) {
+			s.pick = 0
+		}
+		s.has, s.res, s.srv = true, res, srv.Name()
 		lm.lspShowSig(d)
 	})
+}
+
+// StepSignature 换到下 by 个重载（到头了绕回来）。没开着签名帮助、只有一个签名时什么都不做，返回 false：那一下键归编辑器。
+func (lm Mod) StepSignature(d *docs.Doc, by int) bool {
+	in, ok := lm.SignatureInfo(d)
+	s := &lm.st().sig
+	if !ok || in.Count < 2 || s.tip == nil || PopupsOf(d).Tip != s.tip {
+		return false
+	}
+	s.pick = ((in.Active+by)%in.Count+in.Count)%in.Count + 1
+	lm.lspShowSig(d)
+	return true
 }
 
 // lspShowSig 显示（或换掉）签名帮助的提示。
 func (lm Mod) lspShowSig(d *docs.Doc) {
 	s := &lm.st().sig
-	info, ok := lm.SignatureInfo(d)
-	if !ok {
+	if !s.active || !s.has || s.d != d {
 		return
 	}
+	act := s.res.Active
+	if s.pick > 0 {
+		act = s.pick - 1
+	}
+	s.info = buildSignatureInfo(s.res, act, s.srv)
+	info := s.info
 	at := s.open
 	if at < 0 || at >= d.Buf.Len() {
 		at = d.Caret()
@@ -154,17 +178,17 @@ type SignatureInfo struct {
 	ParamStart, ParamEnd int
 	Param                string // 正在填的参数（ParamStart 到 ParamEnd）
 	Active, Count        int
-	Doc                  string // 签名的文档（纯文字）
-	ParamDoc             string // 正在填的参数的文档
+	Doc                  DocText // 签名的文档
+	ParamDoc             DocText // 正在填的参数的文档
 	Server               string
 }
 
-// buildSignatureInfo 把协议返回的签名帮助转成界面用的 SignatureInfo（去除 Markdown 标记）。
-func buildSignatureInfo(res lsp.SignatureHelp, srv string) SignatureInfo {
-	act := min(max(res.Active, 0), len(res.Signatures)-1)
+// buildSignatureInfo 是服务器 srv 给的 res 里第 act 个签名（出了头的算两头那个）。
+func buildSignatureInfo(res lsp.SignatureHelp, act int, srv string) SignatureInfo {
+	act = min(max(act, 0), len(res.Signatures)-1)
 	sg := res.Signatures[act]
 	in := SignatureInfo{Label: sg.Label, ParamStart: -1, ParamEnd: -1, Active: act, Count: len(res.Signatures),
-		Doc: complDoc(sg.Documentation), Server: srv}
+		Doc: docText(sg.Documentation), Server: srv}
 	p := sg.ActiveParam
 	if p < 0 {
 		p = res.ActiveParam
@@ -179,7 +203,7 @@ func buildSignatureInfo(res lsp.SignatureHelp, srv string) SignatureInfo {
 			}
 			in.Param = pr.Label
 		}
-		in.ParamDoc = complDoc(pr.Documentation)
+		in.ParamDoc = docText(pr.Documentation)
 	}
 	return in
 }
@@ -216,7 +240,9 @@ func (lm Mod) lspSigTick(d *docs.Doc, changed, typing bool, typed string, prev l
 				if lm.sigTrigger(d, typed) || lm.sigRetrigger(d, typed) {
 					ch = typed
 				}
-				s.open = open
+				if open != s.open { // 进了另一个调用
+					s.open, s.pick = open, 0
+				}
 				lm.lspAskSig(d, reg, lsp.SignatureTrigger{Character: ch, Retrigger: s.has})
 			} else {
 				lm.lspCloseSig()

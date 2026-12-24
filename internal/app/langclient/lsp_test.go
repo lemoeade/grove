@@ -22,22 +22,32 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 悬停内容的 Markdown：第一个代码块是声明，其余去掉链接、强调；有上限。
-func TestLSPHoverText(t *testing.T) {
-	code, doc := lspHoverText(lsp.MarkupContent{Kind: "markdown", Value: "```go\nfunc Foo(x int) error\n```\n\n---\n\nFoo does **things** with _x_, see [Bar](https://x/y#Bar) and `baz`.\n\n## Notes\n\n```go\nFoo(1)\n```\n\\* not emphasis snake_case_name"})
-	if code != "func Foo(x int) error" {
-		t.Errorf("code：%q", code)
+// 悬停内容拆成声明和说明：说明留着 Markdown 的原文，声明拿走以后两头的分隔线也去掉；每家的写法不一样。
+func TestHoverText(t *testing.T) {
+	for _, c := range []struct{ name, in, code, lang, doc string }{
+		{"gopls", "```go\nfunc Foo(x int) error\n```\n\n---\n\nFoo does **things**, see [Bar](https://x/y#Bar).\n\n\n## Notes\n\n```go\nFoo(1)\n```\n\n---\n",
+			"func Foo(x int) error", "go", "Foo does **things**, see [Bar](https://x/y#Bar).\n\n\n## Notes\n\n```go\nFoo(1)\n```"},
+		{"rust-analyzer 先一块模块路径", "\n```rust\nalloc::vec::Vec\n```\n\n```rust\npub fn push(&mut self, value: T)\n```\n\n---\n\nAppends an element.",
+			"alloc::vec::Vec\npub fn push(&mut self, value: T)", "rust", "Appends an element."},
+		{"clangd 放在最后", "### function `add`\n\n---\n→ `int`  \nParameters:\n- `int a`\n\nAdds.\n\n---\n```cpp\nint add(int a)\n```",
+			"int add(int a)", "cpp", "### function `add`\n\n---\n→ `int`  \nParameters:\n- `int a`\n\nAdds."},
+		{"只有声明", "```typescript\nconst x: number\n```\n", "const x: number", "typescript", ""},
+		{"中间举例的代码块留在说明里", "Call it like this:\n\n```go\nf()\n```\n\nand wait.", "", "", "Call it like this:\n\n```go\nf()\n```\n\nand wait."},
+		{"没有收尾的代码块", "```go\nfunc f()", "func f()", "go", ""},
+		{"行内的 ```x``` 不是代码块", "```x``` is code", "", "", "```x``` is code"},
+		{"回车换行", "```go\r\nfunc f()\r\n```\r\nDoc.\r\n", "func f()", "go", "Doc."},
+	} {
+		code, lang, doc := hoverText(lsp.MarkupContent{Kind: "markdown", Value: c.in})
+		if code != c.code || lang != c.lang || doc != (DocText{c.doc, true}) {
+			t.Errorf("%s：\n%q %q\n%q\n应为\n%q %q\n%q", c.name, code, lang, doc.Text, c.code, c.lang, c.doc)
+		}
 	}
-	want := "Foo does things with x, see Bar and baz.\n\nNotes\n\nFoo(1)\n* not emphasis snake_case_name"
-	if doc != want {
-		t.Errorf("doc：%q\n应为 %q", doc, want)
+	if code, _, doc := hoverText(lsp.MarkupContent{Kind: "plaintext", Value: "\n  plain *text*  "}); code != "" || doc != (DocText{"  plain *text*", false}) {
+		t.Errorf("纯文本：%q %+v", code, doc)
 	}
-	if _, doc := lspHoverText(lsp.MarkupContent{Kind: "plaintext", Value: "  plain *text*  "}); doc != "plain *text*" {
-		t.Errorf("纯文本：%q", doc)
-	}
-	_, doc = lspHoverText(lsp.MarkupContent{Kind: "markdown", Value: strings.Repeat("长", 3000)})
-	if len(doc) > lspHoverMax || !strings.HasSuffix(doc, "…") {
-		t.Errorf("上限：%d", len(doc))
+	_, _, doc := hoverText(lsp.MarkupContent{Kind: "markdown", Value: strings.Repeat("长", lspDocMax)})
+	if len(doc.Text) > lspDocMax || !strings.HasSuffix(doc.Text, "…") || !utf8.ValidString(doc.Text) {
+		t.Errorf("上限：%d", len(doc.Text))
 	}
 }
 
@@ -408,5 +418,29 @@ func TestLSPUnopenedFiles(t *testing.T) {
 				t.Errorf("改成了 %q，要 %q", nw, want)
 			}
 		})
+	}
+}
+
+// 说明卡第一行的声明：各家服务器把名字和类型分开给，合起来照那种语言的写法。
+func TestCompletionDecl(t *testing.T) {
+	for _, c := range []struct {
+		name, label, lang string
+		in                CompletionInfo
+		want              string
+	}{
+		{"gopls 的函数", "Serve", "Go", CompletionInfo{Detail: "func(ctx context.Context) error"}, "func Serve(ctx context.Context) error"},
+		{"gopls 的字段", "Timeout", "Go", CompletionInfo{Detail: "time.Duration"}, "Timeout time.Duration"},
+		{"gopls 的类型", "Server", "Go", CompletionInfo{Detail: "struct{...}", Kind: lsp.CompletionStruct}, "type Server struct{...}"},
+		{"没有类型", "context", "Go", CompletionInfo{}, "context"},
+		{"tsserver：类型里带着名字", "useState", "TypeScript", CompletionInfo{Detail: "(alias) function useState<S>(): S"}, "(alias) function useState<S>(): S"},
+		{"tsserver 的类型", "size", "TypeScript", CompletionInfo{Detail: "number"}, "size: number"},
+		{"rust-analyzer 的函数", "push(…)", "Rust", CompletionInfo{Detail: "fn(&mut self, T)"}, "fn push(&mut self, T)"},
+		{"rust-analyzer：要加的 use 不是参数", "HashMap", "Rust", CompletionInfo{LabelDetail: "(use std::collections::HashMap)"}, "HashMap"},
+		{"clangd：名字前有空格，参数在后面", " push_back", "C++", CompletionInfo{Detail: "void", LabelDetail: "(const T &x)"}, "void push_back(const T &x)"},
+		{"别的名字的一截不算带着名字", "Dur", "Go", CompletionInfo{Detail: "time.Duration"}, "Dur time.Duration"},
+	} {
+		if got := c.in.Decl(c.label, c.lang); got != c.want {
+			t.Errorf("%s：%q，应为 %q", c.name, got, c.want)
+		}
 	}
 }

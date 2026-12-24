@@ -216,9 +216,11 @@ re-query on subsequent characters (`LSPTick`).
 ### Signature Help
 
 `editor.signatureHelp` (`⇧⌘Space`, `app/langclient/lspsig.go`) or typing trigger characters (`(`, `,`, accounting for
-auto-paired `)`) scans back ≤ 8 KB for the enclosing `(` (`callOpen`) and displays a `Keyboard` tip (`edSigCard` in
-`ui/lspsig.go`, highlighting the active parameter and showing overload counts `"1 of 2"`). Retriggers while moving
-within the call; closes on `Esc`, leaving the call or non-typing edits.
+auto-paired `)`) scans back ≤ 8 KB for the enclosing `(` (`callOpen`) and displays a `Keyboard` tip (`sigCard` in
+`ui/lspsig.go`, highlighting the active parameter). With several overloads the card says `1/2`, and `↑` / `↓` go through
+them (`StepSignature`, asked from `edWire.intercept` after the completion list, which has these keys first); the picked one
+stays while you type on in the same call. Retriggers while moving within the call; closes on `Esc`, leaving the call or
+non-typing edits.
 
 ### Outline and workspace symbols
 

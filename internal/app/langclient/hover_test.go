@@ -88,7 +88,7 @@ func TestHoverBigIndex(t *testing.T) {
 	start, cpu := time.Now(), testutil.CPUTime(t)
 	for range 1000 {
 		got := lm.HoverAt(d, off)
-		if got == nil || got.Code != "func Deep()" || got.Doc != "Deep 在文件最后。" || !strings.HasPrefix(got.Loc, "beta/big.go:") {
+		if got == nil || got.Code != "func Deep()" || got.Doc.Text != "Deep 在文件最后。" || !strings.HasPrefix(got.Loc, "beta/big.go:") {
 			t.Fatalf("Deep：%+v", got)
 		}
 	}
@@ -98,7 +98,7 @@ func TestHoverBigIndex(t *testing.T) {
 
 	// 文件改了（大小变了）：重读，给新的注释
 	beta.Write("big.go", strings.Replace(big.String(), "// Deep 在文件最后。", "// Deep 改过了，还在最后。", 1))
-	if got := lm.HoverAt(d, off); got == nil || got.Doc != "Deep 改过了，还在最后。" {
+	if got := lm.HoverAt(d, off); got == nil || got.Doc.Text != "Deep 改过了，还在最后。" {
 		t.Errorf("改了以后：%+v", got)
 	}
 }
@@ -166,7 +166,7 @@ func TestHoverDecodesDisk(t *testing.T) {
 			off := d.Buf.Offset(text.Pos{Line: 1, Col: 2})
 			var got *Hover
 			h.wait("建索引", func() bool { got = lm.HoverAt(d, off); return got != nil && !lm.defPending() })
-			if got.Code != "int total(int a, int b)" || got.Doc != "计算两个整数的总和，出错时返回负数。" || got.Loc != "alpha/total.c:4" {
+			if got.Code != "int total(int a, int b)" || got.Doc.Text != "计算两个整数的总和，出错时返回负数。" || got.Loc != "alpha/total.c:4" {
 				t.Errorf("悬停 %+v", got)
 			}
 		})

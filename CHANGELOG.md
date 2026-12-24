@@ -342,6 +342,13 @@ What changed in each version, newest first.
   - When the language server's answer comes after you have moved down the list, the row you are on stays selected.
   - A long hover card is at most half as high as the editor and scrolls; the declaration and the line with the file stay put.
     It opens above or below the name, wherever there is more room, and moves left only as far as it has to.
+  - Documentation in hover cards, next to completions and in Signature Help is laid out as Markdown, with headings, lists,
+    code and links you can click, and declarations are colored like the code.
+  - A hover card also says where the name is defined when a language server answers, not only when the name was looked up;
+    click it to go there. A problem on that spot comes first, with **Quick Fix…** and its shortcut under it.
+  - The card next to the completion list shows only when it has something to add: documentation, or a name or type that
+    didn't fit in its row. It can be scrolled, and keeps its height while the next one's documentation is on its way.
+  - In Signature Help, `↑` / `↓` go through the overloads (`2/3`); with a single one, or after `Esc`, they move the caret.
 - The editor tells you more without a click:
   - The problem on the line you're on is written after the line; Settings → Editor → "Problems at line end" also has
     all lines or none. `F8` / `⇧F8` go to the next / previous problem, across files and repositories.

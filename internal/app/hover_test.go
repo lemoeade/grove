@@ -35,17 +35,17 @@ func TestHoverAt(t *testing.T) {
 	var h *langclient.Hover
 	wait("建索引", func() bool { h = a.LSP().HoverAt(d, at(5, 3)); return h != nil && !a.LSP().Activity().Indexing })
 
-	if h.Code != "func Combine(a int,\n\tb string) error" || h.Doc != "Combine 把两样合起来。\n第二行。" ||
+	if h.Code != "func Combine(a int,\n\tb string) error" || h.Doc.Text != "Combine 把两样合起来。\n第二行。" ||
 		h.Loc != "beta/combine.go:5" || h.More != 0 {
 		t.Errorf("Combine：%+v", h)
 	}
 	if s, e := h.Start, h.End; d.Buf.Slice(s, e) != "Combine" {
 		t.Errorf("范围：%q", d.Buf.Slice(s, e))
 	}
-	if h := a.LSP().HoverAt(d, at(3, 1)); h == nil || h.Code != "func helper()" || h.Doc != "helper 帮忙。" || h.Loc != "alpha/main.go:12" {
+	if h := a.LSP().HoverAt(d, at(3, 1)); h == nil || h.Code != "func helper()" || h.Doc.Text != "helper 帮忙。" || h.Loc != "alpha/main.go:12" {
 		t.Errorf("helper：%+v", h)
 	}
-	if h := a.LSP().HoverAt(d, at(4, 8)); h == nil || h.Loc != "alpha/util/parse.go:4" || h.Doc != "Parse 解析 util 的。" {
+	if h := a.LSP().HoverAt(d, at(4, 8)); h == nil || h.Loc != "alpha/util/parse.go:4" || h.Doc.Text != "Parse 解析 util 的。" {
 		t.Errorf("util.Parse：%+v", h)
 	}
 	if h := a.LSP().HoverAt(d, at(6, 2)); h == nil || h.More != 1 || !slices.Contains([]string{"beta/shared.go:3", "gamma/shared.go:3"}, h.Loc) {
@@ -73,7 +73,7 @@ func TestHoverAt(t *testing.T) {
 
 	// 没存的改动也算（开着的文件读缓冲区）
 	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n// nowhere 新加的。\nfunc nowhere(x int) {\n}\n"})
-	if h := a.LSP().HoverAt(d, at(7, 3)); h == nil || h.Code != "func nowhere(x int)" || h.Doc != "nowhere 新加的。" {
+	if h := a.LSP().HoverAt(d, at(7, 3)); h == nil || h.Code != "func nowhere(x int)" || h.Doc.Text != "nowhere 新加的。" {
 		t.Errorf("没存的 nowhere：%+v", h)
 	}
 

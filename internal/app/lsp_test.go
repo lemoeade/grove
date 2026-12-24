@@ -458,7 +458,7 @@ func TestLSPHover(t *testing.T) {
 		t.Fatal("第一次应先发请求")
 	}
 	wait("悬停回来", func() bool { return got != nil })
-	if got.Code != "func helper()" || got.Source != langserver.Gopls || got.Loc != "" || d.Buf.String()[got.Start:got.End] != "helper" {
+	if got.Code != "func helper()" || got.Source != langserver.Gopls || got.Loc != "main.go:7" && got.Loc != "alpha/main.go:7" || d.Buf.String()[got.Start:got.End] != "helper" {
 		t.Fatalf("悬停：%+v", got)
 	}
 	if h := a.LSP().LSPHover(d, off, nil); h == nil || h.Code != got.Code {

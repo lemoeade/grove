@@ -41,7 +41,6 @@ import (
 const (
 	lspMaxBytes   = 2 << 20 // 超过的文件不交给语言服务器（编辑器里的和要读的目标文件都是）
 	lspHoverCache = 16      // 悬停缓存几条
-	lspHoverMax   = 4 << 10 // 悬停内容最多这么多字节
 	lspMaxTargets = 50      // 跳到定义最多列这么多处
 )
 

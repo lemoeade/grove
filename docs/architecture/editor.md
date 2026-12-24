@@ -305,9 +305,17 @@ name-based paths below (`ui/gedfile.go` wires `Style.Definition`, `Style.Hover`,
 - **Hover** (`app/langclient/hover.go`, `ui/hover.go`): triggered after 500 ms rest (`Style.Hover`), combining
   name-based declarations (`declText` up to 6 lines + `commentAbove` or Python docstring, reading unopened files ≤ 1 MB
   around the line with `hoverRead` caching) and diagnostics at that position. `NoHoverDef` hides declarations while
-  keeping diagnostics. With a ready server, the card updates in place when the server replies. The card is at most half as
-  high as the editor (`hoverRect`): the documentation scrolls (`tipScroll`) and the declaration and position stay. It goes
-  to the side of the name with more room.
+  keeping diagnostics. With a ready server, the card updates in place when the server replies; `lspsync.go` asks it for the
+  definition as well (`LSPPlaceTimeout`, 300 ms) and `placeHover` fills in the position, or keeps the one found by name.
+  The card is at most half as high as the editor (`hoverRect`): the documentation scrolls (`tipScroll`) and the declaration
+  and position stay. It goes to the side of the name with more room. From top to bottom it has the problems, the
+  declaration, the documentation and the position, with a line between them.
+- **Documentation and declarations** look the same in hover, next to completions and in Signature Help (`ui/doccard.go`).
+  `langclient.DocText` says whether a text is Markdown: `docText` draws that with `gmd` (no images; links go through
+  `MarkdownLink`, so only the schemes a preview opens) and anything else as plain text. `declText` colors a declaration
+  with the document's language, or the one the server's code fence names. `CompletionInfo.Decl` puts a completion's name and
+  type together the way the language writes them. The card next to the list (`complCard`) is left out when the row already
+  says all of it; while the server is asked for the selected item, a card that is open stays, no lower than it was.
 - **Find References** (`app/langclient/references.go`, `⇧F12`): without a server answer, runs a whole-word,
   case-sensitive sidebar search scoped to the language family's extensions (`referenceGlobs`, unrestricted for
   extensionless files / dotfiles).

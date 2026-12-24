@@ -23,6 +23,7 @@ type Env struct {
 	OrphanLogf   func(format string, args ...any)
 
 	LSPTimeout          time.Duration // 跳到定义、悬停等语言服务器回复的时限：过了走按名字找
+	LSPPlaceTimeout     time.Duration // 悬停回来以后再等定义在哪多久：过了按名字找
 	LSPEditTimeout      time.Duration // 改名、代码操作、resolve 等回复的时限（比悬停的长：gopls 改名要看整个模块）
 	LSPSignatureTimeout time.Duration // 等签名帮助的时限
 	LSPActionGrace      time.Duration // 第一个服务器带回代码操作之后，别的服务器最多再等多久
@@ -59,6 +60,7 @@ func NewEnv() Env {
 		CleanOrphans:        lsp.CleanOrphans,
 		OrphanLogf:          log.Printf,
 		LSPTimeout:          1500 * time.Millisecond,
+		LSPPlaceTimeout:     300 * time.Millisecond,
 		LSPEditTimeout:      10 * time.Second,
 		LSPSignatureTimeout: 1500 * time.Millisecond,
 		LSPActionGrace:      1500 * time.Millisecond,

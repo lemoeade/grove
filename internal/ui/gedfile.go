@@ -418,6 +418,11 @@ func (w *edWire) intercept(ev ged.InputEvent) bool {
 	if edComplKey(pop, edCompletions(w.d), w.pops.complPage(), ev, w.accept, func() { w.lsp.CancelCompletion(w.d) }) {
 		return true
 	}
+	if ev.Kind == ged.InputKeyDown && ev.Mods == 0 { // 签名帮助开着、有几个重载时 ↑ ↓ 换着看
+		if by := map[wui.Key]int{wui.KeyUp: -1, wui.KeyDown: 1}[ev.Key]; by != 0 && w.lsp.StepSignature(w.d, by) {
+			return true
+		}
+	}
 	if ev.Kind == ged.InputText {
 		w.typed = isWordText(ev.Text)
 		w.trigger = !w.typed && w.lsp.CompletionTrigger(w.d, ev.Text)
@@ -645,33 +650,6 @@ func edDiagnosticsAt(d *docs.Doc, off int) []text.Diagnostic {
 		}
 	}
 	return out
-}
-
-// diagnosticRows 是悬停提示里诊断的那几行：按严重程度上色的一个点，消息，后面淡字写来源。语言服务器能给代码操作时下面有
-// “快速修复…”：问的是这几个诊断都盖住的那一段，光标不用先挪过来。
-func diagnosticRows(lsp langclient.Mod, d *docs.Doc, ds []text.Diagnostic) {
-	t := theme()
-	ct, size := fullCodeTheme(t), style.FontSize(noteFont)
-	for _, g := range ds {
-		wui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
-			wui.Text("●").Style(style.FontSize(capFont), style.TextColor(severityColor(ct, g.Severity)), style.NoShrink(true), style.Padding(2, 0, 0, 0))
-			wui.Text(g.Message).Style(size, style.TextColor(style.Palette.Text), style.Shrink(1))
-			if g.Source != "" {
-				wui.Text(g.Source).Style(size, style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
-			}
-		})
-	}
-	if lsp.CodeActionWhy(d) != "" {
-		return
-	}
-	from, to := ds[0].Start, ds[0].End
-	for _, g := range ds[1:] {
-		from, to = max(from, g.Start), min(to, g.End)
-	}
-	linkButton(i18n.T("快速修复…"), app.Tip(i18n.T("列出这里的代码操作"), "editor.codeAction")).OnClick(func() {
-		langclient.PopupsOf(d).CloseTip()
-		lsp.CodeActionAt(d, from, max(from, to))
-	})
 }
 
 func severityColor(ct *ged.Theme, s text.Severity) style.Color {

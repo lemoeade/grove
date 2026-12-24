@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/text"
 )
@@ -32,12 +33,13 @@ type HoverTip struct {
 // Hover 是悬停提示：Start–End 是悬停的那个名字。
 type Hover struct {
 	Start, End int
-	Code       string // 声明那几行（去掉了行首共同的缩进和末尾的 {）
-	Doc        string // 声明前面的注释，去掉了注释符；没有为 ""
-	Loc        string // "仓库/路径:行"
-	More       int    // 别处还有几处同名的
-	Source     string // 语言服务器给的提示是它的名字（Loc、More 这时为空）；按名字找的为 ""
-	site       defSite
+	Code       string  // 声明那几行（去掉了行首共同的缩进和末尾的 {）
+	Lang       string  // Code 是什么语言（名字或扩展名）；空是这个文件的语言
+	Doc        DocText // 声明的说明；按名字找的是它前面的注释，去掉了注释符
+	Loc        string  // 定义在哪："仓库/路径:行"，仓库外的是 "~/路径:行"；不知道、就在这一行为空
+	More       int     // 别处还有几处
+	Source     string  // 语言服务器给的提示是它的名字；按名字找的为 ""
+	site       lspTarget
 }
 
 // HoverAt 是 d 里 off 处那个名字的悬停提示，没有为 nil。
@@ -65,10 +67,10 @@ func (lm Mod) HoverAt(d *docs.Doc, off int) *Hover {
 		return nil
 	}
 	s := sites[0]
-	h := &Hover{Start: from, End: from + len(word), More: len(sites) - 1, site: s,
-		Loc: repo.Path(lm.h.Repos(), s.r.Name, s.rel) + ":" + strconv.Itoa(s.line+1)}
+	h := &Hover{Start: from, End: from + len(word), More: len(sites) - 1, site: lspTarget{abs: s.abs, line: s.line},
+		Loc: lm.placeName(s.abs, s.line), Lang: strings.TrimPrefix(path.Ext(s.rel), ".")}
 	if lines, at := lm.siteLines(s); lines != nil {
-		h.Code, h.Doc = declText(lines, at, path.Ext(s.rel))
+		h.Code, h.Doc.Text = declText(lines, at, path.Ext(s.rel))
 	}
 	if h.Code == "" {
 		h.Code = word
@@ -76,13 +78,21 @@ func (lm Mod) HoverAt(d *docs.Doc, off int) *Hover {
 	return h
 }
 
-// OpenHoverSite 打开悬停提示里写的那一处（点了提示里的位置）。
-func (lm Mod) OpenHoverSite(h *Hover) {
-	s := h.site
-	if s.r == nil || lm.h.RepoFor(s.r.Root) != s.r {
-		return
+// placeName 是文件 abs 的第 line 行（从 0 起）写给人看的样子："仓库/路径:行"（只有一个仓库时不写它的名字），
+// 不在仓库里的是 "~/路径:行"。
+func (lm Mod) placeName(abs string, line int) string {
+	name := files.Tilde(abs)
+	if r, rel := lm.h.RepoOfPath(abs); r != nil {
+		name = repo.Path(lm.h.Repos(), r.Name, rel)
 	}
-	lm.h.OpenAt(s.r, s.rel, docs.Jump{Line: s.line})
+	return name + ":" + strconv.Itoa(line+1)
+}
+
+// OpenHoverSite 打开悬停提示里写的那一处（点了提示里的位置）：仓库外的只读打开。
+func (lm Mod) OpenHoverSite(h *Hover) {
+	if h.site.abs != "" {
+		lm.lspOpenTarget(h.site)
+	}
 }
 
 // siteLines 是那处声明所在文件的行和声明在其中第几行：开着的读缓冲区（没存的改动也算，只取声明上下一段），

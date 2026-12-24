@@ -474,7 +474,7 @@ func TestLSPCompletionResolve(t *testing.T) {
 		return got != nil && langclient.PopupsOf(d).Compl != nil
 	})
 	it := itemNamed(t, langclient.PopupsOf(d).Compl.Items, "format")
-	if in, _ := a.LSP().CompletionInfo(d, it); in.Doc != "" {
+	if in, _ := a.LSP().CompletionInfo(d, it); in.Doc.Text != "" {
 		t.Fatalf("还没 resolve 就有文档：%+v", in)
 	}
 	a.LSP().ResolveCompletion(d, it)
@@ -485,7 +485,7 @@ func TestLSPCompletionResolve(t *testing.T) {
 	if doc := itemNamed(t, langclient.PopupsOf(d).Compl.Items, "format").Documentation; doc != "doc for format" {
 		t.Errorf("文档：%q", doc)
 	}
-	if in, _ := a.LSP().CompletionInfo(d, it); in.Doc != "doc for format" || in.Resolving {
+	if in, _ := a.LSP().CompletionInfo(d, it); in.Doc.Text != "doc for format" || in.Resolving {
 		t.Errorf("CompletionInfo：%+v", in)
 	}
 	a.LSP().ResolveCompletion(d, it)
@@ -567,7 +567,7 @@ func TestLSPSignatureLifecycle(t *testing.T) {
 	typeIn(a, d, "add(")
 	wait("打 ( 自动开", sigOn)
 	in, _ := a.LSP().SignatureInfo(d)
-	if in.Label != "func add(a int, b int)" || in.Param != "a int" || in.ParamDoc != "param a int" || in.Doc != "doc for add" ||
+	if in.Label != "func add(a int, b int)" || in.Param != "a int" || in.ParamDoc.Text != "param a int" || in.Doc.Text != "doc for add" ||
 		in.Label[in.ParamStart:in.ParamEnd] != "a int" || in.Count != 1 || in.Server != langserver.Gopls {
 		t.Fatalf("签名：%+v", in)
 	}

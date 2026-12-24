@@ -7,9 +7,7 @@ import (
 	"maps"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,7 +19,6 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/outline"
-	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -549,11 +546,11 @@ func resolveLSPLocations(server string, locs []lsp.Location, enc lsp.Encoding, o
 // lspLocationItem 把一处解析好的定义、引用或工作区符号的位置组装成命令面板项（落在仓库内写 仓库/路径:行，否则 ~/…:行）。
 func (lm Mod) lspLocationItem(word string, hits []int, t lspTarget, isRef bool) Item {
 	it := Item{Kind: ItemSymbol, Text: word, Hits: hits, Detail: t.text, Sym: outline.Var,
-		Jump: docs.Jump{Line: t.line, Col: t.col}, Ref: isRef}
+		Jump: docs.Jump{Line: t.line, Col: t.col}, Ref: isRef, Loc: lm.placeName(t.abs, t.line)}
 	if r, rel := lm.h.RepoOfPath(t.abs); r != nil {
-		it.Repo, it.Path, it.Loc = r, rel, repo.Path(lm.h.Repos(), r.Name, rel)+":"+strconv.Itoa(t.line+1)
+		it.Repo, it.Path = r, rel
 	} else {
-		it.Abs, it.Loc = t.abs, files.Tilde(t.abs)+":"+strconv.Itoa(t.line+1)
+		it.Abs = t.abs
 	}
 	return it
 }
@@ -661,29 +658,49 @@ func (lm Mod) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 		lm.st().hoverWait = map[lspHoverKey]bool{}
 	}
 	lm.st().hoverWait[key] = true
-	srv, ws, asked, name := reg.srv, lm.h.Scope(), d.Stamp(), reg.spec.Name
-	timeout := lm.h.Env().LSPTimeout
-	core.Go(ws, func(parent context.Context) (*Hover, error) {
+	srv, ws, asked, name, open := reg.srv, lm.h.Scope(), d.Stamp(), reg.spec.Name, lm.openTexts()
+	env := lm.h.Env()
+	timeout, placeTimeout := env.LSPTimeout, env.LSPPlaceTimeout
+	type found struct {
+		h     *Hover
+		sites []lspTarget // 定义在哪
+		known bool        // 服务器答了（答没有也算）
+	}
+	core.Go(ws, func(parent context.Context) (found, error) {
 		ctx, cancel := context.WithTimeout(parent, timeout)
 		res, err := srv.Hover(ctx, doc, off)
 		cancel()
-		var h *Hover
-		if err == nil {
-			if code, doc := lspHoverText(res.Contents); code != "" || doc != "" {
-				h = &Hover{Start: from, End: from + len(word), Code: code, Doc: doc, Source: name}
-				if res.Start >= 0 && res.End > res.Start {
-					h.Start, h.End = res.Start, res.End
-				}
+		if err != nil {
+			return found{}, err
+		}
+		code, lang, note := hoverText(res.Contents)
+		if code == "" && note.Text == "" {
+			return found{}, nil
+		}
+		f := found{h: &Hover{Start: from, End: from + len(word), Code: code, Lang: lang, Doc: note, Source: name}}
+		if res.Start >= 0 && res.End > res.Start {
+			f.h.Start, f.h.End = res.Start, res.End
+		}
+		if srv.Features().Definition {
+			ctx, cancel := context.WithTimeout(parent, placeTimeout)
+			def, err := srv.Definition(ctx, doc, off)
+			cancel()
+			if f.known = err == nil; f.known {
+				f.sites = resolveLSPLocations(name, def.Locations, def.Encoding, open, lspMaxTargets)
 			}
 		}
-		return h, err
-	}, func(h *Hover, err error) {
+		return f, nil
+	}, func(f found, err error) {
 		if !ws.Alive() {
 			return
 		}
 		delete(lm.st().hoverWait, key)
 		if err != nil && !errors.Is(err, lsp.ErrUnsupported) {
 			return // 超时、没就绪：不记，下次再问
+		}
+		h := f.h
+		if h != nil && d.Buf == key.buf {
+			lm.placeHover(d, h, f.sites, f.known)
 		}
 		lm.st().hovers = append(lm.st().hovers, lspHoverHit{key, h})
 		if n := len(lm.st().hovers); n > lspHoverCache {
@@ -697,86 +714,19 @@ func (lm Mod) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 	return nil
 }
 
-// 悬停内容里要去掉的 Markdown。
-var (
-	mdFence  = regexp.MustCompile("(?m)^[ \t]*(```|~~~)[^\n]*\n((?s:.*?))\n?[ \t]*(```|~~~)[ \t]*$")
-	mdLink   = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
-	mdAuto   = regexp.MustCompile(`<((?:https?|file)://[^>\s]+)>`)
-	mdBold   = regexp.MustCompile(`\*\*([^*\n]+)\*\*|__([^_\n]+)__`)
-	mdStar   = regexp.MustCompile(`(^|[^\w*])\*([^*\s][^*\n]*)\*`)
-	mdUnder  = regexp.MustCompile(`(^|[^\w])_([^_\s][^_\n]*)_($|[^\w])`)
-	mdTick   = regexp.MustCompile("`([^`\n]+)`")
-	mdHead   = regexp.MustCompile(`(?m)^#{1,6}[ \t]+`)
-	mdRule   = regexp.MustCompile(`(?m)^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$`)
-	mdEscape = regexp.MustCompile("\\\\([\\\\`*_{}\\[\\]()#+\\-.!|<>~])")
-	mdBlank  = regexp.MustCompile(`\n{3,}`)
-)
-
-// lspHoverText 把服务器的悬停内容化成提示里的两段：第一个代码块是声明（Code，等宽字），别的是说明（Doc），去掉链接、强调这些标记；
-// 两段一共不超过 lspHoverMax 字节。纯文本的整段算说明。
-func lspHoverText(c lsp.MarkupContent) (code, doc string) {
-	v := c.Value
-	if strings.Contains(v, "\r\n") {
-		v = strings.ReplaceAll(v, "\r\n", "\n")
-	}
-	if c.Kind != "markdown" {
-		return "", clip(strings.TrimSpace(v), lspHoverMax)
-	}
-	if strings.Contains(v, "```") || strings.Contains(v, "~~~") {
-		if m := mdFence.FindStringSubmatchIndex(v); m != nil {
-			code = strings.TrimRight(v[m[4]:m[5]], " \t\n")
-			v = v[:m[0]] + "\n" + v[m[1]:]
+// placeHover 写上悬停的 h 定义在哪：known 是服务器说了（sites，可能一处也没有），没说（不支持、没赶上）的用按名字找的那处。
+// 定义就是悬停着的这一行时不写。
+func (lm Mod) placeHover(d *docs.Doc, h *Hover, sites []lspTarget, known bool) {
+	if !known {
+		if by := lm.HoverAt(d, h.Start); by != nil {
+			h.Loc, h.More, h.site = by.Loc, by.More, by.site
 		}
-		if strings.Contains(v, "```") || strings.Contains(v, "~~~") {
-			v = mdFence.ReplaceAllString(v, "$2") // 别的代码块：留里面的字
-		}
+		return
 	}
-	if strings.Contains(v, "](") {
-		v = mdLink.ReplaceAllString(v, "$1")
+	if len(sites) == 0 {
+		return
 	}
-	if strings.Contains(v, "://") && strings.IndexByte(v, '<') >= 0 {
-		v = mdAuto.ReplaceAllString(v, "$1")
+	if t := sites[0]; t.abs != d.Abs || t.line != d.Buf.Pos(h.Start).Line {
+		h.Loc, h.More, h.site = lm.placeName(t.abs, t.line), len(sites)-1, t
 	}
-	if strings.Contains(v, "**") || strings.Contains(v, "__") {
-		v = mdBold.ReplaceAllString(v, "$1$2")
-	}
-	if strings.IndexByte(v, '*') >= 0 {
-		v = mdStar.ReplaceAllString(v, "$1$2")
-	}
-	if strings.IndexByte(v, '_') >= 0 {
-		v = mdUnder.ReplaceAllString(v, "$1$2$3")
-	}
-	if strings.IndexByte(v, '`') >= 0 {
-		v = mdTick.ReplaceAllString(v, "$1")
-	}
-	if strings.IndexByte(v, '#') >= 0 {
-		v = mdHead.ReplaceAllString(v, "")
-	}
-	if strings.Contains(v, "---") || strings.Contains(v, "***") || strings.Contains(v, "___") {
-		v = mdRule.ReplaceAllString(v, "")
-	}
-	if strings.IndexByte(v, '\\') >= 0 {
-		v = mdEscape.ReplaceAllString(v, "$1")
-	}
-	if strings.Contains(v, "\n\n\n") {
-		v = mdBlank.ReplaceAllString(v, "\n\n")
-	}
-	code = clip(code, lspHoverMax)
-	doc = clip(strings.TrimSpace(v), lspHoverMax-len(code))
-	return code, doc
-}
-
-// clip 把 s 截到 n 字节以内（按字符边界，截了的末尾加 …）。
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	if n <= len("…") {
-		return ""
-	}
-	s = s[:n-len("…")]
-	for len(s) > 0 && !utf8.ValidString(s) {
-		s = s[:len(s)-1]
-	}
-	return s + "…"
 }

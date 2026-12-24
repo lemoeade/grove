@@ -21,8 +21,10 @@ type edPopups struct {
 	w                    *edWire
 	layer                wui.Element
 	list, doc, tip, peek popup
-	overTip              bool // 指针在悬停提示上：留着，好点里面的链接
-	had                  bool // 上次跳时编辑器有键盘
+	overTip              bool    // 指针在悬停提示上：留着，好点里面的链接
+	had                  bool    // 上次跳时编辑器有键盘
+	docH                 float32 // 补全的说明卡刚才多高
+	docWaits             bool    // 说明还在问：卡至少还是那么高
 }
 
 // popup 是层里的一张卡，on 是开着；off 是开着但没地方放，藏起来（读屏、找字都看不到它）。
@@ -65,7 +67,7 @@ func (p *edPopups) build() {
 	p.layer.Children(func() {
 		p.buildPeek()
 		p.buildList()
-		remake(p.docInfo, p.buildDoc)
+		remake(p.complCard, p.buildDoc)
 		remake(p.tipKey, p.buildTip)
 	})
 }
@@ -120,7 +122,12 @@ func (p *edPopups) Place(w, h float32) {
 	if p.doc.on {
 		r := wui.Rect{}
 		if ok {
-			r = complDocRect(p.doc.el, box, area)
+			least := float32(0)
+			if p.docWaits {
+				least = p.docH
+			}
+			r = complDocRect(p.doc.el, box, area, least)
+			p.docH = r.H
 		}
 		p.doc.put(r)
 		if r.W > 0 {
@@ -322,17 +329,6 @@ func complName(font wui.Font, r complRow) wui.Element {
 // complGives 是类型让地方的份量：名字的份量是 1，类型让光了才轮到名字。
 const complGives = 1000
 
-// docInfo 是选中的那项的说明（语言服务器给的才有）。
-func (p *edPopups) docInfo() langclient.CompletionInfo {
-	d := p.w.d
-	list := edCompletions(d)
-	if len(list) == 0 {
-		return langclient.CompletionInfo{}
-	}
-	in, _ := p.w.lsp.CompletionInfo(d, list[max(0, langclient.PopupsOf(d).Compl.Sel)])
-	return in.Card()
-}
-
 // tipKey 是提示那张卡画什么：签名帮助时 sig 是它的内容。
 type tipKey struct {
 	tip    *docs.Tip
@@ -356,28 +352,28 @@ func (p *edPopups) tipKey() tipKey {
 	return k
 }
 
-// buildTip 画悬停提示：等宽字的声明，下面是诊断、注释和位置，或者行内 blame 的那次提交。
+// buildTip 画悬停提示（hover.go），或者行内 blame 的那次提交、签名帮助。
 func (p *edPopups) buildTip(k tipKey) {
 	p.overTip = false
 	if k.tip == nil {
 		return
 	}
 	w, font := p.w, p.w.md.EditorFont()
-	card := edCard().Label(i18n.T("悬停提示")).Style(s.Padding(6, 8), s.Gap(4))
+	card := edCard().Label(i18n.T("悬停提示"))
 	p.tip.show(card)
 	if k.signed {
-		edSigCard(card, font, k.sig)
+		p.sigCard(card, font, k.sig)
 		return
 	}
 	card.OnHover(act1(func(in bool) { p.overTip = in }))
 	card.Children(func() {
-		tipCode(font, k.tip)
-		if cm, ok := k.tip.Body.(*git.BlameCommit); ok {
+		switch b := k.tip.Body.(type) {
+		case *git.BlameCommit:
 			card.Style(commitTipPad())
-			blameCard(w.hist, w.ed, w.d, cm)
-			return
+			blameCard(w.hist, w.ed, w.d, b)
+		case langclient.HoverTip:
+			p.hoverTip(font, b)
 		}
-		tipBody(w.lsp, w.d, k.tip.Body)
 	})
 }
 
@@ -408,7 +404,7 @@ func (p *edPopups) tipRect(area, avoid wui.Rect) wui.Rect {
 // 右边放不下往左挪。
 func hoverRect(w, h float32, at, area wui.Rect) wui.Rect {
 	above, below := min(at.Y, area.H)-2, area.H-(at.Y+at.H)-2
-	r := wui.Rect{X: max(0, min(at.X-8, area.W-w-8)), Y: at.Y + at.H + 2, W: w}
+	r := wui.Rect{X: max(0, min(at.X-cardEdge, area.W-w-8)), Y: at.Y + at.H + 2, W: w}
 	r.H = min(h, area.H/2, max(above, below))
 	if above > below {
 		r.Y = above - r.H

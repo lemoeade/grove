@@ -155,7 +155,7 @@ func ProblemSource(q problems.Problem) string { return q.Source }
 func SigParam(in langclient.SignatureInfo) string { return in.Param }
 
 // SigDoc 是签名帮助里签名的文档。
-func SigDoc(in langclient.SignatureInfo) string { return in.Doc }
+func SigDoc(in langclient.SignatureInfo) string { return in.Doc.Text }
 
 // RefactorShown 是重构预览里现在显示的那个文件："仓库名/仓库内路径"；没有为空。
 func RefactorShown(gs []langclient.RefactorGroup) string {

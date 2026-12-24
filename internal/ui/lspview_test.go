@@ -71,11 +71,14 @@ func TestLSPGedCompletionDoc(t *testing.T) {
 		t.Fatal("列表里没画 fooServer")
 	}
 	docLabel := i18n.Tf("%s 的文档", langserver.Gopls)
-	if !shows(tt, docLabel) || !tt.HasText("func(ctx context.Context) error") {
-		t.Fatal("选中的服务器项旁边应先有 detail")
+	if shows(tt, docLabel) || !tt.HasText("func(ctx context.Context) error") {
+		t.Fatal("那一行写全了名字和类型，说明还没到：不该有说明卡")
 	}
 	wait("文档", func() bool { tt.Frame(); return tt.HasText("fooServer starts the server") })
 	tt.Frame()
+	if !shows(tt, "func fooServer(ctx context.Context) error") {
+		t.Errorf("说明卡里应写全名字和类型：%q", tt.Texts())
+	}
 	if after, _ := tt.Find("fooServer"); after != before {
 		t.Errorf("文档到了列表挪了：%v → %v", before, after)
 	}
@@ -86,12 +89,19 @@ func TestLSPGedCompletionDoc(t *testing.T) {
 	if ed := edViewOf(d).ed.Bounds(); panel.X < ed.X || panel.X+panel.W > ed.X+ed.W+1 {
 		t.Errorf("文档出了编辑器：%v / %v", panel, ed)
 	}
-	// 选中按名字的词（不是服务器的）：没有文档
+	// 换到说明还没来的一项：卡先留着，高不变（一项一项往下走时不忽大忽小）；换到没有新内容的一项就收掉
 	selectCompl(t, d, "foobar")
 	tt.Frame()
 	tt.Frame()
-	if shows(tt, docLabel) {
-		t.Error("按名字的词不该有服务器的文档")
+	if p, ok := tt.Find(docLabel); !ok || p.H != panel.H {
+		t.Errorf("还在问说明时卡片该留着、一样高：%v → %v %v", panel, p, ok)
+	}
+	wait("第二项的说明", func() bool { tt.Frame(); return tt.HasText("doc for foobar") })
+	selectCompl(t, d, "fori")
+	tt.Frame()
+	tt.Frame()
+	if shows(tt, docLabel) || shows(tt, i18n.T("补全项的说明")) {
+		t.Errorf("那一行已经写全了，不该有说明卡：%q", tt.Texts())
 	}
 
 	// 窄：文档两边都放不下，贴在列表外侧（和列表一样宽、不重叠、不出编辑器）；列表也变窄，不出编辑器
@@ -170,7 +180,7 @@ func TestLSPGedSignatureCard(t *testing.T) {
 		in, ok := a.LSP().SignatureInfo(d)
 		return ok && uitest.SigParam(in) == "b int" && shows(tt, sigLabel)
 	})
-	if !shows(tt, i18n.Tf("第 %d 个，共 %d 个", 1, 2)) {
+	if !shows(tt, "↑ ↓  1/2") {
 		t.Errorf("有重载应写第几个：%q", tt.Texts())
 	}
 	tt.Frame()

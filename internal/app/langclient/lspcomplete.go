@@ -69,7 +69,7 @@ type lspComplEntry struct {
 	resolving bool               // 正在 Resolve
 	resolved  bool               // Resolve 过了（或者不支持）
 	late      func([]lsp.Edit)   // 接的时候还没 Resolve 回来：回来以后补上它给的 additionalTextEdits（lateEdits）
-	doc       string             // 文档（Resolve 回来的或本来就有的）
+	doc       DocText            // 文档（Resolve 回来的或本来就有的）
 }
 
 // complKey 认出列表里的一项（接的时候界面给回来的是 text.Completion），用值结构体避免每帧拼串分配。
@@ -228,7 +228,7 @@ func lspComplEntries(items []lsp.CompletionItem, srv *lsp.Server, indent, unit s
 	var out []*lspComplEntry
 	for _, i := range order[:min(len(order), lspComplMax)] {
 		it := items[i]
-		e := &lspComplEntry{it: it, srv: srv, text: it.InsertText, doc: complDoc(it.Documentation)}
+		e := &lspComplEntry{it: it, srv: srv, text: it.InsertText, doc: docText(it.Documentation)}
 		if it.Snippet {
 			e.ex = snippets.Expand(it.InsertText, indent, unit)
 			e.text = e.ex.Text
@@ -236,18 +236,6 @@ func lspComplEntries(items []lsp.CompletionItem, srv *lsp.Server, indent, unit s
 		out = append(out, e)
 	}
 	return out
-}
-
-// complDoc 是补全项文档的纯文字（Markdown 的标记去掉，同悬停）。
-func complDoc(m lsp.MarkupContent) string {
-	if m.Value == "" {
-		return ""
-	}
-	code, doc := lspHoverText(m)
-	if code != "" && doc != "" {
-		return code + "\n\n" + doc
-	}
-	return code + doc
 }
 
 // lspComplKind 是协议里的补全种类在 mygo 列表里的图标。
@@ -288,7 +276,7 @@ func mergeCompletions(ents []*lspComplEntry, snips, words []text.Completion) ([]
 			break
 		}
 		it := text.Completion{Label: e.it.Label, Detail: e.it.Detail, Kind: lspComplKind(e.it.Kind), Insert: e.text,
-			Documentation: e.doc, FilterText: e.it.FilterText}
+			Documentation: e.doc.Text, FilterText: e.it.FilterText}
 		if it.FilterText == it.Label {
 			it.FilterText = ""
 		}
@@ -453,25 +441,71 @@ func lspExtraEdits(extra []lsp.Edit, st, en0, n0 int, es text.Edits) (edits []te
 // CompletionInfo 是补全列表里一项的说明（界面在列表旁边画文档用）：服务器给的才有（ok 为 false 是片段、词）。
 type CompletionInfo struct {
 	Detail           string
-	Doc              string // 文档（纯文字）；Resolving 时可能还空着
+	Doc              DocText // 文档；Resolving 时可能还空着
 	Kind             lsp.CompletionItemKind
 	LabelDetail      string // 紧跟名字后面的（签名）
 	LabelDescription string // 靠右的（包路径）
 	Deprecated       bool
-	Resolving        bool // 正在问服务器要文档
+	Resolving        bool // 正要、正在问服务器要文档
 	Server           string
 }
 
 // Row 是画在那一行里的：没有文档，也不管文档是不是还在问（到了不重画这一行）。
 func (c CompletionInfo) Row() CompletionInfo {
-	c.Doc, c.Resolving = "", false
+	c.Doc, c.Resolving = DocText{}, false
 	return c
 }
 
-// Card 是画在旁边那张说明卡里的：不管文档是不是还在问。
-func (c CompletionInfo) Card() CompletionInfo {
-	c.Resolving = false
-	return c
+// Decl 是列表里写成 label 的这一项的声明：名字和类型合在一起，照语言 lang（text.Language 的 Name）的写法。
+// 各家服务器把两样分开给，分法不一样：gopls 的类型是 func(ctx context.Context) error，clangd 的参数在名字里、类型只有返回值，
+// tsserver 的类型里已经带着名字。
+func (c CompletionInfo) Decl(label, lang string) string {
+	name, typ := strings.TrimSpace(strings.TrimLeft(label, " •")), strings.TrimSpace(c.Detail)
+	bare, _, _ := strings.Cut(name, "(")
+	if len(bare) == len(name) && strings.HasPrefix(c.LabelDetail, "(") && !strings.HasPrefix(c.LabelDetail, "(use ") { // 参数跟在名字后面的；(use …) 是 rust-analyzer 说要加的 use
+		name += c.LabelDetail
+	}
+	if typ == "" {
+		return name
+	}
+	if hasIdent(typ, bare) {
+		return typ
+	}
+	for _, kw := range [...]string{"func", "fn"} {
+		if rest, ok := strings.CutPrefix(typ, kw); ok && rest != "" && strings.ContainsRune("([<", rune(rest[0])) {
+			return kw + " " + bare + rest
+		}
+	}
+	switch lang {
+	case "Go":
+		if k := c.Kind; k == lsp.CompletionStruct || k == lsp.CompletionInterface || k == lsp.CompletionClass {
+			return "type " + name + " " + typ
+		}
+		return name + " " + typ
+	case "C", "C++", "Java", "C#", "Dart":
+		return typ + " " + name
+	}
+	return name + ": " + typ
+}
+
+// hasIdent 是 s 里有没有 name 这个名字（整个的，不是别的名字的一截）。
+func hasIdent(s, name string) bool {
+	if name == "" {
+		return false
+	}
+	for at := 0; ; {
+		i := strings.Index(s[at:], name)
+		if i < 0 {
+			return false
+		}
+		i += at
+		before, _ := utf8.DecodeLastRuneInString(s[:i])
+		after, _ := utf8.DecodeRuneInString(s[i+len(name):])
+		if !isIdentRune(before) && !isIdentRune(after) {
+			return true
+		}
+		at = i + len(name)
+	}
 }
 
 // CompletionInfo 是 d 的补全列表里 it 那项的说明。
@@ -482,7 +516,12 @@ func (lm Mod) CompletionInfo(d *docs.Doc, it text.Completion) (CompletionInfo, b
 		return CompletionInfo{}, false
 	}
 	return CompletionInfo{Detail: e.it.Detail, Doc: e.doc, Kind: e.it.Kind, LabelDetail: e.it.LabelDetail,
-		LabelDescription: e.it.LabelDescription, Deprecated: e.it.Deprecated, Resolving: e.resolving, Server: e.srv.Name()}, true
+		LabelDescription: e.it.LabelDescription, Deprecated: e.it.Deprecated, Resolving: e.resolving || e.unasked(), Server: e.srv.Name()}, true
+}
+
+// unasked 是服务器还能补上文档、还没问过（选中了就会问）。
+func (e *lspComplEntry) unasked() bool {
+	return !e.resolved && e.doc.Text == "" && e.srv.Features().CompletionResolve
 }
 
 // CompletionServed 是 items 里有没有服务器给的项（合并时它们在最前面，看第一项就够）。
@@ -503,7 +542,7 @@ func (lm Mod) ResolveCompletion(d *docs.Doc, it text.Completion) {
 	if e == nil || c.d != d || e.resolving || e.resolved {
 		return
 	}
-	if e.doc != "" || !e.srv.Features().CompletionResolve {
+	if !e.unasked() {
 		e.resolved = true
 		return
 	}
@@ -529,7 +568,7 @@ func (lm Mod) ResolveCompletion(d *docs.Doc, it text.Completion) {
 		if res.Detail != "" {
 			e.it.Detail = res.Detail
 		}
-		e.doc = complDoc(res.Documentation)
+		e.doc = docText(res.Documentation)
 		if e.late != nil {
 			e.late(res.AdditionalEdits)
 		}
@@ -540,7 +579,7 @@ func (lm Mod) ResolveCompletion(d *docs.Doc, it text.Completion) {
 		if cl := PopupsOf(d).Compl; cl != nil {
 			for i := range cl.Items {
 				if complKeyOf(cl.Items[i]) == key {
-					cl.Items[i].Documentation = e.doc
+					cl.Items[i].Documentation = e.doc.Text
 				}
 			}
 		}

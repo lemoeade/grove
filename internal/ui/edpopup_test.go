@@ -188,7 +188,7 @@ func TestGedHoverRoom(t *testing.T) {
 	show := func(line int, doc string) wui.Rect {
 		t.Helper()
 		off := uitest.Buf(d).Offset(text.Pos{Line: line})
-		h := &langclient.Hover{Start: off, End: off + 1, Code: "func Example() error", Doc: doc, Loc: "demo.go:3"}
+		h := &langclient.Hover{Start: off, End: off + 1, Code: "func Example() error", Doc: langclient.DocText{Text: doc}, Loc: "demo.go:3"}
 		uitest.ShowHover(d, h)
 		for range 3 {
 			tt.Frame()
@@ -228,7 +228,7 @@ func caretLine(d *docs.Doc, line int) wui.Rect {
 	return wui.Rect{X: b.X + box.X, Y: b.Y + box.Y, W: box.W, H: box.H}
 }
 
-// hoverRect：名字在下半边时卡片放上面；靠右边时右边留 8，按卡片真正的宽度算。
+// hoverRect：名字在下半边时卡片放上面；靠右边时右边留 8，按卡片真正的宽度算；卡里的字对着名字。
 func TestHoverRect(t *testing.T) {
 	area := wui.Rect{W: 800, H: 600}
 	for _, c := range []struct {
@@ -237,14 +237,46 @@ func TestHoverRect(t *testing.T) {
 		at   wui.Rect
 		want wui.Rect
 	}{
-		{"上半边放下面", 200, 80, wui.Rect{X: 100, Y: 100, H: 20}, wui.Rect{X: 92, Y: 122, W: 200, H: 80}},
-		{"下半边放上面", 200, 80, wui.Rect{X: 100, Y: 500, H: 20}, wui.Rect{X: 92, Y: 418, W: 200, H: 80}},
-		{"最高半个编辑器", 200, 900, wui.Rect{X: 100, Y: 100, H: 20}, wui.Rect{X: 92, Y: 122, W: 200, H: 300}},
-		{"窄卡靠右不挪", 200, 80, wui.Rect{X: 590, Y: 100, H: 20}, wui.Rect{X: 582, Y: 122, W: 200, H: 80}},
+		{"上半边放下面", 200, 80, wui.Rect{X: 100, Y: 100, H: 20}, wui.Rect{X: 87, Y: 122, W: 200, H: 80}},
+		{"下半边放上面", 200, 80, wui.Rect{X: 100, Y: 500, H: 20}, wui.Rect{X: 87, Y: 418, W: 200, H: 80}},
+		{"最高半个编辑器", 200, 900, wui.Rect{X: 100, Y: 100, H: 20}, wui.Rect{X: 87, Y: 122, W: 200, H: 300}},
+		{"窄卡靠右不挪", 200, 80, wui.Rect{X: 590, Y: 100, H: 20}, wui.Rect{X: 577, Y: 122, W: 200, H: 80}},
 		{"出了右边往左挪", 200, 80, wui.Rect{X: 700, Y: 100, H: 20}, wui.Rect{X: 592, Y: 122, W: 200, H: 80}},
 	} {
 		if got := hoverRect(c.w, c.h, c.at, area); got != c.want {
 			t.Errorf("%s：%v，应为 %v", c.name, got, c.want)
 		}
+	}
+}
+
+// 悬停说明里的 Markdown 排好了画：记号不露出来，标题、列表、代码各是各的；链接能点，照预览那样打开；点定义在哪过去。
+func TestHoverMarkdown(t *testing.T) {
+	a, tt, d, _, _ := openGedFile(t)
+	var opened []string
+	uitest.OnOpenURL(a, func(u string) error { opened = append(opened, u); return nil })
+	off := uitest.Buf(d).Offset(text.Pos{Line: 1})
+	doc := "Uses `ctx` and **stops**.\n\n## Notes\n\n- one\n- two\n\n```go\nfunc example() {}\n```\n\nSee [the docs](https://example.com/docs)."
+	uitest.ShowHover(d, &langclient.Hover{Start: off, End: off + 1, Code: "func Example() error", Doc: langclient.DocText{Text: doc, Markdown: true}})
+	for range 3 {
+		tt.Frame()
+	}
+	for _, s := range []string{"Uses ctx and stops.", "Notes", "one", "func example() {}", "See the docs."} {
+		if !tt.HasText(s) {
+			t.Errorf("没有 %q：%q", s, tt.Texts())
+		}
+	}
+	for _, s := range []string{"```", "**", "## ", "](https"} {
+		if tt.HasText(s) {
+			t.Errorf("露出了 Markdown 的记号 %q：%q", s, tt.Texts())
+		}
+	}
+	link, ok := tt.Find("the docs")
+	if !ok {
+		t.Fatalf("没有链接：%q", tt.Texts())
+	}
+	tt.ClickAt(link.X+link.W/2, link.Y+link.H/2)
+	tt.Frame()
+	if len(opened) != 1 || opened[0] != "https://example.com/docs" {
+		t.Errorf("点链接打开了 %q", opened)
 	}
 }
