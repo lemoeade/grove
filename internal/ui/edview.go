@@ -24,6 +24,8 @@ type edView struct {
 	// focusHunk 是 Diff 接下来滚到哪处改动：新文件第 focusHunk-1 行所在（或它后面）的那处；-1 是刚跳到的那处
 	// （还没有就第一处）；0 不滚
 	focusHunk int
+	// showHunk 是 Diff 的当前那处没露在画面里就滚过去（docs.Doc.ShowHunkAfter）
+	showHunk bool
 
 	compl complMemo // 补全列表筛好的项
 

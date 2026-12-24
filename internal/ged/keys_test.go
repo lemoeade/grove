@@ -309,26 +309,52 @@ func TestReplace(t *testing.T) {
 	}
 }
 
-// 和弦：单栏编辑器里 ⌘K 先记着，⌘L 一起认成折叠 / 展开；Diff 里 ⌘K 不认。
+// 和弦：单栏编辑器里 ⌘K 先记着，⌘L 一起认成折叠 / 展开；Diff 里只认它自己的三条，两边互相不认。
 func TestChord(t *testing.T) {
 	s := &Style{}
 	d := NewEditor()
 	k := InputEvent{Key: wui.KeyK, Mods: wui.Super}
-	if got := d.keys.lookup(k, s, d.plain); got != chordPending {
+	if got := d.keys.lookup(k, s, d.plain); got != text.ChordPending {
 		t.Fatalf("⌘K = %v，应为等第二个键", got)
 	}
 	if got := d.keys.lookup(InputEvent{Key: wui.KeyL, Mods: wui.Super}, s, d.plain); got != editor.ToggleFold {
 		t.Errorf("⌘K ⌘L = %v，应为折叠 / 展开", got)
 	}
 	d.keys.lookup(k, s, d.plain)
-	if got := d.keys.lookup(InputEvent{Key: wui.KeyQ}, s, d.plain); got != chordDropped {
+	if got := d.keys.lookup(InputEvent{Key: wui.KeyQ}, s, d.plain); got != text.ChordDropped {
 		t.Errorf("⌘K Q = %v，应为吃掉", got)
 	}
 	if got := d.keys.lookup(InputEvent{Key: wui.KeyDown, Mods: wui.Alt}, s, d.plain); got != editor.MoveLinesDown {
 		t.Errorf("和弦以后 ⌥↓ = %v", got)
 	}
-	if got := NewDiff().keys.lookup(k, s, false); got == chordPending {
-		t.Errorf("Diff 里 ⌘K 不该等第二个键")
+	stage := InputEvent{Key: wui.KeyS, Mods: wui.Alt | wui.Super}
+	d.keys.lookup(k, s, true)
+	if got := d.keys.lookup(stage, s, true); got != editor.NoCommand {
+		t.Errorf("单栏编辑器里 ⌘K ⌥⌘S = %v，应当不认", got)
+	}
+	df := NewDiff()
+	pair := func(s *Style, second InputEvent) editor.Command {
+		if got := df.keys.lookup(k, s, false); got != text.ChordPending {
+			t.Fatalf("Diff 里 ⌘K = %v，应为等第二个键", got)
+		}
+		return df.keys.lookup(second, s, false)
+	}
+	if got := pair(s, stage); got != text.StageChange {
+		t.Errorf("Diff 里 ⌘K ⌥⌘S = %v，应为暂存", got)
+	}
+	if got := pair(s, InputEvent{Key: wui.KeyL, Mods: wui.Super}); got == editor.ToggleFold {
+		t.Errorf("Diff 里 ⌘K ⌘L 认成了折叠")
+	}
+	// 改了键的那条：旧的和弦拿走，另两条照旧；⌘K 给了窗口上的命令就都不等了
+	mine := &Style{Bindings: []text.Binding{{Mods: wui.Super, Key: wui.KeyK, ThenMods: stage.Mods, ThenKey: stage.Key}}}
+	if got := pair(mine, stage); got != editor.NoCommand {
+		t.Errorf("拿走以后 ⌘K ⌥⌘S = %v", got)
+	}
+	if got := pair(mine, InputEvent{Key: wui.KeyR, Mods: wui.Super}); got != text.DiscardChange {
+		t.Errorf("⌘K ⌘R = %v，应为丢弃", got)
+	}
+	if got := df.keys.lookup(k, &Style{Bindings: []text.Binding{{Mods: wui.Super, Key: wui.KeyK}}}, false); got != editor.NoCommand {
+		t.Errorf("⌘K 给了别的命令，还在等：%v", got)
 	}
 }
 
@@ -392,7 +418,7 @@ func TestChordCancelled(t *testing.T) {
 	y := d.RowTop(line) - d.ScrollY + d.lh/2
 	d.PlaceCaret(0, 0)
 	key(wui.KeyK)
-	if !d.keys.on {
+	if !d.keys.On {
 		t.Fatal("⌘K 没等第二个键")
 	}
 	d.input(InputEvent{Kind: InputPointerDown, X: x, Y: y, Clicks: 1}, &s)

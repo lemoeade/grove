@@ -315,8 +315,8 @@ func TestGedLines(t *testing.T) {
 	if g.Selected() != "" {
 		t.Errorf("选行时还选了字：%q", g.Selected())
 	}
-	if !tt.HasText(i18n.Tn("选中 %d 行", 3)) {
-		t.Error("底下没有“选中 3 行”那栏")
+	if !tt.HasText(i18n.Tn("选中 %d 行改动", 3)) {
+		t.Error("底下没有“选中 3 行改动”那栏")
 	}
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
 		tt.SetScale(2)

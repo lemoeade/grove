@@ -19,6 +19,34 @@ word highlighting, rendering, wrapping, editing and context menus), see [ged.md]
 
 ## Staging, unstaging and discarding
 
+### The three commands (`app/changeops.go`)
+
+`diff.stageLines` (`⌘K ⌥⌘S`), `diff.unstageLines` (`⌘K ⌘N`) and `diff.discardLines` (`⌘K ⌘R`) act on the selected
+lines, else on the current hunk, else, when the Diff has no hunks to choose from (untracked, added, deleted and binary
+files, images, submodules), on the whole file. `changeTarget` makes that choice once for the keys, the menu bar, the Command Palette,
+the context menu and the buttons; `ChangeWhy` says why nothing can be done ("These changes are already staged"), which is
+also what the user is told when pressing the key.
+
+- They are `text.Command`s (`StageChange`, `UnstageChange`, `DiscardChange`), so they are bound, rebound and shown like the
+  editor's own commands, and `ged` finds the second key of the chord. `text.ForDiff` keeps them out of the single-pane editor,
+  and the editor's chords out of a Diff.
+- A Diff without a `ged` view (an image, a binary file, a change that is gone) has the keyboard on the group's card:
+  `Doc.CardKey` looks keys up in the same `text.Keymap`.
+- **Success is silent**: what changed is on screen. `quietDone` drops the message of an operation started in a Diff, failures are
+  reported as usual, and discarding in an editable Diff keeps its "Discarded" with "Undo".
+
+### Staying in place
+
+After staging a hunk the next one is current (`HunkNav.AtLine`), scrolled into view only when it doesn't show
+(`ShowHunkAfter` → `HunkNav.Show`). After the last one the tab stays, and its Diff is replaced by a page (`diffGone` in
+`ui/difftab.go`): `GoneWhy` says what became of the change (staged, unstaged, deleted, or just no longer there, read from
+the current status, so a commit in a terminal changes the sentence) and a button leads on.
+
+- `stepOrder` gives a place in the list to a change that has left it (repository, group, path), so `J`, `⌥J` and the button
+  go to the file that came after it, not to the top of the list.
+- `AfterGone` names that file. At the end of the list it offers the file before, but only in the same repository and the same
+  group: going back to other work isn't "next".
+
 ### Hunks (`app/hunks.go`)
 
 Each hunk in a Diff tab gets stage / unstage / discard buttons on its first line (in ged's dedicated hunk strip, and in
@@ -49,7 +77,9 @@ just those lines (`diff.stageLines` / `diff.unstageLines` / `diff.discardLines`,
     at the hunk's end; selected old line deletes.
   - Unstage / discard (targets new side): selected paired new line reverts to its old counterpart; unpaired new line
     deletes; selected paired old line inserts back before its counterpart; unpaired old line inserts at the end.
-  - Selecting only unchanged context lines shows `"No changes on the selected lines"`.
+  - `SelectedLineCount` counts what that would change, on the selected side, so a selection across unchanged lines says
+    "3 changed lines selected". With none the bar says `"No changes on the selected lines"` and offers only to
+    clear the selection.
 - `linesPatch` runs them through the same `git.ReplaceLines` and `git.Patch`, and the patch **always applies forward**
   (never `-R`), avoiding reverse-patch context issues: Stage applies onto the index (`--cached`), Unstage applies onto the staged copy (`--cached`, leaving the
   working tree alone), and Discard applies onto the working tree (after `AskDanger`, or into the buffer via `discardIn`

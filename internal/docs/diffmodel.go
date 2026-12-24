@@ -22,6 +22,8 @@ type DiffView interface {
 	LineCount() int    // 新的一边有几行
 	Unified() bool     // 现在排成统一的一栏
 	Narrow() bool      // 现在这么宽放不下两栏
+	Chord() text.Binding
+	ChordKey(stroke text.Binding) bool // 同 EditorView 的
 }
 
 // DiffModel 是一个 Diff 标签的模型。

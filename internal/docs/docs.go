@@ -125,6 +125,8 @@ type Doc struct {
 	DiffModel *DiffModel
 	Raw       [2][]byte // 比较的两边原样的内容（旧、新）：模型的缓冲区把 CRLF 换成了 \n，块级操作的补丁要用原样的
 	ToHunk    bool      // Diff 刚读出来、或刚切了局部 / 全文：界面下一帧把光标所在（还没动过就是第一处）那块改动滚进视图，并清掉
+	// showHunk 是暂存了几处以后要把当前那处露出来（ShowHunkAfter）
+	showHunk hunkShow
 	// EditDoc 是 Diff 新的一边在磁盘上的文件（app/diffedit.go），开着标签的就是那个标签，没开着只有 Diff 拿着：新一边就是它的缓冲区，
 	// 改动、保存、撤销都是它的；nil 为只看。不记进会话
 	EditDoc *Doc
@@ -210,7 +212,8 @@ type Document struct {
 	// ReloadAt 是上次开始（重）读的时候，ReloadQueued 是大文件已经排了一次到点的重读（app.syncFile 节流用）
 	ReloadAt     time.Time
 	ReloadQueued bool
-	derived      Derived // 从文字算出来的缓存（derived.go）
+	derived      Derived   // 从文字算出来的缓存（derived.go）
+	card         *cardKeys // 没有文字的 Diff 的键（CardKey）；nil 是还没按过
 
 	// 编辑模型里属于文档的那部分（model.go）：只读、撤销步骤的说明、编辑器槽里对比的基准
 	readOnly bool
@@ -400,6 +403,28 @@ func (d *Doc) TakeHunkFocus() (line int, ok bool) {
 	}
 	d.Replace.Hunk, d.HunkLine, d.HunkEnd = 0, 0, 0
 	return line, true
+}
+
+// hunkShow 是“把当前那处改动露出来”走到哪一步。
+type hunkShow uint8
+
+const (
+	hunkAsIs hunkShow = iota
+	hunkWait          // 等 Diff 重读出来
+	hunkDue           // 重读出来了：界面下一帧就看
+)
+
+// ShowHunkAfter 是用户刚在这个 Diff 里暂存（取消暂存）了一处、几行：等它重读出来，当前那处（后面的一处）没露在画面里就滚过去。
+// 别处改的、撤销的不要：正看着哪还在哪。
+func (d *Doc) ShowHunkAfter() { d.showHunk = hunkWait }
+
+// TakeHunkShow 用掉 ShowHunkAfter 的请求：重读出来了才是真。
+func (d *Doc) TakeHunkShow() bool {
+	if d.showHunk != hunkDue {
+		return false
+	}
+	d.showHunk = hunkAsIs
+	return true
 }
 
 // NewRefactorPreview 是重构预览标签（标题 title；选中的那个文件的两边由 SetRefactorDiff 放进来）。

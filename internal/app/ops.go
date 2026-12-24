@@ -53,13 +53,27 @@ func pathOp(label string, paths []string, args ...string) *Op {
 }
 
 // Stage 暂存（git add -A -- paths），改了没保存的先存盘。Git 栏里选中的那行因此挪走时选中停在它的下一行（markGitAfter）。
-func (om OpsMod) Stage(r *Repo, paths ...string) {
+func (om OpsMod) Stage(r *Repo, paths ...string) { om.stage(r, false, paths...) }
+
+// stage 是 Stage；inDiff 是在 Diff 里做的：主区留在原来的标签上，做成了不说（unstage、discard 同）。
+func (om OpsMod) stage(r *Repo, inDiff bool, paths ...string) {
 	o := pathOp(i18n.T("暂存"), paths, "add", "-A")
 	o.Check = noNewConflicts(r, paths...)
-	om.savedFirst(r, paths, func() {
-		om.a.Git().markGitAfter(r, paths)
+	om.savedFirst(r, paths, func() { om.markAndRun(r, paths, inDiff, o) })
+}
+
+// markAndRun 记下 Git 栏里选中的行接着停在哪（markGitAfter），再把 os 排进队；inDiff 见 stage。
+func (om OpsMod) markAndRun(r *Repo, paths []string, inDiff bool, os ...*Op) {
+	om.a.Git().markGitAfter(r, paths)
+	if inDiff {
+		om.a.Git().stayAfter()
+	}
+	for _, o := range os {
+		if inDiff {
+			o.End = quietDone
+		}
 		om.enqueue(r, o)
-	})
+	}
 }
 
 // savedFirst 把 paths（未跟踪的目录带尾斜杠，连里面的）里在编辑器里改了没保存的存盘，再跑 then：按整个文件暂存、提交全部时
@@ -144,7 +158,9 @@ func noNewConflicts(r *Repo, paths ...string) func(ctx context.Context, root str
 
 // Unstage 取消暂存（git restore --staged -- paths）。选中同 Stage。
 // 已暂存的重命名连原路径一起：只给新路径，原路径的删除还留在暂存区里（取消了一半，误提交会记下删除）。
-func (om OpsMod) Unstage(r *Repo, paths ...string) {
+func (om OpsMod) Unstage(r *Repo, paths ...string) { om.unstage(r, false, paths...) }
+
+func (om OpsMod) unstage(r *Repo, inDiff bool, paths ...string) {
 	paths = slices.Clone(paths)
 	have := map[string]bool{}
 	for _, p := range paths {
@@ -156,12 +172,11 @@ func (om OpsMod) Unstage(r *Repo, paths ...string) {
 			paths = append(paths, ch.Orig)
 		}
 	}
-	om.a.Git().markGitAfter(r, paths)
 	args := []string{"restore", "--staged"}
 	if r.Extra.Head == "" { // 还没有提交：restore 要一个 HEAD 来比，会失败
 		args = []string{"reset", "-q"}
 	}
-	om.enqueue(r, pathOp(i18n.T("取消暂存"), paths, args...))
+	om.markAndRun(r, paths, inDiff, pathOp(i18n.T("取消暂存"), paths, args...))
 }
 
 // addAll 是暂存全部的 git add：Git 栏里列着未跟踪的文件才带上它们（-A）。没列着时只暂存已跟踪的（-u）：
@@ -266,27 +281,28 @@ func discardWayOf(ch git.Change) discardWay {
 
 // Discard 丢掉一项未暂存的改动（恢复成索引里的版本）或删掉一个未跟踪的文件 / 目录；先问。git add -N 加进来的新文件
 // 没有能恢复的版本，同未跟踪的，问的是删除；没暂存的改名改回去。
-func (om OpsMod) Discard(r *Repo, ch git.Change) {
+func (om OpsMod) Discard(r *Repo, ch git.Change) { om.discard(r, ch, false) }
+
+func (om OpsMod) discard(r *Repo, ch git.Change, inDiff bool) {
 	way := discardWayOf(ch)
+	run := func(os []*Op) { om.markAndRun(r, []string{ch.Path}, inDiff, os...) }
 	switch way {
 	case discardCheckout, discardInner:
 		om.discardSub(r, ch)
 	case discardRestore, discardRename:
 		om.a.AskDanger(i18n.Tf("丢弃 %s 的改动？", ch.Path), i18n.T("工作区里对它的修改会恢复成暂存区 / 上次提交的样子，不能撤销。"), i18n.T("丢弃"), func() {
-			om.a.Git().markGitAfter(r, []string{ch.Path})
 			if way == discardRename {
-				om.restore(r, []string{ch.Orig}, []string{ch.Path})
+				run(restoreOps([]string{ch.Orig}, []string{ch.Path}))
 			} else {
-				om.restore(r, []string{ch.Path}, nil)
+				run(restoreOps([]string{ch.Path}, nil))
 			}
 		})
 	case discardClean, discardAdded:
 		om.a.AskDanger(i18n.Tf("删除未跟踪的 %s？", ch.Path), i18n.T("它还没进过 Git，删了就找不回来。"), i18n.T("删除"), func() {
-			om.a.Git().markGitAfter(r, []string{ch.Path})
 			if way == discardAdded {
-				om.restore(r, nil, []string{ch.Path}) // git clean 不管暂存区里有名字的
+				run(restoreOps(nil, []string{ch.Path})) // git clean 不管暂存区里有名字的
 			} else {
-				om.clean(r, []string{ch.Path})
+				run(cleanOps([]string{ch.Path}))
 			}
 		})
 	}
@@ -294,20 +310,33 @@ func (om OpsMod) Discard(r *Repo, ch git.Change) {
 
 // restore 把 paths 恢复成暂存区里的，再删掉 added（暂存区里只有名字的：add -N 加进来的，没暂存的改名的新名字）。
 func (om OpsMod) restore(r *Repo, paths, added []string) {
+	for _, o := range restoreOps(paths, added) {
+		om.enqueue(r, o)
+	}
+}
+
+func restoreOps(paths, added []string) (os []*Op) {
 	if len(paths) > 0 {
-		om.enqueue(r, pathOp(i18n.T("丢弃改动"), paths, "restore"))
+		os = append(os, pathOp(i18n.T("丢弃改动"), paths, "restore"))
 	}
 	if len(added) > 0 {
-		om.enqueue(r, pathOp(i18n.T("删除"), added, "rm", "-fq"))
+		os = append(os, pathOp(i18n.T("删除"), added, "rm", "-fq"))
 	}
+	return os
 }
 
 // clean 删掉未跟踪的 paths（git clean）。里面有别的 Git 仓库时 git 跳过它、一声不吭地算成功：删完看一眼，还列着的说出来。
 // 不用 -ff 连它一起删：里面可能有只在这里的提交。
 func (om OpsMod) clean(r *Repo, paths []string) {
+	for _, o := range cleanOps(paths) {
+		om.enqueue(r, o)
+	}
+}
+
+func cleanOps(paths []string) (os []*Op) {
 	for _, ps := range git.ArgBatches(paths) { // git clean 不认 --pathspec-from-file
 		args := onPaths(ps, "clean", "-fdq")
-		om.enqueue(r, &Op{Label: i18n.T("删除"), Cmd: opCmdLine(args), Args: args, Rest: func(ctx context.Context, root string) ([]string, error) {
+		os = append(os, &Op{Label: i18n.T("删除"), Cmd: opCmdLine(args), Args: args, Rest: func(ctx context.Context, root string) ([]string, error) {
 			left, err := git.Listed(ctx, root, ps)
 			if err != nil {
 				return nil, err
@@ -319,6 +348,7 @@ func (om OpsMod) clean(r *Repo, paths []string) {
 			return nil, nil
 		}})
 	}
+	return os
 }
 
 // discardSub 是子模块那一项的丢弃：git restore 管不到子模块里面，换成 git submodule update，把子模块检出回

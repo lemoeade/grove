@@ -41,7 +41,7 @@ func (m *area) diffContent(k contentKey, focused func() bool) {
 	case viewLoading:
 		loadingSlow(d)
 	case viewGone:
-		message(iconCheck, i18n.T(k.info), d.Where())
+		m.diffGone(d, k.info)
 	case viewSubmodule:
 		subDiff(m.ops.AddSubmoduleRepo, m.ed.RepoOf, m.ops.SubmoduleWindow, d)
 	case viewInfo:
@@ -56,6 +56,26 @@ func (m *area) diffContent(k contentKey, focused func() bool) {
 	default:
 		wui.Spacer()
 	}
+}
+
+// diffGone 是改动已经不在了的 Diff（暂存、丢弃了最后一处）：去哪了（why，没过 i18n），和接着看的下一个文件。不自己换过去：
+// 换不换由用户说，J 也走过去。
+func (m *area) diffGone(d *docs.Doc, why string) {
+	type next struct {
+		dir  int
+		name string
+	}
+	emptyNote(iconCheck, i18n.T(why), d.Where(), faintIcon(theme()), func() {
+		remake(func() next { dir, name := m.ops.AfterGone(d); return next{dir, name} }, func(n next) {
+			label, id := i18n.Tf("下一个文件：%s", n.name), "diff.nextHunk"
+			if n.dir < 0 {
+				label, id = i18n.Tf("上一个文件：%s", n.name), "diff.prevHunk"
+			}
+			if n.dir != 0 {
+				pushButton(app.Tip(label, id), btnPlain).OnClick(func() { m.ops.GoToHunk(d, n.dir) })
+			}
+		})
+	})
 }
 
 // diffDocView 是替换预览、比较共用的内容：没有暂存 / 丢弃按钮、不能选行。比较右边是文件的能改。

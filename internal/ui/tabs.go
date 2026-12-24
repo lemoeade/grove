@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是主区（编辑器区）：编辑器组的拆分树、每组的卡片和拖进来分屏的落点，按标签种类决定画什么内容（contentOf）。
@@ -94,17 +95,19 @@ func (m *area) groupCard(g *app.Group) {
 			})
 		})
 	}, style.Grow(1), style.MinHeight(0), style.MinWidth(0)).TabStop(false).Label(i18n.T("编辑器"))
-	box.OnKey(func(k wui.KeyEvent) bool { // 图片、子模块这些没有文字可看的 Diff：键盘在卡片上，J / K 一样走去别的文件
+	box.OnKey(func(k wui.KeyEvent) bool { // 图片、子模块这些没有文字可看的 Diff：键盘在卡片上，J / K 一样走去别的文件，暂存的键也一样
 		d := m.current(g)
 		if d == nil || !d.IsChangeDiff() || !box.Focused() {
 			return false
 		}
-		dir := hunkKey(k.Key, k.Mods)
-		if dir != 0 {
-			m.ops.GoToHunk(d, dir)
+		ok := d.CardKey(text.Binding{Mods: k.Mods & keyMods, Key: k.Key}, m.win.Proc.Keys().DiffBindings(), func(cmd text.Command) bool { return diffCommand(m.ops, d, cmd) })
+		if ok {
 			h.changed()
 		}
-		return dir != 0
+		if wait := d.CardTick(h.c.Now()); wait > 0 {
+			h.c.After(wait, func() { d.CardTick(h.c.Now()); h.changed() })
+		}
+		return ok
 	})
 	m.dropRows(g, box, rows)
 	wui.Watch(box.Size().Get, func(v, _ wui.Size) {

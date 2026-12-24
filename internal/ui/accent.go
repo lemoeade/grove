@@ -245,8 +245,8 @@ func onAccentFaint(t *wui.Theme) s.Color { return t.AccentText.Alpha(0.75) }
 func accentWash(t *wui.Theme) s.Color { return accentInk(t).Alpha(0.12) }
 func accentLine(t *wui.Theme) s.Color { return accentInk(t).Alpha(0.6) }
 
-// accentRows 是点行号选中的那几行（按行暂存）：盖在变更色的淡底上也要看得出，所以比 accentWash 浓。
-func accentRows(t *wui.Theme) s.Color { return accentInk(t).Alpha(0.2) }
+// accentRows 是点行号选中的那几行（按行暂存）：盖在变更色的淡底上也要看得出，所以比 accentWash 浓一点；再浓就压住了字和变更色。
+func accentRows(t *wui.Theme) s.Color { return accentInk(t).Alpha(0.15) }
 
 // dropLook 是能放下的落点（文件树的目录和仓库、标签条、编辑器和终端的一格）：淡底加一圈里面的线，只有这一种画法。
 // 线用往里的阴影画，不占地方，拖到上面时行里的东西不挪。

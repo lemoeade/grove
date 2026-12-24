@@ -6,6 +6,8 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件负责 ged 视图的指针、滚轮与基础键盘输入分发，以及指针坐标到文本位置、双击选词的换算。
@@ -24,7 +26,7 @@ func (d *Diff) input(ev InputEvent, s *Style) bool {
 		d.keyed = false
 	}
 	if ev.Kind == InputPointerDown || ev.Kind == InputText || ev.Kind == InputCompose || ev.Kind == InputCommand {
-		d.keys.cancel() // 按了和弦的第一个键以后点了一下、打了字（输入法）、复制粘贴了：不等第二个键了。滚轮不算（惯性滚动还在来）
+		d.keys.Cancel() // 按了和弦的第一个键以后点了一下、打了字（输入法）、复制粘贴了：不等第二个键了。滚轮不算（惯性滚动还在来）
 	}
 	g := d.geomNow(s)
 	inBar := ev.X >= g.ruler.X && g.content+d.tail(g) > g.h
@@ -118,15 +120,26 @@ type received struct {
 // key 是视图有键盘焦点时按下的键。
 func (e received) key() bool {
 	d, s := e.d, e.s
+	cmd := editor.NoCommand
+	if d.compose == "" { // 输入法正拼着字：键归它
+		cmd = d.keys.lookup(e.InputEvent, s, d.plain)
+	}
+	if !d.plain && (cmd == text.ChordPending || cmd == text.ChordDropped || text.ForDiff(cmd)) { // 有没有光标、新的一边是不是空的都一样
+		return d.changeCommand(cmd, s)
+	}
 	if c, ok := d.caret(s); ok { // 就地编辑：方向键挪光标、退格删字……打字的键不接，字跟着来
-		if d.compose == "" && d.exec(d.keys.lookup(e.InputEvent, s, d.plain), c, e.g, s) { // 输入法正拼着字：键归它
+		if d.compose == "" && d.exec(cmd, c, e.g, s) {
 			d.vp.clamp(e.g)
 			return true
 		}
 		if e.Mods&(wui.Super|wui.Ctrl) == 0 && e.Key != wui.KeyEscape {
 			return false
 		}
-	} else if cmd := d.keys.lookup(e.InputEvent, s, d.plain); !d.plain && (cmd == editor.NextHunk || cmd == editor.PreviousHunk) { // 只看的也能用编辑器那组键跳改动
+	} else if d.editable && (cmd == editor.Undo || cmd == editor.Redo) { // 还没放光标：丢弃了一处，接着 ⌘Z
+		d.undo(s, cmd == editor.Redo)
+		d.vp.clamp(e.g)
+		return true
+	} else if !d.plain && (cmd == editor.NextHunk || cmd == editor.PreviousHunk) { // 只看的也能用编辑器那组键跳改动
 		return s.Fallback != nil && s.Fallback(cmd)
 	}
 	if !d.plain && s.Keys != nil && s.Keys(e.InputEvent) {

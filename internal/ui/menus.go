@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // ctxMenus 是窗口里的菜单（右键的，和标题栏按钮点开的）：同一个菜单在几处出现，每一处都从它这里开。
@@ -770,32 +771,58 @@ func (c *ctxMenus) chosenChangeMenu(m menu, rows []app.ChangeRow) {
 // stageItems 是一项变更的暂存那几项：Git 栏的变更行和文件树的文件行共用（一样的命令、一样的确认）。
 // tree 是文件树里的：没跟踪的文件只有暂存，删掉它用"移到废纸篓"。
 func (c *ctxMenus) stageItems(m menu, r *app.Repo, ch git.Change, tree bool) {
-	switch ch.Kind {
-	case git.Staged:
-		m.Item(i18n.T("取消暂存")).Do(func() {
-			c.ops.Unstage(r, ch.Path)
-		})
-	case git.Unstaged:
-		m.Item(i18n.T("暂存")).Do(func() {
-			c.ops.Stage(r, ch.Path)
-		})
-		m.Item(i18n.T("丢弃改动…")).Danger().Do(func() {
-			c.ops.Discard(r, ch)
-		})
-	case git.Untracked:
-		m.Item(i18n.T("暂存（git add）")).Do(func() {
-			c.ops.Stage(r, ch.Path)
-		})
-		if !tree {
-			m.Item(i18n.T("删除文件…")).Danger().Do(func() {
-				c.ops.Discard(r, ch)
-			})
-		}
-	case git.Conflict:
+	if ch.Kind == git.Conflict {
 		m.Item(i18n.T("标记为已解决")).Do(func() {
 			c.ops.MarkResolvedPath(r, ch.Path)
 		})
+		return
 	}
+	for _, it := range fileActs(ch.Kind, tree) {
+		it.item(m).Do(func() {
+			switch it.act {
+			case text.StageChange:
+				c.ops.Stage(r, ch.Path)
+			case text.UnstageChange:
+				c.ops.Unstage(r, ch.Path)
+			case text.DiscardChange:
+				c.ops.Discard(r, ch)
+			}
+		})
+	}
+}
+
+// fileAct 是对一个文件的改动整个做的一项：暂存、取消暂存、丢弃。
+type fileAct struct {
+	act   text.Command
+	id    string // 在它的 Diff 里管它的命令
+	label string
+}
+
+// fileActs 是没提交的一项改动（kind，不算冲突）能整个做什么；tree 见 stageItems。
+func fileActs(kind git.Kind, tree bool) []fileAct {
+	stage := fileAct{text.StageChange, "diff.stageLines", i18n.T("暂存")}
+	discard := fileAct{text.DiscardChange, "diff.discardLines", i18n.T("丢弃改动…")}
+	switch kind {
+	case git.Staged:
+		return []fileAct{{text.UnstageChange, "diff.unstageLines", i18n.T("取消暂存")}}
+	case git.Unstaged:
+		return []fileAct{stage, discard}
+	case git.Untracked:
+		stage.label, discard.label = i18n.T("暂存（git add）"), i18n.T("删除文件…")
+		if tree {
+			return []fileAct{stage}
+		}
+		return []fileAct{stage, discard}
+	}
+	return nil
+}
+
+func (f fileAct) item(m menu) menuItem {
+	it := m.Item(f.label)
+	if f.act == text.DiscardChange {
+		it.Danger()
+	}
+	return it
 }
 
 // changeMenu 是 Git 栏变更行、右栏提交文件行的右键菜单。

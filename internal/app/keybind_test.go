@@ -446,6 +446,25 @@ func TestEditorBindingsOverride(t *testing.T) {
 	if len(ds) < 2 || ds[0] != (text.Binding{Key: ui.KeyN, Command: text.NextHunk}) || ds[1] != (text.Binding{Key: ui.KeyP, Command: text.PreviousHunk}) {
 		t.Errorf("Diff 跳改动换成 N / P：%v", ds)
 	}
+
+	// 暂存当前改动换成 S：⌘K ⌥⌘S 拿走，编辑器里不受影响
+	stage := mustFind(t, "diff.stageLines")
+	keymap().apply(nil)
+	if ShownKeys(stage) != "⌘K ⌥⌘S" {
+		t.Errorf("暂存当前改动默认是 %q", ShownKeys(stage))
+	}
+	keymap().apply([]Keybinding{{Command: "diff.stageLines", Key: "s"}})
+	var k text.Keymap
+	if got := k.Lookup(0, ui.KeyS, keymap().DiffBindings(), false); got != text.StageChange || ShownKeys(stage) != "S" {
+		t.Errorf("换成 S 以后：%v，写着 %q", got, ShownKeys(stage))
+	}
+	k.Lookup(ui.Super, ui.KeyK, keymap().DiffBindings(), false)
+	if got := k.Lookup(ui.Super|ui.Alt, ui.KeyS, keymap().DiffBindings(), false); got == text.StageChange {
+		t.Error("换了键，⌘K ⌥⌘S 还暂存")
+	}
+	if got := k.Lookup(0, ui.KeyS, keymap().EditorBindings(), true); got == text.StageChange {
+		t.Error("在编辑器里打 s 成了暂存")
+	}
 }
 
 // 快捷键表的分段：每条命令在且只在一段；全局的按菜单组在前，编辑器自带的分组在最后。

@@ -42,7 +42,7 @@ func ShortcutDoc() string {
 	for ctx := Global; ctx <= HistoryList; ctx++ {
 		var rows []string
 		for _, c := range Commands {
-			if c.Context == ctx && c.Key != 0 {
+			if c.Context == ctx && c.Section == "" && ShownKeys(c) != "" {
 				title := en(c.Title)
 				if n, ok := strings.CutPrefix(c.ID, "repo."); ok && len(n) == 1 && n[0] >= '1' && n[0] <= '9' {
 					title = fmt.Sprintf(en("跳到第 %d 个仓库"), int(n[0]-'0'))
@@ -50,7 +50,7 @@ func ShortcutDoc() string {
 				if c.Group != "" {
 					title = en(c.Group) + " › " + title
 				}
-				rows = append(rows, fmt.Sprintf("| %s | %s |", strings.ReplaceAll(en(c.Keys()), "空格", "Space"), title))
+				rows = append(rows, fmt.Sprintf("| %s | %s |", strings.ReplaceAll(en(ShownKeys(c)), "空格", "Space"), title))
 			}
 		}
 		if len(rows) == 0 {
@@ -72,7 +72,7 @@ func ShortcutDoc() string {
 		"the unified diff, and ⇧⌘G (Find Previous) is the Git sidebar.\n\n"+
 		"Two-stroke keys (chords) start with ⌘K: press ⌘K, then the second key within 5 seconds (the status bar says it is waiting). "+
 		"The second key goes to the editor even when the menu bar uses it (⌘K ⌘0 folds everything, ⌘0 alone is Actual Size). A second "+
-		"key with ⌘ or ⌃ that completes no chord keeps its own meaning (⌘K ⌘S saves).\n\n"+
+		"key with ⌘ or ⌃ that completes no chord keeps its own meaning (⌘K ⌘S saves). A Diff has three of its own (stage, unstage, discard); they work anywhere in its tab, images and submodules included.\n\n"+
 		"Commands that change text are unavailable in read-only tabs (history versions, big files); jumping to and reverting "+
 		"changes needs a HEAD comparison; Fold All, Fold Level N, Fold Recursively, Select All Occurrences and Split Selection "+
 		"into Lines scan the whole text and are unavailable on files over %d MB.\n\n| Shortcut | Group | Command |\n| --- | --- | --- |\n%s\n",
@@ -101,7 +101,7 @@ func ShortcutDoc() string {
 		"binding wins, the displaced command loses its key, and its row on the shortcuts page says what took it; if two " +
 		"entries in the file use the same key, the later one wins.\n" +
 		"- The editor's built-in commands (`editor.*`, the previous table) can be rebound too; once changed, mygo's default " +
-		"key stops working.\n" +
+		"key stops working. So can the Diff's own keys (J, K and the three chords); a key without ⌘, ⌃ or ⌥ works only while the Diff is not being edited.\n" +
 		"- You can't assign chords (two-stroke keys like ⌘K ⌘0), and there are no `when` conditions. Giving ⌘K to a command of the " +
 		"window turns the editor's ⌘K chords off; the recorder says so before you save.\n" +
 		"- When the shortcuts page writes this file it rewrites it whole, one entry per line, so comments in the file are lost; " +

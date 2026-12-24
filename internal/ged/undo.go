@@ -45,7 +45,8 @@ func (u *undoLog) edit(b *text.Buffer, kind editKind, multi bool, e text.Edit) {
 	}
 }
 
-// undo 撤销（redo 为真时重做）缓冲区上一步，光标放到变了的地方。
+// undo 撤销（redo 为真时重做）缓冲区上一步，光标放到变了的地方；没有光标（只看着 Diff、丢弃了一处又撤销）时不放，
+// 接着按的 J / K 还是跳改动，不会打进文件里，变了的那处成了当前的。
 func (d *Diff) undo(s *Style, redo bool) {
 	if s.ReadOnly {
 		return
@@ -58,8 +59,14 @@ func (d *Diff) undo(s *Style, redo bool) {
 		return
 	}
 	d.hist.cut()
+	_, had := d.caret(s)
 	if es := d.catchUp(s.Buf, true, true); len(es) > 0 {
 		c := changedEnd(d.at[1], es[len(es)-1])
+		if !had {
+			d.nav.pick(d.rowOfLine(1, c.line))
+			d.nav.Show()
+			return
+		}
 		d.sel = selection{side: 1, a: c, b: c}
 	}
 	d.side, d.goalX, d.reveal = 1, -1, true

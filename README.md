@@ -90,8 +90,8 @@ about 79 MiB of memory when idle.
 - **Editable diffs**: click into the right side of an unstaged, untracked or conflicted diff and type directly (`⌘S`
   saves, `J` / `K` or `⌘F8` / `⇧⌘F8` go from change to change and on to the next file, `⌥Z` toggles soft wrap,
   collapsed-lines bars show the enclosing function). A diff that has no room for two columns is shown unified until you
-  pick a layout (`⌥⌘L`). Stage, unstage or discard by hunk or by selected lines, or act on selected change rows from the
-  keyboard (`Space` stages / unstages, `⌘⌫` discards).
+  pick a layout (`⌥⌘L`). Stage, unstage or discard by hunk or by selected lines (`⌘K ⌥⌘S`, `⌘K ⌘N`, `⌘K ⌘R`), or act
+  on selected change rows from the keyboard (`Space` stages / unstages, `⌘⌫` discards).
 - **Commit box**: sits at the top of each repo as a single input line; once you type a message, the Commit button shows
   how many files it will commit (when nothing is staged, it commits all changes including untracked files), with `▾` for
   Commit and Push, Amend Last Commit and Undo Last Commit.

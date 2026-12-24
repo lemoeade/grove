@@ -1,6 +1,10 @@
 package docs
 
-import "github.com/lemoeade/grove/internal/text"
+import (
+	"time"
+
+	"github.com/lemoeade/grove/internal/text"
+)
 
 // 文件标签的编辑器是 Grove 自己画的 ged 单栏编辑器（ui/gedfile.go，交来的是 EditorView）。光标、选中的字在编辑模型里（editing.go），
 // 和 ged 每帧对齐；要看界面的（看得见哪几行、滚动、查找条、补全列表、悬停提示、编辑器命令）走下面这几个，问 ged。
@@ -158,15 +162,73 @@ type Tip struct {
 // EditorFocused 是编辑器上一帧有键盘焦点。
 func (d *Doc) EditorFocused() bool { return d.UsingEd() && d.edView.Focused() }
 
-// Chord 是编辑器正等着第二个键的那个和弦的第一个键（⌘K）；没在等时 Key 为 0。
+// Chord 是编辑器（Diff）正等着第二个键的那个和弦的第一个键（⌘K）；没在等时 Key 为 0。
 func (d *Doc) Chord() text.Binding {
-	if d.UsingEd() {
-		return d.edView.Chord()
+	if v := d.chords(); v != nil {
+		return v.Chord()
 	}
 	return text.Binding{}
 }
 
-// ChordKey 把 stroke（只看 Mods 和 Key）交给编辑器当和弦的第二个键，返回接了没有。
+// ChordKey 把 stroke（只看 Mods 和 Key）交给编辑器（Diff）当和弦的第二个键，返回接了没有。
 func (d *Doc) ChordKey(stroke text.Binding) bool {
-	return d.UsingEd() && d.edView.ChordKey(stroke)
+	v := d.chords()
+	return v != nil && v.ChordKey(stroke)
+}
+
+type chorder interface {
+	Chord() text.Binding
+	ChordKey(stroke text.Binding) bool
+}
+
+// chords 是认和弦的那个视图：单栏编辑器，或画着这个标签的 Diff，或没有文字的 Diff 的卡片；都没有是 nil。
+func (d *Doc) chords() chorder {
+	switch {
+	case d.UsingEd():
+		return d.edView
+	case d.card != nil && d.card.keys.On:
+		return d.card
+	case d.IsDiffView() && d.DiffModel != nil && d.DiffModel.View != nil:
+		return d.DiffModel.View
+	}
+	return nil
+}
+
+// cardKeys 是没有文字的 Diff（图片、子模块、改动已经不在了的）按了一半的和弦：没有视图认键，键盘在标签的卡片上。
+type cardKeys struct {
+	keys     text.Keymap
+	bindings []text.Binding
+	run      func(cmd text.Command) bool
+}
+
+// CardKey 把卡片上按下的键 stroke 按 bindings（叠在默认键上）查成 Diff 的命令交给 run，返回接了没有。和 Diff 的视图一个规矩：
+// 和弦的第一个键记下来（Chord 写着），第二个键从这里或 ChordKey 来。
+func (d *Doc) CardKey(stroke text.Binding, bindings []text.Binding, run func(cmd text.Command) bool) bool {
+	if d.card == nil {
+		d.card = &cardKeys{}
+	}
+	d.card.bindings, d.card.run = bindings, run
+	switch cmd := d.card.keys.Lookup(stroke.Mods, stroke.Key, bindings, false); {
+	case cmd == text.ChordPending || cmd == text.ChordDropped:
+		return true
+	case cmd == text.NextHunk || cmd == text.PreviousHunk || text.ForDiff(cmd):
+		return run(cmd)
+	}
+	return false
+}
+
+// CardTick 等卡片上那个和弦的第二个键等到 now；返回还要等多久（0 是没在等）。
+func (d *Doc) CardTick(now time.Time) time.Duration {
+	if d.card == nil {
+		return 0
+	}
+	return d.card.keys.Tick(now)
+}
+
+func (c *cardKeys) Chord() text.Binding { return c.keys.Pending() }
+
+func (c *cardKeys) ChordKey(stroke text.Binding) bool {
+	c.keys.Cancel()
+	cmd := c.keys.Second(stroke.Mods, stroke.Key, c.bindings, false)
+	return cmd != text.NoCommand && c.run(cmd)
 }

@@ -151,7 +151,7 @@ func (ld *docLoad) diff() {
 		}
 		ld.hand(func() {
 			if d.Gen.Is(ld.gen) && em.diffGone(d, dc, err) {
-				em.setGone(d)
+				em.setGone(d, em.a.RepoFor(root))
 				return
 			}
 			if d.ApplyDiff(ld.gen, dc, err) {

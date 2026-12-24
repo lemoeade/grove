@@ -304,25 +304,27 @@ func (km *Keymap) editorKeys() {
 	setEditorHints(defs)
 	km.ed = editorBindings(defs)
 	km.diff = diffBindings(defs, km.ed)
-	// 就地编辑时字母键要打字：跳改动的键没带 ⌘ / ⌃ / ⌥ 的（默认的 J / K）不给
+	// 就地编辑时字母键要打字：跳改动、暂存这些 Diff 自己的键没带 ⌘ / ⌃ / ⌥ 的（默认的 J / K）不给
 	km.diffEdit = slices.DeleteFunc(slices.Clone(km.diff), func(b text.Binding) bool {
-		return (b.Command == text.NextHunk || b.Command == text.PreviousHunk) && b.Mods&(ui.Cmd|ui.Ctrl|ui.Alt) == 0
+		return (b.Command == text.NextHunk || b.Command == text.PreviousHunk || text.ForDiff(b.Command)) && b.Mods&(ui.Cmd|ui.Ctrl|ui.Alt) == 0
 	})
 }
 
 // setEditorHints 给没改过键的编辑器自带命令写上显示的键：defs（mygo 的默认键）里第一条没被菜单栏、用户给别的命令的键占着的。
 func setEditorHints(defs []text.Binding) {
 	menu := menuTaken(Commands)
-	user := map[keys.Combo]bool{} // 用户给全局 / 编辑器命令的键：编辑器默认键的第一下是它就让出来
+	var user []*Command // 用户给了键的：和它一处的（全局、同一种标签）默认键第一下是它就让出来
 	for _, c := range Commands {
-		if c.Custom && c.Key != 0 && (c.Context == Global || c.Context == Editor) {
-			user[keys.Combo{Mods: c.Mods, Key: c.Key}] = true
+		if c.Custom && c.Key != 0 {
+			user = append(user, c)
 		}
 	}
-	taken := func(m ui.Modifiers, k ui.Key) bool { return menu(m, k) || user[keys.Combo{Mods: m, Key: k}] }
 	for _, c := range Commands {
 		if !editorOwn(c) || c.Custom {
 			continue
+		}
+		taken := func(m ui.Modifiers, k ui.Key) bool {
+			return menu(m, k) || slices.ContainsFunc(user, func(u *Command) bool { return u.Mods == m && u.Key == k && clash(u.Context, c.Context) })
 		}
 		h, b, ok := edHint(defs, c.ed, taken) // 默认那条被占了还有别的默认键就显示它
 		c.Hint, c.hintMods, c.hintKey = h, b.Mods, b.Key
@@ -351,26 +353,29 @@ func bindsFirst(defs []text.Binding, c *Command) bool {
 	return slices.ContainsFunc(defs, func(b text.Binding) bool { return b.Mods == c.Mods && b.Key == c.Key })
 }
 
-// editorBindings 是盖在 mygo 默认键 defs 上面的绑定；没有命令的一条是把这个键从编辑器手里拿走。
-func editorBindings(defs []text.Binding) []text.Binding {
-	var out bindingList
-	// 改了键的编辑器命令：新键给它
+// rebound 加上改了键的命令（which 挑的）的绑定：新键给它，defs 里它的旧默认键拿走（查找那几条的新键在窗口上，只拿走旧的）。
+func (l *bindingList) rebound(defs []text.Binding, which func(c *Command) bool) {
 	for _, c := range Commands {
-		if editorOwn(c) && c.Custom && c.Key != 0 {
-			out.add(text.Binding{Mods: c.Mods, Key: c.Key, Command: c.ed})
+		if editorOwn(c) && c.Custom && c.Key != 0 && which(c) {
+			l.add(text.Binding{Mods: c.Mods, Key: c.Key, Command: c.ed})
 		}
 	}
-	// 改了键的编辑器命令和查找那几条：mygo 的旧默认键拿走
 	for _, c := range Commands {
-		if c.ed == text.NoCommand || !c.Custom {
+		if c.ed == text.NoCommand || !c.Custom || !which(c) {
 			continue
 		}
 		for _, b := range defs {
 			if b.Command == c.ed && !(b.ThenKey == 0 && b.Mods == c.Mods && b.Key == c.Key) {
-				out.add(text.Binding{Mods: b.Mods, Key: b.Key, ThenMods: b.ThenMods, ThenKey: b.ThenKey})
+				l.add(text.Binding{Mods: b.Mods, Key: b.Key, ThenMods: b.ThenMods, ThenKey: b.ThenKey})
 			}
 		}
 	}
+}
+
+// editorBindings 是盖在 mygo 默认键 defs 上面的绑定；没有命令的一条是把这个键从编辑器手里拿走。
+func editorBindings(defs []text.Binding) []text.Binding {
+	var out bindingList
+	out.rebound(defs, func(c *Command) bool { return c.Context != DiffTab })
 	// 用户给窗口上的命令的键，编辑器默认要接的（单键或和弦的第一下）：让给窗口
 	for _, c := range Commands {
 		if c.Custom && c.Key != 0 && !editorOwn(c) && (c.Context == Global || c.Context == Editor) && bindsFirst(defs, c) {
@@ -380,7 +385,8 @@ func editorBindings(defs []text.Binding) []text.Binding {
 	return out
 }
 
-// diffBindings 是 Diff 的绑定：J / K 跳改动（diff.nextHunk / prevHunk 的键），Diff 标签命令的键同样让给窗口，再是文件编辑器那套 ed。
+// diffBindings 是 Diff 的绑定：J / K 跳改动（diff.nextHunk / prevHunk 的键），暂存、丢弃改过的键，Diff 标签别的命令的键同样让给窗口，
+// 再是文件编辑器那套 ed。
 func diffBindings(defs, ed []text.Binding) []text.Binding {
 	var out bindingList
 	for _, h := range []struct {
@@ -391,6 +397,7 @@ func diffBindings(defs, ed []text.Binding) []text.Binding {
 			out.add(text.Binding{Mods: c.Mods, Key: c.Key, Command: h.cmd})
 		}
 	}
+	out.rebound(defs, func(c *Command) bool { return c.Context == DiffTab })
 	for _, c := range Commands {
 		if c.Custom && c.Key != 0 && c.Context == DiffTab && !c.Local && bindsFirst(defs, c) {
 			out.add(text.Binding{Mods: c.Mods, Key: c.Key})
@@ -448,11 +455,8 @@ func KeyConflict(c *Command, mods ui.Modifiers, key ui.Key) *Command {
 
 // ChordsLost 是给 c 换成 mods+key 以后用不了的编辑器和弦有几条：第一个键是它的（⌘K ⌘0 这些），窗口先接走了。
 func ChordsLost(c *Command, mods ui.Modifiers, key ui.Key) (n int) {
-	if c.Context != Global && c.Context != Editor {
-		return 0
-	}
 	for _, o := range Commands {
-		if o != c && editorOwn(o) && !o.Custom && o.hintKey == 0 && strings.HasPrefix(o.Hint, keys.Label(mods, key)+" ") {
+		if o != c && clash(c.Context, o.Context) && editorOwn(o) && !o.Custom && o.hintKey == 0 && strings.HasPrefix(o.Hint, keys.Label(mods, key)+" ") {
 			n++
 		}
 	}

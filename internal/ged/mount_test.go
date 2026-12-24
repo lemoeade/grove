@@ -1086,7 +1086,7 @@ func TestChordTimeoutTells(t *testing.T) {
 		t.Fatal("没在等第二个键")
 	}
 	told = 0
-	tt.Advance(ChordWait + time.Second)
+	tt.Advance(text.ChordWait + time.Second)
 	tt.Tester.Frame()
 	if d.Chord().Key != 0 || told == 0 {
 		t.Errorf("等过了头：还在等 %v，说了 %d 声", d.Chord().Key != 0, told)

@@ -88,6 +88,16 @@ What changed in each version, newest first.
     the first change.
   - A change far to the right in a long line is scrolled into view sideways too.
   - Going to another file with `⌥J` or `⌥K` scrolls the list so you see its row, and in the history it selects the file.
+  - `⌘K ⌥⌘S` stages the current change, `⌘K ⌘N` unstages it and `⌘K ⌘R` discards it, the keys VS Code uses. With lines
+    selected they act on those, and in a Diff without separate changes (a new, deleted or binary file) on the whole file.
+    The buttons say the keys, and all three can be rebound.
+  - After staging the last change of a file the tab stays and says "All changes in this file are staged", with a button
+    for the next file. `J` goes there too; it used to start over at the top of the list.
+  - The right-click menu of a new, deleted or binary file's Diff can stage, unstage and discard the file.
+  - The bar for selected lines counts the lines that changed, not all that are selected. It used to offer "Stage 5 lines"
+    when only one of them had a change.
+  - Staging and unstaging in a Diff no longer pop up a message: you see it happen.
+  - `⌘Z` undoes a change discarded from the keyboard when there is no caret in the file yet, and `J` after that still jumps.
 - The bars above the text and the card of a change say what their buttons do.
   - The conflict bar writes out Accept Ours, Accept Theirs and Accept Both, with a dot in the color of the side, and the two
     that take a whole file. They were icons that had to be learned. "Mark as Resolved" is the main button once nothing is left.

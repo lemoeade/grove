@@ -22,25 +22,35 @@ import (
 
 // LinesOps 是 d 这个 Diff 标签里选中的行上能做什么：选着行时和每一块上的一样。
 func LinesOps(d *docs.Doc) (stage, unstage, discard bool) {
-	if d == nil || d.DiffModel == nil {
-		return false, false, false
-	}
-	if _, ok := d.DiffModel.SelectedLines(); !ok {
+	if !LinesPicked(d) {
 		return false, false, false
 	}
 	return HunkOps(d)
 }
 
-// SelectedLineCount 是选了几行，没选为 0。
-func SelectedLineCount(d *docs.Doc) int {
+// LinesPicked 是 d 里选着行（改没改的都算）。
+func LinesPicked(d *docs.Doc) bool {
 	if d == nil || d.DiffModel == nil {
+		return false
+	}
+	_, ok := d.DiffModel.SelectedLines()
+	return ok
+}
+
+// SelectedLineCount 是选中的行里有几行是改动，没选为 0：没改的行选上了也不会去动，不算。
+func SelectedLineCount(d *docs.Doc) (n int) {
+	if !LinesPicked(d) {
 		return 0
 	}
-	sel, ok := d.DiffModel.SelectedLines()
-	if !ok {
-		return 0
+	sel, _ := d.DiffModel.SelectedLines()
+	for _, h := range d.DiffModel.Hunks() {
+		lo, hi := h.OldStart, h.OldEnd
+		if sel.Side == text.DiffNew {
+			lo, hi = h.NewStart, h.NewEnd
+		}
+		n += max(0, min(hi, sel.End+1)-max(lo, sel.Start))
 	}
-	return sel.End - sel.Start + 1
+	return n
 }
 
 // ClearSelectedLines 取消选中的行（Esc、行级操作做完以后）。
@@ -84,7 +94,7 @@ func linesEdits(hunks []text.DiffHunk, sel text.DiffLineRange, toOld bool) []git
 	return es
 }
 
-// linesPatch 是 d 里选中的行的补丁和选了几行；补丁空了（选中的都是没改的行）时 toast 说一声。
+// linesPatch 是 d 里选中的行的补丁和其中几行是改动；补丁空了（选中的都是没改的行）时 toast 说一声。
 func (om OpsMod) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
 	sel, ok := d.DiffModel.SelectedLines()
 	if !ok {
@@ -102,19 +112,19 @@ func (om OpsMod) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
 	if patch = git.Patch(d.Change.Path, base, to); patch == "" {
 		om.a.SayNot(i18n.T("选中的行里没有改动"))
 	}
-	return patch, sel.End - sel.Start + 1
+	return patch, SelectedLineCount(d)
 }
 
 // linesNote 是输出栏里那条 git apply 后面的说明。
 func linesNote(d *docs.Doc, n int) string {
 	sel, _ := d.DiffModel.SelectedLines()
-	return i18n.Tn("（%s 第 %d 行起选中的 %d 行）", d.Change.Path, sel.Start+1, n)
+	return i18n.Tn("（%s 第 %d 行起选中的 %d 行改动）", d.Change.Path, sel.Start+1, n)
 }
 
 // applyLines 把选中的行的补丁交给 git apply（check 见 Op.Check），做完取消选择。
 func (om OpsMod) applyLines(d *docs.Doc, label, patch, note string, check func(ctx context.Context, root string) error, args ...string) {
 	if r := om.a.RepoFor(d.Root); r != nil {
-		om.applyPatch(d, r, label, patch, note, check, func(string) { ClearSelectedLines(d) }, args...)
+		om.applyPatch(d, r, label, patch, note, check, args...)
 	}
 }
 

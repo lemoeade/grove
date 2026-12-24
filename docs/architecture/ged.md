@@ -89,7 +89,7 @@ accessors where exported):
 | Component (file) | Layer | Responsibility |
 |---|---|---|
 | `Collapse` (`collapse.go`) | diff | Diff context folding (`SetFull`, `Expand`, `ExpandMore`, `Dirs`, per-run `Reveal` state) |
-| `HunkNav` (`hunks.go`) | diff | Hunk list, row-to-hunk index, `GoTo`, `Next`, `Current`, `Refocus`, `AtLine`, hunk-bar placement |
+| `HunkNav` (`hunks.go`) | diff | Hunk list, row-to-hunk index, `GoTo`, `Next`, `Current`, `Refocus`, `Show`, `AtLine`, hunk-bar placement |
 | `folder` (`fold.go`) | diff | Single-pane code folding (brackets / indentation, fold gutter, clickable `⋯`, `FoldImports`) |
 | `layoutCache` (`layout.go`) | view | Shaped `lineLayout` per `(side, line)` (capped at 600, or 4,000 when wrapped) and `widest` line |
 | `Viewport` (`viewport.go`, `glide.go`) | view | Vertical scrolling, 150 ms mouse-wheel glide, vertical & horizontal scrollbars, `VisibleLines` / `TopLine` / `LineTop` / `RowOf` / `LineAtRow` / `ScrollToLine` |
@@ -101,7 +101,7 @@ accessors where exported):
 | `Search` (`find.go`) | edit | Find and replace matches (`findMax` 20,000), `Find in Selection`, `Step`, `ReplaceOne` / `ReplaceAll` |
 | `occurs` (`occur.go`) | edit | Highlighting other occurrences of the selection or rested identifier (`occurMax` 200 bytes) |
 | `undoLog` (`undo.go`) | edit | Which edits join the last undo step (`Buffer.EditJoined`): consecutive typing / deletion within 1 s, and what one command changes at several carets |
-| `keymap` (`keys.go`) | edit | Command lookup (`Style.Bindings` → `DefaultBindings`) and single-pane chord state |
+| `keymap` (`keys.go`) | edit | Command lookup and half a chord: `text.Keymap` with `Style.Bindings`, then `DefaultBindings` |
 
 Supporting files: `mount.go` (`View(d, style)` element, `Refresh`, overlay placement, `TextClient`), `event.go` /
 `input.go` (input dispatch), `paint.go` (frame painting), `shape.go` (shaped text: `*wui.TextLayout` and its geometry), `tokens.go`
@@ -163,6 +163,7 @@ and the dark line numbers (`marked`) all follow it.
   visible row. Before anything is drawn it is the first change.
 - `Next` counts from the caret instead when the caret was put on a line outside any change and is still in view (`away`).
 - `GoTo` leaves three lines above the change, or stays at the very top when only a fold row and those lines are above it.
+  `Show` moves only when the change isn't in view.
   Once the row is laid out, `scroll` brings the first changed word into view sideways (`want`), and back to the line's start
   when it shows from there.
 
@@ -252,10 +253,11 @@ code works with or without a mounted view:
   supports `Fold` / `Unfold` / `FoldAll` / `FoldLevel1`–`9` / `FoldSelection` / `FoldImports`.
 - **Keys and chords (`keys.go`, `mount.go`)**: input flows `Style.Intercept` (completion list) → `Style.Keys` (`docKeys`
   for snippets and `⌥` shortcuts, or `gedKeys` for `J`/`K` in read-only / caretless diffs) → `ged` command lookup
-  (`Style.Bindings` then `DefaultBindings`, plus single-pane chords, canceled by a click, blur, text or `ChordWait`, 5 s; `ChordKey` takes a second key the menu bar
-  got first, `Chord` is what the status bar shows) → `Style.Fallback`
+  (`text.Keymap`: `Style.Bindings`, then `DefaultBindings`; a chord is canceled by a click, blur, text or `ChordWait`, 5 s; `ChordKey` takes a second key the menu bar
+  got first, `Chord` is what the status bar shows; `text.ForDiff` tells the chords of a Diff, stage, unstage and discard, from those of the editor) → `Style.Fallback`
   (`edWire.fallback`: Go to Line, completion, definition, hover, soft wrap, Revert Change). While a caret is active in an editable diff,
-  unmodified keys return early before `Style.Keys` so `J`/`K` type normally (`Esc` drops the caret).
+  unmodified keys return early before `Style.Keys` so `J`/`K` type normally (`Esc` drops the caret). `⌘Z` works without a
+  caret too, after discarding a hunk from the keyboard, and then doesn't leave one: the next `J` still jumps.
 - **Find, replace and occurrences (`find.go`, `occur.go`)**: `Style.FindBar` (`ui/gedfind.go`) sits at the top right;
   `Search` finds up to `findMax` (20,000) matches in aligned order (new side + changed old lines), expanding folds on `Step`.
   A plain ASCII text with all three options off is matched here, ignoring case; anything else goes to `Style.Finder`, for

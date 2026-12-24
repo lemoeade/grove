@@ -45,6 +45,9 @@ func (m *area) contentOf(d *docs.Doc) contentKey {
 		k.readOnly = d.ReadOnly()
 	} else if d != nil {
 		k.info = d.Info
+		if k.view == viewGone {
+			k.info = app.GoneWhy(d)
+		}
 	}
 	return k
 }

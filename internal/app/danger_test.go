@@ -24,11 +24,11 @@ import (
 func TestConfirmDanger(t *testing.T) {
 	want := []string{
 		"AbortOngoing", "ApplyStashFiles", "ClearAllLocalHistory", "ClearLocal", "DeleteBranch", "DeleteRemote", "DeleteRemoteBranch",
-		"Discard", "DiscardAll", "DiscardChanges", "DiscardHunk", "DiscardLines", "DoRemoveWorktree",
+		"DiscardAll", "DiscardChanges", "DiscardHunk", "DiscardLines", "DoRemoveWorktree",
 		"PushForce", "RebaseOnto", "RegenSettingsDoc", "ReopenWithEncoding", "ResetTo",
 		"RestoreDeleted", "RestoreLocal", "askOverwrite",
 		"SkipOngoing", "StartRebase", "StashDrop", "UndoCommit",
-		"commit", "deleteBranch", "removeWorktree",
+		"commit", "deleteBranch", "discard", "removeWorktree",
 	}
 	got, asks := funcsUsing(t, ".", "AskDanger", "Ask")
 	slices.Sort(want)

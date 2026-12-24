@@ -1,6 +1,7 @@
 package text
 
 import (
+	"slices"
 	"sync"
 	"unsafe"
 
@@ -112,8 +113,35 @@ func mygoEdits(es []Edit) []editor.Edit { return castSlice[editor.Edit](es) }
 
 // DefaultBindings 是编辑器默认的快捷键（整个进程一份，别改它）。
 var DefaultBindings = sync.OnceValue(func() []Binding {
-	return castSlice[Binding](editor.DefaultBindings())
+	return append(slices.Clip(castSlice[Binding](editor.DefaultBindings())), changeBindings...)
 })
 
 // CommandName 是编辑命令的英文名（"toggleComment" 这类），CommandNamed 反过来。
-func CommandName(c Command) string { return c.String() }
+func CommandName(c Command) string {
+	switch c {
+	case StageChange:
+		return "stageChange"
+	case UnstageChange:
+		return "unstageChange"
+	case DiscardChange:
+		return "discardChange"
+	}
+	return c.String()
+}
+
+// Grove 自己加的编辑命令，只在 Diff 里认：暂存、取消暂存、丢弃选中的行或当前那处改动。号码离 mygo 的远远的。
+const (
+	StageChange Command = 0xF000 + iota
+	UnstageChange
+	DiscardChange
+)
+
+// ForDiff 是只在 Diff 里认的命令。
+func ForDiff(c Command) bool { return c >= StageChange && c <= DiscardChange }
+
+// changeBindings 是它们的键，和 VS Code 的一样。
+var changeBindings = []Binding{
+	{Mods: ui.Cmd, Key: ui.KeyK, ThenMods: ui.Alt | ui.Cmd, ThenKey: ui.KeyS, Command: StageChange},
+	{Mods: ui.Cmd, Key: ui.KeyK, ThenMods: ui.Cmd, ThenKey: ui.KeyN, Command: UnstageChange},
+	{Mods: ui.Cmd, Key: ui.KeyK, ThenMods: ui.Cmd, ThenKey: ui.KeyR, Command: DiscardChange},
+}

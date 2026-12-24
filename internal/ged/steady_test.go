@@ -118,6 +118,22 @@ func TestSteadyView(t *testing.T) {
 				t.Errorf("最后一块暂存了，当前那处是 %d", s.HunkNav().cur)
 			}
 		})
+		t.Run(name+"/暂存后看下一块", func(t *testing.T) {
+			s := open(t, 1) // 第 60 行；中间展开着，下一处 100 在画面外
+			s.stage(1)
+			y := s.ScrollY
+			s.HunkNav().Show()
+			s.frame()
+			if s.ScrollY <= y || s.HunkNav().cur != 1 || s.Hunks()[1].NewStart != 100 {
+				t.Errorf("没露出来的该滚过去：%v → %v，当前第 %d 处", y, s.ScrollY, s.HunkNav().cur)
+			}
+			y = s.ScrollY
+			s.HunkNav().Show()
+			s.frame()
+			if s.ScrollY != y {
+				t.Errorf("露着的还滚：%v → %v", y, s.ScrollY)
+			}
+		})
 		t.Run(name+"/暂存别的块", func(t *testing.T) {
 			s := open(t, 2)
 			y := s.shown()["改了 100"]

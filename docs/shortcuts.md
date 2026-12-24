@@ -113,6 +113,9 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 | ⌥⌘F | View › Full-File Diff |
 | ⌥J | View › Next File |
 | ⌥K | View › Previous File |
+| ⌘K ⌥⌘S | Stage Current Change or Selected Lines |
+| ⌘K ⌘N | Unstage Current Change or Selected Lines |
+| ⌘K ⌘R | Discard Current Change or Selected Lines |
 | J | Next Change |
 | K | Previous Change |
 
@@ -179,7 +182,7 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 
 The editor's built-in commands (following mygo's default key table) are all in the ⇧⌘P Command Palette, searchable by their display name or their English id (such as `foldAll`), grouped like "Editor · Folding". While the editor has focus you can also press the keys in the table below (the editor handles them itself; they are not in the menu bar). Rows marked "—" are default keys whose first stroke is taken by the menu bar, so they can only be run from the Command Palette: ⇧⌘U (redo after undoing a selection change) is Pull, ⌥⌘L (find in selection) is the unified diff, and ⇧⌘G (Find Previous) is the Git sidebar.
 
-Two-stroke keys (chords) start with ⌘K: press ⌘K, then the second key within 5 seconds (the status bar says it is waiting). The second key goes to the editor even when the menu bar uses it (⌘K ⌘0 folds everything, ⌘0 alone is Actual Size). A second key with ⌘ or ⌃ that completes no chord keeps its own meaning (⌘K ⌘S saves).
+Two-stroke keys (chords) start with ⌘K: press ⌘K, then the second key within 5 seconds (the status bar says it is waiting). The second key goes to the editor even when the menu bar uses it (⌘K ⌘0 folds everything, ⌘0 alone is Actual Size). A second key with ⌘ or ⌃ that completes no chord keeps its own meaning (⌘K ⌘S saves). A Diff has three of its own (stage, unstage, discard); they work anywhere in its tab, images and submodules included.
 
 Commands that change text are unavailable in read-only tabs (history versions, big files); jumping to and reverting changes needs a HEAD comparison; Fold All, Fold Level N, Fold Recursively, Select All Occurrences and Split Selection into Lines scan the whole text and are unavailable on files over 1 MB.
 
@@ -263,6 +266,6 @@ The keys above are the defaults and can be changed: in Settings → Shortcuts se
 - `command` is the command id: right-click a command on the shortcuts page and choose “Copy Command ID”; that page's search field also matches ids. An empty `key` removes the command's shortcut; deleting the entry (or clicking "Reset" on the shortcuts page) restores the default.
 - `key` is modifiers plus a key joined by `+`, case-insensitive: modifiers `cmd` (`command`, `meta`, `⌘`), `ctrl` (`control`, `⌃`), `alt` (`option`, `opt`, `⌥`), `shift` (`⇧`); symbols written at the front need no `+` (`⇧⌘P`). Keys are `a`–`z`, `0`–`9`, `f1`–`f12`, `enter`, `escape` (`esc`), `backspace`, `tab`, `space`, `delete`, `insert`, `home`, `end`, `pageup`, `pagedown`, `left`, `right`, `up`, `down` and `` - = , . / ; ' [ ] \ ` `` (or `minus`, `equal`, `comma`, `period`, `slash`, `semicolon`, `quote`, `bracketleft`, `bracketright`, `backslash`, `backquote`).
 - Conflicts are counted per receiver: the window (global, Diff tab, editor), the terminal, the file tree, the commit box and the search results are each one receiver. Within one receiver the same key conflicts only if the contexts match or one of them is global (⌥⌘F being one command in Diff tabs and another in the editor is fine): the changed binding wins, the displaced command loses its key, and its row on the shortcuts page says what took it; if two entries in the file use the same key, the later one wins.
-- The editor's built-in commands (`editor.*`, the previous table) can be rebound too; once changed, mygo's default key stops working.
+- The editor's built-in commands (`editor.*`, the previous table) can be rebound too; once changed, mygo's default key stops working. So can the Diff's own keys (J, K and the three chords); a key without ⌘, ⌃ or ⌥ works only while the Diff is not being edited.
 - You can't assign chords (two-stroke keys like ⌘K ⌘0), and there are no `when` conditions. Giving ⌘K to a command of the window turns the editor's ⌘K chords off; the recorder says so before you save.
 - When the shortcuts page writes this file it rewrites it whole, one entry per line, so comments in the file are lost; entries it cannot understand are kept as they are and listed at the top of the shortcuts page, while the rest take effect. If the whole file cannot be read (it is not a JSON array) all default keys are used and the shortcuts page does not write to it, so nothing is overwritten; after you fix it in the editor and save, it takes effect immediately.

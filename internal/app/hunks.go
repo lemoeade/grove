@@ -5,6 +5,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"path"
+	"slices"
 	"strings"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -102,7 +104,7 @@ func (om OpsMod) applyHunk(d *docs.Doc, h text.DiffHunk, label string, stage boo
 	if stage {
 		check = stagesAsIs(d.Change.Path, d.Raw[0], newSide(d))
 	}
-	om.applyPatch(d, r, label, patch, hunkNote(d, h), check, nil, args...)
+	om.applyPatch(d, r, label, patch, hunkNote(d, h), check, args...)
 }
 
 // stagePatch 把补丁 patch 放进 r 的暂存区（git apply --cached）；check 见 Op.Check。
@@ -111,11 +113,15 @@ func (om OpsMod) stagePatch(r *Repo, label, patch, note string, check func(ctx c
 	om.enqueue(r, &Op{Label: label, Cmd: opCmdLine(args) + note, Args: args, Input: patch, Check: check})
 }
 
-// applyPatch 把 d 里没保存的字存盘以后，把补丁交给 git apply（args）；check 见 Op.Check。
-func (om OpsMod) applyPatch(d *docs.Doc, r *Repo, label, patch, note string, check func(ctx context.Context, root string) error, then func(string), args ...string) {
+// applyPatch 把 d 里没保存的字存盘以后，把补丁交给 git apply（args）；check 见 Op.Check。做成了不说：那一处从 Diff 里没了，
+// 后面一处成了当前的，没露在画面里就滚过去。选中的行也不再选着。
+func (om OpsMod) applyPatch(d *docs.Doc, r *Repo, label, patch, note string, check func(ctx context.Context, root string) error, args ...string) {
 	args = append(args, "-")
 	om.afterSave(d, func() {
-		om.enqueue(r, &Op{Label: label, Cmd: opCmdLine(args) + note, Args: args, Input: patch, Then: then, Check: check})
+		om.enqueue(r, &Op{Label: label, Cmd: opCmdLine(args) + note, Args: args, Input: patch, Check: check, End: quietDone, Then: func(string) {
+			ClearSelectedLines(d)
+			d.ShowHunkAfter()
+		}})
 	})
 }
 
@@ -168,7 +174,7 @@ func (om OpsMod) DiscardHunk(d *docs.Doc, h text.DiffHunk) {
 	lines := strings.TrimSpace(i18n.Tn("第 %d 行起的 %d 行", h.NewStart+1, n))
 	om.a.AskDanger(i18n.Tf("丢弃 %s 里的这一块改动？", d.Change.Path),
 		i18n.Tf("工作区里%s会恢复成暂存区的样子，不能撤销。", lines), i18n.T("丢弃"), func() {
-			om.runOp(r, label, patch, note, nil, "apply", "-R", "--whitespace=nowarn", "-")
+			om.applyPatch(d, r, label, patch, note, nil, "apply", "-R", "--whitespace=nowarn")
 		})
 }
 
@@ -307,7 +313,11 @@ func (om OpsMod) canStepFile(d *docs.Doc, dir int) bool {
 		}
 		for chs := x.Status.Changes; len(chs) > 0; {
 			if fs := stepChanges(x, end(chs, dir)); len(fs) > 0 {
-				return !shows(d, x, end(fs, dir))
+				last := end(fs, dir)
+				if d.Info == GoneNote { // 不在那串里了：看原来的位置后面（前面）还有没有
+					return om.stepOrder(d, x, last)*dir > 0
+				}
+				return !shows(d, x, last)
 			}
 			if dir > 0 {
 				chs = chs[:len(chs)-1]
@@ -319,6 +329,42 @@ func (om OpsMod) canStepFile(d *docs.Doc, dir int) bool {
 	return false
 }
 
+// stepOrder 是仓库 x 的未提交改动 ch 在那串文件里排在 d 那一项（可能已经不在了）的前面（< 0）还是后面（> 0）：先按仓库，
+// 再按 Git 栏的分组，再按路径，和 Status.Changes 一个顺序。
+func (om OpsMod) stepOrder(d *docs.Doc, x *Repo, ch git.Change) int {
+	if x.Root != d.Root {
+		at := func(root string) int {
+			return slices.IndexFunc(om.a.Ws.Repos, func(r *Repo) bool { return r.Root == root })
+		}
+		return cmp.Compare(at(x.Root), at(d.Root))
+	}
+	group := func(k git.Kind) int {
+		return slices.Index([]git.Kind{git.Conflict, git.Staged, git.Unstaged, git.Untracked}, k)
+	}
+	return cmp.Or(cmp.Compare(group(ch.Kind), group(d.Change.Kind)), cmp.Compare(ch.Path, d.Change.Path))
+}
+
+// AfterGone 是改动已经不在了的 Diff 标签 d 上接着看哪个文件：原来的位置后面的那个（dir 1），后面没有了是同一组里前面的那个（-1），
+// 都没有 dir 是 0：这一组走完了，别把人带回刚暂存的那些。
+func (om OpsMod) AfterGone(d *docs.Doc) (dir int, name string) {
+	if d.Info != GoneNote || d.Change.Kind == git.InCommit {
+		return 0, ""
+	}
+	for _, x := range om.a.Ws.Repos {
+		for _, ch := range x.Status.Changes {
+			for _, ch := range stepChanges(x, ch) {
+				if om.stepOrder(d, x, ch) > 0 {
+					return 1, path.Base(ch.Path)
+				}
+				if x.Root == d.Root && ch.Kind == d.Change.Kind {
+					dir, name = -1, path.Base(ch.Path)
+				}
+			}
+		}
+	}
+	return dir, name
+}
+
 // end 是 s 往 dir 那头的最后一个。
 func end[T any](s []T, dir int) T {
 	if dir > 0 {
@@ -328,7 +374,7 @@ func end[T any](s []T, dir int) T {
 }
 
 // StepFile 打开那串文件里的下一个（dir 1）或上一个（-1）的 Diff，到头了就停在原处；
-// 当前文件已经不在那串里（刚提交了）时从头 / 从尾开始。返回有没有换（那串文件还要在后台读的，读完再换，先返回假）。
+// 当前文件已经不在那串里（刚暂存、提交了）时从它原来的位置接着走。返回有没有换（那串文件还要在后台读的，读完再换，先返回假）。
 func (om OpsMod) StepFile(dir int) bool { return om.stepFile(dir, false) }
 
 // stepFile 是 StepFile；walk 是一处处改动走过来的（GoToHunk）：往下走停在新文件的第一处，往上走停在最后一处。
@@ -345,10 +391,19 @@ func (om OpsMod) stepFile(dir int, walk bool) bool {
 		return false
 	}
 	next := at + dir
-	if at < 0 {
+	switch {
+	case at >= 0:
+	case d.Change.Kind == git.InCommit && dir > 0:
 		next = 0
+	case d.Change.Kind == git.InCommit:
+		next = len(chs) - 1
+	default:
+		next = 0
+		for next < len(chs) && om.stepOrder(d, rs[next], chs[next]) < 0 {
+			next++
+		}
 		if dir < 0 {
-			next = len(chs) - 1
+			next--
 		}
 	}
 	if next < 0 || next >= len(chs) {

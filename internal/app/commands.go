@@ -589,13 +589,11 @@ func buildCommands() []*Command {
 		&Command{ID: "merge.ours", Title: "冲突：用我的", Mods: ctrl | alt, Key: ui.Key1, Context: Editor},
 		&Command{ID: "merge.theirs", Title: "冲突：用他们的", Mods: ctrl | alt, Key: ui.Key2, Context: Editor},
 		&Command{ID: "merge.both", Title: "冲突：两个都要", Mods: ctrl | alt, Key: ui.Key3, Context: Editor},
-		// 行级暂存：Diff 里点行号选几行以后，底下那一栏的按钮和命令面板里的这几个
-		&Command{ID: "diff.stageLines", Title: "暂存选中的行", Writes: true, Context: DiffTab,
-			Enabled: func(a *App) bool { s, _, _ := LinesOps(a.Ed().CurrentDoc()); return s }, Run: func(a *App) { a.Ops().StageLines(a.Ed().CurrentDoc()) }},
-		&Command{ID: "diff.unstageLines", Title: "取消暂存选中的行", Writes: true, Context: DiffTab,
-			Enabled: func(a *App) bool { _, u, _ := LinesOps(a.Ed().CurrentDoc()); return u }, Run: func(a *App) { a.Ops().UnstageLines(a.Ed().CurrentDoc()) }},
-		&Command{ID: "diff.discardLines", Title: "丢弃选中的行…", Writes: true, Context: DiffTab,
-			Enabled: func(a *App) bool { _, _, d := LinesOps(a.Ed().CurrentDoc()); return d }, Run: func(a *App) { a.Ops().DiscardLines(a.Ed().CurrentDoc()) }},
+		// Diff 里的暂存、取消暂存、丢弃：选着行就是那几行，没选是当前那处改动（changeops.go）。ID 里的 Lines 是只管选中的行的时候起的，
+		// keybindings.json 里记着，不改
+		changeCommand("diff.stageLines", "暂存当前改动或选中的行", text.StageChange),
+		changeCommand("diff.unstageLines", "取消暂存当前改动或选中的行", text.UnstageChange),
+		changeCommand("diff.discardLines", "丢弃当前改动或选中的行", text.DiscardChange),
 		// J / K 由 mygo 的 Diff 自己接（ui/tabs.go hunkKeys；ged 的并排 Diff 是 ui/gedview.go gedKeys），Run 给命令面板和标签条上的按钮
 		&Command{ID: "diff.nextHunk", Title: "下一处改动", Key: ui.KeyJ, Context: DiffTab, Local: true,
 			Enabled: func(a *App) bool { return a.Ops().CanGoToHunk(a.Ed().CurrentDoc(), 1) }, Run: func(a *App) { a.Ops().GoToHunk(a.Ed().CurrentDoc(), 1) }},
@@ -766,6 +764,14 @@ func editorCommands(menu []*Command) []*Command {
 	return slices.Insert(cs, i, imports)
 }
 
+// changeCommand 是 Diff 里暂存、取消暂存、丢弃的命令：默认键是和弦（text.DefaultBindings），由 Diff 自己接，Hint 同编辑器自带的命令（keybind.go 跟着改过的键重算）。
+func changeCommand(id, title string, act text.Command) *Command {
+	hint, _, _ := edHint(text.DefaultBindings(), act, func(ui.Modifiers, ui.Key) bool { return false })
+	return &Command{ID: id, Title: title, Hint: hint, Writes: true, Context: DiffTab, Local: true, ed: act,
+		Why: func(a *App) string { return a.Ops().ChangeWhy(a.Ed().CurrentDoc(), act) },
+		Run: func(a *App) { a.Ops().DoChange(a.Ed().CurrentDoc(), act) }}
+}
+
 // inEditorChecked 是编辑器自带命令的 Run：先查 Enabled（只读的标签上改文字的命令什么都不做），
 // 再在当前标签的编辑器里执行；面板关掉后键盘回到编辑器，多光标、选中的结果能接着敲。
 func inEditorChecked(en func(a *App) bool, fn func(d *docs.Doc)) func(a *App) {
@@ -893,7 +899,7 @@ func Tip(text, id string) string {
 	if c == nil {
 		panic("没有命令 " + id)
 	}
-	if k := c.Keys(); k != "" {
+	if k := ShownKeys(c); k != "" {
 		return text + i18n.Paren(k)
 	}
 	return text
@@ -905,7 +911,7 @@ func KeyText(id string) string {
 	if c == nil {
 		panic("没有命令 " + id)
 	}
-	return c.Keys()
+	return ShownKeys(c)
 }
 
 // KeyHint 是讲到快捷键的提示文案：命令 id 有键时是 with（格式串，args 后面再跟一个 %s 是键），

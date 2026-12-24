@@ -168,7 +168,7 @@ func (m *mount) refresh() {
 		m.root.Focus(wui.FocusOptions{PreventScroll: true})
 	}
 	if d.focused = m.root.Focused(); !d.focused {
-		d.keys.cancel() // 按了和弦的第一个键以后焦点走了：回来时不再等第二个键
+		d.keys.Cancel() // 按了和弦的第一个键以后焦点走了：回来时不再等第二个键
 	}
 	if !m.hovered && !d.vp.drag && d.vp.hdrag == 0 && !d.split.drag && !d.mm.drag { // 指针走了
 		d.hover, d.onBar, d.vp.hover, d.split.hover, d.mm.on = -1, false, 0, false, false
@@ -225,13 +225,13 @@ func (m *mount) ticks() {
 	if d.plain && d.sel.b.line < len(d.lines[1]) {
 		cur = clean(d.lines[1][d.sel.b.line])
 	}
-	chord := d.keys.on
-	for _, w := range []time.Duration{d.occ.tick(now, st, cur), d.keys.tick(now)} {
+	chord := d.keys.On
+	for _, w := range []time.Duration{d.occ.tick(now, st, cur), d.keys.Tick(now)} {
 		if w > 0 && (wait == 0 || w < wait) {
 			wait = w
 		}
 	}
-	if chord && !d.keys.on { // 等第二个键等过了头：没有输入，外面写着"等第二个键"的不知道
+	if chord && !d.keys.On { // 等第二个键等过了头：没有输入，外面写着"等第二个键"的不知道
 		m.c.Post(m.changed)
 	}
 	if m.stopWake != nil {

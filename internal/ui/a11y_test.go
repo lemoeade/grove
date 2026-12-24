@@ -110,6 +110,13 @@ func TestAccessLabels(t *testing.T) {
 	dd := a.Ed().OpenDiff(r, ch, true)
 	wait("diff", func() bool { return !uitest.Loading(dd) })
 	accessCheck(t, tt, "Git 栏 + Diff + 贮藏")
+	was := ch
+	was.Path = "提交掉了.txt"
+	a.Ed().OpenDiff(r, was, false)
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("改动不在了的那页", func() bool { tt.Frame(); return uitest.Idle(r)() && tt.HasText("这个文件没有改动了") })
+	accessCheck(t, tt, "改动不在了的 Diff")
+	a.Ed().OpenDiff(r, ch, true)
 
 	tt.HoldModifiers(wui.Ctrl)
 	tt.Key(wui.Ctrl, wui.KeyTab)

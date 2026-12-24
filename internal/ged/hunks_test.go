@@ -146,6 +146,45 @@ func TestHunkMarked(t *testing.T) {
 	}
 }
 
+// 暂存、取消暂存、丢弃的和弦交给外面：能改的、只看的、新的一边是空的（删掉的文件）都一样；菜单栏先接到第二个键时由 ChordKey 接。
+func TestChangeKeys(t *testing.T) {
+	before, after := hunkLines(40, 5, 20)
+	want := []editor.Command{text.StageChange, text.UnstageChange, text.DiscardChange, text.StageChange}
+	for name, c := range map[string]struct {
+		new  string
+		edit bool
+	}{"能改": {strings.Join(after, "\n"), true}, "只看": {strings.Join(after, "\n"), false}, "删掉的": {"", false}} {
+		var got []editor.Command
+		b := text.NewBuffer(c.new)
+		st := Style{Fallback: func(c editor.Command) bool { got = append(got, c); return true }}
+		if c.edit {
+			st.Buf = b
+		}
+		d := NewDiff()
+		d.SetBuffers(text.NewBuffer(strings.Join(before, "\n")), b, nil)
+		tt := mounted(d, hunkStyle(st), 700, 300)
+		tt.Frame()
+		tt.ClickAt(wui.Point{X: 300, Y: 50})
+		for _, k := range []text.Binding{{Mods: wui.Alt | wui.Cmd, Key: wui.KeyS}, {Mods: wui.Cmd, Key: wui.KeyN}, {Mods: wui.Cmd, Key: wui.KeyR}} {
+			tt.Key(wui.Cmd, wui.KeyK)
+			if d.Chord().Key != wui.KeyK {
+				t.Fatalf("%s：⌘K 以后没在等", name)
+			}
+			tt.Key(k.Mods, k.Key)
+		}
+		tt.Key(wui.Cmd, wui.KeyK)
+		if !d.ChordKey(text.Binding{Mods: wui.Alt | wui.Cmd, Key: wui.KeyS}) || d.ChordKey(text.Binding{Mods: wui.Cmd, Key: wui.KeyN}) {
+			t.Errorf("%s：ChordKey 应当只接紧跟着 ⌘K 的那一下", name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s：交出来的是 %v", name, got)
+		}
+		if got := b.String(); got != c.new {
+			t.Errorf("%s：文字变了 %q", name, got)
+		}
+	}
+}
+
 // ⌘F8 / ⇧⌘F8 在 Diff 里交给外面（走到头要换文件），有没有光标都一样。
 func TestHunkKeysFallback(t *testing.T) {
 	before, after := hunkLines(40, 5, 20)

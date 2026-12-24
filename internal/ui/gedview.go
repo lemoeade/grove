@@ -148,6 +148,10 @@ func (m *area) gedDiff(d *docs.Doc, actions func() bool) wui.Element {
 			v.focusHunk = line
 			g.Refresh()
 		}
+		if d.TakeHunkShow() {
+			v.showHunk = true
+			g.Refresh()
+		}
 	})
 	font := read(m.md.EditorFont)
 	base := wui.NewMemoFunc(func() ged.Style { return diffBaseStyle(m.win, m.ops, d, font.Get()) }, func(_, _ ged.Style) bool { return false })
@@ -225,7 +229,10 @@ func diffSync(v *edView, st diffState) {
 	case f < 0 && !g.HunkNav().Refocus():
 		g.HunkNav().GoTo(0)
 	}
-	v.focusHunk = 0
+	if v.showHunk {
+		g.HunkNav().Show()
+	}
+	v.focusHunk, v.showHunk = 0, false
 }
 
 // diffBaseStyle 是 Diff 的样子里不跟着状态变的：颜色、字、回调（用不上的由 diffLiveStyle 去掉）。
@@ -251,13 +258,8 @@ func diffBaseStyle(win *app.Window, actOps app.OpsMod, d *docs.Doc, font wui.Fon
 	}
 	s.Copy, s.Paste = win.Proc.CopyText, win.Proc.ReadClipboard
 	s.Bindings = win.Proc.Keys().DiffEditBindings() // 和文件标签的编辑器一张键位表（改过的键一起变）
-	s.Fallback = func(cmd text.Command) bool {      // ged 自己不做的：跳改动（要会换文件）、丢弃光标所在的那一块
-		switch cmd {
-		case text.NextHunk:
-			actOps.GoToHunk(d, 1)
-			return true
-		case text.PreviousHunk:
-			actOps.GoToHunk(d, -1)
+	s.Fallback = func(cmd text.Command) bool {      // ged 自己不做的：跳改动（要会换文件）、暂存和丢弃，丢弃光标所在的那一块
+		if diffCommand(actOps, d, cmd) {
 			return true
 		}
 		line, _, ok := g.Caret()
@@ -268,7 +270,7 @@ func diffBaseStyle(win *app.Window, actOps app.OpsMod, d *docs.Doc, font wui.Fon
 	s.Changed = hook().changed            // 拖着选字、选行不经过 observe，自己说一声
 	gedSticky(&s, g, d.DiffStickyOutline) // 两边各按各的大纲吸（和编辑器的一样，outline.Tree.Sticky 定吸哪几个）
 	s.FindBar = func(bar wui.Element) { gedFindBar(bar, g, i18n.T("在 Diff 里查找")) }
-	s.Keys = func(ev ged.InputEvent) bool { return gedKeys(actOps.GoToHunk, d, ev) }
+	s.Keys = func(ev ged.InputEvent) bool { return gedKeys(actOps, win.Proc.Keys().DiffBindings(), d, ev) }
 	return s
 }
 
@@ -336,6 +338,7 @@ func (c *ctxMenus) gedMenu(m menu, d *docs.Doc) {
 		c.hunkItems(m, d, diffHunk(hs[sp.Hunk]))
 	}
 	linesItems(c.ops, m, d, key)
+	c.wholeItems(m, d, key)
 	m.Separator()
 	if t, ok := g.ContextMenu().SpotLine(); ok {
 		label := i18n.T("复制这一行")
@@ -444,6 +447,20 @@ func hunkText(d *docs.Doc, h text.DiffHunk) [2]string {
 	return [2]string{lines(d.DiffModel.Old, h.OldStart, h.OldEnd), lines(d.DiffModel.New, h.NewStart, h.NewEnd)}
 }
 
+// wholeItems 是没有一处处可分的 Diff（未跟踪、新加、删掉的文件）整个文件的暂存 / 取消暂存 / 丢弃，做完还停在这个标签上。
+func (c *ctxMenus) wholeItems(m menu, d *docs.Doc, key func(it menuItem, id string) menuItem) {
+	if !d.IsChangeDiff() {
+		return
+	}
+	acts := slices.DeleteFunc(fileActs(d.Change.Kind, false), func(f fileAct) bool { return !c.ops.CanDoFile(d, f.act) })
+	for i, f := range acts {
+		if i == 0 {
+			m.Separator()
+		}
+		key(f.item(m), f.id).Do(func() { c.ops.DoChange(d, f.act) })
+	}
+}
+
 // linesItems 是选中的行的暂存 / 取消暂存 / 丢弃；没选行时没有。
 func linesItems(actOps app.OpsMod, m menu, d *docs.Doc, key func(it menuItem, id string) menuItem) {
 	stage, unstage, discard := app.LinesOps(d)
@@ -488,30 +505,37 @@ func focusEditable(d *docs.Doc) {
 	}
 }
 
-// gedKeys 是 ged 的 Diff 有焦点时界面这边接的键：下一处 / 上一处改动（默认 J / K，按命令注册表里现在的键）；
+// gedKeys 是只看的 Diff 有焦点时界面这边接的键：Diff 自己的命令现在的键（默认 J / K 跳改动，bindings 里的）；
 // 查找条开着时 Esc 关掉它。⌘F / ⌘G 视图不接，走窗口上登记的 edit.find / edit.findNext。
-func gedKeys(goToHunk func(d *docs.Doc, dir int), d *docs.Doc, ev ged.InputEvent) bool {
-	mods := ev.Mods & (wui.Shift | wui.Ctrl | wui.Alt | wui.Super)
+func gedKeys(actOps app.OpsMod, bindings []text.Binding, d *docs.Doc, ev ged.InputEvent) bool {
+	mods := ev.Mods & keyMods
 	if g := edViewOf(d).diff; ev.Key == wui.KeyEscape && mods == 0 && g.Find.Open {
 		g.Search().Close()
 		return true
 	}
-	dir := hunkKey(ev.Key, mods)
-	if dir != 0 {
-		goToHunk(d, dir)
-	}
-	return dir != 0
-}
-
-// hunkKey 是按下的键跳哪边的改动：1 是下一处（J），-1 是上一处（K），0 都不是。
-func hunkKey(key wui.Key, mods wui.Modifiers) int {
-	mods &= wui.Shift | wui.Ctrl | wui.Alt | wui.Super
-	for id, dir := range map[string]int{"diff.nextHunk": 1, "diff.prevHunk": -1} {
-		if m, k, ok := app.KeyOf(id); ok && k == key && m == mods {
-			return dir
+	for _, b := range bindings {
+		if b.ThenKey == 0 && b.Key == ev.Key && b.Mods == mods {
+			return diffCommand(actOps, d, b.Command)
 		}
 	}
-	return 0
+	return false
+}
+
+const keyMods = wui.Shift | wui.Ctrl | wui.Alt | wui.Super
+
+// diffCommand 做 Diff 自己的命令：跳改动，暂存、取消暂存、丢弃当前改动或选中的行；不是这几个返回假。
+func diffCommand(actOps app.OpsMod, d *docs.Doc, cmd text.Command) bool {
+	switch {
+	case cmd == text.NextHunk:
+		actOps.GoToHunk(d, 1)
+	case cmd == text.PreviousHunk:
+		actOps.GoToHunk(d, -1)
+	case text.ForDiff(cmd):
+		actOps.DoChange(d, cmd)
+	default:
+		return false
+	}
+	return true
 }
 
 // gedStyle 是 ged 的 Diff 按 Grove 的主题的样子。

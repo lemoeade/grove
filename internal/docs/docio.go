@@ -357,6 +357,9 @@ func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error) bool {
 		if d.DiffModel != nil && bufIs(d.DiffModel.Old, ot) && (live || bufIs(d.DiffModel.New, nt)) {
 			return true // 没变：保留滚动位置、展开状态和选中的行
 		}
+		if d.showHunk == hunkWait {
+			d.showHunk = hunkDue
+		}
 		old := text.NewBuffer(ot)
 		if l := highlight.LanguageFor(dc.OldName); l != nil {
 			old.SetLanguage(l)

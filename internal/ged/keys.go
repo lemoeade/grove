@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -16,114 +15,38 @@ import (
 
 // 就地编辑时的键：和 Grove 的编辑器（mygo 的 editor）用一张键位表（Style.Bindings 叠在 editor.DefaultBindings 上，
 // 改过的键两处一起变），认出是哪个命令以后 ged 自己做，多光标也一样。ged 不做的命令（补全、跳到定义、丢弃这一块……）
-// 交给 Style.Fallback，没给 Fallback 时键交回去。和弦（⌘K ⌘L 这种）、折叠只在单栏编辑器里认。
+// 交给 Style.Fallback，没给 Fallback 时键交回去。折叠只在单栏编辑器里认。和弦（⌘K ⌘L 这种）两边各认各的：Diff 里只有
+// 暂存、取消暂存、丢弃（text.ForDiff），单栏编辑器里是别的那些。
 
-var defaultBindings = text.DefaultBindings
+// keymap 是查键位表：记着按了一半的和弦（text.Keymap）。
+type keymap struct{ text.Keymap }
 
-// ChordWait 是按了和弦的第一个键以后等第二个键的时长（和 VS Code 一样）。
-const ChordWait = 5 * time.Second
-
-// keymap 是查键位表：记着按了一半的和弦。
-type keymap struct {
-	chord text.Binding // 按了和弦的第一个键（on 时）
-	on    bool
-	since time.Time // 从哪一刻起等的；零值是还没开始算（下一次 tick 时算）
-}
-
-// lookup 是 ev 在键位表里对应的命令。改过的键（Style.Bindings）先查，绑到 NoCommand 的键算拿走了。
-// 和弦（⌘K ⌘L 这种）：第一个键只是记下来（返回 chordPending），下一个键和它一起查。查不到时，带 ⌘ / ⌃ 的照它自己的意思算
-// （⌘K 以后按 ⌘S 还是保存），别的吃掉（不打成字）。
-// 和弦只在单栏编辑器（plain）里认（Diff 里 ⌘K 没有要接的）。
+// lookup 是 ev 在键位表里对应的命令。
 func (k *keymap) lookup(ev InputEvent, s *Style, plain bool) editor.Command {
-	mods := ev.Mods & (wui.Shift | wui.Ctrl | wui.Alt | wui.Super)
-	if ev.Key == wui.KeyUnknown { // 只按了修饰键
-		return editor.NoCommand
-	}
-	if k.on {
-		k.on = false
-		if cmd := k.second(mods, ev.Key, s); cmd != editor.NoCommand {
-			return cmd
-		}
-		if mods&(wui.Super|wui.Ctrl) == 0 {
-			return chordDropped
-		}
-	}
-	prefix := false
-	for _, list := range [][]text.Binding{s.Bindings, defaultBindings()} {
-		for _, b := range list {
-			if b.Mods != mods || b.Key != ev.Key {
-				continue
-			}
-			if b.ThenKey == 0 {
-				return b.Command
-			}
-			prefix = true
-		}
-		if prefix {
-			break
-		}
-	}
-	if prefix && plain {
-		k.chord, k.on, k.since = text.Binding{Mods: mods, Key: ev.Key}, true, time.Time{}
-		return chordPending
-	}
-	return editor.NoCommand
-}
-
-// second 是和弦的第一个键后面接 mods+key 是哪个命令；没有这个和弦是 NoCommand。
-func (k *keymap) second(mods wui.Modifiers, key wui.Key, s *Style) editor.Command {
-	for _, list := range [][]text.Binding{s.Bindings, defaultBindings()} {
-		for _, b := range list {
-			if b.ThenKey != 0 && b.Mods == k.chord.Mods && b.Key == k.chord.Key && b.ThenMods == mods && b.ThenKey == key {
-				return b.Command
-			}
-		}
-	}
-	return editor.NoCommand
-}
-
-// tick 等到 ChordWait 就不等了；返回还要等多久（0 是没在等）。
-func (k *keymap) tick(now time.Time) time.Duration {
-	if !k.on {
-		return 0
-	}
-	if k.since.IsZero() {
-		k.since = now
-	}
-	if wait := ChordWait - now.Sub(k.since); wait > 0 {
-		return wait
-	}
-	k.cancel()
-	return 0
+	return k.Lookup(ev.Mods&(wui.Shift|wui.Ctrl|wui.Alt|wui.Super), ev.Key, s.Bindings, plain)
 }
 
 // Chord 是正等着第二个键的那个和弦的第一个键；没在等时 Key 为 0。
-func (d *Diff) Chord() text.Binding {
-	if !d.keys.on {
-		return text.Binding{}
-	}
-	return d.keys.chord
-}
+func (d *Diff) Chord() text.Binding { return d.keys.Pending() }
 
 // ChordKey 把 stroke（只看 Mods 和 Key）当和弦的第二个键接了，返回接了没有：菜单栏先于编辑器收到按键，⌘K ⌘0 的 ⌘0 到的是"实际大小"，
 // 分派菜单快捷键的先来问一声。没在等、接上去不是和弦的不接（那个和弦也不等了）。
 func (d *Diff) ChordKey(stroke text.Binding) bool {
-	if !d.keys.on || !d.focused {
+	if !d.keys.On || !d.focused {
 		return false
 	}
-	d.keys.on = false
-	cmd := d.keys.second(stroke.Mods, stroke.Key, &d.style)
+	d.keys.On = false
+	cmd := d.keys.Second(stroke.Mods, stroke.Key, d.style.Bindings, d.plain)
+	if text.ForDiff(cmd) {
+		return d.changeCommand(cmd, &d.style)
+	}
 	return cmd != editor.NoCommand && d.Command(cmd)
 }
 
-// cancel 丢掉按了一半的和弦：第一个键以后点了、打了字、焦点走了，下一个键照它自己的意思算。
-func (k *keymap) cancel() { k.on = false }
-
-// 和弦的第一个键、和弦没查到：command 返回的假命令（键吃掉，什么都不做）。
-const (
-	chordPending editor.Command = 0xFFFF - iota
-	chordDropped
-)
+// changeCommand 做 Diff 自己的命令：和弦的第一个键、没查到的吃掉，暂存、取消暂存、丢弃交给外面。
+func (d *Diff) changeCommand(cmd editor.Command, s *Style) bool {
+	return !text.ForDiff(cmd) || s.Fallback != nil && s.Fallback(cmd)
+}
 
 // exec 做一个编辑器命令：几个光标时各自做（multiCmd）；记下选区变化（撤销选区变化用）。
 func (d *Diff) exec(cmd editor.Command, c pos, g geom, s *Style) bool {
@@ -167,7 +90,7 @@ func (d *Diff) exec(cmd editor.Command, c pos, g geom, s *Style) bool {
 	if cmd != editor.UndoSelection && cmd != editor.RedoSelection {
 		d.noteSel(before)
 	}
-	if cmd != editor.SelectLarger && cmd != editor.SelectSmaller && cmd != chordPending {
+	if cmd != editor.SelectLarger && cmd != editor.SelectSmaller && cmd != text.ChordPending {
 		d.larger = nil
 	}
 	return ok
@@ -200,7 +123,7 @@ func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
 		return true
 	}
 	switch cmd {
-	case chordPending, chordDropped:
+	case text.ChordPending, text.ChordDropped:
 	case editor.Uppercase, editor.Lowercase, editor.TitleCase, editor.SnakeCase, editor.KebabCase, editor.CamelCase,
 		editor.PascalCase:
 		d.convertCase(s, caseFunc(cmd))

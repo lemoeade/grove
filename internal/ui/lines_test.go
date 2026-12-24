@@ -16,7 +16,7 @@ import (
 )
 
 // 行级暂存走一遍：选着行时底下出一栏"选中 N 行"；只暂存选中的那行（同一块里另一行留在未暂存里），
-// 选的都是没改的行时说一声，Esc 取消选择，丢弃选中的行先问，已暂存的 diff 里取消暂存选中的行。
+// 选的都是没改的行时只说没有改动，Esc 取消选择，丢弃选中的行先问，已暂存的 diff 里取消暂存选中的行。
 func TestLineStaging(t *testing.T) {
 	repo := testutil.NewRepo(t, "lines")
 	join := func(l ...string) string { return strings.Join(l, "\n") + "\n" }
@@ -52,7 +52,7 @@ func TestLineStaging(t *testing.T) {
 
 	// 只暂存 3x（配了对的那行）：3y 和删掉的 8 留在未暂存里
 	pick(text.DiffNew, 2, 2)
-	mustText(t, tt, "选中 1 行")
+	mustText(t, tt, "选中 1 行改动")
 	if !shows(tt, "丢弃选中的行") || !shows(tt, "取消选择") || shows(tt, "取消暂存选中的行") {
 		t.Errorf("未暂存的 diff 那一栏的按钮不对：%q", tt.Texts())
 	}
@@ -64,7 +64,7 @@ func TestLineStaging(t *testing.T) {
 	if got := string(git.Blob(uitest.RepoRoot(r), "", "h.txt")); got != join("1", "2", "3x", "4", "5", "6", "7", "8", "9", "10") {
 		t.Fatalf("索引里是 %q", got)
 	}
-	if !strings.Contains(uitest.EntryTitle(uitest.LastOutput(a)), "git apply --cached -（h.txt 第 3 行起选中的 1 行）") {
+	if !strings.Contains(uitest.EntryTitle(uitest.LastOutput(a)), "git apply --cached -（h.txt 第 3 行起选中的 1 行改动）") {
 		t.Errorf("输出栏没记这条命令: %q", uitest.EntryTitle(uitest.LastOutput(a)))
 	}
 	wait("diff 重读、选择没了", func() bool {
@@ -78,10 +78,12 @@ func TestLineStaging(t *testing.T) {
 
 	// 选的都是没改的行：说一声，什么也不跑
 	pick(text.DiffNew, 0, 1)
-	mustClick(t, tt, "暂存选中的行")
-	if !tt.HasText("选中的行里没有改动") || uitest.Busy(r) != "" {
-		t.Errorf("只选了没改的行：toast=%q busy=%q", uitest.Toast(a), uitest.Busy(r))
+	if !tt.HasText("选中的行里没有改动") || shows(tt, "暂存选中的行") || !shows(tt, "取消选择") {
+		t.Errorf("只选了没改的行：该说没有改动、只剩取消选择：%q", tt.Texts())
 	}
+	// 连着没改的行一起选：只数改动的那行
+	pick(text.DiffNew, 1, 4)
+	mustText(t, tt, "选中 1 行改动")
 
 	// Esc 取消选择
 	focusNewSide(t, tt, diffDoc(a, ""))

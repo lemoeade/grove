@@ -187,7 +187,7 @@ func TestGedFileChord(t *testing.T) {
 	}
 
 	first()
-	tt.Advance(ged.ChordWait + time.Second)
+	tt.Advance(text.ChordWait + time.Second)
 	idle("过了 5 秒")
 }
 

@@ -3,6 +3,8 @@ package app
 import (
 	"bytes"
 	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -408,6 +410,7 @@ func (em EdMod) OpenDiff(r *Repo, ch git.Change, pin bool) *docs.Doc {
 	if old := em.reuse(d.Key(), pin); old != nil {
 		return old
 	}
+	docs.Ext(d, goneExtKey()).head = r.Status.HeadOID
 	em.addDoc(d, pin)
 	em.loadDoc(d)
 	return d
@@ -986,9 +989,10 @@ func (em EdMod) syncDocs(r *Repo, checkBase bool) {
 		switch {
 		case d.IsChangeDiff() && d.Change.Kind != git.InCommit:
 			if !r.HasChange(d.Change.Kind, d.Change.Path) && !(d.DiffModel != nil && (diffTouched(d) || em.losesEdits(d))) {
-				em.setGone(d)
+				em.setGone(d, r)
 				continue
 			}
+			docs.Ext(d, goneExtKey()).head = r.Status.HeadOID
 			em.loadDoc(d)
 		case d.IsChangeDiff() && d.Change.Work != "":
 			em.loadDoc(d)
@@ -1016,12 +1020,58 @@ func (em EdMod) reloadWork(dir string) {
 	}
 }
 
-// setGone 让 Diff 标签 d 换成那句“已经不在了”。
-func (em EdMod) setGone(d *docs.Doc) {
+// setGone 让仓库 r 的 Diff 标签 d 换成那句“已经不在了”；去哪了看得出来的，GoneWhy 说清楚。
+func (em EdMod) setGone(d *docs.Doc, r *Repo) {
 	d.Gen.Cancel()
 	d.Loading = false
 	em.letGo(d)
 	d.Info, d.DiffModel = GoneNote, nil
+	g := docs.Ext(d, goneExtKey())
+	g.why = goneWhy(d, r, g.head)
+}
+
+// goneState 是 Diff 标签上那项没提交的改动去哪了要记的。
+type goneState struct {
+	head string // 上次它还在时 HEAD 是哪个提交
+	why  string // 不在了以后：去哪了（还没过 i18n），空是说不准
+}
+
+func goneExtKey() docs.ExtKey[goneState] { return docs.ExtKey[goneState]{Name: "app.gone", Path: true} }
+
+// GoneWhy 是改动已经不在了的 Diff 标签 d 上写的那句（没过 i18n）：看状态能断定的说清去哪了，不然是 GoneNote。
+func GoneWhy(d *docs.Doc) string {
+	if g := docs.ExtIf(d, goneExtKey()); g != nil && g.why != "" {
+		return g.why
+	}
+	return GoneNote
+}
+
+// goneWhy 按 r 现在的状态说 d 的那项改动去哪了，head 是它还在时的 HEAD。只看状态，谁做的（按钮、终端、别的程序）都一样。
+func goneWhy(d *docs.Doc, r *Repo, head string) string {
+	if r == nil || r.Err != nil || !r.Loaded {
+		return ""
+	}
+	in := func(k git.Kind) bool { return r.HasChange(k, d.Change.Path) }
+	staged, unstaged := in(git.Staged), in(git.Unstaged) || in(git.Untracked)
+	switch {
+	case in(git.Conflict):
+		return ""
+	case d.Change.Kind == git.Staged && unstaged:
+		if r.Status.HeadOID != head {
+			return ""
+		}
+		return "这个文件的改动都取消暂存了"
+	case d.Change.Kind != git.Staged && staged:
+		return "这个文件的改动都暂存了"
+	case staged || unstaged:
+		return ""
+	case d.Change.Kind == git.Untracked && r.Status.HeadOID == head:
+		if _, err := os.Lstat(filepath.Join(r.Root, filepath.FromSlash(d.Change.Path))); errors.Is(err, fs.ErrNotExist) {
+			return "这个文件删掉了"
+		}
+		return ""
+	}
+	return "这个文件没有改动了"
 }
 
 // diffGone 是在 Diff 里改过、状态里已经没有这项改动的 d 该换成那句说明了：旧的一边变了（暂存、提交了）或读不出来。

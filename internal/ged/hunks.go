@@ -194,6 +194,19 @@ func (hn *HunkNav) Refocus() bool {
 	return true
 }
 
+// Show 把当前的那处改动滚进视图；它的第一行已经露着、或者正看着它中间时不动。
+func (hn *HunkNav) Show() {
+	d, i := hn.d, hn.cur
+	if i < 0 || i >= len(hn.list) || d.lh <= 0 || d.h <= 0 {
+		return
+	}
+	top, end := float32(d.wrap.top(hn.row[i]))*d.lh, float32(d.wrap.top(hn.end[i]))*d.lh
+	if top >= d.ScrollY && top+d.lh <= d.ScrollY+d.h || top < d.ScrollY && end > d.ScrollY+d.h/2 {
+		return
+	}
+	hn.GoTo(i)
+}
+
 // AtLine 是 side（0 旧、1 新）那边第 line 行所在的、或者它后面的第一处改动；都在它前面时是最后一处，没有改动是 -1。
 func (hn *HunkNav) AtLine(side, line int) int {
 	if len(hn.list) == 0 {
