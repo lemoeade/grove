@@ -720,9 +720,13 @@ func (hm HistMod) afterLocalWrite(abs string) {
 	hm.localChanged(abs)
 }
 
-// DeleteLocal 删 abs 的一条本地历史（右键"删除这一条"），开着它的比较标签关掉。
+// DeleteLocal 问过之后删 abs 的一条本地历史（右键"删除这一条…"），开着它的比较标签关掉。删了找不回来：本地历史自己没有第二份。
 func (hm HistMod) DeleteLocal(abs string, e history.Entry) {
-	if s := hm.LocalHist(); s != nil {
+	s := hm.LocalHist()
+	if s == nil {
+		return
+	}
+	hm.a.AskDanger(i18n.Tf("删除 %s 在 %s 的那一份？", filepath.Base(abs), LocalStamp(e.Time())), i18n.T("只删本地历史里的这一条，磁盘上的文件不动。不能撤销。"), i18n.T("删除"), func() {
 		content, _ := s.ContentPath(abs, e) // 删之前才问得到；别的文件同一毫秒记的那条不跟着关
 		if err := s.Delete(abs, e.T); err != nil {
 			hm.a.Fail(i18n.T("删除失败"), err)
@@ -734,7 +738,7 @@ func (hm HistMod) DeleteLocal(abs string, e history.Entry) {
 			}
 		}
 		hm.localChanged(abs)
-	}
+	})
 }
 
 // ClearLocal 问过之后删掉 abs 的全部本地历史（右键"清除这个文件的本地历史…"）。

@@ -68,10 +68,10 @@ func (p histPage) localMenu(m menu, abs string, e lhist.Entry) {
 		p.hist.OpenLocalFile(abs, e)
 	})
 	m.Separator()
-	m.Item(i18n.T("删除这一条")).Danger().Do(func() {
+	m.Item(i18n.T("删除这一条…")).Danger().Do(func() {
 		p.hist.DeleteLocal(abs, e)
 	})
-	m.Item(i18n.T("清除这个文件的本地历史…")).Do(func() {
+	m.Item(i18n.T("清除这个文件的本地历史…")).Danger().Do(func() {
 		p.hist.ClearLocal(abs)
 	})
 }

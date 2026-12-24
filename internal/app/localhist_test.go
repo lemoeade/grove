@@ -290,7 +290,17 @@ func TestLocalHistoryRestore(t *testing.T) {
 	}
 	oro := a.Hist().OpenLocalFile(other, oes[0])
 	oro.Snapshot = es[0].T
+	before := len(a.Hist().LocalHist().Load(abs).Entries)
 	a.Hist().DeleteLocal(abs, es[0])
+	if n := len(a.Hist().LocalHist().Load(abs).Entries); n != before {
+		t.Errorf("还没答就删了：%d 条剩 %d 条", before, n)
+	}
+	if req := confirm(t, a, wait, "删除 r.txt 在 "+stamp+" 的那一份？"); !req.Danger {
+		t.Error("删一条本地历史该是红的")
+	}
+	if n := len(a.Hist().LocalHist().Load(abs).Entries); n != before-1 {
+		t.Errorf("答了以后：%d 条剩 %d 条", before, n)
+	}
 	if slices.Contains(a.Ed().AllDocs(), c) || slices.Contains(a.Ed().AllDocs(), ro) {
 		t.Error("删掉的那条的标签还开着")
 	}

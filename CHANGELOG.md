@@ -14,6 +14,8 @@ What changed in each version, newest first.
   - Grove no longer tells you that an agent is waiting for you. The "Needs you" bar at the top of the sidebar, the waiting
     mark on terminal tabs and worktrees, and what the bell did to them are gone. Terminal tabs still say "Running" while an
     agent works, and worktrees (off by default) still show their state.
+- **Menus say the same thing everywhere.**
+  - Deleting one local history version asks first, as clearing a file's history already did. There is no copy of it elsewhere.
 - **Merging, rebasing and resolving conflicts read as one flow**, from the command that stops to the push that follows.
   - The tab of an interactive rebase has the buttons of the banner in the Git panel: the next step, Skip and Abort. It used to
     send you to the banner. The buttons stay in one row, and what doesn't fit is under More.

@@ -19,12 +19,12 @@ import (
 // 设置文档改过了还要换回现在的设置（写了一半的 JSON 没了；恢复默认设置、导入设置、重置全部快捷键做完能撤销，不红，
 // 导入的设置里带着要执行的命令时才红）；
 // 本地历史恢复时文件有没保存的改动（和换编码重新打开一样丢掉没保存的）。
-// 清除一个文件的 / 全部的本地历史、恢复删掉的文件时那个位置又有了文件（覆盖）。
+// 删掉一条、清除一个文件的 / 全部的本地历史、恢复删掉的文件时那个位置又有了文件（覆盖）。
 // 其余的确认都是普通的 Ask。
 // 按源码数：哪个函数里调了 AskDanger（重置是 ask = a.AskDanger 那一下），多了少了都报。
 func TestConfirmDanger(t *testing.T) {
 	want := []string{
-		"AbortOngoing", "ApplyStashFiles", "ClearAllLocalHistory", "ClearLocal", "DeleteBranch", "DeleteRemote", "DeleteRemoteBranch",
+		"AbortOngoing", "ApplyStashFiles", "ClearAllLocalHistory", "ClearLocal", "DeleteBranch", "DeleteLocal", "DeleteRemote", "DeleteRemoteBranch",
 		"DiscardAll", "DiscardChanges", "DiscardHunk", "DiscardLines", "DoRemoveWorktree", "DropFile",
 		"PushForce", "RebaseOnto", "RegenSettingsDoc", "ReopenWithEncoding", "ResetTo",
 		"RestoreDeleted", "RestoreLocal", "askDrop", "askOverwrite",
