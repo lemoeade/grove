@@ -600,3 +600,21 @@ func TestMultiCursorColumns(t *testing.T) {
 		t.Errorf("翻一页：光标 %v，滚到 %v", got, d.ScrollY)
 	}
 }
+
+// 两处折叠交错着（里面那处的头藏在外面那处里，自己又长出一截）：展开外面那处以后里面那处才管用，别的光标不能就此藏进去。
+func TestSetSelectionsCrossedFolds(t *testing.T) {
+	buf := text.NewBuffer("f(\nx\ny {\nz\n) w\nv\n}")
+	s := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf}
+	d := NewEditor()
+	mounted(d, func() Style { d.SetBuffer(buf, editor.LanguageFor("a.go")); return s }, 300, 200)
+	if !d.fold.fold(2) || !d.fold.fold(0) {
+		t.Fatal("折不起来")
+	}
+	at := func(l int) Range { return Range{AL: l, BL: l} }
+	d.SetSelections([]Range{at(5), at(1), at(6)}, true)
+	for _, h := range d.fold.heads() {
+		if h[0] < 5 && h[1] >= 5 {
+			t.Errorf("第 5 行有光标却藏着：折着 %v", d.Folded())
+		}
+	}
+}

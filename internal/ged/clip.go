@@ -86,6 +86,8 @@ func (d *Diff) paste(s *Style, c text.Copied) {
 	parts := strings.Split(strings.TrimSuffix(c.Text, "\n"), "\n")
 	n := len(d.extra) + 1
 	d.turn, d.helps = 0, d.helps[:0]
+	all, _ := d.cursors()
+	held := "" // 同一行上右边那几个光标的整行，由最左边那个一起放到这一行上面
 	d.eachCursor(s, func(i int) {
 		d.turn = i
 		one := c
@@ -95,6 +97,17 @@ func (d *Diff) paste(s *Style, c text.Copied) {
 				one.Text += "\n"
 			}
 		}
+		if one.Text += held; one.Lines && i > 0 && all[i].empty() {
+			switch _, end := all[i-1].span(); {
+			case end.line != all[i].b.line:
+			case all[i-1].empty():
+				held = one.Text
+				return
+			default: // 这一行的行头选在上一个里，要换掉的：没有“这一行上面”，贴在光标那里
+				one.Lines, one.Text = false, strings.TrimSuffix(one.Text, "\n")
+			}
+		}
+		held = ""
 		d.pasteAt(s, one)
 	})
 	d.helpOut(s, n)

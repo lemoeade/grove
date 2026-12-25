@@ -289,7 +289,8 @@ code works with or without a mounted view:
     with the `switch` (Go, Swift) or with the first `case` of the same `switch`, Python's `else` with the nearest line
     that can have one. If the word goes on (`end` → `endpoint`), the indentation comes back.
 - **Copy and paste (`clip.go`)**: without a selection, copy and cut take the caret's whole line (every caret's), and pasting
-  that puts it above the current line with the caret where it was. The clipboard only holds text; that it was a whole line,
+  that puts it above the current line with the caret where it was. Lines pasted at several carets of one line go above it in
+  order; if the start of that line is selected and goes away, there is no "above" and they go in at the caret. The clipboard only holds text; that it was a whole line,
   and the indentation its first line had, is a `text.Copied` that the app remembers next to it (`Process.CopyCode` /
   `ReadCode`: a checksum tells whether the clipboard still holds the same text, in any window). Pasting several lines of
   code then moves the block to the indentation at the caret, keeping the steps inside it. That runs as a second pass like
@@ -303,7 +304,8 @@ code works with or without a mounted view:
   edits run bottom-up (`eachCursor`) and line commands run per merged block (`eachBlock`) as one undo step (the
   first change starts it, the others join), preserving per-caret column `goals` across `↑` / `↓` / Page Up / Page Down. The block itself says which
   lines it covers (`multiState.block`): a selection can't express a last line that is empty. Merged selections keep the
-  caret at the end it was on, and `exec` opens every fold an extra caret ends up in. Single-caret commands and `Esc`
+  caret at the end it was on, and every fold an extra caret ends up in is opened (`folder.show`): after a command, after typing
+  or pasting (a fold can grow with the text), after an edit from outside and in `SetSelections`. Single-caret commands and `Esc`
   collapse to the primary caret. `TestRandomCommands` holds the invariants over random commands. The carets below
   an edit are not moved one by one for every edit (`movedSels`): line shifts are added up and applied at the end, and so
   are column shifts for the carets already done on the line being edited, so a keystroke with ten thousand carets on one

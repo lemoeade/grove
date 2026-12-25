@@ -144,6 +144,9 @@ func (d *Diff) catchUp(b *text.Buffer, carets, mine bool) text.Edits {
 	if !d.inMulti {
 		d.verify()
 		d.flush()
+		if carets {
+			d.fold.show(d.extra)
+		}
 	}
 	return es
 }

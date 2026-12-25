@@ -225,6 +225,7 @@ func (d *Diff) SetSelections(rs []Range, reveal bool) {
 		all = append(all, selection{side: 1, a: a, b: b})
 	}
 	d.setCursors(all, len(all)-1)
+	d.fold.show(d.extra) // 两处折叠交错着时，后面展开的那处会让前面看过的行又藏起来
 	d.reveal = reveal && d.reveal
 }
 

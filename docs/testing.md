@@ -306,7 +306,7 @@ These found bugs that fixed cases and reading had missed several times over:
 | `TestTreeDiffRandom` (`app`) | files, folders and links written, removed, renamed | the incremental tree with a full read |
 | `TestSessionRandom` (`app`) | tabs opened, split, dragged, mirrored, reopened with an encoding | tabs before saving with those after reopening |
 | `TestStageRandomLines` (`app`), `TestPatchRandom` (`git`) | texts with mixed line breaks | staged hunks and lines with `git apply` and the buffer |
-| `TestRandomCommands` (`ged`) | editor commands | the widget with a plain model of the text |
+| `TestRandomCommands` (`ged`) | editor commands, typing with everything it adds, pasting, dragging text | the widget with the buffer after every step, the text after undoing all of it with the original, after redoing with the end |
 
 - Derive everything from a seed in the subtest's name, and print the list of steps on a failure.
 - Check what must hold after every step (one tab in one group, no empty group), not only the final comparison.

@@ -69,6 +69,18 @@ func TestCopyLine(t *testing.T) {
 	if menuRun(d, s, "paste"); editText(d) != "x = new|;\n    new" {
 		t.Errorf("换掉选中的：%q", editText(d))
 	}
+	// 一行里几个光标：左边的在上面；这一行的行头选在上一个里（要换掉），就贴在光标那里
+	for _, c := range []struct{ in, want string }{
+		{"a|b|c\nd", "1\n2\na|b|c\nd"},
+		{"x\na|b|c\nd|", "x\n1\n2\na|b|c\n3\nd|"},
+		{"a^b\nc|d|e", "a1|d2|e"},
+	} {
+		d, s, clip = clipState(t, c.in, "a.txt")
+		clip.Text, clip.Lines = "1\n2\n3\n"[:2*(len(d.extra)+1)], true
+		if menuRun(d, s, "paste"); cursorsText(d) != c.want {
+			t.Errorf("%q 贴整行：%q，应为 %q", c.in, cursorsText(d), c.want)
+		}
+	}
 	// 只读的能复制，不能剪
 	d, s, clip = clipState(t, "a|b\nc", "a.txt")
 	s.ReadOnly = true

@@ -13,8 +13,9 @@ import (
 	"github.com/lemoeade/grove/internal/text"
 )
 
-// 单栏编辑器里一个接一个随便做命令、打字、放几个光标、折叠：每步以后显示的行就是缓冲区的行，光标都在行里、不落在字中间、
-// 互不重叠，不是主光标的也不留在藏着的行里；最后一直撤销回到最初的字。
+// 单栏编辑器里一个接一个随便做命令、打字（带着接着写记号、补标签、挪缩进）、复制剪切粘贴、拖字、放几个光标、折叠：
+// 每步以后显示的行就是缓冲区的行，光标都在行里、不落在字中间、互不重叠，不是主光标的也不留在藏着的行里；
+// 最后一直撤销回到最初的字，再一直重做回到撤销前的字。
 func TestRandomCommands(t *testing.T) {
 	cmds := []editor.Command{editor.SelectNext, editor.SelectAllMatches, editor.AddCursorAbove, editor.AddCursorBelow, editor.SplitSelectionIntoLines,
 		editor.SelectLarger, editor.SelectSmaller, editor.UndoSelection, editor.DuplicateSelection, editor.ToggleFold, editor.FoldAll, editor.FoldSelection}
@@ -23,9 +24,16 @@ func TestRandomCommands(t *testing.T) {
 			cmds = append(cmds, c)
 		}
 	}
-	bits := []string{"\t", "  ", "{", "}", "(", ")", "foo", "Bar", "e\u0301", "👩‍👩‍👧", "中文", " ", "//", `"`, "[", "]"}
-	typed := []string{"x", "\n", "(", "}", `"`, "中", "👍🏽", "\t", "a\nb", "e\u0301", "a\rb"}
-	for seed := range uint64(150) {
+	bits := []string{"\t", "  ", "{", "}", "(", ")", "foo", "Bar", "e\u0301", "👩‍👩‍👧", "中文", " ", "//", `"`, "[", "]", "<div>", "</p>", "- ", "1. ", "> ", "/* ", " * ", "*/", "else", "case x:", "end"}
+	typed := []string{"x", "\n", "(", "}", `"`, "中", "👍🏽", "\t", "a\nb", "e\u0301", "a\rb", ">", "/", ":", "e", " "}
+	now := "" // 正在做的那一步，崩了也看得到
+	defer func() {
+		if e := recover(); e != nil {
+			t.Log(now)
+			panic(e)
+		}
+	}()
+	for seed := range uint64(600) {
 		r := rand.New(rand.NewPCG(seed, 11))
 		ls := make([]string, 1+r.IntN(14))
 		for i := range ls {
@@ -34,7 +42,7 @@ func TestRandomCommands(t *testing.T) {
 			}
 		}
 		src := strings.Join(ls, "\n")
-		buf, lang := text.NewBuffer(src), editor.LanguageFor([]string{"a.go", "a.txt", "a.py"}[r.IntN(3)])
+		buf, lang := text.NewBuffer(src), editor.LanguageFor([]string{"a.go", "a.txt", "a.py", "a.md", "a.html", "a.tsx", "a.rb"}[r.IntN(7)])
 		clip := text.Copied{Text: "x"}
 		s := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf, Wrap: r.IntN(3) == 0,
 			Copy: func(c text.Copied) { clip = c }, Paste: func() text.Copied { return clip }}
@@ -46,7 +54,8 @@ func TestRandomCommands(t *testing.T) {
 		for step := range 40 {
 			g, did := d.geomNow(&s), ""
 			before := fmt.Sprintf("%q %v 折着 %v", buf, d.Selections(), d.Folded())
-			switch r.IntN(9) {
+			now = fmt.Sprintf("seed %d 第 %d 步以前 %s，剪贴板 %+v", seed, step, before, clip)
+			switch r.IntN(10) {
 			case 0:
 				var rs []Range
 				for range 1 + r.IntN(4) {
@@ -65,7 +74,7 @@ func TestRandomCommands(t *testing.T) {
 				did = fmt.Sprintf("打 %q", ch)
 				d.editInput(InputEvent{Kind: InputText, Text: ch}, g, &s)
 			case 3:
-				did = []string{"cut", "paste"}[r.IntN(2)]
+				did = []string{"copy", "cut", "paste", "paste"}[r.IntN(4)]
 				d.editInput(InputEvent{Kind: InputCommand, Text: did}, g, &s)
 			case 4: // 别处一次改几处（格式化、重命名）
 				var es []text.Edit
@@ -83,6 +92,19 @@ func TestRandomCommands(t *testing.T) {
 				did = fmt.Sprintf("别处改了 %+v", es)
 				buf.Edit(es...)
 				d.SetBuffer(buf, lang)
+			case 5: // 选中的字拖到别处，或者别的应用拖来的字
+				l := r.IntN(len(d.lines[1]))
+				to := d.clampPos(pos{l, r.IntN(len(d.lines[1][l]) + 1)})
+				a, b := d.sel.span()
+				if d.sel.empty() || len(d.extra) > 0 {
+					did = fmt.Sprint("拖来一段字放到 ", to)
+					d.take(to, typed[r.IntN(len(typed))], nil)
+				} else if to.less(a) || b.less(to) { // 放回自己里面放不下（carryAim）
+					cp := r.IntN(2) == 0
+					did = fmt.Sprint("拖到 ", to, " 复制 ", cp)
+					d.carry, d.land = carry{armed: true, on: true, copy: cp, over: d}, landAt{on: true, p: to}
+					d.letGo()
+				}
 			default:
 				cmd := cmds[r.IntN(len(cmds))]
 				did = fmt.Sprint("命令 ", cmd)
@@ -108,11 +130,21 @@ func TestRandomCommands(t *testing.T) {
 			}
 			tt.Frame()
 		}
-		for range 100 {
-			d.exec(editor.Undo, d.sel.b, d.geomNow(&s), &s)
+		all := func(cmd editor.Command, more func() bool) string {
+			for n := 0; more(); n++ {
+				if n > 1000 {
+					t.Fatalf("seed %d %v 做不完", seed, cmd)
+				}
+				d.exec(cmd, d.sel.b, d.geomNow(&s), &s)
+			}
+			return buf.String()
 		}
-		if buf.String() != src {
-			t.Fatalf("seed %d 都撤销了：%q，应为 %q", seed, buf, src)
+		end := all(editor.Redo, buf.CanRedo) // 最后几步是撤销时，后面还有能重做的
+		if got := all(editor.Undo, buf.CanUndo); got != src {
+			t.Fatalf("seed %d 都撤销了：%q，应为 %q", seed, got, src)
+		}
+		if got := all(editor.Redo, buf.CanRedo); got != end {
+			t.Fatalf("seed %d 都重做了：%q，应为 %q", seed, got, end)
 		}
 	}
 }

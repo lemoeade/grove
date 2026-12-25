@@ -323,6 +323,7 @@ func (d *Diff) editInput(ev InputEvent, g geom, s *Style) (took, handled bool) {
 	default:
 		return false, false
 	}
+	d.fold.show(d.extra) // 改了字，折叠可能变长，把别的光标藏进去
 	d.vp.clamp(g)
 	return true, true
 }
