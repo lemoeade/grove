@@ -48,10 +48,27 @@ func fontAttr(f wui.Font, lh float32) style.Attr {
 }
 
 // Caret 是第 i 个字前的光标在哪（那一行的顶）。
-func (t *textLayout) Caret(i int) wui.Point {
-	x, y, _ := t.l.Caret(i)
+func (t *textLayout) Caret(i int) wui.Point { return t.caret(i, false) }
+
+// caret 同 Caret；tail 时折行处的光标在上一行的尾，不在下一行的头。
+func (t *textLayout) caret(i int, tail bool) wui.Point {
+	x, y, _ := t.l.CaretAt(wui.TextCaretPosition{Index: i, Affinity: affinity(tail)})
 	return wui.Point{X: x, Y: y}
 }
+
+func affinity(tail bool) wui.TextAffinity {
+	if tail {
+		return wui.TextUpstream
+	}
+	return wui.TextDownstream
+}
+
+// row 是第 i 个字前的光标在折出来的第几行；span 是折出来的第 k 行是第几个字到第几个字。
+func (t *textLayout) row(i int, tail bool) int {
+	return t.l.CaretLine(wui.TextCaretPosition{Index: i, Affinity: affinity(tail)})
+}
+
+func (t *textLayout) span(k int) (from, to int) { return t.l.Lines[k].Start, t.l.Lines[k].End }
 
 // IndexAt 是离 p 最近的光标位置在第几个字前。
 func (t *textLayout) IndexAt(p wui.Point) int { return t.l.IndexAt(p.X, p.Y) }

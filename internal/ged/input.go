@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/words"
 )
 
 // 这个文件负责 ged 视图的指针、滚轮与基础键盘输入分发，以及指针坐标到文本位置、双击选词的换算。
@@ -219,7 +220,8 @@ func (e received) press() bool {
 	}
 	d.side = side
 	if !e.pickLine(i, side) {
-		e.pressText(side, d.posAt(e.X, e.Y, side, g, e.s))
+		p, tail := d.spotAt(e.X, e.Y, side, g, e.s)
+		e.pressText(side, p, tail)
 	}
 	return true
 }
@@ -238,7 +240,7 @@ func (e received) pressGutter(line int) bool {
 }
 
 // pressText 是在 side 那边的 p 按下：放光标、选词、选行，⇧ 接着选，⌥ 多加一个光标，⌘ 跳到定义。
-func (e received) pressText(side int, p pos) {
+func (e received) pressText(side int, p pos, tail bool) {
 	d, s := e.d, e.s
 	mods := e.Mods & (wui.Super | wui.Shift | wui.Alt | wui.Ctrl)
 	if d.plain && s.Definition != nil && mods == wui.Super && e.Clicks == 1 {
@@ -249,7 +251,7 @@ func (e received) pressText(side int, p pos) {
 	defer d.noteSel(d.snapSel())
 	d.selecting, d.held = true, selection{}
 	if d.buf != nil && d.sel.side == 1 && side == 1 && mods == wui.Alt && e.Clicks == 1 {
-		all := append(slices.Clone(d.extra), d.sel, selection{side: 1, a: p, b: p}) // 拖着选的是新的这个
+		all := append(slices.Clone(d.extra), d.sel, selection{side: 1, a: p, b: p, tail: tail}) // 拖着选的是新的这个
 		d.setCursors(all, len(all)-1)
 		d.reveal = false
 		return
@@ -260,7 +262,7 @@ func (e received) pressText(side int, p pos) {
 	}
 	switch {
 	case extend && d.sel.side == side && d.sel != (selection{}): // 从原来的起点（没选字时是光标）选到这
-		d.sel.b = p
+		d.sel.b, d.sel.tail = p, tail
 	case e.Clicks == 2:
 		d.sel = d.wordAt(side, p)
 		d.held = d.sel
@@ -268,7 +270,7 @@ func (e received) pressText(side int, p pos) {
 		d.sel = d.lineAt(side, p.line)
 		d.held = d.sel
 	default:
-		d.sel = selection{side: side, a: p, b: p}
+		d.sel = selection{side: side, a: p, b: p, tail: tail}
 	}
 }
 
@@ -313,7 +315,8 @@ func (e received) pull() {
 		d.scrollX[side] += e.X - right
 	}
 	d.vp.clamp(g)
-	p := d.posAt(min(max(e.X, g.paneX[side]), right-1), y, side, g, s)
+	p, tail := d.spotAt(min(max(e.X, g.paneX[side]), right-1), y, side, g, s)
+	d.sel.tail = false
 	if h := d.held; !h.empty() && h.side == side {
 		// 双击、三击按下选的词、行留着：松开前手抖一个点也来一次拖动，指针还在它里面时不动（原来从词头选到指针，词只剩半个）；
 		// 拖出去了从它的另一头选到指针。
@@ -330,7 +333,7 @@ func (e received) pull() {
 		}
 		return
 	}
-	d.sel.b = p
+	d.sel.b, d.sel.tail = p, tail
 }
 
 // hover 是指针没按着挪动：记下它在哪（inBar 在竖滚动条上，onH 在哪边的横滚动条上），要重画时返回 true。
@@ -453,11 +456,17 @@ func typingKey(ev InputEvent) bool {
 
 // posAt 是视图里 (x, y) 在 side 那边对着的位置：对面多出来的空行算下一行的开头，折叠条算折起来的第一行开头。
 func (d *Diff) posAt(x, y float32, side int, g geom, s *Style) pos {
+	p, _ := d.spotAt(x, y, side, g, s)
+	return p
+}
+
+// spotAt 同 posAt；点在软换行折行处右边的空白里时 tail 为真（见 selection）。
+func (d *Diff) spotAt(x, y float32, side int, g geom, s *Style) (p pos, tail bool) {
 	lines := d.lines[side]
 	if len(lines) == 0 || d.nrows() == 0 || g.lh <= 0 {
-		return pos{}
+		return pos{}, false
 	}
-	end := func() pos { last := len(lines) - 1; return pos{last, len(clean(lines[last]))} }
+	end := func() (pos, bool) { last := len(lines) - 1; return pos{last, len(clean(lines[last]))}, false }
 	v := int(math.Floor(float64((y + d.ScrollY) / g.lh)))
 	i := 0
 	if v >= 0 {
@@ -468,13 +477,13 @@ func (d *Diff) posAt(x, y float32, side int, g geom, s *Style) pos {
 	}
 	row := d.row(i)
 	if row.Kind == Fold {
-		return pos{lineOf(row, side), 0}
+		return pos{lineOf(row, side), 0}, false
 	}
 	line := lineOf(row, side)
 	if line < 0 {
 		for j := i + 1; j < d.nrows(); j++ {
 			if l := lineOf(d.row(j), side); l >= 0 {
-				return pos{l, 0}
+				return pos{l, 0}, false
 			}
 		}
 		return end()
@@ -486,15 +495,15 @@ func (d *Diff) posAt(x, y float32, side int, g geom, s *Style) pos {
 		k = min(v-d.wrap.top(i), l.n-1)
 	}
 	if tx <= 0 && k == 0 {
-		return pos{line, 0}
+		return pos{line, 0}, false
 	}
-	off := l.byteAt(l.l.IndexAt(wui.Point{X: max(tx, 0), Y: (float32(k) + 0.5) * l.lt}))
+	off, tail := l.indexOnRow(k, tx)
 	if d.composing(side, line) { // 排的是插着拼的字的那一行：换回缓冲区里的位置，落在拼着的字上算光标那里
 		if o := min(d.sel.b.off, len(clean(lines[line]))); off > o {
 			off = max(o, off-len(d.compose))
 		}
 	}
-	return pos{line, off}
+	return pos{line, off}, tail
 }
 
 // wordAt 是 p 所在的那个词（p 在行尾时是空的）。
@@ -503,6 +512,6 @@ func (d *diffLayer) wordAt(side int, p pos) selection {
 	if p.off < 0 || p.off >= len(src) {
 		return selection{side: side, a: p, b: p}
 	}
-	b := wordEnd(src, runeFloor(src, p.off))
-	return selection{side: side, a: pos{p.line, wordStart(src, b)}, b: pos{p.line, b}}
+	a, b := words.At(src, runeFloor(src, p.off))
+	return selection{side: side, a: pos{p.line, a}, b: pos{p.line, b}}
 }

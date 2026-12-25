@@ -219,7 +219,11 @@ code works with or without a mounted view:
 - **Soft wrap (`wrap.go`, `linesums.go`)**: each row's height is `max(oldWrap, newWrap)` screen lines, stored in a
   Fenwick tree (`lineSums`, O(log n) update / prefix sum / row lookup). Unshaped lines use cell-width estimates;
   `etops` (estimated-only prefix sums) stays stable while scrolling so Markdown side-by-side sync never jitters as lines
-  enter view. Toggling wrap preserves the top visible line (`wrapAt`).
+  enter view. Toggling wrap preserves the top visible line (`wrapAt`). Where a line wraps, one offset is two places on
+  screen: the end of a row and the start of the next. The caret is drawn at the start of the next one unless
+  `selection.tail` is set (`⌘→`, `↑` / `↓`, a click to the right of the row), and `lineLayout.rowOf(off, tail)` says which
+  row it is on; code that asks where the caret is passes `d.sel.tail` along. `⌘←` / `⌘→` stop at the row first, then at the
+  line (`rowEdge`), and Page Up / Page Down count rows on screen, not lines of the file (`page`).
 - **Chrome overlays**:
   - **Overview ruler** (14 pt right strip in diffs): merges adjacent marks into `rulerRuns` and supports press/drag
     scrolling; lines facing a blank get 45° diagonal hatching via `StrokePolyline`.
@@ -237,7 +241,8 @@ code works with or without a mounted view:
 ## Editing, keys and context menu
 
 - **Editing and undo (`edit.go`, `undo.go`)**: `exec` (`keys.go`) / `editInput` handle navigation, grapheme-cluster stepping
-  (`linediff.CharStart` / `CharEnd` for emoji, flags and combining marks), auto-indent on Return, auto-closing pairs
+  (`linediff.CharStart` / `CharEnd` for emoji, flags and combining marks), steps by word and by part of a name
+  (`internal/words`: a run of punctuation is one step, Chinese goes by the words macOS finds in it), auto-indent on Return, auto-closing pairs
   skipping strings/comments (`typeChar`), matching brackets (scanned up to 5,000 lines), IME composition (`InputCompose`,
   rendered uncached) and Edit-menu commands (`InputCommand`). While an input method composes, the caret's line is laid
   out with the composed text inserted at the caret (`Diff.composing`), so byte offsets read from that layout are not

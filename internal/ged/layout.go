@@ -58,7 +58,12 @@ func (l *lineLayout) lineY(y, lh, ly float32) float32 {
 
 // caretAt 是原文第 off 个字节前的光标画在哪（那一行的顶）：这一行的字从 (sx, y) 画起、行高 lh。
 func (l *lineLayout) caretAt(off int, sx, y, lh float32) wui.Point {
-	c := l.l.Caret(l.runeAt(off))
+	return l.caretOn(off, false, sx, y, lh)
+}
+
+// caretOn 同 caretAt；tail 见 selection。
+func (l *lineLayout) caretOn(off int, tail bool, sx, y, lh float32) wui.Point {
+	c := l.l.caret(l.runeAt(off), tail)
 	return wui.Point{X: sx + c.X, Y: l.lineY(y, lh, c.Y)}
 }
 

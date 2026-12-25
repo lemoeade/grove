@@ -553,7 +553,7 @@ func TestUndoSelectionSkipsOldSide(t *testing.T) {
 	d, s := editState(t, "one\ntwo\nth|ree", "a.txt")
 	d.buf = s.Buf
 	d.lines[0] = []string{"other", "old", "lines", "here"}
-	press := func(side int, p pos) { received{InputEvent{Clicks: 1}, d, geom{}, s}.pressText(side, p) }
+	press := func(side int, p pos) { received{InputEvent{Clicks: 1}, d, geom{}, s}.pressText(side, p, false) }
 	press(0, pos{3, 1})
 	press(1, pos{0, 1})
 	d.exec(editor.UndoSelection, d.sel.b, geom{h: 400, lh: 20}, s)

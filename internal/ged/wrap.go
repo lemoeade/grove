@@ -256,17 +256,28 @@ func (w *wrapState) rowH(i int, s *Style, g geom) float32 {
 }
 
 // caretRow 是第 off 个字节前的光标在折出来的第几行。
-func (l *lineLayout) caretRow(off int) int {
+func (l *lineLayout) caretRow(off int) int { return l.rowOf(off, false) }
+
+// rowOf 同 caretRow；tail 见 selection：off 在折行处时算上一行的尾，不算下一行的头。
+func (l *lineLayout) rowOf(off int, tail bool) int {
 	if l.n <= 1 || l.lt <= 0 {
 		return 0
 	}
-	c := l.l.Caret(l.runeAt(off))
-	return min(l.n-1, int(math.Round(float64(c.Y/l.lt))))
+	return min(l.n-1, l.l.row(l.runeAt(off), tail))
 }
 
-// indexOnRow 是折出来的第 k 行里横着在 x 的位置（第几个字节前）。
-func (l *lineLayout) indexOnRow(k int, x float32) int {
-	return l.byteAt(l.l.IndexAt(wui.Point{X: max(x, 0), Y: (float32(k) + 0.5) * l.lt}))
+// rowSpan 是折出来的第 k 行的字从哪到哪；tail 是光标放在 to 上时要画在这一行的尾（to 也是下一行的头）。
+func (l *lineLayout) rowSpan(k int) (from, to int, tail bool) {
+	a, b := l.l.span(k)
+	from = sort.Search(l.size(), func(i int) bool { return int(l.runes[i]) >= a })
+	to = sort.Search(l.size(), func(i int) bool { return int(l.runes[i+1]) > b }) // 折在展开的制表符中间时停在它前面
+	return from, to, l.rowOf(to, false) > k
+}
+
+// indexOnRow 是折出来的第 k 行里横着在 x 的位置（第几个字节前）；tail 同 rowSpan。
+func (l *lineLayout) indexOnRow(k int, x float32) (off int, tail bool) {
+	off = l.byteAt(l.l.IndexAt(wui.Point{X: max(x, 0), Y: (float32(k) + 0.5) * l.lt}))
+	return off, l.rowOf(off, false) > k
 }
 
 // RowTop 是 rows[i] 的顶在整个内容里的 y（上一帧的行高；i 可以是 len(rows)）。给测试用。

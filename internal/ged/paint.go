@@ -317,14 +317,17 @@ func (c *cell) paintOver() {
 	}
 	for _, e := range d.extra {
 		if e.b.line == c.line {
-			c.paintBar(e.b.off)
+			c.paintBar(e.b.off, e.tail)
 		}
 	}
 }
 
-// paintBar 在第 off 个字节前画一个光标（2 pt 宽、一行高），返回画在哪。
-func (c *cell) paintBar(off int) wui.Rect {
-	at := c.l.caretAt(off, c.sx, c.box.Y, c.g.lh)
+// paintBar 在第 off 个字节前画一个光标（2 pt 宽、一行高），返回画在哪；tail 见 selection。
+func (c *cell) paintBar(off int, tail bool) wui.Rect {
+	at := c.l.caretOn(off, tail, c.sx, c.box.Y, c.g.lh)
+	if tail { // 折行处的空格可以伸到右边外面去，光标留在看得见的地方
+		at.X = min(at.X, c.box.X+c.box.W-c.g.right-1)
+	}
 	r := wui.Rect{X: at.X - 1, Y: at.Y, W: 2, H: c.g.lh}
 	col := c.s.Code.Cursor
 	if col.A == 0 {
@@ -344,7 +347,7 @@ func (c *cell) paintCaret() {
 		}
 		off += byteOfRune(d.compose, d.composeCaret)
 	}
-	r := c.paintBar(off)
+	r := c.paintBar(off, d.sel.tail && d.compose == "")
 	d.caretBox = wui.Rect{X: r.X - c.view.X, Y: r.Y - c.view.Y, W: r.W, H: r.H}
 }
 

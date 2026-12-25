@@ -415,9 +415,9 @@ need the same thing, move it down to a leaf rather than importing sideways. For 
 - `internal/ged`, `internal/gmd` (+ `internal/css`): Grove's own editor/diff widget and Markdown preview widget, using
   only mygo's public layout/drawing/input APIs
 - Leaf packages (`internal/core`, `text`, `textenc`, `shellrun`, `procs`, `safefile`, `langserver`, `keys`, `peer`, `emoji`,
-  `i18n`, `css`, `fuzzy`, `globs`, `graph`, `highlight`, `linediff`, `fonts`, `version`, `crash`, `appicon`) and logic
-  packages (`git`, `files`, `docs`, `search`, `watch`, `workspace`, `outline`, `mdprep`, `history`, `termd`, `askpass`,
-  `tasks`, `snippets`, `render`, `lsp`, `repo`): build no widgets and never depend on `app` or `ui`
+  `i18n`, `css`, `fuzzy`, `globs`, `graph`, `highlight`, `linediff`, `words`, `fonts`, `version`, `crash`, `appicon`) and
+  logic packages (`git`, `files`, `docs`, `search`, `watch`, `workspace`, `outline`, `mdprep`, `history`, `termd`,
+  `askpass`, `tasks`, `snippets`, `render`, `lsp`, `repo`): build no widgets and never depend on `app` or `ui`
 - `internal/arch` (structural ratchet tests), `internal/testutil` & `internal/uitest` (test helpers and UI driver),
   `tools/measure` (memory measurement scripts), `tools/test.sh` (the whole suite, split over processes), `resources/`
   (bundled fonts and licenses) and `assets/icon.png`

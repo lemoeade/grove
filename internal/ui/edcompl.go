@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/words"
 )
 
 // 补全列表的筛选和按键：光标前打了什么、哪些项对得上、列表开着时哪些键归它。画在 edpopup.go、lspcompl.go。
@@ -199,19 +200,14 @@ func wordPrefix(w, q string) bool {
 // wordStarts 是名字 w 的第 i 个字节（i > 0）起了一个新的词：getContext 的 C、snake_case 的 c、HTTPServer 的 S（后面是小写）。
 func wordStarts(w string, i int) bool {
 	prev, _ := utf8.DecodeLastRuneInString(w[:i])
-	r, n := utf8.DecodeRuneInString(w[i:])
+	r, _ := utf8.DecodeRuneInString(w[i:])
 	switch {
 	case !isWordRune(r) || r == '_':
 		return false
 	case !isWordRune(prev) || prev == '_':
 		return true
-	case !unicode.IsUpper(r):
-		return false
-	case !unicode.IsUpper(prev):
-		return true
 	}
-	next, _ := utf8.DecodeRuneInString(w[i+n:])
-	return unicode.IsLower(next)
+	return words.Hump(w, i)
 }
 
 // subsequence 是 q 的字按顺序出现在 w 里，不分大小写（q 已经是小写）。

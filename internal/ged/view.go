@@ -317,6 +317,9 @@ func (l lineSel) has(side, line int) bool {
 type selection struct {
 	side int
 	a, b pos
+	// tail 是软换行折行处的光标（b）画在上一行的尾，不画在下一行的头：两处是同一个位置。⌘→、↑ ↓、点在行尾右边的空白里时
+	// 有，光标一挪就没了；不在折行处时有没有都一样。
+	tail bool
 }
 
 func (s selection) span() (pos, pos) {

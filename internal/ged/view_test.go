@@ -12,8 +12,8 @@ import (
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/lemoeade/grove/internal/linediff"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/words"
 )
 
 // TestEditKeepsLinesBelow：改了字，分词状态和从头算的一样（块注释开了、关了也是）；颜色没变的行不重排，只挪行号。
@@ -219,10 +219,18 @@ func TestLineOffsets(t *testing.T) {
 	}
 }
 
-// TestWordScanMatchesTokens：双击选的词、往左 / 右一个词和 linediff.Tokens 分的一样。
-func TestWordScanMatchesTokens(t *testing.T) {
+// TestWordScanMatchesWords：从哪个字上双击、往左 / 右一个词，都和从行头一个词一个词（words.End）切出来的一样。
+func TestWordScanMatchesWords(t *testing.T) {
+	split := func(src string) (out []Span) {
+		for at := 0; at < len(src); {
+			end := words.End(src, at)
+			out = append(out, Span{Start: at, End: end})
+			at = end
+		}
+		return out
+	}
 	refWordAt := func(src string, off int) (int, int, bool) {
-		for _, tk := range linediff.Tokens(src) {
+		for _, tk := range split(src) {
 			if off >= tk.Start && off < tk.End {
 				return tk.Start, tk.End, true
 			}
@@ -230,7 +238,7 @@ func TestWordScanMatchesTokens(t *testing.T) {
 		return off, off, false
 	}
 	refWordLeft := func(src string, off int) int {
-		ts := linediff.Tokens(src)
+		ts := split(src)
 		for i := len(ts) - 1; i >= 0; i-- {
 			tk := ts[i]
 			if tk.Start >= off {
@@ -244,7 +252,7 @@ func TestWordScanMatchesTokens(t *testing.T) {
 		return 0
 	}
 	refWordRight := func(src string, off int) int {
-		for _, tk := range linediff.Tokens(src) {
+		for _, tk := range split(src) {
 			if tk.End <= off {
 				continue
 			}
@@ -265,6 +273,8 @@ func TestWordScanMatchesTokens(t *testing.T) {
 		"\treturn fmt.Errorf(\"err: %v\", x) // 中文注释😀",
 		"a..b(c, d)[0] + 1",
 		"你好世界 hello_world  \r",
+		"foo(func() { x := []int{1, 2}[:1] });",
+		"把购物车里的价钱加起来，然后保存。",
 		"   \u00a0foo\u00a0bar   ",
 		strings.Repeat("alpha_123 + beta(x, y); ", 200),
 	}
@@ -286,7 +296,7 @@ func TestWordScanMatchesTokens(t *testing.T) {
 			if off < len(src) && !utf8.RuneStart(src[off]) {
 				continue
 			}
-			if got, want := d.wordLeft(pos{0, off}).off, refWordLeft(src, off); got != want {
+			if got, want := d.wordLeft(pos{0, off}, false).off, refWordLeft(src, off); got != want {
 				t.Fatalf("wordLeft(%q, %d) = %d，要 %d", src, off, got, want)
 			}
 		}
@@ -294,7 +304,7 @@ func TestWordScanMatchesTokens(t *testing.T) {
 			if !utf8.RuneStart(src[off]) {
 				continue
 			}
-			if got, want := d.wordRight(pos{0, off}).off, refWordRight(src, off); got != want {
+			if got, want := d.wordRight(pos{0, off}, false).off, refWordRight(src, off); got != want {
 				t.Fatalf("wordRight(%q, %d) = %d，要 %d", src, off, got, want)
 			}
 		}

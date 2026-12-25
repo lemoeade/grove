@@ -179,8 +179,7 @@ func (r command) move() bool {
 	d, c, g, s := r.d, r.c, r.g, r.s
 	lines, sel := d.lines[1], r.extends()
 	a, b := d.sel.span()
-	page := max(1, int((g.h-2*g.lh)/max(g.lh, 1)))
-	to := c
+	to, tail := c, false
 	if up, down := r.cmd == editor.MoveUp || r.cmd == editor.MovePageUp, r.cmd == editor.MoveDown || r.cmd == editor.MovePageDown; (up || down) && !d.sel.empty() {
 		c, d.goalX = b, -1 // 选了字时从选中的那段的头 / 尾往上 / 下，不管光标在哪一头
 		if up {
@@ -203,21 +202,19 @@ func (r command) move() bool {
 		d.vertical(c, 1, sel, s)
 		return true
 	case editor.MovePageUp, editor.SelectPageUp:
-		d.ScrollY -= float32(page) * g.lh
-		d.vertical(c, -page, sel, s)
+		d.page(c, -1, sel, g, s)
 		return true
 	case editor.MovePageDown, editor.SelectPageDown:
-		d.ScrollY += float32(page) * g.lh
-		d.vertical(c, page, sel, s)
+		d.page(c, 1, sel, g, s)
 		return true
-	case editor.MoveWordLeft, editor.MoveSubwordLeft, editor.SelectWordLeft, editor.SelectSubwordLeft:
-		to = d.wordLeft(c)
-	case editor.MoveWordRight, editor.MoveSubwordRight, editor.SelectWordRight, editor.SelectSubwordRight:
-		to = d.wordRight(c)
+	case editor.MoveWordLeft, editor.SelectWordLeft, editor.MoveSubwordLeft, editor.SelectSubwordLeft:
+		to = d.wordLeft(c, r.cmd == editor.MoveSubwordLeft || r.cmd == editor.SelectSubwordLeft)
+	case editor.MoveWordRight, editor.SelectWordRight, editor.MoveSubwordRight, editor.SelectSubwordRight:
+		to = d.wordRight(c, r.cmd == editor.MoveSubwordRight || r.cmd == editor.SelectSubwordRight)
 	case editor.MoveLineStart, editor.SelectLineStart:
-		to.off = d.home(c)
+		to.off, tail = d.rowEdge(c, -1, s)
 	case editor.MoveLineEnd, editor.SelectLineEnd:
-		to.off = len(lines[c.line])
+		to.off, tail = d.rowEdge(c, 1, s)
 	case editor.MoveDocStart, editor.SelectDocStart:
 		to = pos{}
 	case editor.MoveDocEnd, editor.SelectDocEnd:
@@ -245,6 +242,7 @@ func (r command) move() bool {
 		return false
 	}
 	d.moveTo(to, sel)
+	d.sel.tail = tail
 	return true
 }
 
@@ -296,9 +294,9 @@ func (d *diffLayer) deleteEnd(cmd editor.Command, c pos) (to pos, ok bool) {
 	end := pos{c.line, len(d.lines[1][c.line])}
 	switch cmd {
 	case editor.DeleteWordLeft, editor.DeleteSubwordLeft:
-		return d.wordLeft(c), true
+		return d.wordLeft(c, cmd == editor.DeleteSubwordLeft), true
 	case editor.DeleteWordRight, editor.DeleteSubwordRight:
-		return d.wordRight(c), true
+		return d.wordRight(c, cmd == editor.DeleteSubwordRight), true
 	case editor.DeleteToLineStart: // 已经在行头、行尾时删掉换行，接到上一行、把下一行接上来
 		if c.off == 0 {
 			return d.left(c), true

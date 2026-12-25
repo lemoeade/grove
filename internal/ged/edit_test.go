@@ -69,23 +69,23 @@ func TestWordMoves(t *testing.T) {
 	// 从 return 开头往右：return 尾、fmt 尾（跳过空格）、“.” 尾、Errorf 尾
 	p := pos{0, 1}
 	for _, want := range []int{at("return") + 6, at("fmt") + 3, at(".") + 1, at("Errorf") + 6} {
-		if p = d.wordRight(p); p.off != want {
+		if p = d.wordRight(p, false); p.off != want {
 			t.Fatalf("⌥→ 到了 %d，应为 %d", p.off, want)
 		}
 	}
-	if got := d.wordRight(pos{0, len(line)}); got != (pos{1, 0}) {
+	if got := d.wordRight(pos{0, len(line)}, false); got != (pos{1, 0}) {
 		t.Errorf("行尾 ⌥→ 该到下一行行首：%v", got)
 	}
-	if got := d.wordLeft(pos{0, at("fmt") + 2}); got != (pos{0, at("fmt")}) {
+	if got := d.wordLeft(pos{0, at("fmt") + 2}, false); got != (pos{0, at("fmt")}) {
 		t.Errorf("词中间 ⌥← 到词头：%v", got)
 	}
-	if got := d.wordLeft(pos{0, at("return")}); got != (pos{0, 0}) {
+	if got := d.wordLeft(pos{0, at("return")}, false); got != (pos{0, 0}) {
 		t.Errorf("缩进后 ⌥← 到行首：%v", got)
 	}
-	if got := d.wordLeft(pos{0, at("//")}); got.off >= at("//") || got.off < at(")") {
+	if got := d.wordLeft(pos{0, at("//")}, false); got.off >= at("//") || got.off < at(")") {
 		t.Errorf("跳过空白：%v", got)
 	}
-	if got := d.wordLeft(pos{1, 0}); got != (pos{0, len(line)}) {
+	if got := d.wordLeft(pos{1, 0}, false); got != (pos{0, len(line)}) {
 		t.Errorf("行首 ⌥← 该到上一行行尾：%v", got)
 	}
 }

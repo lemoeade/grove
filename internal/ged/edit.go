@@ -6,6 +6,7 @@ import (
 	"github.com/lemoeade/grove/internal/linediff"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
+	"github.com/lemoeade/grove/internal/words"
 )
 
 // 这个文件是就地编辑：Style.Buf 给了时新的一边能放光标、打字、删、粘贴、撤销，改的直接是那个缓冲区
@@ -50,12 +51,19 @@ func (d *diffLayer) clampPos(p pos) pos {
 func (d *Diff) moveTo(p pos, extend bool) {
 	p = d.clampPos(p)
 	if extend {
-		d.sel.b = p
+		d.sel.b, d.sel.tail = p, false
 	} else {
 		d.sel = selection{side: 1, a: p, b: p}
 	}
 	d.side, d.goalX, d.goals, d.reveal = 1, -1, nil, true
 	d.hist.cut()
+}
+
+// moveToRow 把光标挪到第 line 行折出来的第 k 行里横着在 x 的地方；那一行的尾要画在这一行上，不画到下一行的头去。
+func (d *Diff) moveToRow(line int, l *lineLayout, k int, x float32, extend bool) {
+	off, tail := l.indexOnRow(k, x)
+	d.moveTo(pos{line, off}, extend)
+	d.sel.tail = tail
 }
 
 // left / right 是往左 / 右一个字（行头往上一行的行尾，行尾往下一行的行头）；emoji、带组合记号的字母是一个字。
@@ -80,55 +88,43 @@ func (d *diffLayer) right(p pos) pos {
 	return p
 }
 
-// wordStart 是 t 里在 end 结束的那个词从哪起，wordEnd 是从 start 起的那个词到哪（词怎么分见 linediff.Tokens）。
-func wordStart(t string, end int) int {
-	start := linediff.CharStart(t, end)
-	class := linediff.Class(t, start)
-	for class != 0 && start > 0 {
-		p := linediff.CharStart(t, start)
-		if linediff.Class(t, p) != class {
-			break
-		}
-		start = p
-	}
-	return start
-}
-
-func wordEnd(t string, start int) int {
-	class := linediff.Class(t, start)
-	end := linediff.CharEnd(t, start)
-	for class != 0 && end < len(t) && linediff.Class(t, end) == class {
-		end = linediff.CharEnd(t, end)
-	}
-	return end
-}
-
-// wordLeft / wordRight 是往左 / 右一个词（跳过中间的空白），行头行尾跨到上下一行。
-func (d *diffLayer) wordLeft(p pos) pos {
+// wordLeft / wordRight 是往左 / 右一个词（跳过中间的空白），行头行尾跨到上下一行；part 时走名字里的一段（getUserName 的 User）。
+// 词怎么分见 words。
+func (d *diffLayer) wordLeft(p pos, part bool) pos {
 	t := d.lines[1][p.line]
 	if p.off <= 0 {
 		return d.left(p)
 	}
-	at := wordStart(t, min(p.off, len(t)))
-	if at > 0 && isSpace(t[at:wordEnd(t, at)]) {
-		at = wordStart(t, at)
+	start := words.Start
+	if part {
+		start = words.PartStart
+	}
+	end := min(p.off, len(t))
+	at := start(t, end)
+	if at > 0 && isSpace(t[at:end]) {
+		at = start(t, at)
 	}
 	return pos{p.line, at}
 }
 
-func (d *diffLayer) wordRight(p pos) pos {
+func (d *diffLayer) wordRight(p pos, part bool) pos {
 	t := d.lines[1][p.line]
 	if p.off >= len(t) {
 		return d.right(p)
 	}
-	at := wordEnd(t, runeFloor(t, p.off))
-	if at < len(t) && isSpace(t[wordStart(t, at):at]) {
-		at = wordEnd(t, at)
+	end := words.End
+	if part {
+		end = words.PartEnd
+	}
+	from := runeFloor(t, p.off)
+	at := end(t, from)
+	if at < len(t) && isSpace(t[from:at]) {
+		at = end(t, at)
 	}
 	return pos{p.line, at}
 }
 
-func isSpace(s string) bool { return strings.TrimLeft(s, " \t") == "" }
+func isSpace(s string) bool { return strings.TrimSpace(s) == "" }
 
 // home 是这一行“行头”：先到缩进后面，已经在那就到最前（和 VS Code 一样）。
 func (d *diffLayer) home(p pos) int {
@@ -140,35 +136,92 @@ func (d *diffLayer) home(p pos) int {
 	return ind
 }
 
-// vertical 上下挪 n 行，横着尽量停在 goalX（第一次上下挪时记下的光标的 x）。
-func (d *Diff) vertical(c pos, n int, extend bool, s *Style) {
-	lines := d.lines[1]
-	if d.goalX < 0 {
-		l := d.cache.line(1, c.line, s)
-		d.goalX = l.l.Caret(l.runeAt(c.off)).X
-	}
-	goal := d.goalX
-	if n == 1 || n == -1 { // 折行了：先在这一行折出来的几行里上下走
-		l := d.cache.line(1, c.line, s)
-		if k := l.caretRow(c.off) + n; k >= 0 && k < l.n {
-			d.moveTo(pos{c.line, l.indexOnRow(k, goal)}, extend)
-			d.goalX = goal
-			return
+// atTail 是 c 就是光标，而且画在折行处上一行的尾（见 selection）：有选中的字时从它的头 / 尾走，c 可以不是光标。
+func (d *editLayer) atTail(c pos) bool { return d.sel.tail && c == d.sel.b }
+
+// rowEdge 是光标所在的那个屏幕行的头（dir < 0）或尾：软换行时一行折成几行，先到折出来的这一行的头尾，已经在那了再到整行的。
+func (d *Diff) rowEdge(c pos, dir int, s *Style) (off int, tail bool) {
+	if d.wrap.on {
+		l, now := d.cache.line(1, c.line, s), d.atTail(c)
+		if k := l.rowOf(c.off, now); dir < 0 && k > 0 {
+			if from, _, _ := l.rowSpan(k); from != c.off {
+				return from, false
+			}
+		} else if dir > 0 && k < l.n-1 {
+			if _, to, tail := l.rowSpan(k); to != c.off || tail != now {
+				return to, tail
+			}
 		}
 	}
-	t := d.stepLine(c.line, n)
+	if dir < 0 {
+		return d.home(c), false
+	}
+	return len(d.lines[1][c.line]), false
+}
+
+// vertical 往上 / 往下（dir）挪一个屏幕行，横着尽量停在 goalX（第一次上下挪时记下的光标的 x）。
+func (d *Diff) vertical(c pos, dir int, extend bool, s *Style) {
+	lines := d.lines[1]
+	l := d.cache.line(1, c.line, s)
+	row := l.rowOf(c.off, d.atTail(c))
+	if d.goalX < 0 {
+		d.goalX = l.l.caret(l.runeAt(c.off), d.atTail(c)).X
+	}
+	goal := d.goalX
+	if k := row + dir; k >= 0 && k < l.n { // 折行了：先在这一行折出来的几行里上下走
+		d.moveToRow(c.line, l, k, goal, extend)
+		d.goalX = goal
+		return
+	}
+	t := d.stepLine(c.line, dir)
 	switch {
 	case t < 0:
 		d.moveTo(pos{0, 0}, extend)
 	case t >= len(lines):
 		d.moveTo(pos{len(lines) - 1, len(lines[len(lines)-1])}, extend)
 	default:
-		l := d.cache.line(1, t, s)
-		k := 0
-		if n < 0 { // 往上走到上一行折出来的最后一行
+		l, k := d.cache.line(1, t, s), 0
+		if dir < 0 { // 往上走到上一行折出来的最后一行
 			k = l.n - 1
 		}
-		d.moveTo(pos{t, l.indexOnRow(k, goal)}, extend)
+		d.moveToRow(t, l, k, goal, extend)
+	}
+	d.goalX = goal
+}
+
+// page 往上 / 往下（dir）翻一屏：滚 n 个屏幕行，光标也挪 n 个屏幕行，横着停在 goalX。按屏幕行算，不按文件里的行：
+// 软换行时一行折成几行，折起来的、只在旧的一边有的行各占它们看得见的那几行。
+func (d *Diff) page(c pos, dir int, extend bool, g geom, s *Style) {
+	n := max(1, int((g.h-2*g.lh)/max(g.lh, 1)))
+	d.ScrollY += float32(dir*n) * g.lh
+	i := d.rowOfLine(1, c.line)
+	if i < 0 {
+		return
+	}
+	l := d.cache.line(1, c.line, s)
+	if d.goalX < 0 {
+		d.goalX = l.l.caret(l.runeAt(c.off), d.atTail(c)).X
+	}
+	goal := d.goalX
+	v := d.wrap.top(i) + l.rowOf(c.off, d.atTail(c)) + dir*n
+	lines := d.lines[1]
+	switch j := d.wrap.rowIndex(max(v, 0)); {
+	case v < 0:
+		d.moveTo(pos{}, extend)
+	case j >= d.nrows():
+		d.moveTo(pos{len(lines) - 1, len(lines[len(lines)-1])}, extend)
+	default:
+		k := v - d.wrap.top(j)
+		for j >= 0 && j < d.nrows() && (d.row(j).Kind == Fold || d.row(j).New < 0) { // 折叠条、只有旧的一边有的行：接着往前找
+			j += dir
+			k = map[bool]int{true: 0, false: 1 << 30}[dir > 0]
+		}
+		if j < 0 || j >= d.nrows() {
+			return
+		}
+		t := d.row(j).New
+		l := d.cache.line(1, t, s)
+		d.moveToRow(t, l, min(k, l.n-1), goal, extend)
 	}
 	d.goalX = goal
 }
@@ -317,7 +370,7 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 	d.nav.pick(i) // 光标走进另一处改动、打出一处来：当前的就是它
 	l := d.cache.line(1, c.line, s)
 	g.content = float32(d.wrap.top(d.nrows())) * g.lh
-	y := float32(d.wrap.top(i)+l.caretRow(c.off)) * g.lh
+	y := float32(d.wrap.top(i)+l.rowOf(c.off, d.sel.tail)) * g.lh
 	// 键盘挪的光标上下各留 min(5 行, 视图高的 1/5) 的余量（像 VS Code 的 cursorSurroundingLines、Vim 的 scrolloff）；
 	// 点的、外面放的不留，Diff 里打字、光标没换行时也不留（正在改的那行不动）。上边还要让开吸着的行：吸几行跟着滚到哪变，算几遍到不再变。
 	var margin float32
@@ -341,7 +394,7 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 	if d.wrap.on {
 		return
 	}
-	x := l.l.Caret(l.runeAt(c.off)).X
+	x := l.l.caret(l.runeAt(c.off), d.sel.tail).X
 	room := g.paneW[1] - g.textX - g.right
 	if x < d.scrollX[1] {
 		d.scrollX[1] = max(0, x-4*g.cw)

@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/lemoeade/grove/internal/words"
 )
 
 // 多光标：主光标是 d.sel，别的在 d.extra（都在新的一边，按位置排好、不重叠）。改字的命令在每个光标上各做一遍
@@ -732,29 +734,27 @@ func titleCase(t string) string {
 
 // splitWords 把 t 按词拆开：空白、_、- 隔开的，小写接大写（fooBar）、连着的大写接小写（HTTPServer）处也拆。
 func splitWords(t string) []string {
-	var words []string
-	var cur []rune
-	flush := func() {
-		if len(cur) > 0 {
-			words = append(words, string(cur))
-			cur = cur[:0]
+	var out []string
+	from := 0
+	flush := func(to int) {
+		if to > from {
+			out = append(out, t[from:to])
 		}
 	}
-	rs := []rune(t)
-	for i, r := range rs {
-		switch {
-		case r == '_' || r == '-' || unicode.IsSpace(r):
-			flush()
-		case unicode.IsUpper(r) && len(cur) > 0 && (unicode.IsLower(cur[len(cur)-1]) || unicode.IsDigit(cur[len(cur)-1]) ||
-			i+1 < len(rs) && unicode.IsLower(rs[i+1]) && unicode.IsUpper(cur[len(cur)-1])):
-			flush()
-			cur = append(cur, r)
-		default:
-			cur = append(cur, r)
+	for i, r := range t {
+		if r == '_' || r == '-' || unicode.IsSpace(r) {
+			flush(i)
+			from = i + utf8.RuneLen(r)
+			continue
+		}
+		// 大写接在标点、汉字后面的不拆（a.B 还是一个词）
+		if p, _ := utf8.DecodeLastRuneInString(t[from:i]); (unicode.IsLower(p) || unicode.IsUpper(p) || unicode.IsDigit(p)) && words.Hump(t, i) {
+			flush(i)
+			from = i
 		}
 	}
-	flush()
-	return words
+	flush(len(t))
+	return out
 }
 
 // joinWords 把 t 拆成词，每个词用 f 转了以后用 sep 接起来（行里的缩进、行尾留着）。
@@ -885,9 +885,9 @@ func (d *diffLayer) larger1(c selection) selection {
 	a, b := c.span()
 	bigger := func(x, y pos) bool { return (x.less(a) || x == a) && (b.less(y) || b == y) && (x != a || y != b) }
 	if a.line == b.line {
-		if w := d.wordAt(1, a); !w.empty() {
+		if w := d.wordAt(1, a); !w.empty() { // 标点不算词：连着的 ")}" 选中了，括号就只剩一半
 			wa, wb := w.span()
-			if bigger(wa, wb) {
+			if r, _ := utf8.DecodeRuneInString(d.lines[1][wa.line][wa.off:]); identRune(r) && bigger(wa, wb) {
 				return selection{side: 1, a: wa, b: wb}
 			}
 		}
