@@ -246,8 +246,9 @@ Dock menu remain system menus.
     `menuMaxW` (480) wide, the longest sentence in one; mygo cuts a longer label but never a value, so the adapter cuts that to
     `menuTailW`. An item that is cut has its full text as the tooltip (`menuCut`), before the reason when it is gray.
   - `ctxMenu(el, build)` and `menuButton(b, build)` attach context and button menus. `MenuLook` gives them the look of what
-    floats; `selectText(el, build)` makes text selectable and gives its menu the same look. The context menu of a text field and the
-    list of a `selectBox` keep mygo's look.
+    floats; `selectText(el, build)` makes text selectable and gives its menu the same look. The context menu of a text field
+    keeps mygo's look. The list of a `selectBox` (`controls.go`) has the look of a menu too; with more than `selectAllMax` (50)
+    options only those in view are drawn.
 - **Where menus are wired**: file tree (`fileTree.blankMenu` / `rowMenu`, compact-folder segments, sticky rows, with
   `MenuKeepsSelection()`), the title of Open Editors, Git panel (headers, branches, changes, stashes, worktrees, commit box `▾` with
   `PopoverMenuButtonOptions{Open: open}` so the hover button stays mounted while open, queue button), title bar &

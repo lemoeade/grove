@@ -18,6 +18,7 @@ var ownedControls = map[string]struct{ file, use string }{
 	"SearchField":   {"controls.go", "searchBox"},
 	"Select":        {"controls.go", "selectBox"},
 	"SelectNamed":   {"controls.go", "selectBox"},
+	"SelectBase":    {"controls.go", "selectBox"},
 	"Checkbox":      {"controls.go", "checkBox"},
 	"CheckboxBase":  {"controls.go", "checkBox"},
 	"Switch":        {"controls.go", "switchBox"},
@@ -90,7 +91,7 @@ func TestOneControl(t *testing.T) {
 		}
 		seen[fn.Sel.Name] = true
 	})
-	for _, name := range []string{"TextInput", "TextArea", "SearchField", "SelectNamed", "CheckboxBase", "SwitchBase", "Spinner", "AddToast"} {
+	for _, name := range []string{"TextInput", "TextArea", "SearchField", "SelectBase", "CheckboxBase", "SwitchBase", "Spinner", "AddToast"} {
 		if !seen[name] {
 			t.Errorf("没扫到 %s 里的 wui.%s：名单该跟着改了", ownedControls[name].file, name)
 		}

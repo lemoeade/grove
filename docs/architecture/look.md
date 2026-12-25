@@ -135,8 +135,9 @@ radius and a shadow. The kind only says how big it is:
   notifications aren't inverted blocks.
 - **Popup menus**: across every window, context and button menus use mygo's native `PopoverMenus` (see
   [ui.md](ui.md#context-menus-and-button-menus)). `MenuLook` gives them, their submenus and the terminal's menu the look of
-  a `floatPanel` (`menuLook` in `floats.go`) and separators in `floatLine`; a menu only takes a style, so it isn't frosted. Two
-  keep mygo's look, which has no way in: the list of a `selectBox` and the context menu of a text field. In a menu, red is for
+  a `floatPanel` (`menuLook` in `floats.go`) and separators in `floatLine`; a menu only takes a style, so it isn't frosted. No
+  menu is wider than `menuMaxW`. The list of a `selectBox` looks the same: `ui.SelectNamed` has no way in, so it is put together
+  from `ui.SelectBase`. The context menu of a text field keeps mygo's look, for want of a way in. In a menu, red is for
   what asks in red (`AskDanger`), nothing else. The menu bar, the Dock menu and dialogs of the system are drawn by macOS.
 - **Frosted glass (`ui/frost.go`)**: `floatLook` puts the background in with `frostFill(el, bg)`. When Reduce
   Transparency and Increase Contrast are off and opacity is below 100 (`Settings.Frost`, JSON `frostOpacity`, 50–100,

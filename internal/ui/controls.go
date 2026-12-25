@@ -391,8 +391,61 @@ func inBox() style.Attr {
 }
 
 // selectBox 是一个下拉：和 textField 一样的底、边和高，名字一样靠左 fieldPadX。name（nil 是照写）给值换个显示的名字。
+// 点开的列表是菜单的样子（menuLook），也不超过 menuMaxW；wui.SelectNamed 的列表没有地方给样子，所以用 SelectBase 自己拼。
 func selectBox(cur *wui.Signal[string], values func() []string, name func(v string) string) wui.Element {
-	el := wui.SelectNamed(cur, values, name)
-	el.Style(fieldLook(), style.PaddingX(fieldPadX), style.PaddingY(0), style.MinWidth(settingCtlW))
+	if name == nil {
+		name = func(v string) string { return v }
+	}
+	shown := func() string { return name(cur.Get()) }
+	sel := wui.SelectBase(cur)
+	el := sel.Trigger.Value(shown).Style(fieldLook(), style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8),
+		style.PaddingX(fieldPadX), style.PaddingY(0), style.MinWidth(settingCtlW),
+		style.Hover(style.Background(style.Palette.SurfaceHover)), style.Pressed(style.Background(style.Palette.SurfacePressed)))
+	el.Children(func() {
+		wui.Text(shown).Style(oneLine())
+		wui.Icon(iconChevron).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+	})
+	sel.Popup(func(panel wui.Element) {
+		panel.Style(menuLook(theme()), style.Padding(4), style.MaxWidth(menuMaxW))
+		fill := func(v string, item wui.Element) { selectRow(item, v == cur.Peek(), name(v)) }
+		vs := values()
+		if len(vs) > selectAllMax {
+			long := ""
+			for _, v := range vs {
+				if n := name(v); len(n) > len(long) {
+					long = n
+				}
+			}
+			panel.Style(style.Width(min(menuMaxW, menuWidth(long)+selectRowPad)))
+			sel.Items(vs, fill).ItemLabel(name) // 它自己滚
+			return
+		}
+		panel.Style(style.Overflow(style.Scroll))
+		for _, v := range vs {
+			fill(v, sel.Item(v))
+		}
+	})
 	return el
+}
+
+// selectAllMax 是下拉的列表最多几项时一次画全；再多的（分支、终端配色）只画看得见的，没画的撑不开宽度，所以按字节最长的
+// 那个名字算，selectRowPad 是一行里名字以外的宽：边线、列表和行的留白、打勾的那一格和它后面的空，再多留 2。
+const (
+	selectAllMax = 50
+	selectRowPad = 2 + 8 + 16 + 12 + 8 + 2
+	selectRowH   = 24 // mygo 画的菜单一项的高
+)
+
+// selectRow 是下拉列表里的一项，和菜单的项一样：前面是打勾的那一格，键盘和指针在哪一项哪一项就亮。
+func selectRow(item wui.Element, on bool, name string) {
+	item.Label(name).Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(8), style.Padding(4, 8), style.MinHeight(selectRowH),
+		style.Radius(ctlRadius), style.NoShrink(true), style.Focused(style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText)))
+	item.Children(func() {
+		mark := ""
+		if on {
+			mark = "✓"
+		}
+		wui.Text(mark).Style(style.Width(12), style.NoShrink(true))
+		wui.Text(name).Style(oneLine())
+	})
 }

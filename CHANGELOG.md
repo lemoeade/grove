@@ -47,6 +47,7 @@ What changed in each version, newest first.
   is cut off shows in full on hover.
 - In the branch menu, the upstream is on the right in gray, just `origin` when it has the name of the branch. In the list of tags,
   so is the date.
+- The lists of the drop-downs in Settings and in New Worktree look like the other menus.
 - Several files dropped on the Dock icon open together, instead of one after another.
 - VoiceOver calls a terminal by its name in the language of the interface, and reads a tooltip that repeats the name once.
 
