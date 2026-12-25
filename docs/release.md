@@ -47,13 +47,13 @@ To release a new version:
    ```
 
 6. Commit (`chore(release): v<version>`), push main, then tag that commit and push the tag:
-   `git tag v<version> && git push origin v<version>`. `release.yml` runs `go vet` and the tests again before it builds,
-   after the draft exists; waiting for `CI ok` on main before tagging means a red run never leaves a tag and a draft to
-   clean up.
-7. Once `release.yml` has created the draft Release and uploaded the files (ten minutes or so), look over the draft on
-   the GitHub Releases page (its notes come from the CHANGELOG section, so fix wording there first and re-run the
-   workflow, or edit the draft) and click Publish. Only after publishing do installed copies of Grove see the new version,
-   and only then does `install.sh` install it.
+   `git tag v<version> && git push origin v<version>`. The tag can go right after main: `release.yml` waits until CI has
+   passed on that commit and builds nothing before. If CI fails, there is no draft, only the tag to move once it's fixed:
+   `git push origin :v<version> && git tag -d v<version>`.
+7. Once `release.yml` has finished (about five minutes after CI passed, if GitHub has a macOS machine), there is a draft
+   Release whose files have all been checked. Read its notes on the GitHub Releases page (they come from the CHANGELOG
+   section, so fix wording there first and tag again, or edit the draft) and click Publish. Only after publishing do
+   installed copies of Grove see the new version, and only then does `install.sh` install it.
 
 ## Building
 
@@ -114,35 +114,40 @@ command still works for now. A DMG made this way can be notarized as described b
 
 `.github/workflows/release.yml` runs when a `v*` tag is pushed:
 
-1. **Check, create the draft** (ubuntu): the tag must equal `v` + `version` from `mygo.json`, and `CHANGELOG.md` must
-   have a `## v<version>` section; if either doesn't match, it stops (creating nothing). Then
-   `gh release create --draft --verify-tag --generate-notes` creates a draft Release. Its notes are the version's
-   CHANGELOG section followed by install instructions, printed by `.github/scripts/release-notes.sh <version>` (it
-   joins the CHANGELOG's 120-column wrapped lines back together, since GitHub keeps line breaks in Release notes);
-   `--generate-notes` appends GitHub's "Full Changelog" compare link. If the draft already exists (a re-run), its notes
-   are replaced from the CHANGELOG again; a published Release is left alone. Preview the notes locally with
-   `.github/scripts/release-notes.sh 1.2.3`. The update window shows the same CHANGELOG section.
-2. **Build, upload** (`macos-latest`): `go vet`, `go test`, picks the signing identity based on secrets (next section),
-   installs NSIS (`brew install makensis`, for the Windows installer), then
+1. **Check the version, wait for CI** (ubuntu): the tag must equal `v` + `version` from `mygo.json`, and `CHANGELOG.md`
+   must have a `## v<version>` section that fits into GitHub's Release notes (125,000 characters); if either doesn't
+   match, it stops. Then `.github/scripts/wait-ci.sh` waits until `ci.yml` has passed on the tagged commit. The release
+   doesn't run the tests itself: they are the same tests on the same commit.
+2. **Build**, on two machines at once:
+   - `macos-latest`: picks the signing identity based on secrets (next section), then builds, signs and makes the DMG
+     and the update packages with `go tool mygo build -skip-notarize -sign "$SIGN_IDENTITY" -platform darwin/arm64`.
+   - ubuntu: installs NSIS (for the Windows installer), then `go tool mygo build -platform linux/amd64,windows/amd64`.
+     Linux and Windows are previews (see [product.md](product.md)): mygo needs no cgo, so any machine cross-compiles
+     them, and nothing runs them before release.
+3. **Check the files, create the draft** (ubuntu): `go run ./tools/release <directory>` checks everything that will be
+   uploaded: no file missing or left over, `SHA256SUMS`, the version, notes, addresses and sizes in the update
+   manifests, and both signatures of every update package (`signature` is what installed 0.6.x checks, `signature2` what
+   0.7.0 and later check). Only when all of it is right does `gh release create --draft --verify-tag --generate-notes`
+   create the draft with all the files. Its notes are the version's CHANGELOG section followed by install instructions,
+   printed by `.github/scripts/release-notes.sh <version>` (it joins the CHANGELOG's 120-column wrapped lines back
+   together, since GitHub keeps line breaks in Release notes); `--generate-notes` appends GitHub's "Full Changelog"
+   compare link. Preview the notes locally with `.github/scripts/release-notes.sh 1.2.3`. The update window shows the
+   same CHANGELOG section.
 
-   ```bash
-   go tool mygo build -skip-notarize -sign "$SIGN_IDENTITY" -platform darwin/arm64,linux/amd64,windows/amd64 -upload
-   ```
+Files of the draft: `grove-<version>-arm64.dmg`, `grove-<version>-darwin-arm64.tar.gz` (the update package),
+`update-darwin-arm64.json` (the update manifest: version, the CHANGELOG section, each package's URL, size and Ed25519
+signatures), `install.sh` and `SHA256SUMS`. Linux adds `grove-<version>-linux-amd64.tar.gz` (installed and updated by the
+same `install.sh`), `grove_<version>_amd64.deb`, `grove-<version>-1.x86_64.rpm` and `update-linux-amd64.json`; Windows adds
+`grove-setup-<version>-amd64.exe` (unsigned: SmartScreen warns), `install.ps1`, its update package and
+`update-windows-amd64.json`. Every platform also gets delta packages from its last published versions, like
+`grove-<old version>-to-<version>-darwin-arm64.delta` (bsdiff). The `linux` block in `mygo.json` gives the desktop entry's
+description and category and the `grove` command.
 
-   Linux and Windows are previews (see [product.md](product.md)): mygo needs no cgo, so the same Mac cross-compiles
-   them, and nothing runs them before release.
+A step that fails leaves no draft behind. Re-running the workflow replaces the draft, notes included; a published Release
+is left alone. The draft isn't published automatically: review it, then click Publish.
 
-   Files uploaded to the draft: `grove-<version>-arm64.dmg`, `grove-<version>-darwin-arm64.tar.gz` (the update
-   package), delta packages like `grove-<old version>-to-<version>-darwin-arm64.delta` (from previously released
-   versions, bsdiff), `update-darwin-arm64.json` (the update manifest: version, the CHANGELOG section, each package's
-   URL, size and Ed25519 signature), `install.sh` and `SHA256SUMS`. Linux adds `grove-<version>-linux-amd64.tar.gz`
-   (installed and updated by the same `install.sh`), `grove_<version>_amd64.deb`, `grove-<version>-1.x86_64.rpm` and
-   `update-linux-amd64.json`; Windows adds `grove-setup-<version>-amd64.exe` (unsigned: SmartScreen warns),
-   `install.ps1`, its update package and `update-windows-amd64.json`. The `linux` block in `mygo.json` gives the desktop
-   entry's description and category and the `grove` command.
-
-The draft isn't published automatically: review it, then click Publish. Re-running the workflow replaces the files in
-the draft.
+To try a change to this workflow, trigger it manually (`gh workflow run release.yml`): it builds, signs and checks the
+version in `mygo.json` as a release would, keeps the files as artifacts of the run, and creates no draft.
 
 Secrets to set (from the repo root, in your own terminal; never paste private keys, certificates or passwords into
 chats, issues or logs):

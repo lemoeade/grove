@@ -1,7 +1,10 @@
-# Grove 的发布：推一个 v* 标签（和 mygo.json 的 version 一致）→ 建草稿 Release → macOS 上测试、构建、签名、
-# 把 DMG、更新包（tar.gz、增量包）、update-<平台>.json、install.sh、SHA256SUMS 传到草稿里；Linux / Windows（预览版）
-# 在同一台 Mac 上交叉编译，多出 .deb / .rpm / Linux 的 tar.gz、Windows 的 setup.exe 和 install.ps1。
+# Grove 的发布：推一个 v* 标签（和 mygo.json 的 version 一致）→ 等这个提交的 CI 通过 → 两台机器同时构建、签名（macOS 的在
+# Mac 上；Linux / Windows 是预览版，在 Linux 上交叉编译）→ 把全部文件核对一遍（tools/release）→ 都对了才建草稿 Release。
+# 哪一步没过都不留下草稿，修好了重推标签，或者 gh run rerun。
 # 草稿看过以后在 GitHub 上点 Publish，装好的 Grove 才会看到新版本（install.sh 也只装发布了的）。
+#
+# 手动触发（workflow_dispatch）是试跑：照样构建、签名、核对，文件留在这次运行里，不等 CI、不建草稿。改了这个文件先这样试。
+# 测试不在这里跑：CI 跑过一遍，发布的是同一个提交。
 #
 # 没有 Apple 开发者账号：不公证（有了以后设 APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD 三个 Secret 就公证，见下面导入证书那步）。签名二选一——
 #   - 设了 MACOS_CERTIFICATE（自签的“代码签名”证书 .p12，base64）和 MACOS_CERTIFICATE_PASSWORD、MACOS_SIGN_IDENTITY：
@@ -14,56 +17,57 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
-  contents: write # 建草稿 Release、往里传文件
+  contents: read
 
 env:
   GOTOOLCHAIN: auto # go.mod 要的 Go 可能比 runner 上的新；mygo 锁在 go.mod 里的版本
+
+defaults:
+  run:
+    shell: bash # 写明了才带 pipefail：核对的输出接着 tee，没有它核对不过也算过
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  draft-release:
-    name: 核对版本、建草稿
+  check:
+    name: 核对版本，等 CI 通过
     runs-on: ubuntu-latest
+    timeout-minutes: 180 # CI 没分到机器会自动重跑好几遍
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
 
       - name: 标签、mygo.json、CHANGELOG 对得上
         run: |
           version="$(jq -r .version mygo.json)"
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::标签 $GITHUB_REF_NAME 和 mygo.json 的 version $version 对不上"
             exit 1
           fi
-          # 更新窗口里的“改了什么”取 CHANGELOG.md 里这个版本的那一节（## v1.2.3 — 日期）
-          if ! grep -Eq "^## \[?v?${version//./\\.}\]?([[:space:]]|$)" CHANGELOG.md; then
-            echo "::error::CHANGELOG.md has no ## v$version section (rename “## Unreleased” to it before tagging)"
+          # 更新窗口和 Release 里的“改了什么”取 CHANGELOG.md 里这个版本的那一节（## v1.2.3 — 日期）
+          .github/scripts/release-notes.sh "$version" > "$RUNNER_TEMP/notes.md"
+          # GitHub 的 Release 正文最多 125000 个字符，留一点给它自己接的对比链接
+          if [ "$(wc -m < "$RUNNER_TEMP/notes.md")" -gt 124000 ]; then
+            echo "::error::CHANGELOG 里 v$version 这一节太长，GitHub 的 Release 正文放不下"
             exit 1
           fi
 
-      - name: 建草稿 Release
+      - name: 等 CI 通过
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          # 正文是 CHANGELOG 里这个版本那一节加安装说明（release-notes.sh）；--generate-notes 只在后面接上 PR 列表和
-          # “Full Changelog” 对比链接（没有 PR 时就只有那个链接，正文不能只靠它）
-          .github/scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
-          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              --draft --verify-tag --title "Grove ${GITHUB_REF_NAME#v}" \
-              --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
-          elif [ "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ]; then
-            # 重跑：草稿的正文换成现在的 CHANGELOG（发布了的不动）
-            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"
-          fi
+        run: .github/scripts/wait-ci.sh "$GITHUB_SHA"
 
-  build:
-    name: 构建、签名、上传（macOS）
-    needs: draft-release
+  mac:
+    name: 构建、签名（macOS）
+    needs: check
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -74,11 +78,6 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: 版本
-        run: |
-          go version
-          go list -m github.com/egoist/mygo
-
       - name: 更新签名的私钥在不在
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
@@ -87,11 +86,6 @@ jobs:
             echo "::error::没设 MYGO_UPDATER_PRIVATE_KEY：gh secret set MYGO_UPDATER_PRIVATE_KEY < mygo-update.key"
             exit 1
           fi
-
-      - name: go vet / go test
-        run: |
-          go vet ./...
-          go test -count=1 -timeout 20m ./... # internal/ui 在 runner 上能跑到七八分钟，默认 10 分钟一个包的上限太紧
 
       - name: 导入自签名证书（设了才导）
         env:
@@ -135,24 +129,120 @@ jobs:
             echo "没设 APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD：不公证"
           fi
 
-      - name: NSIS（Windows 安装器）
-        run: |
-          brew install makensis
-          makensis -VERSION
-
-      - name: 构建并传到草稿 Release
+      - name: 构建
         env:
-          GH_TOKEN: ${{ github.token }}
-          PLATFORMS: darwin/arm64,linux/amd64,windows/amd64
+          GH_TOKEN: ${{ github.token }} # 下载旧版本做增量包
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
           skip=-skip-notarize
           if [ -n "$NOTARIZE" ]; then skip=; fi
-          # Linux / Windows 是预览版：在这台 Mac 上交叉编译（mygo 不用 cgo），Windows 安装器要 NSIS（brew 装的 makensis）
-          go tool mygo build $skip -sign "$SIGN_IDENTITY" -platform "$PLATFORMS" -upload
+          go tool mygo build $skip -sign "$SIGN_IDENTITY" -platform darwin/arm64
 
       - name: 签名看一眼
         run: |
+          codesign --verify --deep --strict build/darwin-arm64/Grove.app
           codesign -dvv build/darwin-arm64/Grove.app 2>&1 | grep -E 'Identifier|Authority|Signature|flags' || true
           codesign -d -r- build/darwin-arm64/Grove.app 2>&1 | tail -1
-          ls -la build/darwin-arm64 build/linux-amd64 build/windows-amd64 build
+
+      - name: 收拢要发的文件
+        run: bash .github/scripts/release-files.sh files
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-macos
+          path: files/
+          if-no-files-found: error
+          compression-level: 0 # 都是压过的
+          retention-days: 14
+
+  others:
+    name: 构建（Linux / Windows）
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 更新签名的私钥在不在
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          if [ -z "$MYGO_UPDATER_PRIVATE_KEY" ]; then
+            echo "::error::没设 MYGO_UPDATER_PRIVATE_KEY：gh secret set MYGO_UPDATER_PRIVATE_KEY < mygo-update.key"
+            exit 1
+          fi
+
+      - name: NSIS（Windows 安装器）
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nsis > /dev/null
+          makensis -VERSION
+
+      - name: 构建
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: go tool mygo build -platform linux/amd64,windows/amd64
+
+      - name: 收拢要发的文件
+        run: bash .github/scripts/release-files.sh files
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-others
+          path: files/
+          if-no-files-found: error
+          compression-level: 0 # 都是压过的
+          retention-days: 14
+
+  draft:
+    name: 核对文件，建草稿
+    needs: [mac, others]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # 建草稿 Release、往里传文件
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: parts
+
+      - name: 合到一起，核对
+        run: |
+          mkdir files
+          # 两边各有一份 SHA256SUMS，合成一份；install.sh 两边都有，内容不一样的话会剩两行，核对时就不过
+          cat parts/*/SHA256SUMS | sort -u | sort -k2 > SHA256SUMS
+          for part in parts/*; do cp "$part"/* files/; done # 一次全拷的话，GNU cp 碰到同名的会报错
+          mv SHA256SUMS files/
+          go run ./tools/release files | tee "$RUNNER_TEMP/report"
+          { echo '```'; cat "$RUNNER_TEMP/report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 建草稿 Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          case "$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null || true)" in
+            false) echo "::error::$tag 已经发布了，不动它"; exit 1 ;;
+            true) gh release delete "$tag" --yes ;; # 重跑：旧草稿整个换掉，标签留着
+          esac
+          # 正文是 CHANGELOG 里这个版本那一节加安装说明；--generate-notes 只在后面接上 “Full Changelog” 对比链接
+          .github/scripts/release-notes.sh "${tag#v}" > "$RUNNER_TEMP/notes.md"
+          gh release create "$tag" --draft --verify-tag --title "Grove ${tag#v}" \
+            --notes-file "$RUNNER_TEMP/notes.md" --generate-notes files/*
+          gh release view "$tag" --json url --jq '"草稿：" + .url' | tee -a "$GITHUB_STEP_SUMMARY"
