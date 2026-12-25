@@ -19,10 +19,11 @@ type DiffView interface {
 	Current() (cur int, inside bool)
 	NextHunk(dir int) int // 往下（dir > 0）/ 往上的那处，到头了是 -1
 	GoToHunk(i int)
-	GoToLine(line int) // 把新的一边第 line 行（从 0 起）滚进视图、放上光标
-	LineCount() int    // 新的一边有几行
-	Unified() bool     // 现在排成统一的一栏
-	Narrow() bool      // 现在这么宽放不下两栏
+	GoToLine(line int)               // 把新的一边第 line 行（从 0 起）滚进视图、放上光标
+	LineCount() int                  // 新的一边有几行
+	Caret() (line, off int, ok bool) // 新的一边的光标在第几行（从 0 起）第几个字节前；没有光标、选着字时 ok 为 false
+	Unified() bool                   // 现在排成统一的一栏
+	Narrow() bool                    // 现在这么宽放不下两栏
 	Chord() text.Binding
 	ChordKey(stroke text.Binding) bool // 同 EditorView 的
 }

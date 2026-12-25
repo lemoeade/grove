@@ -488,6 +488,8 @@ func buildCommands() []*Command {
 			Enabled: func(a *App) bool { return a.Ed().CanBack() }, Run: func(a *App) { a.Ed().Back() }},
 		{ID: "nav.forward", Title: "前进", Group: "前往", Mods: ctrl | shift, Key: ui.KeyMinus,
 			Enabled: func(a *App) bool { return a.Ed().CanForward() }, Run: func(a *App) { a.Ed().Forward() }},
+		{ID: "nav.lastEdit", Title: "回到上次改动的地方", Group: "前往",
+			Enabled: func(a *App) bool { return a.Ed().CanGoToLastEdit() }, Run: func(a *App) { a.Ed().GoToLastEdit() }},
 	}...)
 	cs = append(cs, paletteMenuCommands()...)
 	cs = append(cs, []*Command{

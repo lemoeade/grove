@@ -39,6 +39,7 @@ type EditorState struct {
 	Grp       *Group  // 有键盘的那组
 	closed    []closedDoc
 	nav       navTrail               // 看过的标签和位置，‹ › 在里面走
+	last      lastEdit               // 最近一次改动在哪（lastedit.go）
 	views     map[docs.Key]viewMark  // 被顶掉的预览标签看到哪了（noteView，最多 maxViewMarks 条）
 	viewOrder []docs.Key             // views 的最近记录顺序（旧的在前，超上限时淘汰最旧的）
 	mru       []docs.Key             // 切到过的标签，最近的在前（⌃Tab 按它走，tabswitch.go）
@@ -728,6 +729,7 @@ func (em EdMod) CloseDoc(d *docs.Doc) {
 func (em EdMod) release(d *docs.Doc, copies bool) {
 	d.Gen.Cancel()
 	em.clearAutoSave(d)
+	em.editClosed(d)
 	if copies {
 		em.promoteCopy(d)
 	}
@@ -900,6 +902,7 @@ func (em EdMod) followMove(root, from, to string) {
 		em.a.Tree().compareMoved(docs.NewFile(root, from).Abs, docs.NewFile(root, to).Abs)
 	})
 	st := em.st()
+	st.last.editMoved(root, from, to)
 	for i, c := range st.closed {
 		if c.kind == docs.File && c.root == root && files.Under(c.rel, from) {
 			st.closed[i].rel = to + c.rel[len(from):]
@@ -940,6 +943,9 @@ func (em EdMod) rekey(change func()) {
 		}
 	}
 	st := em.st()
+	if k, ok := moved[st.last.key]; ok {
+		st.last.key = k
+	}
 	for i := range st.nav.steps {
 		if k, ok := moved[st.nav.steps[i].key]; ok {
 			st.nav.steps[i].key = k

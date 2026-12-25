@@ -1247,6 +1247,7 @@
   "和现在的设置一样": "Same as the current settings",
   "和终端后台进程的连接断了": "Lost the connection to the terminal background process",
   "回到这个仓库自己的历史": "Back to this repository’s own history",
+  "回到上次改动的地方": "Go to Last Edit Location",
   "回到默认：%s": "Back to default: %s",
   "回滚": "Scrollback",
   "回答": "Answer",

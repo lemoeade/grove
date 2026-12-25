@@ -74,6 +74,7 @@ func (a *App) docFrame(d *docs.Doc, focused bool) {
 	if d.IsChangeDiff() || IsCompare(d) {
 		if d.Info == "" && d.ImgDiff == nil && !d.Loading {
 			a.Ops().BindDiffEdit(d)
+			a.Ed().noteEdit(d, focused)
 		}
 		return
 	}
@@ -95,6 +96,7 @@ func (a *App) docFrame(d *docs.Doc, focused bool) {
 	a.LSP().LSPTick(d)                   // 语言服务器：补全不全时接着问、签名帮助跟着打字、大纲换成服务器的（没开时什么都不做）
 	a.Search().Shown().syncHits(d)       // 搜索结果在这个文件里的几处跟着字挪（搜索页没开着也挪：F4 照它跳）
 	a.Ed().SyncPeek(d)                   // 就地卡跟上光标，块没了就关
+	a.Ed().noteEdit(d, focused)          // 上次改动的地方
 }
 
 // AfterFrame 排一件这一帧画完再做的事（比如在列表的行循环里选了"移除仓库"：等列表画完再改列表）。
