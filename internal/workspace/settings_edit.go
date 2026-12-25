@@ -9,14 +9,6 @@ import (
 // 一行一行地改，都在这里。设置窗口不碰 Settings 的字段：一项一个值的走设置表（settings_schema.go，那里的 Set 也调这些），
 // 表格走这些带下标（或语言名）的方法；改完照样调 SettingsChanged。
 
-// SetLang 改界面语言（Langs 之一；"" 是没选过，按应用的默认，不认的值换回 ""）。
-func (s *Settings) SetLang(v string) {
-	if !slices.Contains(Langs, v) {
-		v = ""
-	}
-	s.Lang = v
-}
-
 // SetFrost 改浮层底色盖的百分数（越界、等于默认的存成 0）。
 // 只整理这一项：整体 Clamp 会顺手把终端配置表里还没填完的行丢掉。
 func (s *Settings) SetFrost(pct int) {

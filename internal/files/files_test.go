@@ -708,8 +708,8 @@ func TestDirLinks(t *testing.T) {
 			t.Errorf("链接里面的目录 / 环 %+v", r)
 		}
 	}
-	if !tr.InLink("link/inner/y.go") || tr.InLink("link") || tr.InLink("a/x.go") {
-		t.Error("InLink")
+	if !tr.throughLink("link/inner") || tr.throughLink("") || tr.throughLink("a") { // 文件在不在链接里面，看它所在的目录
+		t.Error("throughLink")
 	}
 	for p, want := range map[string]string{"link": "", "link/inner": "", "link/inner/deeper": "", "a/sub": "a/sub", "": ""} {
 		if got := tr.OutsideLinks(p); got != want {
@@ -1004,16 +1004,16 @@ func TestApplyIgnoredOverflowNoPanic(t *testing.T) {
 	}
 }
 
-// 只有 lazyLinks（Links 为空）时，throughLink / InLink / OutsideLinks 仍能正确识别。
+// 只有 lazyLinks（Links 为空）时，throughLink / OutsideLinks 仍能正确识别。
 func TestThroughLinkLazyOnly(t *testing.T) {
 	var tr Tree
 	tr.Done(tr.Start(), List([]string{"a/x.go"}, nil), nil)
 	tr.lazyLinks = map[string]Link{"a/sub": {Target: "../other", Dir: true}}
-	if !tr.InLink("a/sub/f.go") {
-		t.Error("lazyLinks 下的文件应判为 InLink")
+	if !tr.throughLink("a/sub") {
+		t.Error("lazyLinks 下的文件应判为在链接里面")
 	}
-	if tr.InLink("a/sub") {
-		t.Error("链接本身不算 InLink")
+	if tr.throughLink("a") {
+		t.Error("链接本身不算在链接里面")
 	}
 	if got := tr.OutsideLinks("a/sub/deep"); got != "a" {
 		t.Errorf("OutsideLinks = %q，要 a", got)

@@ -246,9 +246,6 @@ func TestParseSheet(t *testing.T) {
 		@font-face { font-family: x; src: url(y) }
 		.e { color: green
 	`)
-	if sh.Empty() {
-		t.Fatal("空表")
-	}
 	// .a、:hover（永不中，但读得出）、p::bogus-elem（同上）、.b > .c、.e（没收尾也认）
 	if len(sh.rules) != 5 {
 		var sels []int
@@ -257,11 +254,6 @@ func TestParseSheet(t *testing.T) {
 		}
 		t.Errorf("规则数 = %d %v", len(sh.rules), sels)
 	}
-	var nilSheet *Sheet
-	if !nilSheet.Empty() || !(&Sheet{}).Empty() {
-		t.Error("nil / 零值应该是空表")
-	}
-	nilSheet.Add(sh) // 不 panic
 
 	// 少了个 ) / ]：那条认不出、跳过，后面的规则照用
 	for _, src := range []string{
@@ -271,12 +263,6 @@ func TestParseSheet(t *testing.T) {
 		if got := styleOf(ParseSheet(src), el("h1", ""), "").Get("color"); got != "blue" {
 			t.Errorf("%q 以后的规则丢了：color = %q", src, got)
 		}
-	}
-	a := ParseSheet(".x{color:red}")
-	a.Add(ParseSheet(".x{color:blue}"))
-	x := el("div", "class=x")
-	if got := styleOf(a, x, "").Get("color"); got != "blue" {
-		t.Errorf("Add 后来的压过先来的：%q", got)
 	}
 }
 

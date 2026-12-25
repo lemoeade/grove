@@ -835,18 +835,6 @@ func (em EdMod) closeSaved(ds []*docs.Doc) {
 	}
 }
 
-// MoveDoc 把标签从 from 挪到 to（拖标签）；当前标签不变。顺序按工作区记进会话。
-func (em EdMod) MoveDoc(from, to int) {
-	if from == to || from < 0 || to < 0 || from >= len(em.st().Docs) || to >= len(em.st().Docs) {
-		return
-	}
-	cur := em.CurrentDoc()
-	d := em.st().Docs[from]
-	em.st().Docs = slices.Insert(slices.Delete(em.st().Docs, from, from+1), to, d)
-	em.st().Sel = slices.Index(em.st().Docs, cur)
-	em.a.MarkDirty()
-}
-
 // CanReopen 是有没有关掉的标签可以重新打开。
 func (em EdMod) CanReopen() bool { return len(em.st().closed) > 0 }
 

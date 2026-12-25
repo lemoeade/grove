@@ -77,19 +77,6 @@ func (s *Sheet) matching(e Element, elem string) []*rule {
 // HasPseudo 是样式表里有没有可能命中的 ::before / ::after 规则。
 func (s *Sheet) HasPseudo() bool { return s != nil && s.pseudo }
 
-// Add 把 o 的规则接在 s 后面（后来的同优先级压过先来的）。
-func (s *Sheet) Add(o *Sheet) {
-	if s == nil || o == nil {
-		return
-	}
-	for _, r := range o.rules {
-		s.add(*r)
-	}
-}
-
-// Empty 是表里一条规则都没有。
-func (s *Sheet) Empty() bool { return s == nil || len(s.rules) == 0 }
-
 // ParseSheet 读一张样式表（<style> 的内容）。@media、@font-face 这类 @ 规则整块跳过；选择器列表里认不出的那个跳过，
 // 别的照常用。
 func ParseSheet(src string) *Sheet {

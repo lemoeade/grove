@@ -585,15 +585,6 @@ func (ws *Workspace) OneRepo() *Repo {
 	return ws.Repos[0]
 }
 
-// TotalChanges 是所有仓库的变更数。
-func (ws *Workspace) TotalChanges() int {
-	n := 0
-	for _, r := range ws.Repos {
-		n += r.Status.Count
-	}
-	return n
-}
-
 // TotalBehind 是所有仓库加起来落后几个提交（按上次抓取算）。改写过推送的不算：远端那几个是改写之前的，不用拉。
 func (ws *Workspace) TotalBehind() int {
 	n := 0

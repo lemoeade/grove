@@ -106,7 +106,7 @@ What stays on `App` (the module accessors and the methods in the core files `app
 the command table and `Exec`, talking to the user (`Ask`, `AskDanger`, `Fail`, the `Say` methods),
 the frame phases (`BeginFrame`, `EndFrame`, `AfterFrame`), `MarkDirty`, the menu bar, the binding accessors and the dialog
 openers that span several modules. Reads that only look at
-workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `TotalChanges`, and the read accessors
+workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `TotalBehind`, and the read accessors
 `HistState()`, `SearchView()` …), so a view handed `wsp *app.Workspace` can ask them without the whole `App`.
 
 - **Facades are handles, not state.** A facade holds only the `*App` and reads `a.Ws` / `a.W` on every call, so a facade

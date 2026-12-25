@@ -126,7 +126,8 @@ func TestTabDrag(t *testing.T) {
 
 	// 重开：顺序是拖过之后的
 	a.Ed().OpenFile(r, "README.md", true)
-	a.Ed().MoveDoc(1, 0)
+	ds := uitest.Docs(a)
+	a.Ed().DropOnTab(ds[1], ds[0]) // 拖标签松开时调的那个
 	a.Flush()
 	a.Close()
 	b, _, wait2 := newUI(t, ws, state)

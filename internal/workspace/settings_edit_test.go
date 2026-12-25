@@ -68,18 +68,9 @@ func TestSetFrostKeepsDraftProfile(t *testing.T) {
 	}
 }
 
-// TestSettingsEditClamping：SetLang / SetHistoryDays / SetScrollback / SetWebHostKind 各自整理非法输入。
+// TestSettingsEditClamping：SetHistoryDays / SetScrollback / SetWebHostKind 各自整理非法输入。
 func TestSettingsEditClamping(t *testing.T) {
 	var s Settings
-	s.SetLang("zh")
-	if s.Lang != "zh" {
-		t.Fatalf("SetLang(zh) = %q", s.Lang)
-	}
-	s.SetLang("fr")
-	if s.Lang != "" {
-		t.Fatalf("SetLang(fr) = %q，要空", s.Lang)
-	}
-
 	s.SetHistoryDays(90)
 	if s.HistoryDays != 90 {
 		t.Fatalf("SetHistoryDays(90) = %d", s.HistoryDays)

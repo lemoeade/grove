@@ -172,9 +172,6 @@ func (t *Tree) throughLink(p string) bool {
 	return false
 }
 
-// InLink 是 p 在指向目录的符号链接里面（路径穿过链接，Row.Linked）。
-func (t *Tree) InLink(p string) bool { return p != "" && t.throughLink(DirOf(p)) }
-
 // OutsideLinks 是往 p 那里新建、粘贴时真放进去的目录：p 是链接目录或在它里面时是最外面那个链接所在的目录
 // （不往链接指的地方写），否则就是 p。
 func (t *Tree) OutsideLinks(p string) string {

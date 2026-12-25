@@ -307,7 +307,7 @@ func TestComputeTotalMatchBudget(t *testing.T) {
 	}
 }
 
-// Sheet 的分堆与 HasPseudo：元素只试自己的那几堆，先后照源码的，Add 进来的也算。
+// Sheet 的分堆与 HasPseudo：元素只试自己的那几堆，先后照源码的。
 func TestSheetBucketsAndHasPseudo(t *testing.T) {
 	var nilSh *Sheet
 	if nilSh.HasPseudo() || (&Sheet{}).HasPseudo() {
@@ -320,10 +320,6 @@ func TestSheetBucketsAndHasPseudo(t *testing.T) {
 	pseudo := ParseSheet(`.a::before { content: "x" }`)
 	if !pseudo.HasPseudo() {
 		t.Error("含 ::before 的表 HasPseudo 应为 true")
-	}
-	plain.Add(pseudo)
-	if !plain.HasPseudo() {
-		t.Error("Add 合入 ::before 后 HasPseudo 应为 true")
 	}
 
 	// 同优先级不同桶按源码顺序决定胜负：[data-x]（univ）在 .foo（byClass）之后，应由 [data-x] 赢；
