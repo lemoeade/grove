@@ -174,6 +174,13 @@ so fix it instead of retrying. The causes found so far:
   the real `~/.zshrc`, whose completions and plugins take half a second on an idle machine and far longer on a busy one.
   `TestMain` in `internal/ui` and `internal/app` goes through `testutil.Run`, which points `ZDOTDIR` at an empty
   configuration (one set from outside is kept). A test that needs its own `.zshrc` sets `ZDOTDIR` itself (`zshState`).
+- **Shortening a package variable that goroutines of earlier tests still read.** `TestConnWriteFailed` set `sendTimeout`
+  in `internal/termd` to 300 ms; a connection left by an earlier test read it from its own goroutine (`writer`, `drain`)
+  when its `Read` started, and `-race` reported a data race in one full run at a load of 100. A value that
+  background goroutines read belongs to the thing they serve: each `Conn` takes its two timeouts when it is made
+  (`newConn`), the defaults are constants, and a test shortens them on its own connection before the goroutines start.
+  The server's hooks in that package (`handshakeTimeout`, `clientWriteTimeout`, `killGroup`…) are still package
+  variables; they have not been reported, their servers are stopped and waited for when a test ends.
 
 To check a suspect, run it many times under load, e.g.
 `GOTOOLCHAIN=auto go test -count=20 -run '^TestX$' ./internal/app/` while another package's tests run alongside. When

@@ -115,6 +115,9 @@ type Conn struct {
 	ready     chan struct{}
 	startOnce sync.Once
 	closeOnce sync.Once
+
+	// 这个连接的两个时限，建的时候记下（newConn），之后不改：writer、drain 在自己的 goroutine 上读。
+	sendTimeout, closeTimeout time.Duration
 }
 
 // outFrame 是排着要写给 termd 的一帧；last 是写完就关连接（kill、detach）；typ 为 0 不写，只关（Close）。
@@ -127,11 +130,14 @@ type outFrame struct {
 // sendQueue 是写连接最多排几帧（再多的丢掉、send 报错）。
 const sendQueue = 512
 
-// sendTimeout 是一帧最多写多久（termd 卡住了：断开，会话留在 termd 里）。测试里调短。
-var sendTimeout = 10 * time.Second
-
-// closeTimeout 是 Close 最多等排着的帧写多久：termd 卡住了就不等了，直接关，不拖到 sendTimeout。
-var closeTimeout = 100 * time.Millisecond
+// sendTimeout 是一帧最多写多久（termd 卡住了：断开，会话留在 termd 里）；closeTimeout 是 Close 最多等排着的帧写多久：
+// termd 卡住了就不等了，直接关，不拖到 sendTimeout。每个连接建的时候各记一份（Conn.sendTimeout、closeTimeout），测试调短
+// 的是自己那个连接的。它们以前是包级变量：测试一改，前面的测试留下的连接还在 writer、drain 的 goroutine 上读，
+// -race 下偶尔报数据竞争（TestConnWriteFailed）。
+const (
+	sendTimeout  = 10 * time.Second
+	closeTimeout = 100 * time.Millisecond
+)
 
 // ErrSendBusy 是排着要写给 termd 的帧太多（termd 卡住了），这一帧没发。
 var ErrSendBusy = errors.New("termd: 写不进去，排着的太多")
@@ -183,13 +189,21 @@ func open(sock string, typ byte, req []byte) (*Conn, error) {
 		return nil, fmt.Errorf("termd: 回了 %q", t)
 	}
 	c.SetDeadline(time.Time{})
-	conn := &Conn{c: c, r: r, ready: make(chan struct{}), out: make(chan outFrame, sendQueue), done: make(chan struct{})}
+	conn := newConn(c, r)
 	if err := json.Unmarshal(p, &conn.Hello); err != nil {
 		c.Close()
 		return nil, err
 	}
 	go conn.writer()
 	return conn, nil
+}
+
+// newConn 是接在 c 上、从 r 读的连接，两个时限是默认的；writer 还没起。
+func newConn(c net.Conn, r *bufio.Reader) *Conn {
+	return &Conn{
+		c: c, r: r, ready: make(chan struct{}), out: make(chan outFrame, sendQueue), done: make(chan struct{}),
+		sendTimeout: sendTimeout, closeTimeout: closeTimeout,
+	}
 }
 
 // writer 按顺序把排着的帧写给 termd。写不出去分两种：termd 卡住不读（超过 sendTimeout）的马上断开；那头已经关了
@@ -202,7 +216,7 @@ func (c *Conn) writer() {
 		select {
 		case f := <-c.out:
 			if f.typ != 0 && !gone {
-				c.c.SetWriteDeadline(time.Now().Add(sendTimeout))
+				c.c.SetWriteDeadline(time.Now().Add(c.sendTimeout))
 				if err := writeFrame(c.c, f.typ, f.p); err != nil {
 					if errors.Is(err, os.ErrDeadlineExceeded) {
 						c.shut()
@@ -231,7 +245,7 @@ func (c *Conn) drain() {
 		return
 	}
 	select {
-	case <-time.After(sendTimeout):
+	case <-time.After(c.sendTimeout):
 		c.shut()
 	case <-c.done:
 	}
@@ -346,7 +360,7 @@ func (c *Conn) sendLast(typ byte) error {
 
 // Close 断开（和 Detach 一样，会话留着）：排在前面的帧写完再关，最多等 closeTimeout（不在这里等）。
 func (c *Conn) Close() error {
-	time.AfterFunc(closeTimeout, c.shut)
+	time.AfterFunc(c.closeTimeout, c.shut)
 	return c.sendLast(0)
 }
 

@@ -36,10 +36,6 @@ func TestMaxFrameCap(t *testing.T) {
 // TestConnCloseWhileWriteStuck：termd 停止读导致 writer 卡住时，
 // Conn.Close 必须在 closeTimeout 内关闭连接并放行 Read，不拖慢 10 秒。
 func TestConnCloseWhileWriteStuck(t *testing.T) {
-	oldClose := closeTimeout
-	closeTimeout = 80 * time.Millisecond
-	t.Cleanup(func() { closeTimeout = oldClose })
-
 	sock := testSock(t)
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
@@ -72,6 +68,7 @@ func TestConnCloseWhileWriteStuck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.closeTimeout = 80 * time.Millisecond // 只有 Close 读它，在这个 goroutine 上
 	c.Start()
 	readDone := make(chan error, 1)
 	go func() {
@@ -108,13 +105,7 @@ func TestConnCloseWhileWriteStuck(t *testing.T) {
 func readingConn(t *testing.T, raw []byte) *Conn {
 	c1, c2 := net.Pipe()
 	t.Cleanup(func() { c1.Close(); c2.Close() })
-	return &Conn{
-		c:     c1,
-		r:     bufio.NewReader(bytes.NewReader(raw)),
-		ready: make(chan struct{}),
-		out:   make(chan outFrame, sendQueue),
-		done:  make(chan struct{}),
-	}
+	return newConn(c1, bufio.NewReader(bytes.NewReader(raw)))
 }
 
 // Conn.Read 一次读不完一帧的接着给，空帧不给 (0, nil)，别的帧在它们的位置上回调，不认识的（老 termd 还会发响铃）跳过。
@@ -231,12 +222,13 @@ func (c *brokenWrite) Write([]byte) (int, error) { return 0, c.err }
 func (c *brokenWrite) Read([]byte) (int, error)  { <-c.closed; return 0, net.ErrClosed }
 func (c *brokenWrite) Close() error              { c.once.Do(func() { close(c.closed) }); return nil }
 
-// brokenConn 是写不出去的 Conn（writer 已经在跑）。
-func brokenConn(t *testing.T, err error) *Conn {
+// brokenConn 是写不出去的 Conn（writer 已经在跑），一帧最多写 wait。
+func brokenConn(t *testing.T, err error, wait time.Duration) *Conn {
 	c1, c2 := net.Pipe()
 	t.Cleanup(func() { c1.Close(); c2.Close() })
 	bw := &brokenWrite{Conn: c1, err: err, closed: make(chan struct{})}
-	c := &Conn{c: bw, r: bufio.NewReader(bw), ready: make(chan struct{}), out: make(chan outFrame, sendQueue), done: make(chan struct{})}
+	c := newConn(bw, bufio.NewReader(bw))
+	c.sendTimeout = wait // writer 起来之前定好：它和 drain 在自己的 goroutine 上读
 	go c.writer()
 	t.Cleanup(c.shut)
 	return c
@@ -245,9 +237,7 @@ func brokenConn(t *testing.T, err error) *Conn {
 // 写不出去：termd 卡住不读（写超时）的马上断开；那头关了连接的先不断，后面的帧不写、也排不满，等 Read 读到头；
 // Read 起来以后过 sendTimeout 还没读到头的（那头其实还开着）再断，不留一个写不进去又不报错的终端。
 func TestConnWriteFailed(t *testing.T) {
-	old := sendTimeout
-	sendTimeout = 300 * time.Millisecond
-	t.Cleanup(func() { sendTimeout = old })
+	const wait = 300 * time.Millisecond // 这两个连接的 sendTimeout
 	shut := func(c *Conn, within time.Duration) bool {
 		select {
 		case <-c.done:
@@ -257,13 +247,13 @@ func TestConnWriteFailed(t *testing.T) {
 		}
 	}
 
-	stuck := brokenConn(t, os.ErrDeadlineExceeded)
+	stuck := brokenConn(t, os.ErrDeadlineExceeded, wait)
 	stuck.Write([]byte("x"))
 	if !shut(stuck, testutil.Budget(time.Second)) {
 		t.Fatal("写超时了没断开")
 	}
 
-	c := brokenConn(t, syscall.EPIPE)
+	c := brokenConn(t, syscall.EPIPE, wait)
 	for range 2 * sendQueue { // 后面的帧丢掉，不堆在队里
 		if _, err := c.Write([]byte("x")); err != nil {
 			time.Sleep(time.Millisecond)
@@ -272,11 +262,11 @@ func TestConnWriteFailed(t *testing.T) {
 	if _, err := c.Write([]byte("x")); err != nil {
 		t.Fatalf("写不出去以后再写：%v", err)
 	}
-	if shut(c, 2*sendTimeout) {
+	if shut(c, 2*wait) {
 		t.Fatal("那头关了连接、Read 还没起来就断开了：它关之前发的帧读不到了")
 	}
 	c.Start()
-	if shut(c, sendTimeout/2) {
+	if shut(c, wait/2) {
 		t.Fatal("Read 刚起来就断开了")
 	}
 	if !shut(c, testutil.Budget(2*time.Second)) {
