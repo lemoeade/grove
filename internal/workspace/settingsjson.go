@@ -147,6 +147,9 @@ func ReadSettingsFile(data []byte) (s Settings, ignored []string, err error) {
 			}
 			continue
 		}
+		if k == "noBlameStatus" { // v0.7.0 关掉状态栏 blame 时存的：现在默认就关着
+			continue
+		}
 		// 老版本存正面的开关（inlineBlame 同 LoadState 的 legacyToggles）：false 迁成存反面的新键 = true
 		if inv := map[string]string{"treeStatusColors": "treeNoStatusColors", "inlineBlame": "noInlineBlame"}[k]; inv != "" {
 			var on bool

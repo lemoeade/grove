@@ -173,7 +173,7 @@ func TestSettingsSchemaInverted(t *testing.T) {
 		}
 	}
 	want := []string{"solidSelection", "noDiagrams", "noRemoteImages", "noPreviewScrollSync", "noEditorScrollSync", "noStickyScroll", "noWordComplete",
-		"noContinueLines", "noCloseTags", "noPasteIndent", "noHoverDefinition", "noLocalHistory", "treeNoFollow", "treeNoCompact", "treeNoGuides", "treeNoStatusColors", "noInlineBlame", "noBlameStatus"}
+		"noContinueLines", "noCloseTags", "noPasteIndent", "noHoverDefinition", "noLocalHistory", "treeNoFollow", "treeNoCompact", "treeNoGuides", "treeNoStatusColors", "noInlineBlame"}
 	if !slices.Equal(inv, want) {
 		t.Errorf("存反面的开关 %v，要 %v", inv, want)
 	}

@@ -235,7 +235,7 @@ var settingsSchema = []Setting{
 	textField("authorName", "作者名字", func(s *Settings) *string { return &s.AuthorName }),
 	textField("authorEmail", "作者邮箱", func(s *Settings) *string { return &s.AuthorEmail }),
 	invertedField("noInlineBlame", "行内 blame", func(s *Settings) *bool { return &s.NoInlineBlame }),
-	invertedField("noBlameStatus", "状态栏 blame", func(s *Settings) *bool { return &s.NoBlameStatus }),
+	toggleField("blameStatus", "状态栏 blame", func(s *Settings) *bool { return &s.BlameStatus }),
 
 	// 格式化、检查
 	toggleField("formatOnSave", "保存时格式化", func(s *Settings) *bool { return &s.FormatOnSave }),

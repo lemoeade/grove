@@ -738,9 +738,10 @@ does (the status bar has the number of commits then). A block's fill goes from l
 `blameShade`); a file with a single commit gets the lightest.
 
 The status bar shows the caret line's author and time (`StatusBlame`, `blameStatus` in `ui/blame.go`), like VS Code's
-`git.blame.statusBarItem`: on by default (`noBlameStatus`), click to find the commit in the history. It is the leftmost of
+`git.blame.statusBarItem`, when the setting of that name is on. It is off by default, since the end of the line already says it
+(0.7.0 had it on; the `noBlameStatus` it wrote is skipped). A click finds the commit in the history. It is the leftmost of
 the items on the right so the others stay put as its width changes, and only when the bar has room
-(`statusFull`). The inline blame is on by default too, like Zed (`noInlineBlame`). Resting the pointer on it opens the commit's
+(`statusFull`). The inline blame is on by default, like Zed (`noInlineBlame`). Resting the pointer on it opens the commit's
 card (`ged.Style.NoteHover`, `blameCard`), the one the history has, with links to the commit, its diff and its hash; the
 author's email is the tip of the name. Clicks still go to the editor.
 

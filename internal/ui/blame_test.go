@@ -59,7 +59,10 @@ func TestBlameStatus(t *testing.T) {
 		roots = append(roots, x.Root)
 	}
 	a, tt, wait := newUI(t, testutil.Workspace(t, roots...), "")
-	uitest.Settings(a).NoInlineBlame = true
+	if uitest.Settings(a).BlameStatus {
+		t.Error("状态栏的默认该关着")
+	}
+	uitest.Settings(a).NoInlineBlame, uitest.Settings(a).BlameStatus = true, true
 	rs := uitest.Repos(a)
 	for _, r := range rs {
 		a.Repos().RefreshRepo(r, app.WhyManual)
@@ -110,7 +113,7 @@ func TestBlameStatus(t *testing.T) {
 		t.Error("没跟踪的文件也去读 blame")
 	}
 	a.Ed().CloseDoc(n)
-	uitest.Settings(a).NoBlameStatus = true
+	uitest.Settings(a).BlameStatus = false
 	a.Prefs().SettingsChanged()
 	tt.Frame()
 	if tt.HasText("blame：Bob，10 天前") || uitest.Blame(d) != nil {
@@ -202,6 +205,7 @@ func TestBlameShade(t *testing.T) {
 func TestBlameGutter(t *testing.T) {
 	r0, h := blameRepo(t)
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
+	uitest.Settings(a).BlameStatus = true // 默认关着：看开着装订线时它也不写
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -303,7 +307,7 @@ func TestInlineBlame(t *testing.T) {
 	r0.Git("add", "b.txt")
 	r0.Git("-c", "user.name=x", "commit", "-q", "--author=Carol <carol@example.com>", "-m", long)
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
-	uitest.Settings(a).NoBlameStatus, uitest.Settings(a).NoInlineBlame = true, true // 默认都开着；这里从都关着开始，只看行内的
+	uitest.Settings(a).NoInlineBlame = true // 状态栏的默认关着；这里从都关着开始，只看行内的
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))

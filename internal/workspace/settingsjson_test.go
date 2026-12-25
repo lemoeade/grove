@@ -202,6 +202,10 @@ func TestReadSettingsFileTreeStatusColorsMigration(t *testing.T) {
 	if err != nil || s.NoInlineBlame || len(ignored) != 0 {
 		t.Fatalf("inlineBlame 迁移失败：%+v ignored=%v err=%v", s, ignored, err)
 	}
+	s, ignored, err = ReadSettingsFile([]byte(`{"settings":{"noBlameStatus":true}}`)) // v0.7.0 关掉状态栏 blame：现在就是默认
+	if err != nil || s.BlameStatus || len(ignored) != 0 {
+		t.Fatalf("noBlameStatus 该悄悄跳过：%+v ignored=%v err=%v", s, ignored, err)
+	}
 	_, ignored, err = ReadSettingsFile([]byte(`{"settings":{"treeStatusColors":"nope"}}`))
 	if err != nil || !slices.Equal(ignored, []string{"treeStatusColors"}) {
 		t.Fatalf("非法类型应记入 ignored：%v %v", ignored, err)

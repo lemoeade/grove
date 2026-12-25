@@ -52,10 +52,10 @@ func (hm HistMod) wantBlame(d *docs.Doc) bool {
 	return BlameOf(d).Show || hm.lineBlameOn() && d.IsFile()
 }
 
-// lineBlameOn 是要写光标所在行的 blame：行内的或状态栏的（默认都开）。
+// lineBlameOn 是要写光标所在行的 blame：行内的（默认开）或状态栏的（默认关）。
 func (hm HistMod) lineBlameOn() bool {
 	s := &hm.a.W.Shared.Settings
-	return !s.NoInlineBlame || !s.NoBlameStatus
+	return !s.NoInlineBlame || s.BlameStatus
 }
 
 func dropBlame(d *docs.Doc) {
@@ -109,9 +109,9 @@ func LineBlame(d *docs.Doc) *git.BlameCommit {
 	return st.Blame.Commits[st.Blame.Lines[line].Hash]
 }
 
-// StatusBlame 是状态栏给 d 写的那次提交（设置"状态栏 blame"，默认开）；关着、开着装订线（那里每行都写着）、是预览、没有时为 nil。
+// StatusBlame 是状态栏给 d 写的那次提交（设置"状态栏 blame"，默认关）；关着、开着装订线（那里每行都写着）、是预览、没有时为 nil。
 func (hm HistMod) StatusBlame(d *docs.Doc) *git.BlameCommit {
-	if hm.a.W.Shared.Settings.NoBlameStatus || BlameOf(d).Show || d.Previewing() || !hm.CanBlame(d) {
+	if !hm.a.W.Shared.Settings.BlameStatus || BlameOf(d).Show || d.Previewing() || !hm.CanBlame(d) {
 		return nil
 	}
 	return LineBlame(d)

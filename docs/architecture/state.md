@@ -272,7 +272,7 @@ still read new files; they just don't use the new content. Keys not set in `sett
 - top-level `histNoGraph`;
 - in settings: `noDiagrams`, `noRemoteImages`, `noPreviewScrollSync`, `noEditorScrollSync`, `noStickyScroll`, `noWordComplete`,
   `noContinueLines`, `noCloseTags`, `noPasteIndent`, `noHoverDefinition`, `noLocalHistory`, `treeNoFollow`, `treeNoCompact`, `treeNoGuides`, `treeNoStatusColors`,
-  `noInlineBlame`, `noBlameStatus`;
+  `noInlineBlame`;
 - plus `treeIconsPlain` (icons are colored by default) and `solidSelection` (selected rows are faint by default).
 
 The old positive, default-off `inlineBlame` (written through v0.6.1) is recognized by `legacyToggles` (a stored false is

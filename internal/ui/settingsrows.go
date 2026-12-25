@@ -158,7 +158,7 @@ func gitRows(t settingsTable, current func() *app.Repo, author func(got func(nam
 		t.toggle(pageGit, "showWorktrees", "有别的工作树时列在改动下面；关着时也不盯它们的目录"),
 		t.toggle(pageGit, "showStashes", "有贮藏时列在最下面；关着时贮藏、弹出贮藏照常能用"),
 		t.toggle(pageGit, "noInlineBlame", "光标所在行的行尾写谁、多久前、什么提交；改了没保存时不写"),
-		t.toggle(pageGit, "noBlameStatus", "光标所在行是谁、多久前改的；点了在右栏历史里看那次提交"),
+		t.toggle(pageGit, "blameStatus", "光标所在行是谁、多久前改的；点了在右栏历史里看那次提交"),
 		who.row(t.text(pageGit, "authorName", "名字和邮箱都填了才用，不然用 git 的配置", func() string { return who.place(who.names) })),
 		who.row(t.text(pageGit, "authorEmail", "", func() string { return who.place(who.emails) })),
 		{Page: pageGit, Key: "webHosts", Label: workspace.SettingLabel("webHosts"), Desc: webHostsDesc, Draw: func(f settingField) { t.webHosts(f, current) }},
