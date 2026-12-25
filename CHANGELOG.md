@@ -17,7 +17,7 @@ What changed in each version, newest first.
   - `⌘D` and Select All Occurrences from a caret in a word find that whole word only: from `i` they no longer select the i in
     `if`. What you select yourself is still found inside words.
 - **Typing does the obvious next step.** One `⌘Z` takes back only what was added, and the first three have a switch under
-  Settings → Editor.
+  Settings → Editor → Typing, where the switch for suggestions while typing is now too.
   - Return in a comment or in a Markdown list, task list or quote starts the next line with the same marker, numbers count
     on, and Return on an empty one ends it.
   - Typing the `>` of an opening tag in HTML or JSX adds the closing tag, and Return between the two makes room for content.

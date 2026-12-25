@@ -2810,6 +2810,7 @@
   "代码": "Code",
   "从这个文件、开着的文件和符号索引里找词；⌃Space 随时提示": "Words come from this file, open files and the symbol index; ⌃Space suggests any time",
   "提示补全": "Trigger Suggest",
+  "敲字": "Typing",
   "敲字时提示补全": "Suggest while typing",
   "回车接着写注释和列表": "Continue comments and lists on Return",
   "在空的一行上再回车就结束；⌘Z 只撤掉补上的记号": "Return on an empty one ends it; ⌘Z takes back only the added marker",

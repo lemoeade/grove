@@ -492,7 +492,7 @@ func (sf *settingsForm) changed(r settingRow) bool {
 // 只有一块的页一个也不写，和页的标题说的是一件事（TestSettingsGroups）。
 var settingsGroups = map[settingKey]string{
 	{pageLook, "主题"}: "颜色", {pageLook, "界面缩放"}: "界面", {pageLook, "渲染 Mermaid 图和公式"}: "Markdown",
-	{pageEditor, "字体"}: "文字", {pageEditor, "软换行"}: "显示", {pageEditor, "自动保存"}: "保存", {pageEditor, "记下每次保存"}: "本地历史",
+	{pageEditor, "字体"}: "文字", {pageEditor, "软换行"}: "显示", {pageEditor, "敲字时提示补全"}: "敲字", {pageEditor, "自动保存"}: "保存", {pageEditor, "记下每次保存"}: "本地历史",
 	{pageFormat, "保存时格式化"}: "格式化", {pageFormat, "保存时检查"}: "检查",
 	{pageTree, "文件树跟随当前文件"}: "显示", {pageTree, "显示被忽略的文件"}: "列出什么",
 	{pageGit, "拉取方式"}: "同步", {pageGit, "在 Git 栏显示工作树"}: "显示", {pageGit, "作者名字"}: "作者", {pageGit, "自建的 Git 网站"}: "在网页打开",
