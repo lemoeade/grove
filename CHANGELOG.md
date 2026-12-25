@@ -11,6 +11,9 @@ What changed in each version, newest first.
     on an M4, from `open` to the window on screen: 390 ms → 339 ms for a folder of 1,200 files, 378 ms → 338 ms for a
     100,000-line file.
   - Opening a folder at launch no longer runs a `git` command before the window shows.
+  - The menu bar is built once at launch, after the window is drawn, instead of three times (once before the window showed,
+    for a workspace that was still empty). Coming back to Grove from another app no longer rebuilds it either: replacing the
+    menu bar takes 2–25 ms on the main thread each time.
   - On a Mac without a Nerd Font installed, Grove uses about 8 MiB less memory: the bundled font is mapped from its
     file instead of being read into memory (72 MiB → 64 MiB idle with one folder open).
 

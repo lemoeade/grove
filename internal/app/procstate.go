@@ -31,6 +31,7 @@ type procState struct {
 	shells procs.Shells // 终端的 shell 各是哪个进程（都是这个进程的子进程，几个窗口只能一起认）
 
 	launchLogged bool       // 已经给第一个窗口打过启动用时（ready.go）
+	menuBuilds   int        // 菜单栏建过几次（menu.go 的 menuBuilt）：工作区记着自己建的是第几次，不是最近的那次就重建；只在主线程上用
 	code         copiedCode // 编辑器里最近一次复制的字是怎么拿来的；只在主线程上用
 	copied       []string   // 文件树里 ⌘C 复制的文件 / 目录（绝对路径），在哪个窗口都能 ⌘V 粘贴；应用里记着，不读系统剪贴板；只在主线程上用
 

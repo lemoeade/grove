@@ -429,9 +429,17 @@ Generated from the registry:
 - **The menu bar** (`BuildMenu` in `app/menu.go`). `SyncMenu` compares `menuSignature` on every beat and rebuilds only
   when it changes; the signature covers checked states, the repository list, recent workspaces, terminal profiles, the
   UI language, the shortcuts' revision and whether a key is being recorded, plus the workspaces open in windows (for the
-  Dock menu). The menu bar belongs to the whole app (`mygo.App.SetMenu`), and only the frontmost window's `App` syncs
-  it, together with the Dock icon's menu (`DockMenu`: recent workspaces not already open, then New Window); a menu
-  item's Click finds the `App` from the window passed in (`Windows.For(win)`).
+  Dock menu). The menu bar belongs to the whole app (`Process.SetMenus`, which is `mygo.App.SetMenu` and the Dock's), and
+  only the frontmost window's `App` syncs it, together with the Dock icon's menu (`DockMenu`: recent workspaces not already
+  open, then New Window); a menu item's Click finds the `App` from the window passed in (`Windows.For(win)`).
+  - A rebuild replaces the whole menu bar, 2–25 ms on the main thread, so it happens only when it has to (`menuStale`): the
+    signature changed, or the menu bar isn't the one this workspace built last. Each build takes the next number of
+    `procState.menuBuilds` and the workspace remembers its own (`menuBar.build`), so another window coming to the front, or
+    another workspace in the same window, rebuilds, and coming back to the front with nothing changed doesn't.
+  - A window builds no menu bar until it has drawn its first frame (`menuWaits`; `Windows.Ready` asks for the beat that
+    builds it), or for `Process.MenuWait` (1 s) at most: mygo draws the first frame of a hidden window too, the limit is
+    there so the menu bar can't stay empty. The window shows first, and a launch with a folder doesn't build a menu bar
+    for the empty workspace its first beat still has. `Windows.frames` holds the windows still waiting.
   - The menus are `Menus`: File, Edit, View, Go, Terminal, Git, Repositories, then macOS's Window, and Help. Edit starts with
     the system's items (Undo, Cut…) and Help with the system's search field, which finds every item of the menu bar by name.
   - **Gray and keys** (`itemState`) follow the current state without a rebuild: `syncItems` compares about 170 items (12 µs) on

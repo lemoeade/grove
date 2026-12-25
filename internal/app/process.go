@@ -50,6 +50,11 @@ type Process struct {
 	RestoreGap time.Duration
 	// MemTrim 是画了一帧之后隔多久看一次有没有内存可以还给系统（memtrim.go）；0 是不看（测试）。
 	MemTrim time.Duration
+	// MenuWait 是菜单栏最多等窗口的第一帧多久（menuWaits）：到点还没画出来也建，应用到了前台菜单栏不能一直空着。
+	MenuWait time.Duration
+
+	// SetMenus 换上菜单栏和程序坞图标的菜单（SyncMenu 重建时）；程序坞的要主线程，测试里没有，数次数的测试换掉。
+	SetMenus func(bar, dock *mygo.Menu)
 
 	// LsFiles 列仓库里的文件和模式（测试数调用次数）。
 	LsFiles func(ctx context.Context, root string) (git.Listing, error)
@@ -78,6 +83,10 @@ var System = Process{
 		}
 		return termd.Spawn(exe, sock, p.TermdLog, nil)
 	},
+	SetMenus: func(bar, dock *mygo.Menu) {
+		mygo.App.SetMenu(bar)
+		mygo.App.Dock.SetMenu(dock)
+	},
 	LsFiles: git.LsFilesModes,
 	Env:     langclient.NewEnv(),
 
@@ -92,6 +101,7 @@ var System = Process{
 	TermHistMax:     20 << 20,
 	RestoreGap:      2500 * time.Millisecond,
 	MemTrim:         MemTrimDelay,
+	MenuWait:        time.Second,
 	shared:          newProcState(),
 }
 

@@ -637,12 +637,26 @@ func TestWindowsRouting(t *testing.T) {
 	if b.W.Lay.Sidebar != sb || a.W.Lay.Sidebar == sa {
 		t.Errorf("不是工作台窗口：应交给前台的乙")
 	}
-	b.Ws.menu.sig = "旧的"
+	// 菜单栏是甲建的：乙到前台要换成自己的；乙建过、样子没变，再到前台（从别的应用切回来）不重建
+	a.menuBuilt(a.menuSignature())
+	b.menuBuilt(b.menuSignature())
 	h.w.Focus(a)
-	h.w.Focus(b)
-	if h.w.Focused() != b || b.Ws.menu.sig != "" {
-		t.Errorf("到前台的窗口要重建菜单栏：focused=%q sig=%q", h.w.Focused().Ws.WsPath, b.Ws.menu.sig)
+	if h.w.Focused() != a || !a.menuStale(a.menuSignature()) {
+		t.Errorf("到前台的窗口要重建别的窗口建的菜单栏：focused=%q", h.w.Focused().Ws.WsPath)
 	}
+	a.menuBuilt(a.menuSignature())
+	h.w.Focus(a)
+	if a.menuStale(a.menuSignature()) {
+		t.Errorf("自己建的菜单栏、样子没变：回到前台不该重建")
+	}
+	if !b.menuStale(b.menuSignature()) {
+		t.Errorf("甲建过了：乙记着的菜单栏是旧的")
+	}
+	a.W.Lay.Sidebar = !a.W.Lay.Sidebar
+	if !a.menuStale(a.menuSignature()) {
+		t.Errorf("勾选项变了要重建")
+	}
+	a.W.Lay.Sidebar = !a.W.Lay.Sidebar
 	a.W.Win, b.W.Win = nil, nil
 
 	// 外面交进来的

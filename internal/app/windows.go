@@ -59,6 +59,9 @@ type Windows struct {
 	front   wsTarget    // 还原完叫到前面的工作区（命令行给的、本来就在 windows 里）
 	failed  *wsMiss     // 命令行给的工作区打不开：还原完报在前台窗口上
 	missed  []wsMiss    // 上次开着、这次没开成的：还原完在前台窗口里说一声
+
+	// frames 是还没画出第一帧的窗口：菜单栏等着（menuWaits）。值是最多等到什么时候的计时器（holdAtMost），还没约的是 nil
+	frames map[*App]*time.Timer
 }
 
 // openWin 是记进 state.json 的一个窗口：开着的工作区；空工作区的还有里面开着的文件，在 win.loose 里（窗口存一次更新一次），
@@ -222,9 +225,55 @@ func (w *Windows) next() {
 	}
 }
 
-// Ready 在窗口 a 画完第一帧时调（main 里接 OnReadyToShow，只来一次）：还原时等的是它，就隔 RestoreGap 开下一个。
+// Ready 在窗口 a 画完第一帧时调（main 里接 OnReadyToShow，只来一次）：菜单栏等的是它（menuWaits），归它管的话要一跳去建，
+// 不一定还有下一跳；还原时等的也是它，就隔 RestoreGap 开下一个。
 func (w *Windows) Ready(a *App) {
-	if a == nil || a != w.waiting {
+	if a == nil {
+		return
+	}
+	if w.release(a) && a.W.Update != nil && a.ownsMenu() {
+		a.W.Update(func() {})
+	}
+	w.shown(a)
+}
+
+// hold 是窗口 a 刚建、还没画出第一帧：菜单栏等它画出来再建（menuWaits）。
+func (w *Windows) hold(a *App) {
+	if w.frames == nil {
+		w.frames = map[*App]*time.Timer{}
+	}
+	w.frames[a] = nil
+}
+
+// held 是还在等窗口 a 的第一帧。
+func (w *Windows) held(a *App) bool {
+	_, ok := w.frames[a]
+	return ok
+}
+
+// release 是不再等窗口 a 的第一帧（画出来了、等够了、关掉了），返回之前是不是等着。
+func (w *Windows) release(a *App) bool {
+	t, ok := w.frames[a]
+	if t != nil {
+		t.Stop()
+	}
+	delete(w.frames, a)
+	return ok
+}
+
+// holdAtMost 约好最多再等 d：到点还没画出第一帧就不等了，跳一下去建菜单栏。mygo 说藏着的窗口也画第一帧，这是兜底：
+// 应用到了前台、菜单栏不能一直空着。只约一次；画出来了、关掉了收掉（release）。
+func (w *Windows) holdAtMost(a *App, d time.Duration) {
+	if t, ok := w.frames[a]; !ok || t != nil || a.W.Update == nil {
+		return
+	}
+	up := a.W.Update // 计时器上别读 a 的字段
+	w.frames[a] = time.AfterFunc(d, func() { up(func() { w.release(a) }) })
+}
+
+// shown 是还原时等的窗口 a 画完第一帧了，或者没画完就关了：不再等它，隔 RestoreGap 开下一个。
+func (w *Windows) shown(a *App) {
+	if a != w.waiting {
 		return
 	}
 	w.waiting = nil
@@ -292,6 +341,7 @@ func (w *Windows) open(t wsTarget, loose *workspace.Session, from *App) *App {
 	}
 	i, _ := slices.BinarySearchFunc(w.Apps, a.W.Slot, func(o *App, s int) int { return o.W.Slot - s })
 	w.Apps = slices.Insert(w.Apps, i, a)
+	w.hold(a)
 	if w.NewWindow != nil {
 		w.NewWindow(a, from)
 	}
@@ -513,16 +563,12 @@ func (w *Windows) place(p string) {
 	})
 }
 
-// Focus 在窗口 a 到前台时调（OnFocus）：菜单栏换成它的。
-func (w *Windows) Focus(a *App) {
-	w.focused = a
-	a.Ws.menu.sig = ""
-}
+// Focus 在窗口 a 到前台时调（OnFocus）：菜单栏归它管了，不是它最后建的下一跳就换成它的（menuStale）。
+func (w *Windows) Focus(a *App) { w.focused = a }
 
 // Show 把窗口 a 叫到前面。
 func (w *Windows) Show(a *App) {
 	w.focused = a
-	a.Ws.menu.sig = ""
 	if a.W.Win != nil && !a.W.Win.IsDestroyed() {
 		mygo.App.Focus()
 		a.W.Win.Show()
@@ -600,9 +646,8 @@ func (w *Windows) Closed(a *App) {
 		a.W.Rend = nil
 	}
 	debug.FreeOSMemory()
-	if w.waiting == a { // 没画完第一帧就关了：不等它
-		w.Ready(a)
-	}
+	w.release(a)
+	w.shown(a) // 没画完第一帧就关了：不等它
 	switch {
 	case w.quitting == a:
 		w.quitting = nil

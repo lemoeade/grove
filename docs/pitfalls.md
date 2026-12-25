@@ -282,9 +282,10 @@ traps:
   (`drawSplitNode` keys on value `splitShape`).
 - `OnBeforeQuit` must coordinate multi-window quit prompts before closing any window (if `OnClose` cancels on window 2,
   window 1 stays closed).
-- `Window.OnReadyToShow` fires once (register immediately on creation; `Closed` calls `Ready` if closed before first
-  frame). `SetWindowStateStore` must run before the first window with a `StateKey` is created. `mygo.App.Path` creates
-  missing directories immediately.
+- `Window.OnReadyToShow` fires once (register immediately on creation; `Closed` calls `shown` if closed before first
+  frame). The menu bar waits for it too (`menuWaits`), for a second at most (`Process.MenuWait`). `OnFocus` is no
+  substitute: a window can become key before its first frame. `SetWindowStateStore` must run before the first window
+  with a `StateKey` is created. `mygo.App.Path` creates missing directories immediately.
 
 ## Git
 
@@ -458,6 +459,10 @@ traps:
   5 MB for the two bundled faces, about 7 MiB of `phys_footprint` with the collector's headroom. `fonts.Load` maps the files
   read-only instead (`fileData`); file-backed pages aren't counted, and `runtime.Pinner` leaves a pointer outside the heap
   alone.
+- Replacing the menu bar (`mygo.App.SetMenu`) is not free: 2–5 ms on the main thread, and up to 26 ms right after the
+  window first shows (measured over six launches). Forcing a rebuild on every `OnFocus` meant three builds per launch and
+  one every time the user came back from another app. Rebuild when the signature changes or another window built the menu
+  bar last (`menuStale`), and change single items in place (`syncItems`).
 - Each active window holds 3 Metal drawables (~87 MB at 1920×992 @2×) plus driver memory, dropping to 1 drawable only
   after 2 s without a frame (covered windows draw nothing and drop to ~63 MiB, invalidating idle comparisons). Startup
   peaks (~200+ MiB) are drawables, not Go heap, which is why multi-window restore spaces windows by `Process.RestoreGap`

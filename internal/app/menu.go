@@ -13,8 +13,8 @@ import (
 // 这个文件把命令注册表变成菜单栏。勾选状态和仓库名变了才重建整个菜单（SyncMenu 每帧比对）；能不能做、写不写键随时在变，
 // 只改那几项（syncItems）。现在做不了的灰着，灰着的不写键：AppKit 里灰着的菜单项照样吞掉它的键，什么也不做，焦点里的元素和
 // 窗口就都收不到了。没写键的由窗口根接（PressKey），按了照样说为什么。
-// 菜单栏是整个应用的：几个窗口时只有前台的那个同步它（换到前台时 Windows.Focus 让它重建），
-// 点了交给 Click 带来的那个窗口（target），不是建菜单的那个。
+// 菜单栏是整个应用的：几个窗口时只有前台的那个同步它，现在的菜单栏不是它最后建的（别的窗口到过前台、换过工作区）才重建
+// （menuStale）；点了交给 Click 带来的那个窗口（target），不是建菜单的那个。
 
 // menuSignature 是决定菜单长什么样的状态：勾选项、仓库列表、移除了的仓库、最近和开着的工作区、终端配置、语言、快捷键。
 func (a *App) menuSignature() string {
@@ -57,7 +57,8 @@ func (a *App) menuSignature() string {
 
 // menuBar 是菜单栏现在的样子（SyncMenu）。
 type menuBar struct {
-	sig   string // menuSignature；空的下一跳重建
+	sig   string // menuSignature；空的是还没建过
+	build int    // 进程里第几次建的菜单栏（procState.menuBuilds）；不是最近的那次，就是别的窗口、别的工作区建过了
 	items map[string]itemState
 }
 
@@ -67,18 +68,37 @@ type itemState struct {
 	accel string
 }
 
-// SyncMenu 在菜单需要变的时候重建它；每帧在 View 里调。没有菜单栏（测试）或不是前台窗口时什么都不做。
+// SyncMenu 在菜单需要变的时候重建它；每帧在 View 里调。没有菜单栏（测试）、不是前台窗口、窗口还没画出第一帧时什么都不做。
 func (a *App) SyncMenu() {
 	if !a.ownsMenu() {
 		return
 	}
-	if sig := a.menuSignature(); sig != a.Ws.menu.sig { // Windows.Focus / Show 置空：切回前台时重建
-		a.Ws.menu = menuBar{sig: sig, items: map[string]itemState{}}
-		mygo.App.SetMenu(a.BuildMenu())
-		mygo.App.Dock.SetMenu(a.DockMenu())
+	if a.menuWaits() {
+		a.W.Windows.holdAtMost(a, a.W.Proc.MenuWait)
+		return
+	}
+	if sig := a.menuSignature(); a.menuStale(sig) {
+		a.menuBuilt(sig)
+		a.W.Proc.SetMenus(a.BuildMenu(), a.DockMenu())
 		return
 	}
 	a.syncItems()
+}
+
+// menuWaits 是菜单栏先不建：窗口还没画出第一帧（Windows.Ready），最多等 Proc.MenuWait。建一次要主线程上几毫秒，让窗口先出来；
+// 带着文件夹启动时头一跳还是空工作区，那时建的转眼就要重建。没有注册表（测试里只有一个窗口）的不等。
+func (a *App) menuWaits() bool { return a.W.Windows != nil && a.W.Windows.held(a) }
+
+// menuStale 是菜单栏该重建了：样子变了（sig），或者现在的菜单栏不是这个工作区最后建的（别的窗口到过前台、换过工作区）。
+// 自己建的、样子没变的，回到前台不重建：换一次菜单栏在主线程上是几毫秒到二十几毫秒，从别的应用切回来不该等它。
+func (a *App) menuStale(sig string) bool {
+	return sig != a.Ws.menu.sig || a.Ws.menu.build != a.W.Proc.shared.menuBuilds
+}
+
+// menuBuilt 记下菜单栏照 sig 重建了：最后建它的是这个工作区。
+func (a *App) menuBuilt(sig string) {
+	a.W.Proc.shared.menuBuilds++
+	a.Ws.menu = menuBar{sig: sig, build: a.W.Proc.shared.menuBuilds, items: map[string]itemState{}}
 }
 
 // ownsMenu 是菜单栏归这个窗口管：有菜单栏（测试里没有），它是前台窗口。

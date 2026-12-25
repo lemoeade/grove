@@ -2,6 +2,7 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -129,7 +130,7 @@ func TestMenuFollowsState(t *testing.T) {
 	a.W.HasMenu = true
 	old := mygo.App.Menu()
 	t.Cleanup(func() { mygo.App.SetMenu(old) })
-	a.Ws.menu = menuBar{sig: a.menuSignature(), items: map[string]itemState{}} // SyncMenu 建的那样；程序坞的菜单要主线程，测试里没有
+	a.menuBuilt(a.menuSignature()) // SyncMenu 建的那样；程序坞的菜单要主线程，测试里没有
 	mygo.App.SetMenu(a.BuildMenu())
 	bar := mygo.App.Menu()
 	item := func(id string) *mygo.MenuItem {
@@ -265,5 +266,92 @@ func TestPressGrayKey(t *testing.T) {
 	a.TakeSaid()
 	if !a.PressKey(pull.Mods, pull.Key) || a.TakeSaid().Text != "没有上游" {
 		t.Error("按了灰着的“拉取”的键没说为什么")
+	}
+}
+
+// 菜单栏等窗口画出第一帧再建：画出来以前的一跳不建，画出来了（Ready）归它管的窗口要一跳去建，之后回到前台不重建；
+// 不归它管的窗口画出来了不用为菜单栏再跳一次；一直不报第一帧的最多等 MenuWait。没有注册表的（只有一个窗口的测试）不等。
+func TestMenuWaitsForFirstFrame(t *testing.T) {
+	if Blank().menuWaits() {
+		t.Error("没有注册表的窗口不该等第一帧")
+	}
+	ws, _ := winWorkspaces(t, "甲", "乙")
+	h := newWinHarness(t, t.TempDir())
+	h.w.Restore(ws[0])
+	a := h.w.Apps[0]
+	b := h.w.Open(ws[1], a)
+	h.idle()
+	a.W.HasMenu, b.W.HasMenu = true, true
+	beats := map[*App]int{}
+	for _, o := range []*App{a, b} {
+		post := o.W.Update
+		o.W.Update = func(fn func()) { beats[o]++; post(fn) }
+	}
+	if !a.menuWaits() || !b.menuWaits() {
+		t.Fatalf("还没画出第一帧：菜单栏该等着（甲 %v、乙 %v）", a.menuWaits(), b.menuWaits())
+	}
+	set := 0 // 换了几次菜单栏
+	b.W.Proc.SetMenus = func(bar, dock *mygo.Menu) {
+		if bar == nil || dock == nil {
+			t.Error("换上的菜单栏、程序坞菜单是空的")
+		}
+		set++
+	}
+	b.SyncMenu() // 乙在前台、归它管，还等着：不建
+	if set != 0 || b.Ws.menu.items != nil {
+		t.Errorf("没画出第一帧就建了菜单栏：换了 %d 次", set)
+	}
+	h.w.Ready(a) // 甲不在前台：不等了，也不用为菜单栏跳
+	h.q.Drain()
+	if a.menuWaits() || beats[a] != 0 {
+		t.Errorf("甲画出第一帧：等着 %v、多跳了 %d 次", a.menuWaits(), beats[a])
+	}
+	h.w.Ready(b)
+	h.w.Ready(b) // 只算一次
+	h.q.Drain()
+	if b.menuWaits() || beats[b] != 1 {
+		t.Errorf("乙画出第一帧：等着 %v、跳了 %d 次，应为不等、1 次", b.menuWaits(), beats[b])
+	}
+	b.SyncMenu()
+	if set != 1 || b.Ws.menu.items == nil {
+		t.Errorf("画出第一帧以后的一跳该建菜单栏：换了 %d 次", set)
+	}
+	h.w.Focus(b) // 从别的应用切回来：自己建的、样子没变，不重建
+	b.SyncMenu()
+	b.SyncMenu()
+	if set != 1 {
+		t.Errorf("回到前台、样子没变：菜单栏换了 %d 次，应为 1 次", set)
+	}
+	b.W.Lay.Sidebar = !b.W.Lay.Sidebar // 勾选项变了
+	b.SyncMenu()
+	if set != 2 {
+		t.Errorf("勾选项变了：菜单栏换了 %d 次，应为 2 次", set)
+	}
+
+	c := h.w.Open("", b) // 一直不报第一帧的：到了前台也等着，最多等 MenuWait
+	c.W.HasMenu, c.W.Proc.MenuWait = true, time.Millisecond
+	cset := 0
+	c.W.Proc.SetMenus = func(bar, dock *mygo.Menu) { cset++ }
+	h.w.Focus(c)
+	c.SyncMenu()
+	c.SyncMenu() // 只约一次
+	if !c.menuWaits() || cset != 0 {
+		t.Errorf("新窗口没画出第一帧：等着 %v、菜单栏换了 %d 次", c.menuWaits(), cset)
+	}
+	h.wait("菜单栏不再等第一帧", func() bool { return !c.menuWaits() })
+	c.SyncMenu()
+	if cset != 1 {
+		t.Errorf("等够了该建菜单栏：换了 %d 次", cset)
+	}
+
+	d := h.w.Open("", c) // 没画出第一帧就关了的：不留在等着的表里，约好的计时器收掉
+	d.W.HasMenu, d.W.Proc.MenuWait = true, time.Hour
+	d.SyncMenu()
+	if h.w.frames[d] == nil {
+		t.Fatal("等着第一帧的窗口该约好最多等多久")
+	}
+	h.close(d)
+	if len(h.w.frames) != 0 {
+		t.Errorf("等第一帧的表里还有 %d 个窗口", len(h.w.frames))
 	}
 }
