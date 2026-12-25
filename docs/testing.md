@@ -19,6 +19,12 @@ default). It prints one line per part that passed and the whole output of one th
 
 Set `WORKBENCH_TEST_WS=<.code-workspace or directory>` to include the read-only real-workspace tests.
 
+Tests that only run on request are skipped by all of the above, so nothing notices when they break. Run them after a
+change that could reach them: the screenshot tests with `WORKBENCH_SHOT=<dir>` (every `TestScreenshot…` in
+`internal/ui`, about 300 pictures), the measurements with `WORKBENCH_MEASURE=1 go test -run TestMeasure ./internal/...`
+(`TestMeasureIncremental` builds a large repository and takes half a minute), and the real language servers with
+`WORKBENCH_LSP_REAL=1`.
+
 **README screenshots** (light, gitbar, history-all, history-graph, split-editors, terminals, start-page) render the
 English interface with English sample repos and the author "Alex Chen" (`shotEnglish` / `shotAuthor` in
 `internal/ui/shot_test.go`). Only `light.png` (`TestScreenshot`) reads a real workspace: point `WORKBENCH_SHOT_WS` at
@@ -51,6 +57,11 @@ so fix it instead of retrying. The causes found so far:
   thing you check (`wait(…)`, from `testutil.Waiter`), not for an earlier step. `TestTermTabs` recorded each shell's
   folder as soon as the prompts were up, but folders are read by pid and a background step looked the pid up: at a load
   of 46 the second tab's wasn't known yet and its folder came out empty. Wait for `p.Job() == ""` first.
+- **A fake that says "received" before it has changed anything.** The fake language server (`internal/lsp/lsptest`)
+  counted a notification first and applied it afterwards, and tests waited for the count and then read the text.
+  `TestDocumentSync` read the text from before the change at a load of 45; with a 30 ms pause between the two steps
+  `TestWatchedFilesOverflowReloads` failed too. A fake that tests wait on changes its state and what it reports about it
+  under one lock (`Server.commit`), so the wait can't end in between.
 - **A key pressed while a command is still starting.** `TestListJSON` pressed ⌃C as soon as `sleep 30` showed as busy,
   but the shell hands the terminal to the child before the child has become `sleep`; until then the child still
   ignores SIGINT like the interactive shell, so the ⌃C was lost and the wait ran out (seen on the macOS runner). Press
@@ -68,7 +79,8 @@ so fix it instead of retrying. The causes found so far:
   `testutil.CPUTime(t)` before and after instead of the clock: time spent waiting for a core on a busy machine isn't
   counted (`TestHistogramScatteredBalanced` took 1.9 s by the clock at a load of about 50, and 0.2 s otherwise;
   `TestInlineHTMLTagsLinear`, 10 ms of work, took 306 ms on the CI runner). The clock is for what waits: a process, a
-  timeout, a reply.
+  timeout, a reply. Work spread over every core needs CPU time most of all: `TestMeasureEncodings` compares two searches,
+  and by the clock the ratio was between 4 and 13 on a busy machine, by CPU time 2.1 to 2.2.
 - **The test's own setup inside the timed span.** `TestSlowLoadAfterDelay` allows the main thread 540 ms to come back
   from opening a file whose read is held, and once took 894 ms. The clock started before the arguments of the call were
   evaluated, and one of them ran `git rev-parse` in a subprocess: 250–385 ms at a load of 16, while the open itself took
@@ -215,7 +227,9 @@ packages are unit tested with temporary directories and temporary repos, and run
   `internal/arch/baseline.json` (struct sizes, `go` statements in app, ui writes to app/docs fields, imports against
   the layer table, ui tests' direct field references…). When a metric goes down, run it with `-update` to lock in
   the lower value; `-update` never raises one. Raising a value by hand needs a reason in the PR. The field and method
-  counts of the big structs are only reported (`-v`), not compared.
+  counts of the big structs are only reported (`-v`), not compared. It type-checks the test files from source but asks
+  `go list` only for the packages themselves: with `-test` every package is compiled a second time together with its
+  tests, which is most of what the arch tests would then wait for.
 - `TestCatalog` in `internal/i18n` collects every Chinese string in the code and checks that `en.json` has exactly
   those keys (it lists what is missing or extra), that every translation is filled in, and that placeholders match.
 
