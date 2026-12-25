@@ -1,6 +1,6 @@
 # Grove 的 CI：macOS 上 gofmt、vet、构建 .app（ad hoc 签名，不出 DMG、不公证），测试分三片并行跑。
-# 推到任何分支都跑：先推功能分支、等它绿了再把 main 快进过去。main 设了“必须通过 CI ok”的规则时，没跑绿的提交推不上 main。
-# 所以推上 main 的提交都跑过一遍了，不再跑第二遍（seen）。
+# 推到任何分支都跑，main 也一样：提交直接推上 main，在 main 上跑。main 上的规则只拦强推和删除，不要求先通过 CI ok。
+# 先推过别的分支、在那里整套通过了的提交，推上 main 时不再跑第二遍（seen）。
 # 测试只用 t.TempDir() 里 git init 的临时仓库；读真实工作区的只读测试只在设了 WORKBENCH_TEST_WS 时跑，CI 里跳过。
 # 竞态检测（-race）慢一倍多，不在每次推送都跑：每晚在 main 上跑一次，手动触发时勾上 race 也跑。
 name: CI
@@ -31,7 +31,7 @@ env:
   GOTOOLCHAIN: auto # go.mod 要的 Go 可能比 runner 上的新；mygo 锁在 go.mod 里的版本，不要升级
 
 jobs:
-  # 推上 main 的提交在分支上整套通过过没有：通过过，下面的 check 和 test 就跳过，"CI ok" 直接绿。
+  # 推上 main 的提交在别的分支上整套通过过没有（直接推 main 的查不到）：通过过，下面的 check 和 test 就跳过，"CI ok" 直接绿。
   # 查不到或者接口出错都当没通过过，照常跑。要在 main 上重跑一遍，手动触发（workflow_dispatch）。
   seen:
     name: already passed

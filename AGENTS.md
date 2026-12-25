@@ -175,9 +175,10 @@ Body explaining why.
 - Breaking changes are marked with `!` after the type/scope (`feat(app)!: …`) or a `BREAKING CHANGE:` footer.
 - Release commits are `chore(release): vX.Y.Z`.
 
-Landing on main: CI runs on every branch push, and main only accepts commits on which the `CI ok` check passed. Push
-the branch first, wait for `CI ok`, then fast-forward main to the same commit and push main (details in the CI section
-of [docs/release.md](docs/release.md)). A test that fails on CI and passes on rerun is a flaky test to fix (see
+Landing on main: commits are pushed straight to main, and CI runs on every push, main included. Nothing on GitHub
+holds back a red commit (the ruleset on main only blocks force pushes and deleting it), so the quality bar above is
+checked locally before pushing, and a red `CI ok` on main is fixed by the next push (details in the CI section of
+[docs/release.md](docs/release.md)). A test that fails on CI and passes on rerun is a flaky test to fix (see
 "Flaky tests" in [docs/testing.md](docs/testing.md)), not something to retry.
 
 ## Conventions

@@ -46,8 +46,10 @@ To release a new version:
    python3 -I tools/measure/report.py gate "${MEASURE_OUT:-$TMPDIR/workbench-measure}"/release-{idle,allopen}
    ```
 
-6. Commit (`chore(release): v<version>`) on a branch, push it and wait for `CI ok`, fast-forward main and push it,
-   then tag that commit and push the tag: `git tag v<version> && git push origin v<version>`.
+6. Commit (`chore(release): v<version>`), push main, then tag that commit and push the tag:
+   `git tag v<version> && git push origin v<version>`. `release.yml` runs `go vet` and the tests again before it builds,
+   after the draft exists; waiting for `CI ok` on main before tagging means a red run never leaves a tag and a draft to
+   clean up.
 7. Once `release.yml` has created the draft Release and uploaded the files (ten minutes or so), look over the draft on
    the GitHub Releases page (its notes come from the CHANGELOG section, so fix wording there first and re-run the
    workflow, or edit the draft) and click Publish. Only after publishing do installed copies of Grove see the new version,
@@ -331,13 +333,15 @@ everyday `.github/workflows/ci.yml` runs on `macos-latest`:
   the .app and keeps it as a build artifact for 14 days. Next to it, the tests run in three parallel shards
   (`internal/ui`, `internal/app`, everything else; the split is in `tools/test.sh`, which CI and developers share, and new packages
   land in "everything else" automatically), each with several test processes on the runner's three cores (`JOBS=3`).
-- `CI ok` passes only when all of those passed. The repository ruleset "main: CI ok" (Settings → Rules) requires it on
-  the default branch, with no pull request required: a commit can only be pushed to main after `CI ok` passed on it.
-  The same ruleset blocks force pushes and deleting main. So the flow is: commit on a branch, push the branch, wait
-  for `CI ok`, then fast-forward main to the same commit and push main.
-- A push to main doesn't test the same commit again: the `already passed` job looks for a successful push run of `ci.yml`
-  on that commit, and if there is one, the build and test jobs are skipped and `CI ok` passes right away. If it finds
-  none, or the lookup fails, everything runs as usual. To run it all on main anyway, trigger the workflow manually.
+- `CI ok` passes only when all of those passed. Nothing requires it: commits are pushed straight to main and tested
+  there, so a red `CI ok` on main shows up after the push and is fixed by the next one. The repository ruleset
+  "main: no force push, no delete" (Settings → Rules) only blocks force pushes and deleting main. Until 2026-12-25 it
+  also required `CI ok` before a commit could reach main; with one developer that was a branch round trip and a wait on
+  every push, and the release workflow tests the tagged commit by itself.
+- A commit that went to another branch first and passed there isn't tested again on main: the `already passed` job
+  looks for a successful push run of `ci.yml` on that commit, and if there is one, the build and test jobs are skipped
+  and `CI ok` passes right away. If it finds none, or the lookup fails, everything runs as usual. To run it all on main
+  anyway, trigger the workflow manually.
 - `go test -race` takes longer (`internal/ui` alone is over ten minutes), so it runs every night on main
   (19:00 UTC), in the same three shards, and when triggered manually with `race` checked. It keeps
   its own Go build cache: packages built with `-race` are no use to the other jobs.
