@@ -363,8 +363,7 @@ func (ps PrefsMod) swapSettings(do, undo func(), said func() string) {
 	})
 }
 
-// settingLabels 是设置键（json 名）在导入确认里的名字：设置窗口里那一项的名字，几处同名的（字体、字号）带上是哪一页的。
-// SettingName 是设置键 key 在导入确认里的名字（workspace 设置表里的，过了 i18n）；不是设置键的就是键本身。
+// SettingName 是设置键 key 在导入确认里的名字（设置窗口里那一项的，过了 i18n；几处同名的带上是哪一页的）；不是设置键的就是键本身。
 func SettingName(key string) string {
 	if l := workspace.SettingLabel(key); l != "" {
 		return i18n.T(l)
@@ -372,7 +371,7 @@ func SettingName(key string) string {
 	return key
 }
 
-// SettingNames 是几个设置键的名字，顿号分开（英文是逗号），最多列 n 个，多的写“等 N 项”。
+// SettingNames 是几个设置键的名字，顿号分开（英文是逗号），最多列 n 个，还有的写“等”：一共几个由用的地方写。
 func SettingNames(keys []string, n int) string {
 	names := make([]string, 0, min(len(keys), n))
 	for _, k := range keys[:min(len(keys), n)] {
@@ -380,8 +379,8 @@ func SettingNames(keys []string, n int) string {
 	}
 	s := i18n.List(names)
 	if len(keys) > n {
-		more := i18n.Tn("等 %d 项", len(keys))
-		if last := s[len(s)-1]; last < utf8.RuneSelf && last != ' ' && !strings.HasPrefix(more, " ") { // “Shell 等 9 项”：西文和汉字之间空一格
+		more := i18n.T("等")
+		if last := s[len(s)-1]; last < utf8.RuneSelf && last != ' ' && !strings.HasPrefix(more, " ") { // “Shell 等”：西文和汉字之间空一格
 			s += " "
 		}
 		s += more

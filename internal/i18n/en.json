@@ -2328,7 +2328,7 @@
   "第 %d 行起的 %d 行": "from line %d, %d lines",
   "第 %d 行起的 %d 行||1": "from line %d, %d line",
   "第一个提交，没有上一个": "first commit, nothing before it",
-  "等 %d 项": " and others (%d in all)",
+  "等": " and more",
   "等你按…": "Waiting for a key…",
   "筛选文件": "Filter files",
   "箭头函数": "Arrow function",

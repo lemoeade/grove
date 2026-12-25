@@ -224,12 +224,12 @@ func TestSettingsExportImport(t *testing.T) {
 	}
 	s.Formatters = nil
 	a.Prefs().SettingsChanged()
-	// 整份 state.json；改的多于 5 项写“等 N 项”
+	// 整份 state.json；改的多于 5 项列到第 5 个，一共几项只在前面说一次
 	st := workspace.Default()
 	st.Settings = workspace.Settings{Theme: "light", Accent: "teal", EditorSize: 14, Wrap: "all", Shell: "/bin/sh", TermDock: "right", AutoPush: true}
 	whole, _ := json.Marshal(st)
 	imp("state.json", string(whole))
-	if c = a.Win().Confirming(); c == nil || !strings.HasPrefix(c.Message, "会改 7 项：Shell、强调色、编辑器字号、软换行、终端位置等 7 项。") ||
+	if c = a.Win().Confirming(); c == nil || !strings.HasPrefix(c.Message, "会改 7 项：Shell、强调色、编辑器字号、软换行、终端位置等。") ||
 		!strings.Contains(c.Message, "注意：包含会执行外部命令的设置（Shell），请确认文件来源可信。") {
 		t.Fatalf("整份 state.json：%+v %q", c, a.Ws.saying.Text)
 	}
@@ -276,15 +276,15 @@ func TestSettingLabels(t *testing.T) {
 			t.Errorf("%s 的英文名 %q", k, n)
 		}
 	}
-	if got := SettingNames([]string{"shell", "zoom", "lang"}, 1); got != "Shell and others (3 in all)" {
+	if got := SettingNames([]string{"shell", "zoom", "lang"}, 1); got != "Shell and more" {
 		t.Errorf("英文的 SettingNames %q", got)
 	}
 	i18n.Set("")
-	if got := SettingNames([]string{"theme", "shell", "zoom"}, 2); got != "主题、Shell 等 3 项" {
+	if got := SettingNames([]string{"theme", "shell", "zoom"}, 2); got != "主题、Shell 等" {
 		t.Errorf("SettingNames %q", got)
 	}
 	i18n.Set("en")
-	if got := SettingNames([]string{"theme", "zoom", "lang"}, 2); got != "Theme, Zoom and others (3 in all)" {
+	if got := SettingNames([]string{"theme", "zoom", "lang"}, 2); got != "Theme, Zoom and more" {
 		t.Errorf("英文的 SettingNames %q", got)
 	}
 }
