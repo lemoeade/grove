@@ -63,9 +63,36 @@ type listed struct {
 	GoFiles     []string
 	TestGoFiles []string
 	Imports     []string
-	ForTest     string
+	TestImports []string
 	Standard    bool
 	Error       *struct{ Err string }
+}
+
+// goList 在 root 下 go list -export -deps 这几个包（连同它们依赖的），编出导出数据。
+func goList(root string, pkgs ...string) ([]listed, error) {
+	args := append([]string{"list", "-e", "-export", "-deps", "-json=ImportPath,Dir,Export,GoFiles,TestGoFiles,Imports,TestImports,Standard,Error"}, pkgs...)
+	cmd := exec.Command("go", args...)
+	cmd.Dir = root
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("go list: %v: %s", err, stderr.String())
+	}
+	var ls []listed
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for {
+		var l listed
+		if err := dec.Decode(&l); err == io.EOF {
+			return ls, nil
+		} else if err != nil {
+			return nil, err
+		}
+		if l.Error != nil && strings.HasPrefix(l.ImportPath, Module) {
+			return nil, fmt.Errorf("%s: %s", l.ImportPath, l.Error.Err)
+		}
+		ls = append(ls, l)
+	}
 }
 
 // Short 把本 module 的全路径换成 "internal/app" 这样的短名；别的原样返回。
@@ -76,35 +103,42 @@ func Short(path string) string {
 // Load 在 root（仓库根）下用 go list 拿到依赖的导出数据，再从源码类型检查 check 里的包（短名）。
 // withTests 里的包连同包内 _test.go 一起检查（外部测试包 x_test 不算）。
 func Load(root string, check []string, withTests map[string]bool) (*Program, error) {
-	args := []string{"list", "-e", "-export", "-deps", "-test", "-json=ImportPath,Dir,Export,GoFiles,TestGoFiles,Imports,ForTest,Standard,Error", Module + "/..."}
-	cmd := exec.Command("go", args...)
-	cmd.Dir = root
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	// 不带 -test：带了的话 go list 要把每个包连它的测试再编一遍（internal/ui、internal/app 的测试各几万行），
+	// 这里用的却只是不带测试的那份导出数据。测试自己多 import 的包（testing、别的标准库）下面单独再要一趟。
+	ls, err := goList(root, Module+"/...")
 	if err != nil {
-		return nil, fmt.Errorf("go list: %v: %s", err, stderr.String())
+		return nil, err
 	}
 	exports := map[string]string{}
 	pkgs := map[string]listed{}
-	dec := json.NewDecoder(bytes.NewReader(out))
-	for {
-		var l listed
-		if err := dec.Decode(&l); err == io.EOF {
-			break
-		} else if err != nil {
+	note := func(ls []listed) {
+		for _, l := range ls {
+			if l.Export != "" {
+				exports[l.ImportPath] = l.Export
+			}
+			if _, ok := pkgs[l.ImportPath]; !ok {
+				pkgs[l.ImportPath] = l
+			}
+		}
+	}
+	note(ls)
+	var more []string
+	for _, short := range check {
+		if !withTests[short] {
+			continue
+		}
+		for _, imp := range pkgs[Module+"/"+short].TestImports {
+			if _, ok := pkgs[imp]; !ok && imp != "C" && !slices.Contains(more, imp) {
+				more = append(more, imp)
+			}
+		}
+	}
+	if len(more) > 0 {
+		ls, err := goList(root, more...)
+		if err != nil {
 			return nil, err
 		}
-		if l.ForTest != "" || strings.Contains(l.ImportPath, " ") || strings.HasSuffix(l.ImportPath, ".test") {
-			continue // 测试变体：导出数据用普通变体的
-		}
-		if l.Error != nil && strings.HasPrefix(l.ImportPath, Module) {
-			return nil, fmt.Errorf("%s: %s", l.ImportPath, l.Error.Err)
-		}
-		if l.Export != "" {
-			exports[l.ImportPath] = l.Export
-		}
-		pkgs[l.ImportPath] = l
+		note(ls)
 	}
 
 	prog := &Program{Fset: token.NewFileSet(), Pkgs: map[string]*Package{}, Imports: map[string][]string{}}
