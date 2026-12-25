@@ -101,6 +101,20 @@ func NewWindows(stateDir string) *Windows {
 // Settings 是 state.json 里的设置（启动时建窗口之前先套上外观和语言）。
 func (w *Windows) Settings() workspace.Settings { return w.shared.Settings }
 
+// MonoFont 是上次启动挑出来的等宽字体（state.json 里记着的），没记过是空的。
+func (w *Windows) MonoFont() string { return w.shared.MonoFont }
+
+// SetMonoFont 记下这次挑出来的等宽字体，下次启动先用它（fonts.Remember）。
+func (w *Windows) SetMonoFont(name string) {
+	if w.shared.MonoFont == name {
+		return
+	}
+	w.shared.MonoFont = name
+	if a := w.Focused(); a != nil {
+		a.MarkDirty()
+	}
+}
+
 // state 是新开窗口的 State：存过的那份的拷贝，Shared 换成大家共用的。
 func (w *Windows) state() workspace.State {
 	st := w.store.State()

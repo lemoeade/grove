@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -32,8 +33,13 @@ var systemNerdFonts = []string{
 var (
 	loadOnce sync.Once
 	loaded   bool
-	monoOnce sync.Once
-	mono     string
+
+	monoMu sync.Mutex
+	mono   string // 挑好的等宽字体，空的是还没挑
+
+	// 测试换掉的：列系统的字体家族、Remember 过多久再核对。
+	listFamilies = ui.FontFamilies
+	recheckAfter = time.Second
 )
 
 // Load 注册 resources/fonts 里的字体：打包后在 Contents/Resources/fonts，
@@ -80,11 +86,68 @@ func Load() bool {
 //  2. 系统里已经装好的 Nerd Font，不占应用自己的内存；
 //  3. 自带的 JetBrainsMono Nerd Font；
 //  4. 系统默认等宽字体。
+//
+// 挑一次要列系统的字体家族（WORKBENCH_FONT 指定了的不用），Core Text 得一个个问是不是等宽：装了两三百个家族时
+// 在主线程上要几十毫秒，在启动时的后台线程上更慢。所以启动时先用上次挑的（Remember），没有才当场挑。
 func Mono() string {
-	monoOnce.Do(func() {
-		mono = Pick(os.Getenv("WORKBENCH_FONT"), ui.FontFamilies())
-	})
+	monoMu.Lock()
+	defer monoMu.Unlock()
+	if mono == "" {
+		mono = pickNow()
+	}
 	return mono
+}
+
+// pickNow 现在挑一次。
+func pickNow() string {
+	forced := os.Getenv("WORKBENCH_FONT")
+	var families []ui.FontFamily
+	if forced == "" { // 指定了就不用问系统有哪些
+		families = listFamilies()
+	}
+	return Pick(forced, families)
+}
+
+// Remember 是启动时交代上次挑的是 last（记在 state.json 里），在第一个窗口之前调：有的话 Mono 先用它，不列系统的
+// 字体家族——那几十毫秒正好在主线程上、窗口出来之前。过 recheckAfter（窗口已经出来了）在后台照常挑一遍，
+// 和记着的不一样（这期间装了、删了字体）就换过来、调 changed。last 是空的（第一次用、老版本留下的 state.json）
+// 当场挑，也调 changed。changed 要把新的记下来、让窗口重画；它可能当场调，也可能晚些在后台 goroutine 上调。
+// WORKBENCH_FONT 指定了的不记也不核对。
+func Remember(last string, changed func(name string)) {
+	if os.Getenv("WORKBENCH_FONT") != "" {
+		return
+	}
+	if last == Bundled && !Load() { // 记着的是自带的，这次却读不到
+		last = ""
+	}
+	monoMu.Lock()
+	if mono != "" { // 已经挑过了：记下来就行
+		name := mono
+		monoMu.Unlock()
+		if name != last {
+			changed(name)
+		}
+		return
+	}
+	mono = last
+	monoMu.Unlock()
+	if last == "" {
+		changed(Mono())
+		return
+	}
+	time.AfterFunc(recheckAfter, func() { recheck(changed) })
+}
+
+// recheck 现在挑一遍，和 Mono 正用着的不一样就换过来、调 changed。
+func recheck(changed func(name string)) {
+	got := pickNow()
+	monoMu.Lock()
+	same := got == mono
+	mono = got
+	monoMu.Unlock()
+	if !same {
+		changed(got)
+	}
 }
 
 // Pick 是 Mono 的挑法，families 是系统里的字体家族。

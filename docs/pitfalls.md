@@ -450,6 +450,10 @@ traps:
   multiple runs, and avoid large temporary buffers (`docs.ShrinkPhoto` avoids 195–390 MB intermediate RGBA buffers).
 - Never call `Bitmap.ReleasePixels` on visible images: mygo drops GPU textures after 2 s idle (0.5 s when covered),
   forcing 0.1–0.5 s main-thread re-decodes on wake. Keep scaled bitmaps (`ui/bitmaps.go`).
+- `ui.FontFamilies()` asks Core Text about every installed family: 60–70 ms on the main thread with 270 families, and over
+  200 ms on a background thread while the app is launching (measured; it runs on slower cores and competes with the launch),
+  so "list them early in a goroutine" makes the first window later, not sooner. `fonts.Remember` uses the font chosen at the
+  last launch (`monoFont` in state.json) and checks it a second after the window is up.
 - A font registered from memory is read in place for as long as the app runs, so bytes from `os.ReadFile` stay in Go's heap:
   5 MB for the two bundled faces, about 7 MiB of `phys_footprint` with the collector's headroom. `fonts.Load` maps the files
   read-only instead (`fileData`); file-backed pages aren't counted, and `runtime.Pinner` leaves a pointer outside the heap

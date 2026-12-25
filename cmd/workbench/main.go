@@ -35,6 +35,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/askpass"
 	"github.com/lemoeade/grove/internal/crash"
+	"github.com/lemoeade/grove/internal/fonts"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
 	"github.com/lemoeade/grove/internal/termd"
@@ -112,6 +113,14 @@ func main() {
 		// 自带 Nerd Font 由 fonts.Pick() 按需加载（系统已装 Nerd Font 时省去约 20 MB 启动内存）
 		wins := app.NewWindows(stateDir)
 		in.wins = wins
+		// 等宽字体先用上次挑的（state.json 里记着）：挑一次要列系统的字体家族，几十毫秒，正好在第一个窗口之前。
+		// 窗口出来以后在后台核对，变了（装了、删了字体）就记下新的、每个窗口重画。
+		fonts.Remember(wins.MonoFont(), func(name string) {
+			mygo.RunOnMain(func() {
+				wins.SetMonoFont(name)
+				ui.ChangedAll()
+			})
+		})
 		plain := os.Getenv("WORKBENCH_PLAIN") != ""
 
 		aux := &auxWindows{}

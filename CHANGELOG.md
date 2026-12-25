@@ -5,6 +5,11 @@ What changed in each version, newest first.
 ## Unreleased
 
 - Launch and memory (#61):
+  - The window shows sooner from the second launch on. Grove remembers which monospace font it chose and no longer asks
+    macOS about every installed font family before the first window is drawn (60–70 ms with 270 families installed). It
+    asks a second after launch, in the background, and switches if a Nerd Font was installed or removed since. Measured
+    on an M4, from `open` to the window on screen: 390 ms → 339 ms for a folder of 1,200 files, 378 ms → 338 ms for a
+    100,000-line file.
   - Opening a folder at launch no longer runs a `git` command before the window shows.
   - On a Mac without a Nerd Font installed, Grove uses about 8 MiB less memory: the bundled font is mapped from its
     file instead of being read into memory (72 MiB → 64 MiB idle with one folder open).

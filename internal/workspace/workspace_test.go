@@ -269,6 +269,7 @@ func TestStateSessions(t *testing.T) {
 		Tab{Path: "/a", Kind: TabTerm, Repo: "/a", TermNum: 4},
 		Tab{Path: "/a/x.go", Copy: 1, Lang: "Go", Indent: "tab", Preview: true})
 	st.AppVersion, st.OpenEditorsFolded, st.TermW, st.CloneDir = "0.2.0", true, 420, "/src"
+	st.MonoFont = "MesloLGS Nerd Font Mono"
 	st.TaskHistory = []TaskRun{{Repo: "/a", Cmd: "make test"}}
 	st.RecentCommands = []string{"git.push", "editor.wrap"}
 	st.RecentWs = []string{"/w/one.code-workspace", "/w/dir"}

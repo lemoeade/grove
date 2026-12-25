@@ -85,6 +85,9 @@ type Shared struct {
 	RecentCommands []string `json:"recentCommands,omitempty"`
 
 	CloneDir string `json:"cloneDir,omitempty"` // 上次克隆到的父目录，克隆对话框默认放这里
+	// MonoFont 是上次启动挑出来的等宽字体（fonts.Mono：系统里的 Nerd Font、自带的、系统默认的）。下次启动先用它，
+	// 窗口出来以后再核对：挑一次要列系统的字体家族，几十毫秒。没记过（第一次用、老版本）是空的，当场挑。
+	MonoFont string `json:"monoFont,omitempty"`
 
 	Settings Settings `json:"settings"` // 设置窗口里的那些
 }

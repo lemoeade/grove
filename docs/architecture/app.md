@@ -624,7 +624,7 @@ measuring and debugging are in `debug.go`):
    `Route`.
 8. `setupUpdates` (see [Auto-update](#auto-update)), then `i18n.Default("en")` (an unset language setting means English) and
    `SetLanguages(i18n.Locale())`.
-9. `WhenReady`: `NewWindows`, the settings callbacks (theme, material, language, ...), `Windows.Restore` to reopen the
+9. `WhenReady`: `NewWindows`, `fonts.Remember` (below), the settings callbacks (theme, material, language, ...), `Windows.Restore` to reopen the
    windows that were open at the last quit (`windows`), then `Greet`. A workspace from the command line that can't be opened never
    ends the launch: the other windows (or, with none, the recent workspace or an empty one) open as usual and the error is shown
    with `Fail` on the front window once they are all open.
@@ -650,6 +650,13 @@ measured from process start (`Launched`).
 Until the first window is on screen nearly all of the time is mygo and AppKit: starting the application, creating the window,
 ordering it in and drawing the first frame. Grove keeps its own work off that path:
 
+- The monospace font isn't chosen again at every launch. Choosing it (`fonts.Mono`) lists the system's font families, and Core
+  Text is asked about each one: 60–70 ms on the main thread with 270 families installed, and three times that on a background
+  thread during launch, so starting it early in the background doesn't help. `fonts.Remember` takes the font chosen last time
+  from state.json (`monoFont`), which `Mono` then returns without listing anything; one second later it chooses again in the
+  background, and only if the answer differs (a font was installed or removed) it stores the new one and every window is
+  redrawn with it. A first launch, or a state.json without `monoFont`, chooses on the spot as before. With `WORKBENCH_FONT` set
+  nothing is listed or stored.
 - A folder handed over at launch (`open -a Grove folder`) is routed without running `git` while no window has a repository
   open (`routeDir`): the repository root it would learn could match none.
 

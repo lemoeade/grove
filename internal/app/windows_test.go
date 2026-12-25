@@ -1177,6 +1177,26 @@ func TestWindowsRouteDirNoGitWhenNoRepos(t *testing.T) {
 	}
 }
 
+// 这次挑出来的等宽字体记进 state.json（monoFont），下次启动读得回来（fonts.Remember 先用它，不用列系统的字体家族）；
+// 没记过的是空的。
+func TestWindowsMonoFont(t *testing.T) {
+	dir := t.TempDir()
+	h := newWinHarness(t, dir)
+	if got := h.w.MonoFont(); got != "" {
+		t.Fatalf("没记过应是空的，得到 %q", got)
+	}
+	h.w.Restore("")
+	h.w.SetMonoFont("MesloLGS Nerd Font Mono")
+	h.q.Drain()
+	if again := NewWindows(dir); again.MonoFont() != "MesloLGS Nerd Font Mono" {
+		t.Errorf("重新启动读到 %q", again.MonoFont())
+	}
+	st, err := workspace.LoadState(dir)
+	if err != nil || st.MonoFont != "MesloLGS Nerd Font Mono" {
+		t.Errorf("state.json 里：%q %v", st.MonoFont, err)
+	}
+}
+
 // 程序坞菜单：最近的工作区里没开着的（开着的系统自己列窗口），点了开新窗口；清除最近工作区后只剩"新建窗口"。
 func TestDockMenu(t *testing.T) {
 	ws, _ := winWorkspaces(t, "甲", "乙", "丙")

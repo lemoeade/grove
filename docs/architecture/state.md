@@ -193,7 +193,7 @@ Logs are not here but in `~/Library/Logs/Grove/` (changeable with `WORKBENCH_LOG
  "sidebarW":280,"rightW":320,"bottomH":240,"termW":420,"unified":false,"fullDiff":false,"diffTrim":false,
  "histAll":true,"histBranches":false,"histNoGraph":false,"openEditorsFolded":false,
  "recentWs":["/abs/x.code-workspace","/abs/dir"],"windows":["/abs/x.code-workspace",""],
- "loose":[{"tabs":[{"path":"/tmp/note.txt"}],"active":0}],"cloneDir":"/abs/src",
+ "loose":[{"tabs":[{"path":"/tmp/note.txt"}],"active":0}],"cloneDir":"/abs/src","monoFont":"JetBrainsMono Nerd Font",
  "recent":["/abs/repo/a.go"],"commitMsgs":["Fix login","…"],
  "searchHistory":[{"text":"TODO(","case":true,"word":false,"regexp":true,"include":"*.go","exclude":"vendor/","ignored":false,"big":false}],
  "findHistory":[{"text":"foo","case":false,"word":true,"regexp":false}],
@@ -251,6 +251,10 @@ appears in the example above (`settings` is not checked).
   - `recentWs`: at most 10.
 - `windows`: the workspaces of the windows open at quit (by slot; an empty workspace is `""`), reopened one by one at the next
   startup; not recorded when there is only one window and it shows the most recent workspace, or is empty with no files open.
+- `monoFont`: the monospace font chosen at the last launch when none is set in the settings (an installed Nerd Font, the
+  bundled one, or the system's). The next launch uses it straight away and checks it once the window is up
+  (`fonts.Remember`): choosing means listing every installed font family, tens of milliseconds that would sit in front of
+  the first window. Missing (a first launch, or a file written before this key existed) means it is chosen on the spot.
 - `loose`: the files open in empty workspaces, as sessions; the n-th entry belongs to the n-th `""` in `windows` (an empty window
   without files has an entry without tabs; no entries at all when none of them has files). They have no workspace to be recorded under.
 - Top-level `added` / `hidden` come from older versions (not per workspace) and are empty when saved; when read, they are assigned
@@ -341,7 +345,7 @@ workspace opened. The next save writes version 5.
 
 All windows share one state.json, each saving its session through `workspace.Store`. Nothing is written when the content hasn't
 changed (`Store.Save` compares with the bytes it last wrote). The process-wide part of `State` (`appVersion`, `recentWs`,
-`recent`, `commitMsgs`, `searchHistory`, `findHistory`, `keepCase`, `searchLines`, `taskHistory`, `recentCommands`, `cloneDir`, `settings`) is the embedded
+`recent`, `commitMsgs`, `searchHistory`, `findHistory`, `keepCase`, `searchLines`, `taskHistory`, `recentCommands`, `cloneDir`, `monoFont`, `settings`) is the embedded
 `*workspace.Shared`; on disk it
 is still flat at the top level, and in memory all windows point at one copy (`Window.Shared`).
 
