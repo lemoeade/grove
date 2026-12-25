@@ -157,15 +157,16 @@ func TestMeasureEncodings(t *testing.T) {
 		}
 		roots[name] = Root{Name: name, Dir: dir, Files: list, Plain: true}
 	}
-	median := func(name string) time.Duration {
+	median := func(name string) time.Duration { // 按 CPU 时间：几个核一起搜，机器忙的时候墙上时间量的是等核
 		var ds []time.Duration
 		for i := range 8 {
+			cpu := testutil.CPUTime(t)
 			res := Search(context.Background(), []Root{roots[name]}, Query{Text: "检查点"})
 			if res.Err != nil || len(res.Matches) != 1000 || res.Truncated {
 				t.Fatalf("%s：%v，%d 处", name, res.Err, len(res.Matches))
 			}
 			if i > 0 { // 第一次热一下文件缓存
-				ds = append(ds, res.Elapsed)
+				ds = append(ds, testutil.CPUTime(t)-cpu)
 			}
 		}
 		slices.Sort(ds)
