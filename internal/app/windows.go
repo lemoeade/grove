@@ -372,7 +372,7 @@ func (w *Windows) of(win *mygo.Window) *App {
 // For 是窗口 win 的 App（菜单项的 Click 带着前台窗口）；win 不是工作台窗口（设置、关于在前面）或为 nil 时是前台的工作台窗口。
 func (w *Windows) For(win *mygo.Window) *App { return cmp.Or(w.of(win), w.Focused()) }
 
-// Route 打开外面交进来的路径（命令行、第二个实例、open -a、拖到 Dock；绝对路径。OnOpenFile 分不出是哪一种，一起走这里）：
+// Route 打开外面交进来的路径（命令行、第二个实例、open -a、拖到 Dock；绝对路径。OnOpenFiles 分不出是哪一种，一起走这里）：
 //   - 工作区文件开着就叫到前面，不然见 place；
 //   - 目录见 routeDir：开着的工作区或仓库叫到前面，不然见 place；
 //   - 文件进开着它的仓库的那个窗口（homeOf），都没有就进前台窗口；找不到的由前台窗口说一声。

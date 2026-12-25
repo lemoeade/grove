@@ -386,12 +386,12 @@ func TestTreeSymlinks(t *testing.T) {
 		desc string
 		x, y float32
 	}
-	// 带提示（读屏的 description）的图标
+	// 链接图标：读屏名就是提示的那句（一样的话 mygo 不再当说明念第二遍）
 	var tips []tip
 	tt.Frame()
 	for _, n := range tt.AccessAll() {
-		if strings.HasPrefix(n.Description, "→ ") {
-			tips = append(tips, tip{n.Description, n.Bounds.X, n.Bounds.Y})
+		if strings.HasPrefix(n.Name, "→ ") {
+			tips = append(tips, tip{n.Name, n.Bounds.X, n.Bounds.Y})
 		}
 	}
 	var got []string

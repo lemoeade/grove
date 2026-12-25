@@ -569,7 +569,7 @@ another case counts too; a symlink to a workspace *file* is a workspace of its o
 
 #### Paths handed in from outside
 
-Command-line arguments, paths forwarded by a second instance, `open -a Grove`, and items dropped on the Dock icon (`OnOpenFile`
+Command-line arguments, paths forwarded by a second instance, `open -a Grove`, and items dropped on the Dock icon (`OnOpenFiles`
 can't tell these apart; those collected during a cold start are dispatched together in `Restored`) all go to `Route`:
 
 - Workspace files go to `place`: if one is already open, bring its window forward; if the frontmost window has an empty
@@ -619,7 +619,7 @@ measuring and debugging are in `debug.go`):
 5. State folder: `WORKBENCH_STATE`, or mygo's user data folder if unset. `SetWindowStateStore(app.WindowStates(dir))` reads
    `window-state.json`; it must be set before `mygo.App.Run`.
 6. `render.Register` registers the protocol for the Mermaid / math rendering page.
-7. `OnOpenFile` / `OnSecondInstance` receive paths handed in from outside: `deliver` deduplicates them (the same paths within 2
+7. `OnOpenFiles` / `OnSecondInstance` receive paths handed in from outside: `deliver` deduplicates them (the same paths within 2
    seconds count once), holds them while the window isn't ready yet (or is still being restored), and otherwise hands them to
    `Route`.
 8. `setupUpdates` (see [Auto-update](#auto-update)), then `i18n.Default("en")` (an unset language setting means English) and

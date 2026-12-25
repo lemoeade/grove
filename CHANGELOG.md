@@ -43,6 +43,8 @@ What changed in each version, newest first.
   lines you can't see.
 - A problem that a language server reports in a form Grove can't read no longer hides the other problems of that file.
 - The question before importing settings gives the number of settings once.
+- Several files dropped on the Dock icon open together, instead of one after another.
+- VoiceOver calls a terminal by its name in the language of the interface, and reads a tooltip that repeats the name once.
 
 ## v0.7.0
 

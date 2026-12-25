@@ -8,7 +8,7 @@
 // 或第一个命令行参数（.code-workspace 或目录）再开一个（已经开着就叫到前面）。开着时用 ⌘O 或菜单换，⌥⌘N 新窗口。
 //
 // 只开一个实例：`Grove 目录|文件` 再启动时把路径交给开着的那个（mygo 的单实例锁），
-// `open -a Grove 路径` 和拖到 Dock 图标上的经 OnOpenFile 来（分不出是哪种，一起走 app.Windows.Route）：
+// `open -a Grove 路径` 和拖到 Dock 图标上的经 OnOpenFiles 来（分不出是哪种，一起走 app.Windows.Route）：
 // 工作区文件和目录开着的叫到前面、前台是空工作区就在它里面开、不然开新窗口；
 // 文件进开着它仓库的窗口，都没有就进前台的。拖进窗口里的（OnFileDrop）照旧走 OpenArgs，目录问要不要加进当前工作区。
 // 崩溃（任何 goroutine 里没接住的 panic）和后台出的错写进 ~/Library/Logs/Grove/（internal/crash）。
@@ -99,7 +99,7 @@ func main() {
 	}
 
 	in := newInbox(wsPath)
-	mygo.App.OnOpenFile(func(path string) { in.deliver([]string{path}, "") })
+	mygo.App.OnOpenFiles(func(paths []string) { in.deliver(paths, "") }) // 一次拖几个的一起来
 	mygo.App.OnSecondInstance(func(args []string, wd string) { in.deliver(app.Args(args), wd) })
 
 	setupUpdates()
@@ -152,7 +152,7 @@ func main() {
 		wins.Later = func(d time.Duration, fn func()) {
 			time.AfterFunc(d, func() { mygo.RunOnMain(fn) })
 		}
-		// 还原的窗口都开完了：这期间外面交进来的（启动前 OnOpenFile 来的、命令行参数、第二个实例）一次派出去。
+		// 还原的窗口都开完了：这期间外面交进来的（启动前 OnOpenFiles 来的、命令行参数、第二个实例）一次派出去。
 		wins.Restored = in.flush
 		// ⌘Q、程序坞的退出：有没保存的文件、在跑的 git 写命令的窗口一个个问完再退（app.Windows.RequestQuit）。
 		// 不注册 OnWindowAllClosed：关最后一个工作台窗口时 Windows.Closed 自己退出。
@@ -206,7 +206,7 @@ func setupLog() (dir, lastCrash string) {
 }
 
 // inbox 收外面交进来的路径（命令行、第二个实例、open -a、拖到 Dock）：窗口好之前、还原的窗口没开完时来的先攒着。
-// AppKit 可能把启动参数也当文件再交一遍给 OnOpenFile，2 秒内同一个路径只开一次。
+// AppKit 可能把启动参数也当文件再交一遍给 OnOpenFiles，2 秒内同一个路径只开一次。
 type inbox struct {
 	wins    *app.Windows // 窗口好了才有
 	pending []string

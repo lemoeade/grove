@@ -1102,7 +1102,7 @@ func TestWindowsRouteDirsIntoEmpty(t *testing.T) {
 			e.Ed().CurrentDoc().Insert("改")
 		}
 		x, y := testutil.NewRepo(t, "丙"), testutil.NewRepo(t, "丁")
-		h.w.Route([]string{x.Root}) // OnOpenFile 一个路径来一次
+		h.w.Route([]string{x.Root}) // 分两次交进来
 		h.w.Route([]string{y.Root})
 		if !dirty { // 丙的仓库里的目录：丙开好了就跳过去，不再开一个窗口
 			sub := filepath.Join(x.Root, "子目录")

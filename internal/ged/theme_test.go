@@ -15,7 +15,7 @@ import (
 // ownTheme 是 mygo 的默认主题里有颜色、ged 另有画法的：吸顶行下面 ged 画的是 View.StickyShadow 那道阴影，不是一条线；
 // 括号按层着色（mygo 的 BracketColors，默认关）ged 没有。
 var (
-	unusedTheme = []string{"ActiveLineGutter", "GutterBorder"}
+	unusedTheme = []string{"Transparent", "ActiveLineGutter", "GutterBorder"}
 	ownTheme    = []string{"StickyBorder", "Brackets"}
 	unusedToken = []string{"Underline", "Strikethrough", "Font", "SizeScale", "BaselineShift"}
 )

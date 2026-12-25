@@ -26,10 +26,7 @@ func TestTerminalLinks(t *testing.T) {
 	wait("git status", uitest.Idle(r))
 	term := activeTerm(t, a)
 	testutil.WaitTermReady(t, tt, term, 400*time.Millisecond, 15*time.Second)
-	view, ok := tt.Find("Terminal")
-	if !ok {
-		t.Fatalf("底栏里没有终端；texts=%q", tt.Texts())
-	}
+	view := termRect(t, tt)
 	tt.ClickAt(view.X+view.W/2, view.Y+view.H-20)
 	tt.Type("echo a.txt:20 https://example.org")
 	tt.Key(0, wui.KeyEnter)

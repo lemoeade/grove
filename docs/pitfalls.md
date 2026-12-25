@@ -78,7 +78,10 @@ traps:
 - mygo ignores trailing spaces when measuring text width (`Text(" / ")` renders `"a /b"`); use `Gap` / `PaddingX`.
 - `SetZoom` is per window: every window type must call `setupWindow` (`ui/view.go`), or it stays at 100%.
 - Clickable elements without an accessible name fail `TestAccessLabels` (`accessCheck`); mark gesture-only areas that
-  have another entry point with `.Role(wui.RoleNone)`. A bare `Tooltip` does not register an element in the access tree.
+  have another entry point with `.Role(wui.RoleNone)`. A bare `Tooltip` does not register an element in the access tree, and
+  one that repeats the element's name gives no `Description`, which would be read twice: look for it in `Name`.
+- The names mygo gives its own widgets follow the locale: `terminal.View` is "终端" in the tests, like the tab above it. They find
+  it with `termRect` / `termFocused`.
 - Custom-drawn widgets (`internal/ged`):
   - `Painter.Line` draws only horizontal/vertical lines; use `StrokePolyline` for diagonals (45° diff hatching costs
     ~370 allocs/frame).

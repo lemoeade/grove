@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -126,4 +127,26 @@ func descriptions(tt *uitest.Tester) []string {
 		}
 	}
 	return out
+}
+
+// termViews 是画着的终端视图。它的读屏名跟着界面的语言（"终端"），和底栏的标签、菜单同名，所以认能拿键盘的那种。
+func termViews(tt *uitest.Tester) []wui.AccessInfo {
+	return slices.DeleteFunc(tt.AccessAll(), func(n wui.AccessInfo) bool {
+		return n.Name != "终端" || !n.Focusable
+	})
+}
+
+// termRect 是第一个终端视图的位置。
+func termRect(t *testing.T, tt *uitest.Tester) wui.Rect {
+	t.Helper()
+	views := termViews(tt)
+	if len(views) == 0 {
+		t.Fatalf("没有终端视图；texts=%q", tt.Texts())
+	}
+	return views[0].Bounds
+}
+
+// termFocused 是键盘在不在一个终端视图里。
+func termFocused(tt *uitest.Tester) bool {
+	return slices.ContainsFunc(termViews(tt), func(n wui.AccessInfo) bool { return n.Focused })
 }

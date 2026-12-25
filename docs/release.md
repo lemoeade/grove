@@ -317,7 +317,7 @@ Applications, before it recognizes these types.
 
 Single instance is implemented by `mygo.App.RequestSingleInstanceLock()`, which creates a unix socket keyed by the app
 name and identifier. A second `Grove <path>` process hands its arguments and working directory to the running instance
-and exits; `open -a Grove <path>` and files dragged onto the Dock icon are handled through `OnOpenFile`. For isolating
+and exits; `open -a Grove <path>` and files dragged onto the Dock icon are handled through `OnOpenFiles`. For isolating
 manual tests and memory runs via `WORKBENCH_STATE` and `WORKBENCH_SINGLE=1`, see
 [AGENTS.md](../AGENTS.md#single-instance-real-windows-and-measuring-memory).
 

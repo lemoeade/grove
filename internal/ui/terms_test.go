@@ -301,7 +301,7 @@ func TestTermSplit(t *testing.T) {
 	if uitest.NodeRatio(uitest.TermRoot(tab)) <= 0.55 {
 		t.Fatalf("拖了缝比例还是 %.2f", uitest.NodeRatio(uitest.TermRoot(tab)))
 	}
-	if !tt.Focused("Terminal") {
+	if !termFocused(tt) {
 		t.Error("拖缝把键盘从终端拿走了")
 	}
 	tt.ClickAt(div.X+div.W/2+100, div.Y+div.H/2)
@@ -413,10 +413,7 @@ func TestTermPaneMenu(t *testing.T) {
 	tab := a.Term().CurTermTab(r)
 	label := app.MenuLabel
 
-	view, ok := tt.Find("Terminal")
-	if !ok {
-		t.Fatal("没有终端视图")
-	}
+	view := termRect(t, tt)
 	tt.RightClickAt(view.X+view.W/2, view.Y+view.H/2)
 	tt.Frame()
 	items := shownMenu(t, tt)
@@ -490,7 +487,7 @@ func TestTermClearFindScrollback(t *testing.T) {
 	a.Exec("term.prevTab")
 	tt.Frame()
 	tt.Frame()
-	if !tt.Focused("Terminal") || !uitest.TermFindOpen(p) {
+	if !termFocused(tt) || !uitest.TermFindOpen(p) {
 		t.Fatalf("切回来后键盘不在终端里（查找条开着 %v）", uitest.TermFindOpen(p))
 	}
 	tt.Key(wui.Cmd, wui.KeyF)

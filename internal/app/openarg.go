@@ -12,7 +12,7 @@ import (
 )
 
 // 从外面交进来的路径：命令行参数（`Grove 目录|文件`）、第二个实例转过来的参数（单实例）、
-// `open -a Grove 路径` 和拖到 Dock 图标上的（mygo 的 OnOpenFile）。main 把它们交给 Windows.Route：工作区文件和目录
+// `open -a Grove 路径` 和拖到 Dock 图标上的（mygo 的 OnOpenFiles）。main 把它们交给 Windows.Route：工作区文件和目录
 // 在那里分到窗口（见 routeDir、place），文件交给开着它的仓库的窗口（homeOf）的 OpenArgs。
 // 拖进窗口里的（OnFileDrop）和拖到可编辑标签、终端上的直接交给那个窗口的 OpenArgs：目录问要不要加进当前工作区。
 
