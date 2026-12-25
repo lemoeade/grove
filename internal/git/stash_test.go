@@ -11,6 +11,7 @@ import (
 
 // 一次看完好几条贮藏里有几个文件、前两个叫什么：连没跟踪的，改名的只算新名字，有中文和空格的名字照旧，空的贮藏是 0。
 func TestPeekStashes(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "st")
 	r.Write("a.txt", "1\n")
 	r.Write("dir/长 名字.txt", "一\n二\n三\n四\n五\n六\n七\n八\n")
@@ -49,6 +50,7 @@ func TestPeekStashes(t *testing.T) {
 
 // 列出来的只有最近 MaxStashes 条，剩下的有几条照样数得出来。
 func TestStashMore(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "st")
 	r.Write("a.txt", "1\n")
 	r.Commit("base")

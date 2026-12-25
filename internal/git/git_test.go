@@ -911,6 +911,7 @@ func TestLsFilesModes(t *testing.T) {
 // 排好序，名字里的 * 按字面；MaxDirList 压到 1 时只留一个、记 DirMore。暂存了里面一个文件以后剩下的不再折叠成整个目录。
 // 临时仓库，只读（暂存在临时仓库里）。
 func TestStatusUntrackedDir(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "udir")
 	r.Write(".gitignore", "*.log\n")
 	r.Write("a.txt", "a\n")
