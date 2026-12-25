@@ -1,4 +1,5 @@
-# Grove 的 CI：macOS 上 gofmt、vet、构建 .app（ad hoc 签名，不出 DMG、不公证），测试分三片并行跑。
+# Grove 的 CI：Linux 机器上 gofmt、三个平台的 vet 和编译；一台 macOS 上构建 .app（ad hoc 签名，不出 DMG、不公证）、跑全部测试。
+# macOS 的机器常常分不到（等 15 分钟就取消），所以一次推送只要一台，用不着 Mac 的都不占它；没分到的由 rerun.yml 自动重跑。
 # 推到任何分支都跑，main 也一样：提交直接推上 main，在 main 上跑。main 上的规则只拦强推和删除，不要求先通过 CI ok。
 # 先推过别的分支、在那里整套通过了的提交，推上 main 时不再跑第二遍（seen）。
 # 测试只用 t.TempDir() 里 git init 的临时仓库；读真实工作区的只读测试只在设了 WORKBENCH_TEST_WS 时跑，CI 里跳过。
@@ -62,8 +63,10 @@ jobs:
     name: gofmt / vet / build
     needs: seen
     if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seen.outputs.passed != 'true' }}
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      CGO_ENABLED: 0 # 整个项目不用 cgo，哪个平台的都能在这里编、能在这里 vet
     steps:
       - uses: actions/checkout@v7
 
@@ -76,28 +79,42 @@ jobs:
         run: |
           go version
           go list -m github.com/egoist/mygo
-          git --version
 
       - name: gofmt
         run: |
-          out=$(gofmt -l cmd internal)
+          out=$(gofmt -l cmd internal tools)
           if [ -n "$out" ]; then echo "没 gofmt 的文件："; echo "$out"; exit 1; fi
 
-      - name: go vet
-        run: go vet ./...
-
-      - name: 跨平台编译检查（Windows / Linux）
+      - name: vet 和编译（macOS / Linux / Windows）
         run: |
-          GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/workbench
-          GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/workbench
-          GOOS=linux GOARCH=amd64 go vet ./...
-          GOOS=windows GOARCH=amd64 go vet ./...
+          for target in darwin/arm64 linux/amd64 windows/amd64; do
+            echo "== $target"
+            export GOOS="${target%/*}" GOARCH="${target#*/}"
+            go vet ./...
+            go build -o /dev/null ./cmd/workbench
+          done
+
+  # 全部测试在一台机器上：拆成三台快两三分钟，可三台都分到的时候少，等的比省的多
+  test:
+    name: test (macOS)
+    needs: seen
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seen.outputs.passed != 'true' }}
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
 
       - name: 构建 Grove.app
-        run: go tool mygo build -skip-dmg -skip-notarize -sign -
-
-      - name: 打包成 zip
-        run: ditto -c -k --keepParent build/darwin-arm64/Grove.app Grove-darwin-arm64.zip
+        run: |
+          git --version
+          go tool mygo build -skip-dmg -skip-notarize -sign -
+          codesign --verify --deep --strict build/darwin-arm64/Grove.app
+          ditto -c -k --keepParent build/darwin-arm64/Grove.app Grove-darwin-arm64.zip
 
       - uses: actions/upload-artifact@v7
         with:
@@ -105,26 +122,10 @@ jobs:
           path: Grove-darwin-arm64.zip
           retention-days: 14
 
-  # 三片：internal/ui、internal/app 各占大头（各四五分钟），其余的包一片
-  test:
-    name: test (${{ matrix.shard }})
-    needs: seen
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seen.outputs.passed != 'true' }}
-    runs-on: macos-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [ui, app, rest]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
       - name: go test
-        run: JOBS=3 bash tools/test.sh "${{ matrix.shard }}" # 机器 3 核
+        run: JOBS=3 bash tools/test.sh all # 机器 3 核
 
+  # 带 -race 的分三片：一台机器跑完要二十来分钟，又挤，等时间的测试容易超时；夜里没人等，多要几台没关系
   race:
     name: test -race (${{ matrix.shard }})
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.race)
@@ -148,7 +149,7 @@ jobs:
       - name: go test -race
         run: JOBS=3 bash tools/test.sh "${{ matrix.shard }}" -race
 
-  # main 的规则只认这一项：上面几项都过了，或者同一个提交已经通过过（seen），它才绿
+  # 看这一项就够：上面几项都过了，或者同一个提交已经通过过（seen），它才绿
   ok:
     name: CI ok
     if: always() && github.event_name != 'schedule'

@@ -326,27 +326,32 @@ manual tests and memory runs via `WORKBENCH_STATE` and `WORKBENCH_SINGLE=1`, see
 ## CI
 
 For the release workflow `release.yml`, see "[Releasing (GitHub Actions)](#releasing-github-actions)" above. The
-everyday `.github/workflows/ci.yml` runs on `macos-latest`:
+everyday `.github/workflows/ci.yml`:
 
-- On every push to a branch and every PR (main: see below), the `gofmt / vet / build` job runs gofmt, `go vet ./...` (for macOS,
-  Linux and Windows), builds the Windows and Linux binaries and `mygo build -skip-dmg -skip-notarize -sign -`, zips
-  the .app and keeps it as a build artifact for 14 days. Next to it, the tests run in three parallel shards
-  (`internal/ui`, `internal/app`, everything else; the split is in `tools/test.sh`, which CI and developers share, and new packages
-  land in "everything else" automatically), each with several test processes on the runner's three cores (`JOBS=3`).
+- On every push to a branch and every PR (main: see below), the `gofmt / vet / build` job runs gofmt, and `go vet ./...` and a
+  build for macOS, Linux and Windows, on ubuntu: nothing in it needs a Mac. Next to it, `test (macOS)` builds the .app
+  (`mygo build -skip-dmg -skip-notarize -sign -`), checks its signature, keeps it zipped as a build artifact for 14
+  days, and runs all the tests with `tools/test.sh all`, which CI and developers share, in several test processes on the
+  runner's three cores (`JOBS=3`).
+- One macOS machine per push, on purpose: GitHub often has none free. In December 2026 half of the requests for one were
+  cancelled after 15 minutes, and none of 13 runs that wanted three or four got them all at the first try.
+  Splitting the tests over three machines saves two or three minutes and costs more than that in waiting.
 - `CI ok` passes only when all of those passed. Nothing requires it: commits are pushed straight to main and tested
   there, so a red `CI ok` on main shows up after the push and is fixed by the next one. The repository ruleset
   "main: no force push, no delete" (Settings → Rules) only blocks force pushes and deleting main. Until 2026-12-25 it
   also required `CI ok` before a commit could reach main; with one developer that was a branch round trip and a wait on
-  every push, and the release workflow tests the tagged commit by itself.
+  every push, and the release workflow waits for CI on the tagged commit by itself.
 - A commit that went to another branch first and passed there isn't tested again on main: the `already passed` job
   looks for a successful push run of `ci.yml` on that commit, and if there is one, the build and test jobs are skipped
   and `CI ok` passes right away. If it finds none, or the lookup fails, everything runs as usual. To run it all on main
   anyway, trigger the workflow manually.
 - `go test -race` takes longer (`internal/ui` alone is over ten minutes), so it runs every night on main
-  (19:00 UTC), in the same three shards, and when triggered manually with `race` checked. It keeps
+  (19:00 UTC), in three shards on three machines (`internal/ui`, `internal/app`, everything else; new packages land in
+  "everything else" automatically), and when triggered manually with `race` checked. It keeps
   its own Go build cache: packages built with `-race` are no use to the other jobs.
-- "The job was not acquired by Runner of type hosted" means GitHub had no free macOS machine and the job never ran:
-  rerun just those jobs with `gh run rerun <run id> --failed`.
+- "The job was not acquired by Runner of type hosted" means GitHub had no free macOS machine and the job never ran.
+  `.github/workflows/rerun.yml` reruns those jobs of CI and Release by itself, up to seven times, and only when every
+  job that didn't pass is one of them: after a real failure it does nothing.
 - A test that fails on CI but passes when rerun is a bug to fix, not to retry: CI doesn't rerun failed tests. Find
   what the test assumes about timing or order (see "Flaky tests" in [testing.md](testing.md)).
 

@@ -1,0 +1,47 @@
+# 没分到机器的自动重跑。GitHub 的 macOS 机器不够时，一个 job 等 15 分钟分不到就被取消
+# （"The job was not acquired by Runner of type hosted"），什么都没跑，整次却算没过。
+# 这里只管这一种：没过的 job 全是没分到机器的，才重跑它们。有一个是真跑了没过的（测试失败、编译不过），就不动，
+# 留着给人看：测试不重跑（docs/release.md 的 CI 一节）。
+name: Rerun lost jobs
+
+on:
+  workflow_run: # 只认 main 上的这个文件
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions:
+  actions: write # 重跑
+  checks: read # 看 job 为什么被取消
+
+jobs:
+  rerun:
+    name: 没分到机器的重跑
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 8
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 看没过的是不是都没分到机器
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          # "CI ok" 是汇总，别的没过它就没过，不算数
+          gh api --paginate "$api/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '
+            .jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .name != "CI ok")
+            | "\(.id) \(.conclusion) \(.name)"' > "$RUNNER_TEMP/bad"
+          lost=0
+          while read -r id conclusion name; do
+            why=
+            if [ "$conclusion" = cancelled ]; then
+              why="$(gh api "$api/check-runs/$id/annotations" --jq '.[].message')"
+            fi
+            case "$why" in
+              *"not acquired by Runner"*) echo "没分到机器：$name"; lost=$((lost + 1)) ;;
+              *) echo "$name：$conclusion，不是没分到机器，不重跑"; exit 0 ;;
+            esac
+          done < "$RUNNER_TEMP/bad"
+          if [ "$lost" = 0 ]; then echo "没有要重跑的"; exit 0; fi
+          gh api -X POST "$api/actions/runs/$RUN/rerun-failed-jobs"
+          echo "第 $ATTEMPT 遍有 $lost 个没分到机器，已经重跑"
