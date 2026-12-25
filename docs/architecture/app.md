@@ -647,6 +647,12 @@ Startup time is logged (`app/ready.go`): once all repositories of the first wind
 line per repository (with separate timings for status, tree, empty folders and history), and a final `全部就绪` ("all ready") line
 measured from process start (`Launched`).
 
+Until the first window is on screen nearly all of the time is mygo and AppKit: starting the application, creating the window,
+ordering it in and drawing the first frame. Grove keeps its own work off that path:
+
+- A folder handed over at launch (`open -a Grove folder`) is routed without running `git` while no window has a repository
+  open (`routeDir`): the repository root it would learn could match none.
+
 `WORKBENCH_ALLOPEN=<search term>` (`app/allopen.go`) is the "all open" mode used for memory measurements: after the repositories
 are read it opens two Diffs, runs one search, starts the current repository's terminal, then writes a log line.
 

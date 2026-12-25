@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -1123,6 +1125,55 @@ func TestWindowsRouteDirsIntoEmpty(t *testing.T) {
 			t.Errorf("没保存的=%v：丁应开在新窗口里：%q", dirty, openPaths(h.w))
 		}
 		h.idle()
+	}
+}
+
+// 只有空工作区开着时交进来一个目录（第一次用时 `open -a Grove 目录`）：没有哪个窗口开着仓库，它所在仓库的根和谁都对不上，
+// 不为这个跑 git——那一次 git 在主线程上、窗口显示出来之前。有窗口开着仓库时照旧问（仓库里的子目录要跳到那个仓库）。
+func TestWindowsRouteDirNoGitWhenNoRepos(t *testing.T) {
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("没有 git")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("假的 git 是 sh 脚本")
+	}
+	r := dirRepo(t, "web")
+	bin := t.TempDir()
+	seen := filepath.Join(bin, "seen")
+	script := "#!/bin/sh\nfor a; do if [ \"$a\" = --show-toplevel ]; then echo x >> '" + seen + "'; fi; done\nexec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	asked := func() int { // 跑过几次 git rev-parse --show-toplevel
+		b, _ := os.ReadFile(seen)
+		return len(b) / 2
+	}
+
+	h := newWinHarness(t, t.TempDir())
+	h.w.Restore("")
+	e := h.w.Apps[0]
+	h.idle()
+	h.w.Route([]string{filepath.Join(r.Root, "docs", "api")}) // 仓库里的子目录：整个仓库开在空窗口里
+	if n := asked(); n != 0 {
+		t.Errorf("没有窗口开着仓库，交进来目录时跑了 %d 次 git rev-parse --show-toplevel", n)
+	}
+	h.q.Drain()
+	if e.Ws.WsPath != absPath(r.Root) || len(h.w.Apps) != 1 {
+		t.Fatalf("空窗口里应开着 web：%q %v", e.Ws.WsPath, openPaths(h.w))
+	}
+	h.wait("选中 docs/api", func() bool { return selDir(e) == "docs/api" })
+	h.idle()
+
+	before := asked()
+	h.w.Route([]string{filepath.Join(r.Root, "src")}) // 现在 web 开着：要问 git 它的根，才知道是 web 里的目录
+	if asked() == before {
+		t.Errorf("有窗口开着仓库时应照旧问 git 目录所在仓库的根")
+	}
+	h.wait("选中 src", func() bool { return selDir(e) == "src" })
+	if len(h.w.Apps) != 1 || h.w.Focused() != e {
+		t.Errorf("web 里的目录应叫 web 到前面，不开新窗口：%v", openPaths(h.w))
 	}
 }
 

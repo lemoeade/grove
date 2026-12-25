@@ -456,8 +456,12 @@ func (w *Windows) routeDir(p string) {
 		return
 	}
 	roots := []string{p}
-	if root, err := git.Toplevel(p); err == nil && root != p {
-		roots = append(roots, root)
+	// 它所在仓库的根要跑一次 git 才知道，只有哪个窗口开着仓库时才对得上：都没开着（第一次用、只有空工作区时
+	// `open -a Grove 目录`）就不跑。那一次 git 在主线程上，正好排在窗口显示出来之前。
+	if slices.ContainsFunc(w.Apps, func(a *App) bool { return len(a.Ws.Repos) > 0 }) {
+		if root, err := git.Toplevel(p); err == nil && root != p {
+			roots = append(roots, root)
+		}
 	}
 	for _, a := range w.byFront() {
 		for _, root := range roots {
