@@ -15,7 +15,7 @@ is added. Packages of one layer may import each other.
 <!-- layers:begin (generated from internal/arch/layers.go: go test ./internal/arch -run TestLayerDoc -update) -->
 | Layer | Packages | May import | Builds widgets |
 |---|---|---|---|
-| **test** | Test helpers and tools. Only tests import them.<br>`arch`, `lsp/lsptest`, `testutil`, `uitest`, `tools/measure` | leaf, logic, widget, app, ui, test | yes |
+| **test** | Test helpers and tools. Only tests import them.<br>`arch`, `lsp/lsptest`, `testutil`, `uitest`, `tools/measure`, `tools/release` | leaf, logic, widget, app, ui, test | yes |
 | **main** | The entry point: single instance, subcommands, windows, updates.<br>`cmd/workbench` | leaf, logic, app, ui | yes |
 | **ui** | Views: built once, they read app state on every beat and change it only through commands and facade methods.<br>`ui` | leaf, logic, widget, app | yes |
 | **app** | The state machine of one window: state, commands and module facades. Builds no widgets and draws nothing.<br>`app`, `app/langclient`, `app/problems` | leaf, logic | no |
@@ -235,6 +235,7 @@ Other documents: [product scope](product.md), [testing](testing.md), [releasing]
 | `internal/uitest/` | Driver for UI tests: `Start` builds a windowless `App` + Tester with browser / Finder / clipboard stubbed out; `Wait*` helpers; state reads and writes that tests use instead of reaching into fields (`Text` / `Select` / `Cursor` / `Selected`, `AllLoaded` / `Idle` / `Ready`, `SetSettings`, window layout such as `SetBottomBar` / `SetFullDiff`), so refactors that move fields change only this package |
 | `internal/arch/` | Architecture ratchet: loads the module with `go list -export` + go/types and measures structure (`go` statements in app, ui writes to app/docs fields, ui tests' direct field references…) and checks every import against the layer table in `layers.go`; `TestRatchet` fails if any metric rises above `baseline.json`, and reports the sizes of the big structs (see [Architecture ratchet](#architecture-ratchet)) |
 | `tools/measure/` | Scripts for measuring memory and startup time, not shipped in the app: `measure.sh`, `report.py`, `longrun.sh`, `seed/`; on the Go side there is only `TestMeasureScripts` |
+| `tools/release/` | Checks the files of a release (names, checksums, update manifests, signatures) before `release.yml` creates the draft: `go run ./tools/release <directory>` |
 | `.github/workflows/` | `ci.yml`: vet, test and build the .app on pushes to any branch and on PRs, except that a push to main skips a commit that already passed (`-race` runs nightly on main or on manual trigger); `release.yml`: on a `v*` tag, build, sign and upload the update packages to a draft Release (see [release.md](release.md)); `claude.yml`: runs the Claude Agent SDK when `@claude` is mentioned in an issue / PR comment (`.github/claude/`) |
 
 ## Architecture ratchet

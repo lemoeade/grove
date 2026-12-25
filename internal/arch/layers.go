@@ -49,7 +49,7 @@ var Layers = []Layer{
 		Pkgs: []string{"cmd/workbench"},
 		May:  []string{"leaf", "logic", "app", "ui"}, Widgets: true},
 	{Name: "test", Doc: "Test helpers and tools. Only tests import them.",
-		Pkgs: []string{"internal/arch", "internal/lsp/lsptest", "internal/testutil", "internal/uitest", "tools/measure"},
+		Pkgs: []string{"internal/arch", "internal/lsp/lsptest", "internal/testutil", "internal/uitest", "tools/measure", "tools/release"},
 		May:  []string{"leaf", "logic", "widget", "app", "ui", "test"}, Widgets: true},
 }
 

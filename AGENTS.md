@@ -420,5 +420,5 @@ need the same thing, move it down to a leaf rather than importing sideways. For 
   logic packages (`git`, `files`, `docs`, `search`, `watch`, `workspace`, `outline`, `mdprep`, `history`, `termd`,
   `askpass`, `tasks`, `snippets`, `render`, `lsp`, `repo`): build no widgets and never depend on `app` or `ui`
 - `internal/arch` (structural ratchet tests), `internal/testutil` & `internal/uitest` (test helpers and UI driver),
-  `tools/measure` (memory measurement scripts), `tools/test.sh` (the whole suite, split over processes), `resources/`
-  (bundled fonts and licenses) and `assets/icon.png`
+  `tools/measure` (memory measurement scripts), `tools/release` (checks the files of a release), `tools/test.sh` (the whole
+  suite, split over processes), `resources/` (bundled fonts and licenses) and `assets/icon.png`
