@@ -1124,10 +1124,13 @@ func (s *Server) handler(ss *session) Handler {
 	return func(m *Incoming) (any, error) {
 		switch m.Method {
 		case MethodPublishDiagnostics:
-			p, raws, err := decodePublish(m.Params)
+			p, raws, bad, err := decodePublish(m.Params)
 			if err != nil {
 				s.logf("publishDiagnostics 解不开：%v", err)
 				return nil, nil
+			}
+			if bad > 0 {
+				s.logf("publishDiagnostics 里有 %d 条解不开，跳过：%s", bad, p.URI)
 			}
 			s.onDiagnostics(ss, p, raws)
 			return nil, nil
@@ -1204,28 +1207,29 @@ func section(settings map[string]any, name string) any {
 }
 
 // decodePublish 解 publishDiagnostics：p.Diagnostics 是解好的，raws 是同样的那几条原样（最多 MaxDiagnostics 条），
-// 代码操作的 context 要原样发回去（data、relatedInformation 等字段这里不解）。
-func decodePublish(b json.RawMessage) (PublishDiagnosticsParams, []json.RawMessage, error) {
+// 代码操作的 context 要原样发回去（data、relatedInformation 等字段这里不解）。一条解不开只丢它自己，bad 是丢了几条。
+func decodePublish(b json.RawMessage) (p PublishDiagnosticsParams, raws []json.RawMessage, bad int, err error) {
 	var w struct {
 		URI         DocumentURI       `json:"uri"`
 		Version     *int32            `json:"version"`
 		Diagnostics []json.RawMessage `json:"diagnostics"`
 	}
 	if err := json.Unmarshal(b, &w); err != nil {
-		return PublishDiagnosticsParams{}, nil, err
+		return p, nil, 0, err
 	}
-	p := PublishDiagnosticsParams{URI: w.URI, Version: w.Version}
-	raws := w.Diagnostics
-	if len(raws) > MaxDiagnostics {
-		raws = raws[:MaxDiagnostics]
-	}
-	p.Diagnostics = make([]Diagnostic, len(raws))
-	for i, r := range raws {
-		if err := json.Unmarshal(r, &p.Diagnostics[i]); err != nil {
-			return PublishDiagnosticsParams{}, nil, err
+	p = PublishDiagnosticsParams{URI: w.URI, Version: w.Version}
+	for _, r := range w.Diagnostics {
+		if len(raws) == MaxDiagnostics {
+			break
 		}
+		var d Diagnostic
+		if json.Unmarshal(r, &d) != nil {
+			bad++
+			continue
+		}
+		p.Diagnostics, raws = append(p.Diagnostics, d), append(raws, r)
 	}
-	return p, raws, nil
+	return p, raws, bad, nil
 }
 
 func (s *Server) onDiagnostics(ss *session, p PublishDiagnosticsParams, raws []json.RawMessage) {

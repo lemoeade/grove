@@ -188,7 +188,8 @@ if the same word, tab version and card are still active.
 `textDocument/publishDiagnostics` maps to the Problems panel (`lintSet{root, "lsp:"+name}`, up to 1,000/file and
 10,000/server with oldest-file eviction; once a server reaches the cap its files are kept in eviction order in
 `State.order`, so each further report pops from that list instead of sorting all of them again). Per-root servers store
-problems under their process root so nested worktrees clear cleanly when stopped or removed.
+problems under their process root so nested worktrees clear cleanly when stopped or removed. A diagnostic that can't be decoded
+is dropped by itself (`decodePublish`); the others of that file are kept, and the log says how many were skipped.
 
 - **Background conversion & anchors**: `problems.FromLSP` converts positions off the main thread against the diagnosed
   snapshot; open buffers keep one anchor per source (`LSPAnchor`: the snapshot and the positions in it) so edits move each

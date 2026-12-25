@@ -486,3 +486,27 @@ func TestDiagCodeUnmarshal(t *testing.T) {
 		}
 	}
 }
+
+// 一条诊断解不开（字段的类型不对）只丢它自己：别的照收，解好的和原样的还一一对着（代码操作照下标发原样的）。
+func TestDecodePublishSkipsBad(t *testing.T) {
+	const at = `"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}}`
+	p, raws, bad, err := decodePublish(json.RawMessage(`{"uri":"file:///a.go","version":3,"diagnostics":[
+		{` + at + `,"message":"一","data":1},
+		{` + at + `,"message":{"kind":"markdown"}},
+		{"range":"没有","message":"三"},
+		{` + at + `,"message":"四","data":4}]}`))
+	if err != nil || bad != 2 || p.URI != "file:///a.go" || p.Version == nil || *p.Version != 3 {
+		t.Fatalf("%+v，丢了 %d 条，%v", p, bad, err)
+	}
+	if len(p.Diagnostics) != 2 || len(raws) != 2 {
+		t.Fatalf("留下 %d 条，原样的 %d 条", len(p.Diagnostics), len(raws))
+	}
+	for i, want := range []struct{ message, data string }{{"一", `"data":1`}, {"四", `"data":4`}} {
+		if p.Diagnostics[i].Message != want.message || !strings.Contains(string(raws[i]), want.data) {
+			t.Errorf("第 %d 条：%q，原样的 %s", i, p.Diagnostics[i].Message, raws[i])
+		}
+	}
+	if _, _, _, err := decodePublish(json.RawMessage(`{"uri":1}`)); err == nil {
+		t.Error("整个解不开该报错")
+	}
+}
