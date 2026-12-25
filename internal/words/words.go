@@ -86,6 +86,25 @@ func End(s string, at int) int {
 	return to
 }
 
+// Named 是 s 的 at 处是名字里的字或者中日韩的字，不是标点、空白。
+func Named(s string, at int) bool {
+	k := kindAt(s, at)
+	return k == name || k == east
+}
+
+// Whole 是 s[a:b] 两头都断在词的边上：外面挨着的字和里面的不连成一个名字、一串标点。中日韩的字旁边总算断开：
+// 系统在不同的句子里分的词不一样，照它的算会漏掉看着一样的词。
+func Whole(s string, a, b int) bool {
+	joined := func(at int) bool {
+		if at <= 0 || at >= len(s) {
+			return false
+		}
+		k := kindAt(s, at)
+		return (k == name || k == punct) && k == kindAt(s, linediff.CharStart(s, at))
+	}
+	return a < b && !joined(a) && !joined(b)
+}
+
 // PartStart、PartEnd 同 Start、End，走的是一个名字里的一段：getUserName_byId 是 get、User、Name、_by、Id。不是名字的照整个词走。
 func PartStart(s string, end int) int {
 	from := Start(s, end)

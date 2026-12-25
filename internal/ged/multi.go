@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/lemoeade/grove/internal/linediff"
 	"github.com/lemoeade/grove/internal/words"
 )
 
@@ -30,6 +31,7 @@ type multiState struct {
 	selUndo  [][]selection // 撤销选区变化：以前的光标们（最后一个是主光标）
 	selRedo  [][]selection
 	larger   [][]selection // 扩大选区前的光标们（缩小选区时一层层退回去）
+	wordy    []selection   // 没选字按 ⌘D 选出来的光标们：还是它们时接着只找整个的词（selectNext）
 }
 
 // change 是一次改字：[a, b) 换成了到 e 为止的字。
@@ -175,6 +177,20 @@ func (d *editLayer) follow(move func(pos) pos) {
 	for i, c := range d.extra {
 		d.extra[i].a, d.extra[i].b = move(c.a), move(c.b)
 	}
+}
+
+// dropCursor 去掉在 p 的那个光标（或者选中的字里有 p 的那个），至少留一个。没有去掉返回 false。
+func (d *editLayer) dropCursor(p pos) bool {
+	all := d.snapSel()
+	i := slices.IndexFunc(all, func(c selection) bool {
+		a, b := c.span()
+		return !p.less(a) && !b.less(p)
+	})
+	if i < 0 || len(all) == 1 {
+		return false
+	}
+	d.place(slices.Delete(all, i, i+1), len(all)-2)
+	return true
 }
 
 // collapse 只留主光标。
@@ -542,55 +558,83 @@ func lineShifted(p pos, n int, lines []string) pos {
 	return p
 }
 
-// nextCursors 是 ⌘D 以后的光标们：没选字时选中每个光标处的词；选了时在主光标后面下一处一样的字上多加一个光标
-// （已经有光标的那处跳过）。prev 时往前找（加选上一个相同的）。
-func (d *diffLayer) nextCursors(all []selection, prim int, prev bool) ([]selection, int) {
+// selectNext 是 ⌘D（prev 时是加选上一个）：没选字时选中每个光标处的词；选了时在主光标后面（前面）下一处一样的字上多加
+// 一个光标。从没选字开始的一路只找整个的词，光标在 i 上不会选到 if 里的 i；自己选的字照原样找。
+func (d *Diff) selectNext(all []selection, prim int, prev bool) {
+	whole := d.wholeNext(all[prim])
+	d.setCursors(d.nextCursors(all, prim, prev, whole))
+	d.wordy = nil
+	if whole {
+		d.wordy = d.snapSel()
+	}
+}
+
+// wholeNext 是接着找一样的字时只算整个的词：c（主光标）没选字，或者现在选中的都是从没选字开始的 ⌘D 选出来的。
+func (m *multiState) wholeNext(c selection) bool {
+	return c.empty() || len(m.wordy) == len(m.extra)+1 && slices.Equal(append(slices.Clone(m.extra), m.sel), m.wordy)
+}
+
+// nextCursors 是 ⌘D 以后的光标们（见 selectNext）；已经有光标的那处跳过，whole 时不是整个词的也跳过。
+func (d *diffLayer) nextCursors(all []selection, prim int, prev, whole bool) ([]selection, int) {
 	if all[prim].empty() {
 		for i := range all {
 			if all[i].empty() {
-				w := d.wordAt(1, all[i].b)
-				w.side = 1
-				all[i] = w
+				all[i] = d.wordBy(all[i].b)
 			}
 		}
 		return all, prim
 	}
+	taken := make(map[[2]pos]bool, len(all))
+	for _, c := range all {
+		a, b := c.span()
+		taken[[2]pos{a, b}] = true
+	}
 	t := d.textOf(all[prim])
-	a, b := all[prim].span()
-	taken := func(n selection) bool {
-		for _, c := range all {
-			ca, cb := c.span()
-			if ca == n.a && cb == n.b {
-				return true
-			}
-		}
-		return false
-	}
-	from := b
+	start, from := all[prim].span()
+	find := d.nextOccurrence
 	if prev {
-		from = a
+		start, from = from, start
+		find = d.prevOccurrence
 	}
-	for range len(all) + 1 {
-		var n selection
-		var ok bool
-		if prev {
-			n, ok = d.prevOccurrence(t, from)
-		} else {
-			n, ok = d.nextOccurrence(t, from)
-		}
+	for round := 0; ; { // 找到绕回来又过了起点为止
+		n, ok := find(t, from)
 		if !ok {
-			break
+			return all, prim
 		}
-		if !taken(n) {
+		if n.a.less(from) != prev { // 绕过了头（尾）
+			round++
+		}
+		if round > 1 || round == 1 && n.a.less(start) == prev {
+			return all, prim
+		}
+		if !taken[[2]pos{n.a, n.b}] && (!whole || d.wholeWord(n)) {
 			return append(all, n), len(all)
 		}
-		if prev {
+		if from = n.b; prev {
 			from = n.a
-		} else {
-			from = n.b
 		}
 	}
-	return all, prim
+}
+
+// wordBy 是 p 处的词；p 刚好在一个词的末尾、后面不是词时是前面那个。旁边没有词时是 p 处的标点，再没有是空的。
+func (d *diffLayer) wordBy(p pos) selection {
+	src := clean(d.lines[1][p.line])
+	at := pos{p.line, min(p.off, len(src))}
+	if at.off > 0 && (at.off == len(src) || !words.Named(src, at.off)) {
+		if q := linediff.CharStart(src, at.off); words.Named(src, q) {
+			return d.wordAt(1, pos{p.line, q})
+		}
+	}
+	w := d.wordAt(1, at)
+	if a, b := w.span(); strings.TrimSpace(src[a.off:b.off]) == "" {
+		return selection{side: 1, a: p, b: p}
+	}
+	return w
+}
+
+// wholeWord 是 n（在一行里）两头都断在词的边上。
+func (d *diffLayer) wholeWord(n selection) bool {
+	return words.Whole(clean(d.lines[1][n.a.line]), n.a.off, n.b.off)
 }
 
 // prevOccurrence 是 from 往前（到头绕回末尾）上一处 t（新的一边）。
@@ -617,10 +661,10 @@ const allMatchesMax = 10000
 
 // allMatches 是“选中所有相同的”以后的光标们：c 选中的字（没选是光标处的词）每一处一个，prim 是原来那处；
 // 没有可找的字时 all 为 nil。
-func (d *diffLayer) allMatches(c selection) (all []selection, prim int) {
+func (d *Diff) allMatches(c selection) (all []selection, prim int) {
+	whole := d.wholeNext(c) // 同 ⌘D：没选字时只算整个的词
 	if c.empty() {
-		c = d.wordAt(1, c.b)
-		c.side = 1
+		c = d.wordBy(c.b)
 	}
 	t := d.textOf(c)
 	if t == "" || strings.Contains(t, "\n") {
@@ -634,11 +678,14 @@ func (d *diffLayer) allMatches(c selection) (all []selection, prim int) {
 				break
 			}
 			s := selection{side: 1, a: pos{l, at + i}, b: pos{l, at + i + len(t)}}
+			at += i + len(t)
+			if whole && !d.wholeWord(s) {
+				continue
+			}
 			if s.a == pa {
 				prim = len(all)
 			}
 			all = append(all, s)
-			at += i + len(t)
 		}
 	}
 	return all, prim
@@ -673,11 +720,10 @@ func (d *diffLayer) splitLines(all []selection) []selection {
 // convertCase 把选中的字（没选是光标处的词）换成 f 转出来的，选中换上的字。
 func (d *Diff) convertCase(s *Style, f func(string) string) {
 	if d.sel.empty() {
-		w := d.wordAt(1, d.sel.b)
+		w := d.wordBy(d.sel.b)
 		if w.empty() {
 			return
 		}
-		w.side = 1
 		d.sel = w
 	}
 	t := d.Selected()
@@ -998,7 +1044,7 @@ func (r command) sel() bool {
 		d.reveal = true
 	case editor.SelectNext, editor.SelectPrevious:
 		all, prim := d.cursors()
-		d.setCursors(d.nextCursors(all, prim, cmd == editor.SelectPrevious))
+		d.selectNext(all, prim, cmd == editor.SelectPrevious)
 	case editor.SelectAllMatches:
 		if all, prim := d.allMatches(d.sel); all != nil {
 			d.setCursors(all, prim)
@@ -1049,8 +1095,7 @@ func (r command) sel() bool {
 	case editor.UseSelectionForFind: // ⌘E：选中的字（没选是光标处的词）放进查找框，不开查找条
 		sel := d.sel
 		if sel.empty() {
-			sel = d.wordAt(1, d.sel.b)
-			sel.side = 1
+			sel = d.wordBy(d.sel.b)
 		}
 		d.search.seed(sel)
 	case editor.FindInSelection:

@@ -837,7 +837,7 @@ func TestMountComposeClick(t *testing.T) {
 }
 
 // 双击选词、三击选行，松开前指针挪了一个点（手抖）：选的词、行不变——原来按着一动就从词头选到指针，词只剩半个。
-// 接着拖出那个词、那一行：它整个留着，从它的另一头选到指针。单击按下的拖动照旧。
+// 接着拖出那个词、那一行：它整个留着，从它的另一头选到指针下的那个词、那一行。单击按下的一个字一个字地选。
 func TestMountMultiClickDrag(t *testing.T) {
 	tt, d, b := editable(t, "hello world foo\nsecond line\nthird\n")
 	sel := func(al, ao, bl, bo int) selection { return selection{side: 1, a: pos{al, ao}, b: pos{bl, bo}} }
@@ -855,11 +855,11 @@ func TestMountMultiClickDrag(t *testing.T) {
 	tt.MoveTo(wui.Point{X: p.X - 2, Y: p.Y + 1})
 	check("双击按着又挪了两个点", sel(0, 6, 0, 11), "world")
 	tt.MoveTo(charAt(t, d, 0, 13))
-	check("双击按着拖到后面的 foo 里", sel(0, 6, 0, 13), "world f")
+	check("双击按着拖到后面的 foo 里", sel(0, 6, 0, 15), "world foo")
 	tt.MoveTo(charAt(t, d, 0, 2))
-	check("双击按着拖到前面的 hello 里", sel(0, 11, 0, 2), "llo world")
+	check("双击按着拖到前面的 hello 里", sel(0, 11, 0, 0), "hello world")
 	tt.MoveTo(charAt(t, d, 1, 3))
-	check("双击按着拖到下一行", sel(0, 6, 1, 3), "world foo\nsec")
+	check("双击按着拖到下一行", sel(0, 6, 1, 6), "world foo\nsecond")
 	tt.MoveTo(p)
 	check("双击按着拖回那个词里", sel(0, 6, 0, 11), "world")
 	tt.ReleaseButton(p, 0)
@@ -871,9 +871,9 @@ func TestMountMultiClickDrag(t *testing.T) {
 	tt.MoveTo(wui.Point{X: q.X + 1, Y: q.Y})
 	check("三击按着挪了一个点", sel(1, 0, 2, 0), "second line\n")
 	tt.MoveTo(charAt(t, d, 0, 4))
-	check("三击按着拖到上一行", sel(2, 0, 0, 4), "o world foo\nsecond line\n")
+	check("三击按着拖到上一行", sel(2, 0, 0, 0), "hello world foo\nsecond line\n")
 	tt.MoveTo(charAt(t, d, 2, 3))
-	check("三击按着拖到下一行", sel(1, 0, 2, 3), "second line\nthi")
+	check("三击按着拖到下一行", sel(1, 0, 3, 0), "second line\nthird\n")
 	tt.ReleaseButton(charAt(t, d, 2, 3), 0)
 
 	tt.Press(p, 0) // 单击按下：上次双击、三击留的不算数
@@ -889,8 +889,8 @@ func TestMountMultiClickDrag(t *testing.T) {
 	b.Edit(text.Edit{Start: 0, End: b.Len(), Text: "ab\ncd"})
 	tt.Frame()
 	tt.MoveTo(charAt(t, d, 0, 1))
-	if a, z := d.sel.span(); a != (pos{0, 1}) || z != (pos{1, 2}) {
-		t.Errorf("双击按着时文档变短了再拖：选的是 %+v，应是 0:1 到 1:2（文档只有 ab、cd 两行）", d.sel)
+	if a, z := d.sel.span(); a != (pos{0, 0}) || z != (pos{1, 2}) {
+		t.Errorf("双击按着时文档变短了再拖：选的是 %+v，应是 0:0 到 1:2（文档只有 ab、cd 两行）", d.sel)
 	}
 	tt.ReleaseButton(charAt(t, d, 0, 1), 0)
 }

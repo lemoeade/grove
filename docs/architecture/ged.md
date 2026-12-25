@@ -212,10 +212,14 @@ code works with or without a mounted view:
   lies on. `PeekEnd(true)` scrolls back, `PeekEnd(false)` stays for the jump that follows. The Command Palette uses it.
 - **Horizontal scrolling and splitter (`viewport.go`, `split.go`)**: without soft wrap, both sides of a Side by side diff
   synchronize `scrollX` (driven by `layoutCache.widest` across both sides), each with a 10 pt bottom horizontal
-  scrollbar (`Viewport.hbar`). Drag-selecting past left/right or top/bottom edges auto-scrolls; after a double or
-  triple click the word or line it selected (`editLayer.held`) stays selected while the pointer moves, and a drag out of
-  it extends from its far end to the pointer. In Side by side diffs, `splitter` drags between 15% and 85% (double-click
-  resets).
+  scrollbar (`Viewport.hbar`). In Side by side diffs, `splitter` drags between 15% and 85% (double-click resets).
+- **Dragging (`drag.go`)**: a drag selects by what the press picked (`drag.unit`): characters, words after a double click,
+  lines after a triple click. The word or line that was pressed (`drag.held`) stays selected, and the selection runs from
+  its far end to the word or line under the pointer. Which word that is goes by the character under the pointer
+  (`under`), not by the nearest gap between two characters. A pointer held outside the view, or left / right of the text, keeps
+  scrolling without moving: `pullOn` runs from the same frame loop as the wheel's glide (`mount.moving`), faster the
+  farther out, and stops asking for frames once nothing is left to scroll. `⌥⇧` drags a block (`aimBlock`): one selection
+  per row on screen, skipping rows too short to reach it unless all of them are.
 - **Soft wrap (`wrap.go`, `linesums.go`)**: each row's height is `max(oldWrap, newWrap)` screen lines, stored in a
   Fenwick tree (`lineSums`, O(log n) update / prefix sum / row lookup). Unshaped lines use cell-width estimates;
   `etops` (estimated-only prefix sums) stays stable while scrolling so Markdown side-by-side sync never jitters as lines
@@ -249,8 +253,11 @@ code works with or without a mounted view:
   buffer offsets: `posAt` maps a pointer position back (a point on the composed text counts as the caret). Undo steps
   are the buffer's own: `Buffer.Edit` starts one and `EditJoined` adds to the last. `undoLog` only decides which, joining
   consecutive same-kind typing/deletion within 1 s unless something else edited the buffer in between.
-- **Multiple carets (`multi.go`)**: primary `sel` plus sorted, merged `extra` carets (`⌥`-click, `⌘D`, Add Cursor Above /
-  Below, Select All Occurrences, Split Selection into Lines, Expand / Shrink Selection, Undo / Redo Selection). Per-caret
+- **Multiple carets (`multi.go`)**: primary `sel` plus sorted, merged `extra` carets (`⌥`-click, `⌥⇧`-drag, `⌘D`, Add Cursor
+  Above / Below, Select All Occurrences, Split Selection into Lines, Expand / Shrink Selection, Undo / Redo Selection).
+  `⌥`-click on a caret that is already there removes it. `⌘D` and Select All Occurrences that start without a selection
+  only find whole words (`wholeNext`, `words.Whole`; `multiState.wordy` remembers that the carets came from there), while a
+  selection the user made is looked for as it is. Per-caret
   edits run bottom-up (`eachCursor`) and line commands run per merged block (`eachBlock`) as one undo step (the
   first change starts it, the others join), preserving per-caret column `goals` across `↑` / `↓` / Page Up / Page Down. The block itself says which
   lines it covers (`multiState.block`): a selection can't express a last line that is empty. Merged selections keep the

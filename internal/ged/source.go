@@ -80,7 +80,8 @@ func (d *Diff) show(bufs [2]*text.Buffer, lang *editor.Language) bool {
 	d.cache.reset()
 	d.mm.lines, d.guide.last = nil, block{}
 	if d.buf == nil || d.sel.side != 1 {
-		d.sel, d.extra, d.selecting = selection{}, nil, false
+		d.sel, d.extra = selection{}, nil
+		d.drop()
 	} else { // 就地编辑着、旧的一边变了（暂存了一块、提交了）：光标留着
 		d.clampCursors()
 	}

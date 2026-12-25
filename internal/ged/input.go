@@ -2,7 +2,6 @@ package ged
 
 import (
 	"math"
-	"slices"
 
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -97,13 +96,17 @@ func (d *Diff) input(ev InputEvent, s *Style) bool {
 			return true
 		}
 		if pulling {
-			e.pull()
+			d.pull(wui.Point{X: ev.X, Y: ev.Y}, g, s)
 			return true
 		}
 		return e.hover(inBar, onH)
 	case InputPointerUp:
 		if d.vp.drag || pulling {
-			d.vp.drag, d.selecting, d.picking = false, false, false
+			d.vp.drag = false
+			d.drop()
+			if len(d.extra) > 0 { // ⌥ 拖着选的盖住了别的光标：并起来
+				d.place(d.snapSel(), len(d.extra))
+			}
 			return true
 		}
 	}
@@ -239,7 +242,8 @@ func (e received) pressGutter(line int) bool {
 	return s.GutterClick != nil && e.X < g.paneX[1]+g.textX && e.Mods == 0 && e.Clicks == 1 && s.GutterClick(line)
 }
 
-// pressText 是在 side 那边的 p 按下：放光标、选词、选行，⇧ 接着选，⌥ 多加一个光标，⌘ 跳到定义。
+// pressText 是在 side 那边的 p 按下：放光标、选词、选行，⇧ 接着选，⌥ 多加一个光标（点着已经有的那个时去掉它），
+// ⌥⇧ 拖出方的一块，⌘ 跳到定义。
 func (e received) pressText(side int, p pos, tail bool) {
 	d, s := e.d, e.s
 	mods := e.Mods & (wui.Super | wui.Shift | wui.Alt | wui.Ctrl)
@@ -249,29 +253,39 @@ func (e received) pressText(side int, p pos, tail bool) {
 		return
 	}
 	defer d.noteSel(d.snapSel())
-	d.selecting, d.held = true, selection{}
-	if d.buf != nil && d.sel.side == 1 && side == 1 && mods == wui.Alt && e.Clicks == 1 {
-		all := append(slices.Clone(d.extra), d.sel, selection{side: 1, a: p, b: p, tail: tail}) // 拖着选的是新的这个
+	d.wordy = nil
+	c := selection{side: side, a: p, b: p, tail: tail}
+	d.selecting, d.unit, d.corner = true, dragChars, 0
+	switch {
+	case e.Clicks == 2:
+		c, d.unit = d.wordAt(side, d.under(e.X, side, p, tail, e.g, s)), dragWords
+	case e.Clicks >= 3:
+		c, d.unit = d.lineAt(side, p.line), dragLines
+	}
+	d.held = c
+	if many := d.buf != nil && side == 1; many && mods == wui.Alt && d.sel.side == 1 {
+		if e.Clicks == 1 && d.dropCursor(p) {
+			d.selecting = false
+			return
+		}
+		all := append(d.snapSel(), c) // 拖着选的是新的这个
 		d.setCursors(all, len(all)-1)
 		d.reveal = false
 		return
+	} else if many && mods == wui.Alt|wui.Shift {
+		d.collapse()
+		d.sel, d.held = selection{side: 1, a: p, b: p, tail: tail}, selection{side: 1, a: p, b: p, tail: tail}
+		d.unit, d.corner = dragBlock, max(0, e.X-(e.g.paneX[1]+e.g.textX)+d.scrollX[1])
+		return
 	}
-	extend := mods&wui.Shift != 0
-	if !extend {
+	if mods&wui.Shift != 0 && d.sel.side == side && d.sel != (selection{}) { // 从原来的起点（没选字时是光标）选到这
+		d.sel.b, d.sel.tail, d.unit = p, tail, dragChars
+		return
+	}
+	if mods&wui.Shift == 0 {
 		d.collapse()
 	}
-	switch {
-	case extend && d.sel.side == side && d.sel != (selection{}): // 从原来的起点（没选字时是光标）选到这
-		d.sel.b, d.sel.tail = p, tail
-	case e.Clicks == 2:
-		d.sel = d.wordAt(side, p)
-		d.held = d.sel
-	case e.Clicks >= 3:
-		d.sel = d.lineAt(side, p.line)
-		d.held = d.sel
-	default:
-		d.sel = selection{side: side, a: p, b: p, tail: tail}
-	}
+	d.sel = c
 }
 
 // lineAt 是 side 那边的第 line 行连着行尾的换行；最后一行停在行尾。
@@ -284,56 +298,6 @@ func (d *diffLayer) lineAt(side, line int) selection {
 		}
 	}
 	return selection{side: side, a: pos{line, 0}, b: end}
-}
-
-// pull 是按着拖：选字、选行接到指针下，拖出视图时跟着滚（只在指针动的时候滚）。
-func (e received) pull() {
-	d, g, s := e.d, e.g, e.s
-	if e.Y < 0 {
-		d.ScrollY += e.Y
-	} else if e.Y > g.h {
-		d.ScrollY += e.Y - g.h
-	}
-	y := min(max(e.Y, 0), g.h-1)
-	if d.picking {
-		d.vp.clamp(g)
-		if i := d.vp.rowAt(y, g); i >= 0 && d.row(i).Kind != Fold {
-			if line := lineOf(d.row(i), d.lsel.side); line >= 0 && d.anchor >= 0 {
-				s.SetLines(d.lsel.side, d.anchor, line, true)
-			}
-		}
-		return
-	}
-	side := d.sel.side // 拖出那边正文的左右边时横着跟着滚（两边一起，clamp 对齐）
-	left, right := g.paneX[side]+g.textX, g.paneX[side]+g.paneW[side]
-	if side == 1 || d.unified {
-		right -= g.right
-	}
-	if e.X < left {
-		d.scrollX[side] -= left - e.X
-	} else if e.X > right {
-		d.scrollX[side] += e.X - right
-	}
-	d.vp.clamp(g)
-	p, tail := d.spotAt(min(max(e.X, g.paneX[side]), right-1), y, side, g, s)
-	d.sel.tail = false
-	if h := d.held; !h.empty() && h.side == side {
-		// 双击、三击按下选的词、行留着：松开前手抖一个点也来一次拖动，指针还在它里面时不动（原来从词头选到指针，词只剩半个）；
-		// 拖出去了从它的另一头选到指针。
-		if side == 1 {
-			h.a, h.b = d.clampPos(h.a), d.clampPos(h.b) // 按着的时候别处改了字
-		}
-		switch {
-		case p.less(h.a):
-			d.sel.a, d.sel.b = h.b, p
-		case h.b.less(p):
-			d.sel.a, d.sel.b = h.a, p
-		default:
-			d.sel.a, d.sel.b = h.a, h.b
-		}
-		return
-	}
-	d.sel.b, d.sel.tail = p, tail
 }
 
 // hover 是指针没按着挪动：记下它在哪（inBar 在竖滚动条上，onH 在哪边的横滚动条上），要重画时返回 true。

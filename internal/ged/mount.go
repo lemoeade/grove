@@ -32,7 +32,7 @@ type mount struct {
 	hovered          bool           // 指针在视图（连同上面两条）上
 	dropText         bool           // 刚接了一个会打出字的键：跟着来的字不要
 	stopWake         func()         // 取消排着的那次唤醒
-	glide            *wui.FrameLoop // 滚轮滑着时每帧刷新
+	moving           *wui.FrameLoop // 滚轮滑着、拖选按在外面时每帧刷新
 }
 
 // hunkKey 是改动上那排按钮对着第几处、什么样的改动：变了才重建那排按钮。i 为 -1 时没有。
@@ -57,8 +57,15 @@ func View(d *Diff, style func() Style) wui.Element {
 	d.unhook() // 不放在 gone 里：原地重建时新的先建、旧的后收，那时 d.m 已经不是旧的了
 	d.m = m
 	wui.OnCleanup(m.gone)
-	m.glide = wui.OnFrame(func(wui.Frame) bool {
-		if d.m != m || !d.vp.glide.on {
+	m.moving = wui.OnFrame(func(f wui.Frame) bool {
+		if d.m != m {
+			return false
+		}
+		pulled := d.pullOn(f.Delta)
+		if pulled {
+			m.changed()
+		}
+		if !pulled && !d.vp.glide.on {
 			return false
 		}
 		d.Refresh()
@@ -104,7 +111,7 @@ func (m *mount) gone() {
 // 输入法正拼着的字：有焦点的元素没了，mygo 不叫它的 EndComposition（系统那边已经把拼着的字丢了）；
 // 留着的话它还画在光标那里，不带修饰键的键都当成输入法的（见 onKey），→ 不动、⌫ 不删。
 func (d *Diff) unhook() {
-	d.selecting, d.picking = false, false
+	d.drop()
 	d.vp.drag, d.vp.hdrag, d.split.drag, d.mm.drag = false, 0, false, false
 	d.compose = ""
 }
@@ -157,8 +164,8 @@ func (m *mount) refresh() {
 	}
 	d.vp.still = m.c.Preferences().ReduceMotion
 	d.vp.step(m.c.Now())
-	if d.vp.glide.on {
-		m.glide.Start()
+	if d.vp.glide.on || d.out {
+		m.moving.Start()
 	}
 	if d.w > 0 && d.lh > 0 { // 跳到哪处这里就滚过去：改动上那排按钮按滚好的位置定（还没画过的等画的时候）
 		d.settle(d.geomNow(st), st)
