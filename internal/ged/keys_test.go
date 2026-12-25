@@ -182,7 +182,11 @@ func TestAutoClose(t *testing.T) {
 		in, want          string
 	}{
 		{"补右括号", "a.go", "(", "f|", "f(|)"},
-		{"跳过右括号", "a.go", ")", "f(|)", "f()|"},
+		{"跳过补上的右括号", "a.go", "()", "f|", "f()|"},
+		{"跳过补上的引号", "a.go", `"a"`, "x := |", `x := "a"|`},
+		{"文件里的右括号不跳", "a.go", ")", "f(|)", "f()|)"},
+		{"一层一层跳", "a.go", "(())", "f|", "f(())|"},
+		{"里面补的跳完，外面本来就有的不跳", "a.go", "g())", "f(|)", "f(g())|)"},
 		{"字前面不补", "a.go", "(", "|x", "(|x"},
 		{"补引号", "a.go", `"`, "x := |", `x := "|"`},
 		{"词后面的引号不补", "a.go", "'", "don|", "don'|"},
@@ -192,7 +196,7 @@ func TestAutoClose(t *testing.T) {
 		{"纯文本也补括号", "", "{", "|", "{|}"},
 	} {
 		d, s := editState(t, c.in, c.file)
-		d.typeChar(s, c.typed)
+		typeKeys(d, s, c.typed)
 		if got := editText(d); got != c.want {
 			t.Errorf("%s：\n得到 %q\n应为 %q", c.name, got, c.want)
 		}

@@ -271,7 +271,7 @@ still read new files; they just don't use the new content. Keys not set in `sett
 
 - top-level `histNoGraph`;
 - in settings: `noDiagrams`, `noRemoteImages`, `noPreviewScrollSync`, `noEditorScrollSync`, `noStickyScroll`, `noWordComplete`,
-  `noHoverDefinition`, `noLocalHistory`, `treeNoFollow`, `treeNoCompact`, `treeNoGuides`, `treeNoStatusColors`,
+  `noContinueLines`, `noCloseTags`, `noHoverDefinition`, `noLocalHistory`, `treeNoFollow`, `treeNoCompact`, `treeNoGuides`, `treeNoStatusColors`,
   `noInlineBlame`, `noBlameStatus`;
 - plus `treeIconsPlain` (icons are colored by default) and `solidSelection` (selected rows are faint by default).
 

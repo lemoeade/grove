@@ -121,6 +121,7 @@ type diffState struct {
 	picked                                bool
 	label, whitespace, indent             string
 	tab                                   int
+	typing                                ged.Typing
 	sticky, wrap                          bool
 	lineHeight                            float32
 	ops                                   hunkOps
@@ -200,6 +201,7 @@ func diffStateOf(win *app.Window, actMD app.MDMod, actRepos app.ReposMod, d *doc
 	if m.Editable {
 		st.indent = actRepos.DocIndent(d)
 		st.tab, _ = actMD.IndentOf(d)
+		st.typing = typingOf(set, d, st.lang)
 	}
 	return st
 }
@@ -291,7 +293,7 @@ func diffLiveStyle(s *ged.Style, st diffState) {
 		s.HunkBar, s.Lines, s.SetLines = nil, nil, nil
 	}
 	if st.editing { // 新的一边就是磁盘上那个文件的缓冲区（BindDiffEdit 接的），打字、撤销都在它上面
-		s.Buf, s.Indent, s.Tab, s.Denied = st.model.New, st.indent, st.tab, nil
+		s.Buf, s.Indent, s.Tab, s.Typing, s.Denied = st.model.New, st.indent, st.tab, st.typing, nil
 	} else {
 		s.Paste = nil // Bindings、Fallback 留着：没有光标也能用 ⌘F8 跳改动
 	}

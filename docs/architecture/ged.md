@@ -247,12 +247,36 @@ code works with or without a mounted view:
 - **Editing and undo (`edit.go`, `undo.go`)**: `exec` (`keys.go`) / `editInput` handle navigation, grapheme-cluster stepping
   (`linediff.CharStart` / `CharEnd` for emoji, flags and combining marks), steps by word and by part of a name
   (`internal/words`: a run of punctuation is one step, Chinese goes by the words macOS finds in it), auto-indent on Return, auto-closing pairs
-  skipping strings/comments (`typeChar`), matching brackets (scanned up to 5,000 lines), IME composition (`InputCompose`,
+  skipping strings/comments (`typeChar`), Backspace in an indentation of spaces going back to the previous step
+  (`indentStop`), matching brackets (scanned up to 5,000 lines), IME composition (`InputCompose`,
   rendered uncached) and Edit-menu commands (`InputCommand`). While an input method composes, the caret's line is laid
   out with the composed text inserted at the caret (`Diff.composing`), so byte offsets read from that layout are not
   buffer offsets: `posAt` maps a pointer position back (a point on the composed text counts as the caret). Undo steps
   are the buffer's own: `Buffer.Edit` starts one and `EditJoined` adds to the last. `undoLog` only decides which, joining
   consecutive same-kind typing/deletion within 1 s unless something else edited the buffer in between.
+- **Typing over a closing bracket (`closers` in `helps.go`)**: only a bracket or quote the editor added itself is typed over.
+  `closers` remembers the pairs by their offsets in the version they were added to and brings them up to date with
+  `Snapshot.Since` when a character is typed, not on every edit. A pair is forgotten once either half is edited or no caret
+  is left between the two (`leavePairs`, after every input); from then on the closing one is ordinary text.
+- **What typing does by itself (`helps.go`)**: continuing comments and lists (`goon.go`), closing tags (`tags.go`) and
+  outdenting `case` / `else` / `end` (`outdent.go`). The key does its own work first, at every caret; what follows is noted
+  with `later` and runs in a second pass over the carets (`helpOut`), which makes it an undo step of its own: one `⌘Z`
+  takes back only what was added and puts the carets where typing had left them. If carets merged in the first pass, the
+  second one is skipped. `Style.Typing` says which are on (settings `noContinueLines`, `noCloseTags`) and how the file
+  writes tags (`TagsIn`: a plain `.ts` file has none, `<T>x` is an assertion there). The rules, chosen so that a wrong guess
+  does nothing:
+  - *Comments*: the marker is copied with its spacing (`//`, `///`, `#`, ` * `); directives (`//go:build`) and `#!` are not
+    continued, and a comment behind code only when it is split in the middle. Return on a line that is exactly what
+    continuing the line above gives removes the marker; an empty `//` typed by hand separates paragraphs and is continued.
+    `/**` adds the ` */` if the comment has none. Go's `/*` is left alone, its package comments have no stars.
+  - *Markdown*: list markers (the next number, or the same one if the items above all use it), task boxes and quotes, not
+    in code blocks. Return on an empty item ends the list, or goes one level out.
+  - *Tags*: there is no syntax tree. From the `>` back to its `<` the text must be exactly one opening tag; in JSX anything
+    that could be a comparison or a generic counts as not a tag. Nothing is added when the file already closes as many of
+    that name as it opens.
+  - *Outdenting*: only a line that still has the indentation Return gave it, with nothing else on it. `case` lines line up
+    with the `switch` (Go, Swift) or with the first `case` of the same `switch`, Python's `else` with the nearest line
+    that can have one. If the word goes on (`end` → `endpoint`), the indentation comes back.
 - **Multiple carets (`multi.go`)**: primary `sel` plus sorted, merged `extra` carets (`⌥`-click, `⌥⇧`-drag, `⌘D`, Add Cursor
   Above / Below, Select All Occurrences, Split Selection into Lines, Expand / Shrink Selection, Undo / Redo Selection).
   `⌥`-click on a caret that is already there removes it. `⌘D` and Select All Occurrences that start without a selection

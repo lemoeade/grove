@@ -51,6 +51,7 @@ func (d *Diff) undo(s *Style, redo bool) {
 	if s.ReadOnly {
 		return
 	}
+	helped := !redo && len(d.helped) > 0 && s.Buf.Version() == d.helpedAt // 撤的是打字以后自己接着做的那一步
 	step := s.Buf.Undo
 	if redo {
 		step = s.Buf.Redo
@@ -68,6 +69,9 @@ func (d *Diff) undo(s *Style, redo bool) {
 			return
 		}
 		d.sel = selection{side: 1, a: c, b: c}
+		if helped {
+			d.setCursors(d.helped, len(d.helped)-1)
+		}
 	}
 	d.side, d.goalX, d.reveal = 1, -1, true
 }

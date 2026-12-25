@@ -79,6 +79,7 @@ type Style struct {
 	Bindings []text.Binding
 	// Indent 是缩进一级打什么："tab"、空格数（"2"、"4"…），空为看文件里用的（见 keys.go 的 indentUnit）。
 	Indent string
+	Typing
 	// Whitespace 是画不画空白（空格画点、Tab 画箭头）：""（选中的字里）、"all"、"trailing"（行尾的）、"none"。
 	Whitespace string
 	// Sticky 是粘性滚动（见 sticky.go）：side 那边顶上吸了 k 行时紧挨着它们下面的是第 rowLine(k) 行，返回该吸的行
@@ -267,11 +268,12 @@ type editLayer struct {
 	search Search // 按查找条找到的几处（find.go）
 	occ    occurs // 涂别处一样的字（occur.go）
 	multiState
-	drag        // 正按着左键拖着选（drag.go）
-	side   int  // 上次按在哪边（⌘A 全选那边，← → 横着滚那边）
-	focus  bool // 按下了：下一帧把键盘焦点给视图
-	anchor int  // 选行的起点（⇧ 点、拖动从这算），-1 没有
-	lsel   lineSel
+	helping      // 打字、回车以后自己接着做的（helps.go）
+	drag         // 正按着左键拖着选（drag.go）
+	side    int  // 上次按在哪边（⌘A 全选那边，← → 横着滚那边）
+	focus   bool // 按下了：下一帧把键盘焦点给视图
+	anchor  int  // 选行的起点（⇧ 点、拖动从这算），-1 没有
+	lsel    lineSel
 	// 就地编辑（edit.go）
 	editable     bool         // 这一帧给了 Style.Buf、没有 ReadOnly（能改）
 	buf          *text.Buffer // 就是那个 Style.Buf（查找条上的替换用）

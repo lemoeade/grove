@@ -88,6 +88,8 @@ func editorRows(t settingsTable, host *app.Host, hist app.HistMod) []settingRow 
 		t.choice(pageEditor, "problemText", "指针停上去看全文", problemNames),
 		t.toggle(pageEditor, "noStickyScroll", "滚动时把当前函数、类、标题吸在编辑器顶上"),
 		t.toggle(pageEditor, "noWordComplete", "从这个文件、开着的文件和符号索引里找词；⌃Space 随时提示"),
+		t.toggle(pageEditor, "noContinueLines", "在空的一行上再回车就结束；⌘Z 只撤掉补上的记号"),
+		t.toggle(pageEditor, "noCloseTags", "HTML 和 JSX 里，打完开始标签的 > 就补"),
 		t.toggle(pageEditor, "noHoverDefinition", "指针停在名字上，给出它的声明、注释和在哪一行"),
 		t.choice(pageEditor, "whitespace", "", whitespaceNames),
 		t.choice(pageEditor, "autoSave", "", autoSaveNames),

@@ -51,6 +51,8 @@ func (d *Diff) changeCommand(cmd editor.Command, s *Style) bool {
 // exec 做一个编辑器命令：几个光标时各自做（multiCmd）；记下选区变化（撤销选区变化用）。
 func (d *Diff) exec(cmd editor.Command, c pos, g geom, s *Style) bool {
 	before := d.snapSel()
+	n := len(d.extra) + 1
+	d.turn, d.helps = 0, d.helps[:0]
 	var ok bool
 	switch {
 	case len(d.extra) == 0:
@@ -77,7 +79,8 @@ func (d *Diff) exec(cmd editor.Command, c pos, g geom, s *Style) bool {
 			d.place(all, prim)
 		}
 		y := d.ScrollY
-		d.eachCursor(s, func(int) {
+		d.eachCursor(s, func(i int) {
+			d.turn = i
 			d.ScrollY = y // 翻页的命令跟着滚：几个光标只滚一次
 			if d.runEdit(cmd, d.sel.b, g, s) {
 				ok = true
@@ -86,6 +89,7 @@ func (d *Diff) exec(cmd editor.Command, c pos, g geom, s *Style) bool {
 	default:
 		ok = d.runEdit(cmd, d.sel.b, g, s)
 	}
+	d.helpOut(s, n)
 	d.fold.show(d.extra)
 	if cmd != editor.UndoSelection && cmd != editor.RedoSelection {
 		d.noteSel(before)
@@ -260,6 +264,8 @@ func (r command) delete() bool {
 			from := d.left(c)
 			if r, w := utf8.DecodeLastRuneInString(d.lines[1][c.line][:c.off]); unicode.IsMark(r) && !unicode.Is(unicode.Variation_Selector, r) {
 				from = pos{c.line, c.off - w} // 组合记号一个个删，和系统、VS Code 一样
+			} else if stop, ok := d.indentStop(s, c); ok {
+				from = stop
 			}
 			d.replace(s, from, c, "", editDeleting)
 		}
@@ -317,11 +323,11 @@ func (r command) line() bool {
 	line := d.lines[1][c.line]
 	switch r.cmd {
 	case editor.Newline:
-		d.newline(s)
+		d.newline(s, false)
 	case editor.NewlineBelow: // 同在行尾按 ↩：开括号后面多缩一级
 		end := pos{c.line, len(line)}
 		d.sel = selection{side: 1, a: end, b: end}
-		d.newline(s)
+		d.newline(s, true)
 	case editor.NewlineAbove:
 		start, ind := pos{c.line, 0}, indentOf(line)
 		d.replace(s, start, start, ind+"\n", editOther)
@@ -436,16 +442,22 @@ func (d *diffLayer) indentAt(s *Style, p pos, u string) string {
 	if u == "\t" {
 		return u
 	}
-	tab := s.tabSize()
-	col := 0
-	for _, r := range d.lines[1][p.line][:p.off] {
-		if r == '\t' {
-			col += tab - col%tab
-		} else {
-			col++
-		}
+	return strings.Repeat(" ", len(u)-columns(d.lines[1][p.line][:p.off], s.tabSize())%len(u))
+}
+
+// indentStop 是在 c 按退格一次删到哪：用空格缩进、光标前面只有缩进时退到上一档，和 Tab 补到的是同一格。不是这样 ok 为 false。
+func (d *diffLayer) indentStop(s *Style, c pos) (to pos, ok bool) {
+	t := d.lines[1][c.line][:c.off]
+	if !strings.HasSuffix(t, "  ") || !isSpace(t) {
+		return c, false
 	}
-	return strings.Repeat(" ", len(u)-col%len(u))
+	u := d.indentUnit(s)
+	if u == "\t" {
+		return c, false
+	}
+	n := (columns(t, s.tabSize())-1)%len(u) + 1 // 上一档在几列前
+	n = min(n, len(t)-len(strings.TrimRight(t, " ")))
+	return pos{c.line, c.off - n}, true
 }
 
 // indentLines 给选中的几行（没选是光标那一行）加（dir 1）/ 减（-1）一级缩进；空行不加。
@@ -579,17 +591,31 @@ func (d *Diff) transpose(s *Style, c pos) {
 	d.replace(s, l, r, t[c.off:r.off]+t[l.off:c.off], editOther)
 }
 
-// newline 换行：接着这一行的缩进；前面是开括号（或语言说这行之后要缩进）时多缩一级，光标正夹在一对括号中间时
-// 右括号挪到再下一行、和这一行对齐。
-func (d *Diff) newline(s *Style) {
+// newline 换行：接着这一行的缩进；前面是开括号、开始标签（或语言说这行之后要缩进）时多缩一级，光标正夹在一对括号、
+// 一对标签中间时右边那个挪到再下一行、和这一行对齐。在注释、列表里时接着写（goon.go）；below 是 ⌘↩，光标先到了行尾。
+func (d *Diff) newline(s *Style, below bool) {
+	if s.Continue && d.goOn(s, below) {
+		return
+	}
 	a, b := d.sel.span()
 	lines := d.lines[1]
 	before, after := lines[a.line][:a.off], lines[b.line][b.off:]
 	ind := indentOf(before)
+	if in, ok := d.blockIndent(a); ok {
+		ind = in
+	}
+	opens, splits := d.opensIndent(before), false
+	if name, from, ok := d.tagBefore(s, pos{a.line, len(strings.TrimRight(before, " \t"))}); ok {
+		ind, opens = indentOf(lines[from.line]), true // 标签拆成了几行写：按它开头那一行
+		if rest := strings.TrimLeft(after, " \t"); closesTag(rest, name) {
+			splits = true
+			b.off += len(after) - len(rest)
+		}
+	}
 	text := "\n" + ind
-	if d.opensIndent(before) {
+	if opens {
 		u := d.indentUnit(s)
-		if d.closesFirst(after) {
+		if splits || d.closesFirst(after) {
 			d.replace(s, a, b, "\n"+ind+u+"\n"+ind, editOther)
 			p := pos{a.line + 1, len(ind + u)}
 			d.sel = selection{side: 1, a: p, b: p}
@@ -600,13 +626,16 @@ func (d *Diff) newline(s *Style) {
 	d.typeText(s, text, editOther)
 }
 
-// opensIndent 是光标前面这段字之后下一行该多缩一级：以开括号结尾，或语言的 IncreaseIndent 认。
+// opensIndent 是光标前面这段字之后下一行该多缩一级：以开括号结尾，或语言的 IncreaseIndent 认，或者是 case 1:。
 func (d *diffLayer) opensIndent(before string) bool {
 	t := strings.TrimRight(before, " \t")
 	if t == "" {
 		return false
 	}
 	if d.lang != nil && d.lang.IncreaseIndent != nil && d.lang.IncreaseIndent.MatchString(t) {
+		return true
+	}
+	if _, ok := labels(d.lang); ok && labelLine.MatchString(t) {
 		return true
 	}
 	for _, p := range d.brackets() {
@@ -671,23 +700,23 @@ func (d *diffLayer) inPair(c pos) bool {
 	return false
 }
 
-// typeChar 打一个字：打的是右括号 / 引号、光标后面正好是它时跳过去；打的是左括号 / 引号时补上右边那个
+// typeChar 打一个字：打的是右括号 / 引号、光标后面正好是自动补上的那个时跳过去；打的是左括号 / 引号时补上右边那个
 // （选了字时把选中的字括起来）；别的照常打。
 func (d *Diff) typeChar(s *Style, text string) {
 	if utf8.RuneCountInString(text) != 1 {
 		d.typeText(s, text, editTyping)
+		if !strings.Contains(text, "\n") { // 输入法开着时英文的词是整个上屏的
+			d.outdent(s, text)
+			d.closeTag(s, text)
+		}
 		return
 	}
 	a, b := d.sel.span()
 	prev, next := d.runeAround(b)
 	pairs := d.autoPairs()
-	if d.sel.empty() && next == text {
-		for _, p := range pairs {
-			if p.Close == text {
-				d.moveTo(d.right(b), false)
-				return
-			}
-		}
+	if d.sel.empty() && next == text && d.closers.has(b) {
+		d.moveTo(d.right(b), false)
+		return
 	}
 	for _, p := range pairs {
 		if p.Open != text {
@@ -713,12 +742,16 @@ func (d *Diff) typeChar(s *Style, text string) {
 		d.replace(s, b, b, p.Open+p.Close, editTyping)
 		c := pos{b.line, b.off + len(p.Open)}
 		d.sel = selection{side: 1, a: c, b: c}
+		d.paired = append(d.paired, paired{d.turn, len(p.Open)})
 		return
 	}
 	d.typeText(s, text, editTyping)
 	if d.isCloser(text) { // 一行里头一个打的是右括号：和配对的左括号那一行一样缩进
 		d.alignCloser(s)
+		return
 	}
+	d.outdent(s, text)
+	d.closeTag(s, text)
 }
 
 // tokenAt 是新的一边 p 前面那个字在哪种词里（字符串、注释……）；没有语法高亮是 TokenText。
@@ -762,14 +795,7 @@ func (d *Diff) alignCloser(s *Style) {
 	if !ok || m.line == c.line {
 		return
 	}
-	want := indentOf(d.lines[1][m.line])
-	have := indentOf(t)
-	if want == have {
-		return
-	}
-	d.replace(s, pos{c.line, 0}, pos{c.line, len(have)}, want, editOther)
-	p := pos{c.line, c.off - len(have) + len(want)}
-	d.sel = selection{side: 1, a: p, b: p}
+	d.reindent(s, indentOf(d.lines[1][m.line]))
 }
 
 // toggleComment 注释 / 取消注释选中的几行（没选是光标那一行）：都注释了就都去掉，不然在最浅的缩进处都加上，

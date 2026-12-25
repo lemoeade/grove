@@ -38,10 +38,13 @@ type Settings struct {
 	TrimTrailing bool    `json:"trimTrailing,omitempty"` // 保存时去掉行尾空白（光标所在的行、Markdown 的两空格硬换行不动）
 	FinalNewline bool    `json:"finalNewline,omitempty"` // 保存时补上末尾换行
 	// 默认开，存反面
-	NoStickyScroll bool `json:"noStickyScroll,omitempty"`    // 不粘性滚动（默认开：滚动时把当前函数 / 类 / 标题吸在编辑器顶上，ui/gedfile.go 的 stickyOn）
-	NoWordComplete bool `json:"noWordComplete,omitempty"`    // 敲字时不提示词补全（默认开：代码文件里敲字就列这个文件、开着的文件和符号索引里的词，app/langclient/wordcomplete.go；⌃Space 照样给）
-	NoHoverDef     bool `json:"noHoverDefinition,omitempty"` // 悬停时不显示定义（默认开：指针停在名字上给声明、注释和位置，app/langclient/hover.go）
-	ShowIgnored    bool `json:"showIgnored,omitempty"`       // 文件树里灰显被 .gitignore 忽略的文件和目录（放在设置的"文件树"页）
+	NoStickyScroll bool `json:"noStickyScroll,omitempty"` // 不粘性滚动（默认开：滚动时把当前函数 / 类 / 标题吸在编辑器顶上，ui/gedfile.go 的 stickyOn）
+	NoWordComplete bool `json:"noWordComplete,omitempty"` // 敲字时不提示词补全（默认开：代码文件里敲字就列这个文件、开着的文件和符号索引里的词，app/langclient/wordcomplete.go；⌃Space 照样给）
+	// 打字、回车以后编辑器自己接着做的（ged/helps.go），按一次 ⌘Z 只撤掉它们
+	NoContinueLines bool `json:"noContinueLines,omitempty"`   // 在注释、Markdown 的列表和引用里回车时不接着写它的记号
+	NoCloseTags     bool `json:"noCloseTags,omitempty"`       // HTML、JSX 里打完开始标签不补上结束标签
+	NoHoverDef      bool `json:"noHoverDefinition,omitempty"` // 悬停时不显示定义（默认开：指针停在名字上给声明、注释和位置，app/langclient/hover.go）
+	ShowIgnored     bool `json:"showIgnored,omitempty"`       // 文件树里灰显被 .gitignore 忽略的文件和目录（放在设置的"文件树"页）
 	// 默认关，存正面
 	Minimap bool `json:"minimap,omitempty"` // 编辑器右边画小地图（ged/minimap.go）。它占 100pt，改动、查找到的、问题本来就标在滚动条上，所以默认不画
 	// 本地历史（默认开，存反面；app/localhist.go）

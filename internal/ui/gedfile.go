@@ -232,6 +232,12 @@ type edState struct {
 	founds                    int
 	lineHeight                float32 // Settings.LineHeight
 	minimap                   bool
+	typing                    ged.Typing
+}
+
+// typingOf 是在 d 里打字时编辑器要接着做哪几下。
+func typingOf(set *workspace.Settings, d *docs.Doc, lang *text.Language) ged.Typing {
+	return ged.Typing{Continue: !set.NoContinueLines, CloseTags: !set.NoCloseTags, Tags: ged.TagsIn(lang, d.Name())}
 }
 
 func (w *edWire) state() edState {
@@ -245,7 +251,7 @@ func (w *edWire) state() edState {
 		readOnly: !edWritable(d), wrap: w.md.WrapOf(d), hex: d.Hex, sticky: stickyOn(set, d), def: langclient.CanGoToDefinition(d), search: app.IsSearchDoc(d),
 		snippet: langclient.SnippetsOf(d).Active != nil,
 		change:  unsafe.SliceData(hs), changes: len(hs), diag: unsafe.SliceData(ds), diags: len(ds), found: unsafe.SliceData(fs), founds: len(fs), note: in.Text, noteAt: in.Offset,
-		problems: set.ProblemText, lineHeight: set.LineHeight, minimap: set.Minimap}
+		problems: set.ProblemText, lineHeight: set.LineHeight, minimap: set.Minimap, typing: typingOf(set, d, d.Buf.Language())}
 	if st.diags > 0 && st.problems == "" {
 		st.caretLine = d.CaretPos().Line
 	}
@@ -280,7 +286,7 @@ func (w *edWire) style() func() ged.Style {
 		w.sync()
 		w.stale, w.seen = false, bufVer{d.Buf, d.Buf.Version()}
 		s.Buf, s.Label, s.ReadOnly, s.Indent, s.Tab, s.Whitespace, s.Wrap = d.Buf, st.label, st.readOnly, st.indent, st.tab, st.whitespace, st.wrap
-		s.LineHeight, s.Minimap = st.lineHeight, st.minimap
+		s.LineHeight, s.Minimap, s.Typing = st.lineHeight, st.minimap, st.typing
 		if st.hex { // 一行 16 字节对齐着看：偏移就是行号，不要行号列、折叠、小地图和缩进线（折行 WrapOf 已经关了）
 			s.NoGutter, s.Minimap, s.Guides = true, false, false
 		}

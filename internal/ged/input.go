@@ -16,6 +16,7 @@ func (d *Diff) input(ev InputEvent, s *Style) bool {
 	if d.w <= 0 {
 		return false
 	}
+	defer d.leavePairs()
 	if ev.Kind == InputKeyDown || ev.Kind == InputPointerDown || ev.Kind == InputScroll {
 		d.dwell.end(s)
 	}

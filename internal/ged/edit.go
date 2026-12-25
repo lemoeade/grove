@@ -282,7 +282,7 @@ func (d *Diff) editInput(ev InputEvent, g geom, s *Style) (took, handled bool) {
 			return false, true
 		}
 		d.compose = ""
-		d.eachCursor(s, func(int) { d.typeChar(s, ev.Text) })
+		d.typeIn(s, ev.Text)
 	case InputCompose:
 		if !ok {
 			return false, true

@@ -963,6 +963,19 @@ func (d *diffLayer) larger1(c selection) selection {
 
 // enclosing 是包着 p 的那对括号（p 前面没配上的左括号和它配对的右括号）；p 正在一个左括号上时不算它。
 func (d *diffLayer) enclosing(p pos) (open, close pos, ok bool) {
+	open, ok = d.opener(p)
+	if !ok {
+		return pos{}, pos{}, false
+	}
+	_, close, ok = d.matchBracket(1, open)
+	if !ok || close.less(open) {
+		return pos{}, pos{}, false
+	}
+	return open, close, true
+}
+
+// opener 是 p 前面没配上的左括号，右边那个写没写都算。
+func (d *diffLayer) opener(p pos) (open pos, ok bool) {
 	lines := d.lines[1]
 	var depth [128]int
 	var pairs [128]byte
@@ -993,16 +1006,11 @@ func (d *diffLayer) enclosing(p pos) (open, close pos, ok bool) {
 					depth[ch]--
 					continue
 				}
-				at := pos{l, i}
-				_, m, found := d.matchBracket(1, at)
-				if !found || m.less(at) {
-					return pos{}, pos{}, false
-				}
-				return at, m, true
+				return pos{l, i}, true
 			}
 		}
 	}
-	return pos{}, pos{}, false
+	return pos{}, false
 }
 
 // nextChange 是光标后面（dir 1）/ 前面（-1）下一处改动从第几行起（到头绕回去）；没有改动 ok 为 false。

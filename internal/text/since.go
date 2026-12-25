@@ -198,6 +198,14 @@ func (es Edits) Move(start, end int) (s, e int, ok bool) {
 	return es.At(start), es.At(end), true
 }
 
+// Kept 是旧的一版里的 [start, end) 一个字没动过时它现在从哪起（紧挨着它插的字不算动它）。
+func (es Edits) Kept(start, end int) (at int, ok bool) {
+	if i := sort.Search(len(es), func(i int) bool { return es[i].OldEnd > start }); i < len(es) && es[i].OldStart < end {
+		return 0, false
+	}
+	return es.At(start), true
+}
+
 // Hull 是盖住每一处的一段：它前面、后面的字两版一样。没改时是空的一处。
 func (es Edits) Hull() Change {
 	if len(es) == 0 {
