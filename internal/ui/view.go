@@ -145,18 +145,25 @@ func keyboardBack(win *app.Window, ed app.EdMod, focus app.WinMod) {
 		if !was.built || !h.c.Root().FocusWithin() {
 			return
 		}
-		h.c.Post(func() {
-			if h.c.Root().FocusWithin() || h.c.FocusInOverlay() || focus.Focusing().To != app.FocusNone {
-				return
-			}
+		h.ifLost(focus, func() {
 			switch {
 			case focus.BottomMaxed() && win.BottomTab == app.BottomTerminal:
 				focus.RequestFocus(app.FocusTerminal)
 			case !focus.BottomMaxed() && ed.CurrentDoc() != nil:
 				focus.RequestFocus(app.FocusEditor)
 			}
-			h.changed()
 		})
+	})
+}
+
+// ifLost 等这一次改完界面，键盘跟着拆掉的东西没了（哪也不在、也没人要）就跑 give，由它请求给谁。
+func (h *winHook) ifLost(focus app.WinMod, give func()) {
+	h.c.Post(func() {
+		if h.c.Root().FocusWithin() || h.c.FocusInOverlay() || focus.Focusing().To != app.FocusNone {
+			return
+		}
+		give()
+		h.changed()
 	})
 }
 

@@ -33,6 +33,8 @@ const (
 	FocusResults              // 侧栏搜索的结果列表；都排除了时是中间的"恢复"
 	FocusReplace              // 侧栏搜索的替换框
 	FocusCommit               // 一个仓库的提交信息框（Repo）
+	FocusGit                  // 侧栏 Git 页的列表
+	FocusOutline              // 侧栏大纲页的符号树
 )
 
 // FocusReq 是一个焦点请求。

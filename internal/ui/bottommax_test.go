@@ -289,3 +289,80 @@ func TestKeyboardBackFromPanels(t *testing.T) {
 	}
 	step("历史的搜索框里 ⌥⌘B", wui.Cmd|wui.Alt, wui.KeyB, "编辑器")
 }
+
+// 键盘在侧栏里时换页（⇧⌘E、⇧⌘G、⇧⌘F），跟到新的一页去，不会哪也不在；在编辑器里时换页不动它。
+// 照命令跑，不按键：真的窗口里这几个键是菜单栏先接，测试里没有菜单栏，编辑器会把 ⇧⌘G 当成查找上一处。
+func TestKeyboardFollowsSidebarPages(t *testing.T) {
+	repo := testutil.NewRepo(t, "pages")
+	repo.Write("a.go", "package a\n\nfunc one() {}\n\nfunc two() {}\n")
+	repo.Write("b.go", "package a\n")
+	repo.Write("notes.txt", "x\n")
+	repo.Commit("初始提交")
+	repo.Write("a.go", "package a\n\nfunc one() {}\n\nfunc three() {}\n")
+	repo.Write("b.go", "package a\n\n")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
+	r := uitest.Repos(a)[0]
+	file := a.Ed().OpenFile(r, "a.go", true)
+	a.Win().RequestFocus(app.FocusEditor)
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	inEditor := func() bool { tt.Frame(); return edViewOf(file).ed.Focused() }
+	wait("读文件", func() bool {
+		return uitest.Ready(file) && uitest.Idle(r)() && uitest.Status(r).Unstaged == 2 && inEditor()
+	})
+	text := uitest.Text(file)
+	inGit := func() bool { // 方向键挪得动选中的
+		tt.Frame()
+		was := a.Git().GitSel()
+		tt.Key(0, wui.KeyDown)
+		tt.Frame()
+		if a.Git().GitSel() == was {
+			tt.Key(0, wui.KeyUp)
+			tt.Frame()
+		}
+		return a.Git().GitSel() != was
+	}
+	inOutline := func() bool { // 大纲里挪选中，编辑器跟着滚，键盘不走
+		tt.Frame()
+		was := outlineOf(file).sel.Peek()
+		tt.Key(0, wui.KeyDown)
+		tt.Frame()
+		return outlineOf(file).sel.Peek() != was && !edViewOf(file).ed.Focused()
+	}
+
+	uitest.SetSidebarMode(a, "files")
+	tt.Frame()
+	for _, id := range []string{"view.git", "view.outline", "view.files"} { // 键盘在编辑器里：换页不动它
+		a.Exec(id)
+		wait("键盘还在编辑器里", inEditor)
+	}
+	a.Exec("view.search")
+	wait("搜索框", func() bool { tt.Frame(); return tt.Focused("搜索文字") })
+	a.Exec("view.files")
+	wait("搜索框到文件树", func() bool { tt.Frame(); return a.Tree().TreeHasFocus() })
+	a.Exec("view.outline")
+	wait("文件树到大纲", inOutline)
+	a.Exec("view.git")
+	wait("大纲到 Git", inGit)
+	a.Exec("view.outline")
+	wait("Git 到大纲", inOutline)
+	a.Exec("view.git")
+	wait("再回 Git", inGit)
+	a.Exec("view.search")
+	wait("Git 到搜索框", func() bool { tt.Frame(); return tt.Focused("搜索文字") })
+	a.Exec("view.git")
+	wait("搜索框到 Git", inGit)
+	if got := uitest.Text(file); got != text {
+		t.Errorf("按键漏进了文件：%q", got)
+	}
+
+	plain := a.Ed().OpenFile(r, "notes.txt", true) // 没有大纲的文件：那一页只有一句话，键盘给编辑器
+	a.Win().RequestFocus(app.FocusEditor)
+	wait("读文件", func() bool {
+		tt.Frame()
+		return uitest.Ready(plain) && edViewOf(plain).ed != nil && edViewOf(plain).ed.Focused()
+	})
+	a.Win().RequestFocus(app.FocusGit)
+	wait("到 Git", inGit)
+	a.Exec("view.outline")
+	wait("没有大纲时到编辑器", func() bool { tt.Frame(); return edViewOf(plain).ed.Focused() })
+}

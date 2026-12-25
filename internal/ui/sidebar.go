@@ -27,8 +27,10 @@ func sidebar(a *app.App, mn *ctxMenus) {
 		workspace.ModeGit: git.pageTools(), workspace.ModeOutline: outline.pageTools()}
 	mode := func() string { return a.W.Lay.SidebarMode }
 	wide := func() float32 { return w.Get() + grabW } // 右边多出来的 grabW 上面盖着拖条（root）
+	h := hook()
 	// 侧栏自己不铺底：直接画在窗口底上
-	wui.Column().Style(style.Width(wide), style.NoShrink(true), style.MinHeight(0)).Children(func() {
+	box := wui.Column()
+	box.Style(style.Width(wide), style.NoShrink(true), style.MinHeight(0)).Children(func() {
 		sel := wui.NewSignal(0)
 		wui.Watch(read(mode).Get, func(m, _ string) { sel.Set(max(0, slices.Index(sidebarModes, m))) })
 		wui.Row().Style(style.Height(headerHeight), style.Padding(0, pageRowPad), style.Align(style.Center), style.NoShrink(true)).Draw(drawBottomLine).Children(func() {
@@ -43,6 +45,29 @@ func sidebar(a *app.App, mn *ctxMenus) {
 				a.Ed().ShowSidebar(m)
 			}
 		}))
+		// 键盘在这一页里时换页，跟到新的一页去（没有列表可给时回编辑器）。在 remake 之前登记：这时旧的一页还在，问得出键盘在不在
+		wui.Watch(read(mode).Get, func(m, old string) {
+			if old == "" || m == old || !box.FocusWithin() {
+				return
+			}
+			h.ifLost(a.Win(), func() {
+				to := app.FocusEditor
+				switch {
+				case len(a.Ws.Repos) == 0:
+				case m == workspace.ModeSearch:
+					to = app.FocusSearch
+				case m == workspace.ModeGit:
+					to = app.FocusGit
+				case m == workspace.ModeOutline && outline.now().tree != nil:
+					to = app.FocusOutline
+				case m == workspace.ModeFiles:
+					to = app.FocusFiles
+				}
+				if to != app.FocusEditor || a.Ed().CurrentDoc() != nil {
+					a.Win().RequestFocus(to)
+				}
+			})
+		})
 		remake(mode, func(m string) {
 			switch m {
 			case workspace.ModeSearch:

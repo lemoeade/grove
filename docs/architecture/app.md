@@ -321,8 +321,8 @@ the workspace has several (`inRepo`; you may be looking at another one by the ti
 ### Focus requests
 
 To give the keyboard to a particular widget, `app` doesn't touch the widget (it has no access to it). Instead it files a
-request on the window (`app/focus.go`): `a.Win().RequestFocus(app.FocusEditor)` (also `FocusFiles`, `FocusHistory`,
-`FocusSearch`, `FocusReplace`), `a.Win().RequestTermFocus(tab)` (nil: the bottom panel's current terminal tab), or
+request on the window (`app/focus.go`): `a.Win().RequestFocus(app.FocusEditor)` (also `FocusFiles`, `FocusGit`,
+`FocusOutline`, `FocusHistory`, `FocusSearch`, `FocusReplace`), `a.Win().RequestTermFocus(tab)` (nil: the bottom panel's current terminal tab), or
 `a.Win().RequestFocusOn(app.FocusReq{To: app.FocusCommit, Repo: r})` / `{To: app.FocusTermFind, Pane: p}` for one
 repository's commit box or one pane's find bar. The UI function that builds the target passes it to `takeFocus`
 (`ui/live.go`), which on every beat asks `a.Win().TakeFocus(...)` (`TakeTermFocus`, `TakeFocusOn`); that clears the

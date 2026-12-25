@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
@@ -124,7 +125,7 @@ func (p *gitPanel) gitList() {
 	})
 	chosen := p.git.ChangeSelection() // ⌘点、⇧点、⌘A、拖着选多行
 	sel := wui.NewSignal(p.git.GitSel())
-	list.Header(func(cr app.ChangeRow) bool { return cr.Kind == app.RowRepo }).RowLabel(gitRowLabel)
+	list.Header(func(cr app.ChangeRow) bool { return cr.Kind == app.RowRepo }).RowLabel(gitRowLabel).Label(i18n.T("改动列表"))
 	// 右键不改选中：没选中的那行的菜单只对它（MenuChanges）
 	list.Select(sel).SelectMany(chosen).DragSelect().MenuKeepsSelection()
 	list.ObserveInput(func(ev wui.InputEvent) {
@@ -172,7 +173,25 @@ func (p *gitPanel) gitList() {
 		}
 	})
 	listReqs(p.focus.TakeListReq, app.ListChanges, list)
+	takeFocus(list.Element, func() bool { return p.focus.TakeFocus(app.FocusGit) })
+	p.keepInList(list.Element, items)
 	p.gitKeys(list.Element, func() int { return chosen.PeekLen() })
+}
+
+// rowsGone 是行变了以后多久之内，键盘从列表里没了算是跟着没了的行走的：列表到下一帧才拆掉它们。
+const rowsGone = 200 * time.Millisecond
+
+// keepInList 把跟着一行没了的键盘留在列表 list 上：提交完一处改动都没有了，提交框那一行带着键盘没了。提交框只是收起来时
+// 它自己给收着的那一行（commitRow），点了别处的不动。
+func (p *gitPanel) keepInList(list wui.Element, items *wui.Memo[[]app.ChangeRow]) {
+	h := hook()
+	var changed time.Time
+	wui.WatchFunc(items.Get, func(_, _ []app.ChangeRow) { changed = h.c.Now() }, nil)
+	wui.Watch(list.FocusWithin, func(in, was bool) {
+		if was && !in && h.c.Now().Sub(changed) < rowsGone {
+			h.ifLost(p.focus, func() { p.focus.RequestFocus(app.FocusGit) })
+		}
+	})
 }
 
 // gitItems 是列表的行。GitRows 没变时给的是同一片，只比它在不在原处，不一行行比（改动能有几万项）；跟着仓库的状态一直在变、

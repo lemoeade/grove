@@ -528,3 +528,36 @@ func TestCommitBoxKeepsKeyboard(t *testing.T) {
 	tt.Key(0, wui.KeyEscape)
 	wait("Esc 收起，键盘在收着的提交框上", folded)
 }
+
+// 提交完一处改动都没有了，提交框那一行跟着没了：键盘留在 Git 页的列表上，不会哪也不在。一个仓库、几个仓库，按 ⌘↩、点按钮都一样。
+func TestCommitToCleanKeepsKeyboard(t *testing.T) {
+	for _, many := range []bool{false, true} {
+		for _, click := range []bool{false, true} {
+			_, beta, _, ws := testutil.ThreeRepos(t)
+			if !many {
+				ws = testutil.Workspace(t, beta.Root)
+			}
+			a, tt, wait := newUI(t, ws, "")
+			r := uitest.Repos(a)[0]
+			if many {
+				r = uitest.Repos(a)[1]
+			}
+			a.Exec("view.git")
+			a.Repos().RefreshRepo(r, app.WhyManual)
+			wait("读状态", func() bool { tt.Frame(); return uitest.Idle(r)() && uitest.Status(r).Count == 1 })
+			a.Git().OpenCommit(r)
+			tt.Frame()
+			tt.Type("改 N")
+			tt.Frame()
+			if click {
+				if err := tt.Click(i18n.Tn("提交 %d 个文件", 1)); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				tt.Key(wui.Cmd, wui.KeyEnter)
+			}
+			wait("提交完", func() bool { tt.Frame(); return uitest.Idle(r)() && uitest.Status(r).Count == 0 })
+			wait("键盘在 Git 页的列表上", func() bool { tt.Frame(); return tt.Focused("改动列表") })
+		}
+	}
+}

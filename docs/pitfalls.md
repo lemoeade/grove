@@ -186,7 +186,12 @@ traps:
   `⌘1`–`⌘9` made in between; use `OnPressInside` for that.
 - When an element that holds the keyboard is replaced by one of another kind, or its panel closes, nothing has the
   keyboard and typing goes nowhere. Ask `FocusWithin()` in a `Watch` registered before the swap, then hand the keyboard on
-  in a `Post`: `keepKeyboard` (`ui/tabs.go`) for an editor group, `keyboardBack` (`ui/view.go`) for the panels.
+  in a `Post`: `keepKeyboard` (`ui/tabs.go`) for an editor group, `keyboardBack` (`ui/view.go`) for the panels, the `Watch` on the
+  page in `ui/sidebar.go` for the pages of the sidebar.
+- A list takes the rows that are gone apart in the next frame's layout, not when its items change: right after the change the
+  old row still has the keyboard, and a `Post` from there sees nothing wrong. Watch the list's `FocusWithin` going false
+  instead and compare with when the items last changed (`keepInList` in `ui/gitbar.go`: the button of a row that a commit
+  removed).
 - `OnSubmit` fires on held-Return key repeats (`skipHeldReturn` prevents confirming a newly opened dialog/input); an
   element has only one `OnTextKey` slot (later calls overwrite earlier ones).
 - Clicking a toolbar button moves focus onto the button so subsequent canvas keys (`=`, `-`, `0`) miss the canvas; set

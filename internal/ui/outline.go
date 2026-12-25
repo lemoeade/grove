@@ -226,6 +226,7 @@ func outlineTree(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod, d 
 	}).Expanded(st.open).Select(st.sel).RowLabel(func(k string) string { return symbolLabel(&cur.Flat[cur.ByKey[k]]) }).OnActivate(func(k string) { jump(k, true) })
 	lookList(lk, list.ListElement, true).Style(s.Overflow(s.Scroll), s.Grow(1), s.MinHeight(0), s.PaddingY(2))
 	clearGrab(lk)
+	takeFocus(list.Element, func() bool { return actWin.TakeFocus(app.FocusOutline) })
 	wui.Show(func() bool { return get().More != "" }, func() {
 		wui.Text(func() string { return get().More }).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.Padding(4, 12), s.NoShrink(true))
 	})
