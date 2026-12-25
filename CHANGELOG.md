@@ -4,6 +4,48 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- **Moving through text goes by what you see.**
+  - `⌥←` / `⌥→` stop at words: a run of punctuation such as `});` is one stop, and Chinese goes by its words, as in other Mac
+    apps. They used to stop at every bracket and at every single character. Deleting by word and double-clicking agree.
+  - `⌃⌥←` / `⌃⌥→` stop at the parts of a name (`file|Name`, `file_|name`). They did the same as `⌥`.
+  - With soft wrap on, `⌘←` / `⌘→` go to the ends of the row on screen, and pressed again to the ends of the line. Page Up and
+    Page Down move by one screen; in long wrapped lines they used to skip several.
+- **Selecting with the mouse is steadier.**
+  - Dragging after a double-click selects word by word, after a triple-click line by line.
+  - Held outside the editor, a drag keeps scrolling without having to move the pointer, and faster the farther out it is.
+  - `⌥⇧`-drag selects a block, with a caret in each row. `⌥`-click on a caret that is already there takes it away.
+  - `⌘D` and Select All Occurrences from a caret in a word find that whole word only: from `i` they no longer select the i in
+    `if`. What you select yourself is still found inside words.
+- **Typing does the obvious next step.** One `⌘Z` takes back only what was added, and the first three have a switch under
+  Settings → Editor.
+  - Return in a comment or in a Markdown list, task list or quote starts the next line with the same marker, numbers count
+    on, and Return on an empty one ends it.
+  - Typing the `>` of an opening tag in HTML or JSX adds the closing tag, and Return between the two makes room for content.
+  - Pasting several lines of code moves the whole block to the indentation at the caret.
+  - `case`, `else` or `end` typed at the start of a line moves back to where it belongs.
+  - Backspace in an indentation of spaces goes back one step, as `⇥` goes forward.
+  - Typing a closing bracket or quote steps over it only if Grove added it. One that was in the file before used to swallow
+    what you typed.
+- **`⌘C` and `⌘X` without a selection take the whole line**, and `⌘V` puts it above the current line, in any tab or window. They
+  used to do nothing.
+- **Selected text can be dragged**: within a file it moves, with `⌥` or into another editor it is copied, and `⌘Z` takes the whole
+  drag back. Text dragged in from another app lands where you let go; it used to go to the caret.
+- **Go to Last Edit Location** (Go menu, Command Palette) returns to where you last changed something, also when the tab is closed
+  by now. It has no shortcut until you set one.
+- The status bar no longer names the author of the current line, which the end of that line does already. Settings → Git → Status
+  bar blame brings it back.
+- When you switch the page of the sidebar from the keyboard, or commit the last change from the Git panel, the keyboard stays in
+  the sidebar. What you typed next used to go nowhere.
+- When the selected file in the file tree is deleted, the row next to it is selected. The arrow keys used to start over from the
+  first row.
+- `⇧⌘W` and Close Saved Tabs no longer close tabs behind the Settings or About window.
+- With several carets, Return or a paste next to folded lines no longer leaves one of them inside the fold, where you would change
+  lines you can't see.
+- A problem that a language server reports in a form Grove can't read no longer hides the other problems of that file.
+- The question before importing settings gives the number of settings once.
+
+## v0.7.0
+
 - **Grove is an editor first.** It opens with the sidebar and the editor, and Git, history and terminals come when you ask
   for them.
   - A new install opens with only the sidebar and the editor. The history panel (`⌥⌘B`) and the bottom panel (`⌘J`) used to

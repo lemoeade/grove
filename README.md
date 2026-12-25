@@ -43,6 +43,11 @@ about 79 MiB of memory when idle.
 
 ### Editor, Markdown and search
 
+- Made for typing: `⌥←` / `⌥→` stop at words, also in Chinese, `⌃⌥←` / `⌃⌥→` at the parts of a name. Return continues comments
+  and Markdown lists, `>` closes a tag, and a pasted block fits the indentation at the caret; one `⌘Z` takes back only what was
+  added. `⌘C` / `⌘X` without a selection take the whole line, and selected text can be dragged.
+- Several carets with `⌥`-click, `⌥⇧`-drag for a block, or `⌘D` for the next occurrence. **Go to Last Edit Location** in the Go
+  menu returns to where you last changed something.
 - Drag tabs to an edge (or press `⌘\` / `⌥⌘\`) to split the editor area, and `⇧⌘\` to open a mirror tab of the same
   file. Replaced preview tabs reopen where you left off.
 - One box for everything: `⌘P` finds files, commands and repositories by name, in English or Chinese. Git commands say
@@ -121,8 +126,8 @@ about 79 MiB of memory when idle.
   **Agent Commits Only**, **All Branches** and the graph.
 - Rest the pointer on a commit for its full title, author, time and branches. `⌘F` in the panel, or **Search History** in the
   Go menu, finds commits by message, author or hash. Older commits load as you scroll.
-- **Blame**: the end of the caret line and the status bar show the line's author and time (hover for the commit card,
-  click to locate it in history), and `⌃⌘B` opens the full blame column.
+- **Blame**: the end of the caret line shows the line's author and time (hover for the commit card, click to locate it in
+  history), the status bar does too if you turn that on, and `⌃⌘B` opens the full blame column.
 - **Local history**: every save keeps a snapshot. **View File History** interleaves a file's Git commits and saved
   snapshots by time, and deleted files can be recovered from the Command Palette.
 
