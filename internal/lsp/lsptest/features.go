@@ -151,13 +151,9 @@ func (s *Server) Progress(token string, v lsp.WorkDoneProgress) {
 	}
 }
 
-// intercept 记请求 id，按配置慢一下或回错误；done 为 true 时直接用 res、err 回复。
+// intercept 按配置慢一下或回错误；done 为 true 时直接用 res、err 回复。
 func (s *Server) intercept(m *lsp.Incoming) (res any, err error, done bool) {
 	s.mu.Lock()
-	if s.ids == nil {
-		s.ids = map[string][]string{}
-	}
-	s.ids[m.Method] = append(s.ids[m.Method], string(m.ID))
 	d, fail := s.slow[m.Method], s.fail[m.Method]
 	s.mu.Unlock()
 	if d > 0 {
@@ -173,10 +169,9 @@ func (s *Server) intercept(m *lsp.Incoming) (res any, err error, done bool) {
 	return nil, nil, false
 }
 
-// applyChanges 把 didChange 的改动按顺序用到自己那份文本上，再像 didOpen 一样报诊断。
-func (s *Server) applyChanges(uri lsp.DocumentURI, changes []lsp.ContentChange, version int32) {
+// applyChanges 把 didChange 的改动按顺序用到自己那份文本上，返回改完的。调用方拿着 s.mu。
+func (s *Server) applyChanges(uri lsp.DocumentURI, changes []lsp.ContentChange, version int32) string {
 	enc := s.enc()
-	s.mu.Lock()
 	text := s.texts[uri]
 	for _, c := range changes {
 		if c.Range == nil {
@@ -191,8 +186,8 @@ func (s *Server) applyChanges(uri lsp.DocumentURI, changes []lsp.ContentChange, 
 		}
 		text = lsp.Apply(t, c, enc)
 	}
-	s.mu.Unlock()
 	s.setText(uri, text, version)
+	return text
 }
 
 // badRange 说明 r 在 t 里为什么不合法；合法时为 ""。
@@ -228,25 +223,30 @@ func (s *Server) editorRequest(m *lsp.Incoming) (any, error) {
 	case lsp.MethodDidChangeWatchedFiles:
 		var p lsp.DidChangeWatchedFilesParams
 		json.Unmarshal(m.Params, &p)
-		s.mu.Lock()
-		s.watched = append(s.watched, p.Changes...)
-		s.mu.Unlock()
 		// 像 gopls：建了、改了的 .go 文件从磁盘读进来，删了的忘掉
+		var index []func()
 		for _, ev := range p.Changes {
 			path, ok := ev.URI.Path()
 			if !ok || !strings.HasSuffix(path, ".go") {
 				continue
 			}
 			if ev.Type == lsp.FileDeleted {
-				s.mu.Lock()
-				delete(s.indexed, ev.URI)
-				s.mu.Unlock()
-				continue
-			}
-			if b, err := os.ReadFile(path); err == nil {
-				s.Index(ev.URI, string(b))
+				index = append(index, func() { delete(s.indexed, ev.URI) })
+			} else if b, err := os.ReadFile(path); err == nil {
+				index = append(index, func() {
+					if s.indexed == nil {
+						s.indexed = map[lsp.DocumentURI]string{}
+					}
+					s.indexed[ev.URI] = string(b)
+				})
 			}
 		}
+		s.commit(m.Method, func() {
+			s.watched = append(s.watched, p.Changes...)
+			for _, f := range index {
+				f()
+			}
+		})
 	}
 	return nil, nil
 }

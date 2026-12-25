@@ -310,14 +310,31 @@ func (s *Server) Hangup() {
 	}
 }
 
-func (s *Server) record(method string) {
+func (s *Server) record(method string) { s.commit(method, nil) }
+
+// commit 在同一把锁里改状态（change，拿着 s.mu 调；没有就是 nil）并记下收到了 method。测试等到 Count 到了数
+// 就去看 Text、Folders、Watched、RequestIDs……：先记数、后改状态的话，机器一忙它看到的就是改之前的。
+func (s *Server) commit(method string, change func()) {
 	s.mu.Lock()
+	if change != nil {
+		change()
+	}
 	s.methods = append(s.methods, method)
 	w := s.log
 	s.mu.Unlock()
 	if w != nil {
 		fmt.Fprintln(w, method)
 	}
+}
+
+// commits 是 handle 里用 commit 连状态一起记的通知；别的一收到就记（请求要在慢下来之前记）。
+func commits(method string) bool {
+	switch method {
+	case lsp.MethodDidOpen, lsp.MethodDidChange, lsp.MethodDidClose, lsp.MethodDidChangeFolders,
+		lsp.MethodCancelRequest, lsp.MethodDidChangeWatchedFiles:
+		return true
+	}
+	return false
 }
 
 func (s *Server) enc() lsp.Encoding { return s.encoding }
@@ -368,7 +385,17 @@ func (s *Server) serve(r io.Reader, w io.Writer, closer io.Closer, stderr io.Wri
 }
 
 func (s *Server) handle(m *lsp.Incoming) (any, error) {
-	s.record(m.Method)
+	switch {
+	case m.IsCall():
+		s.commit(m.Method, func() {
+			if s.ids == nil {
+				s.ids = map[string][]string{}
+			}
+			s.ids[m.Method] = append(s.ids[m.Method], string(m.ID))
+		})
+	case !commits(m.Method):
+		s.record(m.Method)
+	}
 	if m.IsCall() && m.Method != lsp.MethodInitialize && !s.sleep() {
 		return nil, errors.New("killed")
 	}
@@ -398,27 +425,31 @@ func (s *Server) handle(m *lsp.Incoming) (any, error) {
 	case lsp.MethodDidOpen:
 		var p lsp.DidOpenParams
 		json.Unmarshal(m.Params, &p)
-		s.mu.Lock() // languageId 先记：测试等到 Open 里有了这个文件就来看它
-		if s.langIDs == nil {
-			s.langIDs = map[lsp.DocumentURI]string{}
-		}
-		s.langIDs[p.TextDocument.URI] = p.TextDocument.LanguageID
-		s.mu.Unlock()
-		s.setText(p.TextDocument.URI, p.TextDocument.Text, p.TextDocument.Version)
+		d := p.TextDocument
+		s.commit(m.Method, func() {
+			if s.langIDs == nil {
+				s.langIDs = map[lsp.DocumentURI]string{}
+			}
+			s.langIDs[d.URI] = d.LanguageID
+			s.setText(d.URI, d.Text, d.Version)
+		})
+		s.diagnose(d.URI, d.Text, d.Version)
 	case lsp.MethodDidChange:
 		var p lsp.DidChangeParams
 		json.Unmarshal(m.Params, &p)
-		s.applyChanges(p.TextDocument.URI, p.ContentChanges, p.TextDocument.Version)
+		var text string
+		s.commit(m.Method, func() { text = s.applyChanges(p.TextDocument.URI, p.ContentChanges, p.TextDocument.Version) })
+		s.diagnose(p.TextDocument.URI, text, p.TextDocument.Version)
 	case lsp.MethodDidClose:
 		var p lsp.DidCloseParams
 		json.Unmarshal(m.Params, &p)
-		s.mu.Lock()
-		delete(s.texts, p.TextDocument.URI)
-		delete(s.versions, p.TextDocument.URI)
-		s.mu.Unlock()
+		s.commit(m.Method, func() {
+			delete(s.texts, p.TextDocument.URI)
+			delete(s.versions, p.TextDocument.URI)
+		})
 		s.Publish(p.TextDocument.URI, nil, nil)
 	case lsp.MethodDidChangeFolders:
-		s.changeFolders(m.Params)
+		s.commit(m.Method, func() { s.changeFolders(m.Params) })
 	case lsp.MethodDefinition:
 		return s.locate(m.Params, func(word string) string { return "func " + word })
 	case lsp.MethodImplementation: // 假的：同名的方法
@@ -432,9 +463,7 @@ func (s *Server) handle(m *lsp.Incoming) (any, error) {
 			ID json.RawMessage `json:"id"`
 		}
 		json.Unmarshal(m.Params, &p)
-		s.mu.Lock()
-		s.cancelled = append(s.cancelled, string(p.ID))
-		s.mu.Unlock()
+		s.commit(m.Method, func() { s.cancelled = append(s.cancelled, string(p.ID)) })
 	case lsp.MethodCompletion, lsp.MethodCompletionResolve, lsp.MethodSignatureHelp, lsp.MethodDocumentSymbol,
 		lsp.MethodWorkspaceSymbol, lsp.MethodReferences, lsp.MethodDidChangeWatchedFiles:
 		return s.editorRequest(m)
@@ -519,7 +548,6 @@ func (s *Server) capabilities() map[string]any {
 func (s *Server) changeFolders(params json.RawMessage) {
 	var p lsp.DidChangeWorkspaceFoldersParams
 	json.Unmarshal(params, &p)
-	s.mu.Lock()
 	for _, f := range p.Event.Removed {
 		path, _ := f.URI.Path()
 		s.folders = slices.DeleteFunc(s.folders, func(x string) bool { return x == path })
@@ -530,18 +558,18 @@ func (s *Server) changeFolders(params json.RawMessage) {
 		}
 	}
 	slices.Sort(s.folders)
-	s.mu.Unlock()
 }
 
 func (s *Server) setText(uri lsp.DocumentURI, text string, version int32) {
-	s.mu.Lock()
 	if s.texts == nil {
 		s.texts = map[lsp.DocumentURI]string{}
 		s.versions = map[lsp.DocumentURI]int32{}
 	}
 	s.texts[uri], s.versions[uri] = text, version
-	s.mu.Unlock()
-	// 对含 BAD 的行报错误
+}
+
+// diagnose 给 uri 这一版的文本报诊断：含 BAD 的行各报一个错误。
+func (s *Server) diagnose(uri lsp.DocumentURI, text string, version int32) {
 	t := lsp.TextOf(text)
 	diags := []lsp.Diagnostic{}
 	for i := 0; i < t.LineCount(); i++ {
