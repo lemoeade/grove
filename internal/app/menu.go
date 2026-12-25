@@ -142,6 +142,12 @@ func (a *App) closesFront(c *Command, win *mygo.Window, keyed bool) bool {
 	return a.Space().aside(win) && (c == shut || keyed && c.Mods == shut.Mods && c.Key == shut.Key)
 }
 
+// tabsBehind 是在设置、关于窗口里点了命令 c 的菜单项，c 关的却是后面工作台窗口里的一批标签：什么都不做。在设置窗口里它们本来就灰着
+// （tabsInFront），关于窗口不报自己在不在前面，只能到这里认。
+func (a *App) tabsBehind(c *Command, win *mygo.Window) bool {
+	return a.Space().aside(win) && (c.ID == "file.closeAll" || c.ID == "file.closeSaved")
+}
+
 // BuildMenu 是整个菜单栏。编辑和帮助是系统认得的两个：编辑里系统的撤销、剪切那些在前面，帮助最前面系统自己放一个搜索框，
 // 能按名字找到每一条菜单。
 func (a *App) BuildMenu() *mygo.Menu {
@@ -349,6 +355,9 @@ func (a *App) menuItem(c *Command) *mygo.MenuItem {
 			t, keyed := a.Space().target(win), it.Accelerator != ""
 			if t.closesFront(c, win, keyed) {
 				win.Close()
+				return
+			}
+			if t.tabsBehind(c, win) {
 				return
 			}
 			t.W.Update(func() { t.menuRun(c, keyed) })

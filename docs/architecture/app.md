@@ -444,7 +444,9 @@ Generated from the registry:
     only in a terminal. In the Settings window the keys of the editor, the terminal and the history are on none (`inSettings`,
     whichever window Settings belongs to). Clicking an item runs it wherever the keyboard is.
   - **⌘W closes what is in front.** Settings and About have no tabs, and `Windows.For` hands their clicks to the workbench window
-    behind them, so Close Tab and its key close the Settings or About window itself (`closesFront`).
+    behind them, so Close Tab and its key close the Settings or About window itself (`closesFront`). Close All Tabs and Close
+    Saved Tabs do nothing there: they are gray while Settings is in front (`tabsInFront`), and their click is dropped for About,
+    which doesn't report being in front (`tabsBehind`).
 - **Window shortcuts**. The UI registers `WindowKeys` (the global, Diff and editor commands' keys, each once) on the
   window root. With a menu bar, the menu receives key presses first, so menu shortcuts take precedence over the editor's
   shortcuts for the same key; without one (tests, `WORKBENCH_PLAIN`), the window-root registration catches them. The

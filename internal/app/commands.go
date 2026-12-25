@@ -131,6 +131,10 @@ func hasWs(a *App) bool       { return a.Ws.WsPath != "" }
 func hasTermTab(a *App) bool  { _, t, _ := a.Term().ActivePane(); return t != nil }
 func hasProfiles(a *App) bool { return len(a.W.Shared.Settings.Profiles()) > 0 }
 func hasDoc(a *App) bool      { return a.Ed().CurrentDoc() != nil }
+
+// tabsInFront 是有标签，用户也不在设置窗口那边：那里没有标签，⇧⌘W、⌥⌘W 不该关掉后面工作台窗口里的。
+func tabsInFront(a *App) bool { return hasDoc(a) && !a.Win().inSettings() }
+
 func onDiffTab(a *App) bool {
 	d := a.Ed().CurrentDoc()
 	return d != nil && d.IsDiffView() // 替换预览、比较也是 diff：J / K、⌥⌘L、⌥⌘F 照用
@@ -387,9 +391,9 @@ func buildCommands() []*Command {
 			Enabled: func(a *App) bool { return a.Ed().DirtyDocs() > 0 }, Run: func(a *App) { a.LSP().SaveEach() }},
 		{ID: "file.close", Title: "关闭标签", Short: "关闭", Group: "文件", Mods: cmd, Key: ui.KeyW, Run: func(a *App) { a.Ed().CloseCurrent() }},
 		{ID: "file.closeAll", Title: "关闭全部标签", Short: "关闭全部", Group: "文件", Mods: shift | cmd, Key: ui.KeyW,
-			Enabled: hasDoc, Run: func(a *App) { a.Ed().CloseOthers(nil) }},
+			Enabled: tabsInFront, Run: func(a *App) { a.Ed().CloseOthers(nil) }},
 		{ID: "file.closeSaved", Title: "关闭已保存的标签", Short: "关闭已保存的", Group: "文件", Mods: alt | cmd, Key: ui.KeyW,
-			Enabled: hasDoc, Run: func(a *App) { a.Ed().CloseSaved() }},
+			Enabled: tabsInFront, Run: func(a *App) { a.Ed().CloseSaved() }},
 		{ID: "file.reopen", Title: "重新打开关闭的标签", Group: "文件", Mods: shift | cmd, Key: ui.KeyT,
 			Enabled: func(a *App) bool { return a.Ed().CanReopen() }, Run: func(a *App) { a.Ed().ReopenClosed() }},
 	}...)

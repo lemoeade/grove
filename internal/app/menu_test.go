@@ -188,6 +188,20 @@ func TestCloseFrontWindow(t *testing.T) {
 			t.Errorf("%s：关前面的窗口 %v，应为 %v", c.name, got, c.want)
 		}
 	}
+	saved := Find("file.closeSaved")
+	for _, c := range []struct {
+		name string
+		cmd  *Command
+		win  *mygo.Window
+		want bool
+	}{
+		{"设置、关于里按 ⇧⌘W", all, other, true}, {"设置、关于里按 ⌥⌘W", saved, other, true}, {"设置、关于里按 ⌘W", tab, other, false},
+		{"工作台窗口", all, b.W.Win, false}, {"没有窗口在前面", saved, nil, false},
+	} {
+		if got := b.tabsBehind(c.cmd, c.win); got != c.want {
+			t.Errorf("%s：不动后面的标签 %v，应为 %v", c.name, got, c.want)
+		}
+	}
 }
 
 // 菜单栏归最后到前台的工作台窗口，设置窗口跟着的可能是另一个：用户去了设置窗口，它的菜单也不写编辑器、终端的键，⌘W 写在“关闭标签”上。
@@ -197,7 +211,7 @@ func TestMenuKeysInSettings(t *testing.T) {
 	h.w.Restore(ws[0])
 	a, b := h.w.Apps[0], h.w.Open(ws[1], nil)
 	b.Term().CurTermTab(b.Ws.Repos[0])
-	b.Ws.Editor.Docs = []*docs.Doc{{Kind: docs.File, Document: &docs.Document{}}}
+	b.Ws.Editor.Docs, b.Ws.Editor.Sel = []*docs.Doc{{Kind: docs.File, Document: &docs.Document{}}}, 0
 	b.Ws.Term.focused = true
 	check := func(when, id string, want bool) {
 		t.Helper()
@@ -207,13 +221,16 @@ func TestMenuKeysInSettings(t *testing.T) {
 	}
 	check("键盘在终端里", "term.closePane", true)
 	check("键盘在终端里", "file.close", false)
+	check("键盘在终端里", "file.closeAll", true)
+	check("键盘在终端里", "file.closeSaved", true)
 	a.Win().AtSettings(true)
-	for _, id := range []string{"term.closePane", "term.splitRight", "term.clear", "edit.find"} {
+	for _, id := range []string{"term.closePane", "term.splitRight", "term.clear", "edit.find", "file.closeAll", "file.closeSaved"} {
 		check("在设置窗口里", id, false)
 	}
 	check("在设置窗口里", "file.close", true)
 	a.Win().AtSettings(false)
 	check("回来了", "term.closePane", true)
+	check("回来了", "file.closeAll", true)
 }
 
 // 灰着的菜单项不写键，按键就到窗口根上：能说原因的说，说不出的也算接了（⌥J 不在文件里打出 ∆、⌃- 不交给 shell）；
