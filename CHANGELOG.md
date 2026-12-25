@@ -4,6 +4,8 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+## v0.7.0 — 2026-12-25
+
 - **Grove is an editor first.** It opens with the sidebar and the editor, and Git, history and terminals come when you ask
   for them.
   - A new install opens with only the sidebar and the editor. The history panel (`⌥⌘B`) and the bottom panel (`⌘J`) used to
