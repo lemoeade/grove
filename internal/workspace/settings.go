@@ -87,7 +87,7 @@ type Settings struct {
 	AuthorName    string    `json:"authorName,omitempty"`    // 提交时改用的作者，空为用 git 自己的配置（默认）
 	AuthorEmail   string    `json:"authorEmail,omitempty"`   //
 	NoInlineBlame bool      `json:"noInlineBlame,omitempty"` // 不显示行内 blame（默认显示，存反面：光标所在行的行尾写作者、时间和提交摘要；老版本存正面的 inlineBlame、默认关，LoadState 认）
-	BlameStatus   bool      `json:"blameStatus,omitempty"`   // 状态栏也写光标所在行的作者和时间，默认关：行尾已经写着（v0.7.0 默认开，存反面的 noBlameStatus，读到时不用管）
+	BlameStatus   bool      `json:"blameStatus,omitempty"`   // 状态栏也写光标所在行的作者和时间，默认关：行尾已经写着（0.7.0 发布前的构建默认开，存反面的 noBlameStatus，读到时不用管）
 	WebHosts      []WebHost `json:"webHosts,omitempty"`      // "在网页打开"按哪种风格拼地址：主机名不带关键字的自建 GitLab / Gitea 在这里指
 
 	// 格式化（app/langclient/format.go）

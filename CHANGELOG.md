@@ -4,6 +4,16 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- **Grove is an editor first.** It opens with the sidebar and the editor, and Git, history and terminals come when you ask
+  for them.
+  - A new install opens with only the sidebar and the editor. The history panel (`⌥⌘B`) and the bottom panel (`⌘J`) used to
+    be open too. Workspaces you already have keep their layout.
+  - The start page begins with what you do next: Quick Open, Search, New File, Open File, Open Folder and the bottom panel,
+    with their shortcuts. Recently opened files come second and changed files third; other worktrees are no longer listed.
+    With a single repository its name isn't repeated above or next to its files.
+  - Grove no longer tells you that an agent is waiting for you. The "Needs you" bar at the top of the sidebar, the waiting
+    mark on terminal tabs and worktrees, and what the bell did to them are gone. Terminal tabs still say "Running" while an
+    agent works, and worktrees (off by default) still show their state.
 - **Moving through text goes by what you see.**
   - `⌥←` / `⌥→` stop at words: a run of punctuation such as `});` is one stop, and Chinese goes by its words, as in other Mac
     apps. They used to stop at every bracket and at every single character. Deleting by word and double-clicking agree.
@@ -32,37 +42,6 @@ What changed in each version, newest first.
   drag back. Text dragged in from another app lands where you let go; it used to go to the caret.
 - **Go to Last Edit Location** (Go menu, Command Palette) returns to where you last changed something, also when the tab is closed
   by now. It has no shortcut until you set one.
-- The status bar no longer names the author of the current line, which the end of that line does already. Settings → Git → Status
-  bar blame brings it back.
-- When you switch the page of the sidebar from the keyboard, or commit the last change from the Git panel, the keyboard stays in
-  the sidebar. What you typed next used to go nowhere.
-- When the selected file in the file tree is deleted, the row next to it is selected. The arrow keys used to start over from the
-  first row.
-- `⇧⌘W` and Close Saved Tabs no longer close tabs behind the Settings or About window.
-- With several carets, Return or a paste next to folded lines no longer leaves one of them inside the fold, where you would change
-  lines you can't see.
-- A problem that a language server reports in a form Grove can't read no longer hides the other problems of that file.
-- The question before importing settings gives the number of settings once.
-- Menus are no longer wider than 480 points: a very long branch name used to stretch the branch menu over half the window. What
-  is cut off shows in full on hover.
-- In the branch menu, the upstream is on the right in gray, just `origin` when it has the name of the branch. In the list of tags,
-  so is the date.
-- The lists of the drop-downs in Settings and in New Worktree look like the other menus.
-- Several files dropped on the Dock icon open together, instead of one after another.
-- VoiceOver calls a terminal by its name in the language of the interface, and reads a tooltip that repeats the name once.
-
-## v0.7.0
-
-- **Grove is an editor first.** It opens with the sidebar and the editor, and Git, history and terminals come when you ask
-  for them.
-  - A new install opens with only the sidebar and the editor. The history panel (`⌥⌘B`) and the bottom panel (`⌘J`) used to
-    be open too. Workspaces you already have keep their layout.
-  - The start page begins with what you do next: Quick Open, Search, New File, Open File, Open Folder and the bottom panel,
-    with their shortcuts. Recently opened files come second and changed files third; other worktrees are no longer listed.
-    With a single repository its name isn't repeated above or next to its files.
-  - Grove no longer tells you that an agent is waiting for you. The "Needs you" bar at the top of the sidebar, the waiting
-    mark on terminal tabs and worktrees, and what the bell did to them are gone. Terminal tabs still say "Running" while an
-    agent works, and worktrees (off by default) still show their state.
 - **Menus say the same thing everywhere.**
   - Deleting one local history version asks first, as clearing a file's history already did. There is no copy of it elsewhere.
   - Red in a menu means the question that follows is red too: something is lost, a remote changes or history is rewritten.
@@ -80,6 +59,10 @@ What changed in each version, newest first.
   - Context menus and the menus of buttons have the background, edge and shadow of the other panels that float; in the dark theme
     most had the editor's background.
   - The status bar's language menu has the current language at the top.
+  - A menu is at most 480 points wide, however long the names in it are. What is cut off shows in full on hover.
+  - In the branch menu, the upstream is on the right in gray, just `origin` when it has the name of the branch. In the list of
+    tags, so is the date.
+  - The lists of the drop-downs in Settings and in New Worktree look like the other menus.
 - **The menu bar is sorted by what you want to do.** All shortcuts are the same.
   - There is a Go menu for files, tabs, definitions, problems and history, and a Help menu, whose search field finds any item
     by name. The View menu went from 49 items to 30, with Diff and Markdown in submenus.
@@ -87,7 +70,8 @@ What changed in each version, newest first.
     Command…. Comparing files moved to File.
   - What can't be done right now is gray, without its shortcut. Pressing the shortcut still says why.
 - **`⌘W` in the Settings and About windows closes that window.** It used to close a tab of the editor behind it, or a terminal if
-  you had been typing in one. `⌘F`, `⌘K` and `⌘D` in Settings no longer reach that terminal either.
+  you had been typing in one. `⇧⌘W` and Close Saved Tabs no longer close tabs behind these windows either, and `⌘F`, `⌘K` and
+  `⌘D` in Settings no longer reach that terminal.
 - **Merging, rebasing and resolving conflicts read as one flow**, from the command that stops to the push that follows.
   - The tab of an interactive rebase has the buttons of the banner in the Git panel: the next step, Skip and Abort. It used to
     send you to the banner. The buttons stay in one row, and what doesn't fit is under More.
@@ -167,6 +151,7 @@ What changed in each version, newest first.
     was in front. Open File… inside a window still opens the file there.
   - A folder inside a repository that is open brings its window forward and is selected in the file tree.
   - A `.code-workspace` file opens in the window in front if that one has no workspace yet, as folders do.
+  - Several files dropped on the Dock icon open together.
   - If a workspace that was open the last time can't be found at launch, Grove says which one, and what it opened instead. The
     window used to be missing without a word.
 - **Stashing asks what to call it, and tells you what is in a stash.**
@@ -376,7 +361,8 @@ What changed in each version, newest first.
     a commit picked while the history was being read again could jump back to the one before, and comparing two commits
     could scroll to the wrong place.
 - In the search results, the selection stays on its match when a file above it changes on disk: `⌫` and `⌘↩` used to act on
-  whatever had moved to that line. In the file tree, a selected file is selected again when its folder is opened again.
+  whatever had moved to that line. In the file tree, a selected file is selected again when its folder is opened again,
+  and when it is deleted, the row next to it is selected: the arrow keys used to start over from the first row.
 - The bottom panel has a header you can find things in, and gives its room to the terminal:
   - Problems and Output are always on the left, the terminal tabs after them with "+" right behind the last one, and Split
     Right, "More", maximize and close on the right. The arrow next to "+" lists the profiles, Run Task and all terminal tabs.
@@ -476,6 +462,7 @@ What changed in each version, newest first.
   - A search says how many settings it found, and in the list on the left how many are on each page. Results say which block they
     are in ("Editor › Save"). A search that finds "Format on save" no longer lists every formatter with it.
   - Restoring all settings, importing settings and resetting all shortcuts can be undone from the message that follows.
+  - The question before importing settings gives the number of settings once.
   - Questions and messages about settings show in the Settings window. They used to bring the main window to the front.
   - The pages have a new order: the editor and its tools follow the look and the language, then the sidebar, terminals, shortcuts
     and updates. "Formatting" is now "Format & Lint".
@@ -672,6 +659,7 @@ What changed in each version, newest first.
   already right.
 - Asking a language server again (Go to Definition, Find References, Rename, code actions) cancels the question it is still
   working on. It used to finish or time out first, for an answer nobody was waiting for.
+- A problem that a language server reports in a form Grove can't read no longer hides the other problems of that file.
 - Replace All, and undoing it, leave a file alone that another window has open with unsaved changes, and say so. They used to
   write it on disk, and saving in the other window then ran into a conflict.
 - Line breaks that Replace All and language server edits put into files that aren't open take the file's line ending:
@@ -761,8 +749,7 @@ What changed in each version, newest first.
   the line near its end, and confirming a single character after that crashed Grove.
 - Editors and diffs: a double click selects the whole word, and a triple click the whole line, even if the pointer
   moves before the button is released. A move of a single point used to shrink the selection to the part between the
-  start of the word (or line) and the pointer. Dragging on from there keeps that word or line selected and extends the
-  selection from it to the pointer.
+  start of the word (or line) and the pointer.
 - Extreme inputs that used to freeze the window for seconds now take milliseconds:
   - Markdown preview: paragraphs with tens of thousands of unclosed inline HTML tags, tables whose rows have fewer cells
     than the header (every edit rebuilt their empty cells), long chains of descendant selectors that match nothing,
@@ -811,8 +798,8 @@ What changed in each version, newest first.
   - Hunk stage and discard buttons sit in their own strip (between the two sides in Side by side, at the left edge in
     Unified) instead of covering text, and word-level highlights in changed lines are less fragmented.
 - Inline blame is on by default at the end of the caret line (toggle under View → Show Inline Blame or Settings → Git),
-  with a hover card showing the commit message, author, date and quick actions. Status bar blame is also on by default
-  (hover for the commit, click to locate it in history; toggle under Settings → Git → Status bar blame). View File
+  with a hover card showing the commit message, author, date and quick actions. The status bar can name the author
+  too (hover for the commit, click to locate it in history); Settings → Git → Status bar blame turns that on. View File
   History is available from the File menu, Command Palette and tab context menu, including on diff tabs.
 - Coding agents and worktrees:
   - Reviewing a worktree includes uncommitted changes alongside the branch's commits (marked with a dot), diffs against
@@ -950,7 +937,8 @@ What changed in each version, newest first.
   an opening bracket indents the new line like Return does.
 - Editor: a cursor that moves into folded lines opens the fold also when it isn't the primary one, and Fold All leaves
   the caret alone on a line that stays visible after a fold that crosses another (a Python function with an unindented
-  triple-quoted string). Typing could change text in hidden lines.
+  triple-quoted string). With several cursors, Return or a paste next to folded lines leaves none of them inside the fold.
+  Typing could change text in hidden lines.
 - Staging, unstaging or discarding a hunk or selected lines acts on the lines shown. In a file with lone CR line breaks
   it could take a different line (staging one change dropped another) or refuse, and in a CRLF file, adding or removing
   the line break at the end left a stray CR or a lone LF in the index. A trailing line break can now be staged by selecting
@@ -1044,6 +1032,8 @@ What changed in each version, newest first.
   clicked somewhere.
 - After `Esc` in an empty commit box, or a commit that leaves changes behind, the folded commit box keeps the keyboard and
   `Enter` opens it again. The keyboard used to be lost.
+- When you switch the page of the sidebar from the keyboard, or commit the last change from the Git panel, the keyboard stays in
+  the sidebar.
 - A terminal that was attached in another window, or lost its connection to the background process, says "Disconnected" in
   the panel header and the status bar. It used to say "Exited 0", though the shell may still be running.
 - Choosing another language in the status bar recolours the whole file at once, and a diff of the same file open beside
@@ -1078,6 +1068,7 @@ What changed in each version, newest first.
   could take the program and folder of the one next to it, so its tab had the wrong name, and closing it asked about a program
   running in the other pane, or didn't ask at all.
 - In the Git panel, the arrow keys no longer get stuck after `⌘`-clicking a file to add it to the selection and again to take it out.
+- VoiceOver calls a terminal by its name in the language of the interface, and reads a tooltip that repeats the name once.
 
 ## v0.6.1 — 2026-12-06
 
