@@ -80,11 +80,11 @@ func TestWorktreeBlock(t *testing.T) {
 	// 分支菜单：wt/feat 在 proj-feat 检出着，灰的
 	tt.Advance(time.Second)
 	mustClick(t, tt, i18n.Tf("分支 %s", "main"))
-	elsewhere := "wt/feat · " + i18n.Tf("在 %s 检出", "proj-feat")
-	if menu := shownMenu(t, tt); !slices.Contains(menu, elsewhere) {
-		t.Fatalf("分支菜单里没有 %q：%q", elsewhere, menu)
+	why := i18n.Tf("在 %s 检出", "proj-feat") // 写在右边
+	if !slices.ContainsFunc(popMenus(t, tt)[0].Items, func(n wui.AccessInfo) bool { return n.Name == "wt/feat" && strings.Contains(n.Description, why) }) {
+		t.Fatalf("分支菜单里 wt/feat 没写 %q：%+v", why, popMenus(t, tt)[0].Items)
 	}
-	if err := chooseMenu(t, tt, elsewhere); err == nil || !strings.Contains(err.Error(), "disabled") {
+	if err := chooseMenu(t, tt, "wt/feat"); err == nil || !strings.Contains(err.Error(), "disabled") {
 		t.Errorf("在别处检出的分支应该灰着：%v", err)
 	}
 	closeMenu(t, tt)

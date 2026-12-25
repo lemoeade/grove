@@ -242,6 +242,9 @@ Dock menu remain system menus.
   - `whyItem(m, label, why)` is an item that isn't a command; it sets `Disabled(true).Tooltip(why)` when `why != ""` (submenus
     use `withWhy`, in parentheses). What can't be used stays in the menu in gray and says why; what makes no sense for the thing
     that was clicked isn't there.
+  - `Trailing(value)` writes a value in gray on the right: the upstream of a branch, the date of a tag. A menu is at most
+    `menuMaxW` (480) wide, the longest sentence in one; mygo cuts a longer label but never a value, so the adapter cuts that to
+    `menuTailW`. An item that is cut has its full text as the tooltip (`menuCut`), before the reason when it is gray.
   - `ctxMenu(el, build)` and `menuButton(b, build)` attach context and button menus. `MenuLook` gives them the look of what
     floats; `selectText(el, build)` makes text selectable and gives its menu the same look. The context menu of a text field and the
     list of a `selectBox` keep mygo's look.

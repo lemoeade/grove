@@ -24,6 +24,7 @@ type menu interface {
 type menuItem interface {
 	Disabled(bool) menuItem
 	Checked(bool) menuItem
+	Trailing(string) menuItem // 名字右边灰着写的值：分支的上游、标签的日子
 	Shortcut(wui.Modifiers, wui.Key) menuItem
 	Keys(string) menuItem // 写着的键：和弦（⌘K ⌥⌘S）没有单独的一下能给 Shortcut
 	Why(string) menuItem
@@ -48,7 +49,7 @@ func (w *wuiMenu) flushSep() {
 
 func (w *wuiMenu) Item(label string) menuItem {
 	w.flushSep()
-	return wuiItem{it: w.m.Item(label), h: w.h}
+	return newItem(w.m.Item(label), w.h, label)
 }
 
 func (w *wuiMenu) Separator() {
@@ -68,7 +69,7 @@ func newMenu(m *wui.Menu, h *winHook) *wuiMenu {
 // 右键菜单（selectText）和 selectBox 的下拉还是 mygo 的样子，没有地方给。
 func MenuLook(m *wui.Menu) {
 	t := theme()
-	m.Style(menuLook(t)).SeparatorStyle(style.Background(floatLine(t)))
+	m.Style(menuLook(t)).SeparatorStyle(style.Background(floatLine(t))).MaxWidth(menuMaxW)
 }
 
 func (w *wuiMenu) Submenu(label string, build func(menu)) menuItem {
@@ -76,13 +77,50 @@ func (w *wuiMenu) Submenu(label string, build func(menu)) menuItem {
 	it := w.m.Submenu(label, func(sub *wui.Menu) {
 		build(&wuiMenu{m: sub, h: w.h})
 	})
-	return wuiItem{it: it, h: w.h}
+	return newItem(it, w.h, label)
 }
 
+const (
+	menuMaxW  = 480           // 菜单最宽：放得下最长的一句英文，再长的是名字和地址，截掉尾巴
+	menuTailW = 180           // Trailing 最宽：mygo 不截它，太长会把名字挤没
+	menuTextW = menuMaxW - 52 // 一行里留给字的：扣掉菜单和行的内边距、打勾的那一格
+)
+
 type wuiItem struct {
-	it *wui.MenuItem
-	h  *winHook
+	it               *wui.MenuItem
+	h                *winHook
+	label, tail, why string
 }
+
+func newItem(it *wui.MenuItem, h *winHook, label string) menuItem {
+	return wuiItem{it: it, h: h, label: label}.tip()
+}
+
+// tip 是这一项悬停时说的：写不下、被截掉了的全文，和不能做的原因。
+func (w wuiItem) tip() menuItem {
+	full := w.label
+	if w.tail != "" {
+		full += "\n" + w.tail
+	}
+	if !menuCut(w.label, w.tail) {
+		full = ""
+	}
+	if text := strings.Trim(full+"\n"+w.why, "\n"); text != "" {
+		w.it.Tooltip(text)
+	}
+	return w
+}
+
+// menuCut 说名字 label 和右边的 tail 是不是有一个写不全。目录的菜单有几千项，肯定放得下的不量：一个字节最多占一个字高。
+func menuCut(label, tail string) bool {
+	if (len(label)+len(tail))*bodyFont <= menuTextW && len(tail)*bodyFont <= menuTailW {
+		return false
+	}
+	right := menuWidth(tail)
+	return right > menuTailW || right+menuWidth(label) > menuTextW
+}
+
+func menuWidth(s string) float32 { return textWidth(s, style.FontSize(bodyFont)) }
 
 func (w wuiItem) Disabled(d bool) menuItem {
 	w.it.Disabled(d)
@@ -92,6 +130,15 @@ func (w wuiItem) Disabled(d bool) menuItem {
 func (w wuiItem) Checked(on bool) menuItem {
 	w.it.Checked(on)
 	return w
+}
+
+func (w wuiItem) Trailing(v string) menuItem {
+	if v == "" {
+		return w
+	}
+	w.tail = v
+	w.it.Trailing(cutTo(v, menuTailW, menuWidth))
+	return w.tip()
 }
 
 func (w wuiItem) Shortcut(mods wui.Modifiers, key wui.Key) menuItem {
@@ -110,10 +157,12 @@ func (w wuiItem) Keys(text string) menuItem {
 }
 
 func (w wuiItem) Why(why string) menuItem {
-	if why != "" {
-		w.it.Disabled(true).Tooltip(why)
+	if why == "" {
+		return w
 	}
-	return w
+	w.why = why
+	w.it.Disabled(true)
+	return w.tip()
 }
 
 func (w wuiItem) Danger() menuItem {

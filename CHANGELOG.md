@@ -43,6 +43,10 @@ What changed in each version, newest first.
   lines you can't see.
 - A problem that a language server reports in a form Grove can't read no longer hides the other problems of that file.
 - The question before importing settings gives the number of settings once.
+- Menus are no longer wider than 480 points: a very long branch name used to stretch the branch menu over half the window. What
+  is cut off shows in full on hover.
+- In the branch menu, the upstream is on the right in gray, just `origin` when it has the name of the branch. In the list of tags,
+  so is the date.
 - Several files dropped on the Dock icon open together, instead of one after another.
 - VoiceOver calls a terminal by its name in the language of the interface, and reads a tooltip that repeats the name once.
 

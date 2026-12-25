@@ -407,7 +407,7 @@ func TestGitCursorAlone(t *testing.T) {
 	}
 }
 
-// 分支菜单的"标签"子菜单："v1 · 刚刚"，选了右栏看它的历史：胶囊"v1"，
+// 分支菜单的"标签"子菜单："v1"，右边写着日子，选了右栏看它的历史：胶囊"v1"，
 // 点胶囊上的 × 回到自己的历史；没有标签时是一行灰的"没有标签"。
 func TestTagsMenu(t *testing.T) {
 	repo := testutil.NewRepo(t, "tags")
@@ -428,7 +428,7 @@ func TestTagsMenu(t *testing.T) {
 	if m := shownMenu(t, tt); !slices.Contains(m, "标签") || slices.Index(m, "标签") > slices.Index(m, "新建分支…") {
 		t.Fatalf("分支菜单：%v", m)
 	}
-	if err := chooseMenu(t, tt, "标签", "v1 · "+git.Ago(uitest.Tags(r)[0].Date)); err != nil {
+	if err := chooseMenu(t, tt, "标签", "v1"); err != nil {
 		t.Fatal(err)
 	}
 	wait("标签的历史", func() bool { return loaded() && uitest.HistAtKind(r) == app.RefTag && len(uitest.Commits(h)) == 1 })

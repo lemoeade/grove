@@ -101,14 +101,9 @@ func (c *ctxMenus) wsMenu(m menu) {
 	})
 }
 
-const badMenuMax = 60 // "读取失败"的菜单里原因最多写几个字
-
 // badMenu 是标题栏上"读取失败"的菜单：git 说了什么、再读一次、复制、去终端里看。
 func (c *ctxMenus) badMenu(m menu, r *app.Repo) {
-	line, _, _ := strings.Cut(badWhy(r), "\n") // git 的话可以有好几行，菜单里只放得下第一行的开头
-	if cs := []rune(line); len(cs) > badMenuMax {
-		line = string(cs[:badMenuMax]) + "…"
-	}
+	line, _, _ := strings.Cut(badWhy(r), "\n") // git 的话可以有好几行，菜单里只写第一行
 	m.Item(line).Disabled(true)
 	m.Separator()
 	cmdItemAs(m, "git.refresh", i18n.T("重试"), "").Do(func() {
@@ -188,15 +183,15 @@ func (c *ctxMenus) gitMenu(m menu, r *app.Repo) {
 func (c *ctxMenus) branchMenu(m menu, r *app.Repo) {
 	local, remote := branchesOf(r, false), branchesOf(r, true)
 	for _, b := range local[:min(30, len(local))] {
-		label := b.Name
-		if b.Upstream != "" {
-			label += "  → " + b.Upstream
+		tail := b.Upstream
+		if remote, ok := strings.CutSuffix(tail, "/"+b.Name); ok { // 同名的写远程的名字就够了
+			tail = remote
 		}
 		why := app.SwitchWhy(r, b)
 		if b.CheckedOutElsewhere(r.Root) { // 在别的工作树里检出着，git switch 会拒绝
-			label = b.Name + " · " + why
+			tail = why
 		}
-		m.Item(label).Checked(b.Current).Disabled(why != "").Do(func() {
+		m.Item(b.Name).Trailing(tail).Checked(b.Current).Disabled(why != "").Do(func() {
 			c.ops.SwitchBranch(r, b)
 		})
 	}
@@ -300,15 +295,11 @@ func refItems(m menu, r *app.Repo, why func(*app.Repo, git.Branch) string, pick 
 	}
 }
 
-// tagItems 是分支菜单"标签"子菜单的内容：新的在前（最多 60 个），"v0.9.0 · 3 天前"，选一个右栏看它往前的历史；
+// tagItems 是分支菜单"标签"子菜单的内容：新的在前（最多 60 个），右边写日子，选一个右栏看它往前的历史；
 // 底下新建标签、推送标签、删除标签。
 func (c *ctxMenus) tagItems(m menu, r *app.Repo) {
 	tagList(m, r, func(t git.Tag) {
-		label := t.Name
-		if ago := git.Ago(t.Date); ago != "" {
-			label += " · " + ago
-		}
-		m.Item(label).Checked(app.HistOf(r).ViewingTag(t.Name)).Do(func() {
+		m.Item(t.Name).Trailing(git.Ago(t.Date)).Checked(app.HistOf(r).ViewingTag(t.Name)).Do(func() {
 			c.hist.ShowTagHistory(r, t)
 		})
 	})

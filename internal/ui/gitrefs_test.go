@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	wui "github.com/egoist/mygo/ui"
 
@@ -168,6 +169,8 @@ func TestGitRefsMenus(t *testing.T) {
 	wait("添加并抓取", func() bool {
 		return uitest.Idle(r)() && app.HasRemote(r, "up") && slices.ContainsFunc(uitest.Branches(r), func(b git.Branch) bool { return b.Name == "up/x" })
 	})
+	tt.Advance(time.Minute) // 通知摆在菜单上面，等它们走
+	tt.Frame()
 	rightClickBlank(t, tt, "更多", "远程", "删除 up…")
 	wait("删远程的问话", func() bool { return a.Win().Confirming() != nil })
 	if uitest.ConfirmTitle(a) != "删除远程 up？" || !strings.Contains(uitest.ConfirmMsg(a), "本地的 1 个远程分支引用（up/…）会一起删") {

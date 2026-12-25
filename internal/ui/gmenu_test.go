@@ -682,6 +682,7 @@ type stubEntry struct {
 	Disabled bool
 	Danger   bool
 	Why      string
+	Tail     string // 右边灰着写的值
 	Key      string // 写着的键
 	Sub      []stubEntry
 }
@@ -721,9 +722,10 @@ func (s *stubMenu) Submenu(label string, build func(menu)) menuItem {
 
 type stubItem struct{ e *stubEntry }
 
-func (i *stubItem) Disabled(d bool) menuItem  { i.e.Disabled = i.e.Disabled || d; return i }
-func (i *stubItem) Checked(bool) menuItem     { return i }
-func (i *stubItem) Keys(text string) menuItem { i.e.Key = text; return i }
+func (i *stubItem) Disabled(d bool) menuItem   { i.e.Disabled = i.e.Disabled || d; return i }
+func (i *stubItem) Checked(bool) menuItem      { return i }
+func (i *stubItem) Trailing(v string) menuItem { i.e.Tail = v; return i }
+func (i *stubItem) Keys(text string) menuItem  { i.e.Key = text; return i }
 func (i *stubItem) Shortcut(mods wui.Modifiers, key wui.Key) menuItem {
 	i.e.Key = keys.Label(mods, key)
 	return i
