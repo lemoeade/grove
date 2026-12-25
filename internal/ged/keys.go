@@ -287,7 +287,7 @@ func (r command) delete() bool {
 			if d.inMulti { // 几个光标时先攒着，做完一起放进剪贴板
 				d.cutParts = append(d.cutParts, t)
 			} else {
-				s.Copy(t)
+				s.Copy(text.Copied{Text: t})
 			}
 		}
 		d.typeText(s, "", editOther)

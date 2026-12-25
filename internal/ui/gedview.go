@@ -155,7 +155,7 @@ func (m *area) gedDiff(d *docs.Doc, actions func() bool) wui.Element {
 		}
 	})
 	font := read(m.md.EditorFont)
-	base := wui.NewMemoFunc(func() ged.Style { return diffBaseStyle(m.win, m.ops, m.search, d, font.Get()) }, func(_, _ ged.Style) bool { return false })
+	base := wui.NewMemoFunc(func() ged.Style { return diffBaseStyle(m.win, m.ed, m.ops, m.search, d, font.Get()) }, func(_, _ ged.Style) bool { return false })
 	type place struct {
 		cur    int
 		narrow bool
@@ -246,7 +246,7 @@ func diffSync(v *edView, st diffState) {
 }
 
 // diffBaseStyle 是 Diff 的样子里不跟着状态变的：颜色、字、回调（用不上的由 diffLiveStyle 去掉）。
-func diffBaseStyle(win *app.Window, actOps app.OpsMod, actSearch app.SearchMod, d *docs.Doc, font wui.Font) ged.Style {
+func diffBaseStyle(win *app.Window, actEd app.EdMod, actOps app.OpsMod, actSearch app.SearchMod, d *docs.Doc, font wui.Font) ged.Style {
 	g := edViewOf(d).diff
 	s := gedStyle(font, theme())
 	s.HunkBar = func(bar wui.Element, _ int, h ged.Hunk) { hunkActions(actOps, d, bar, diffHunk(h)) }
@@ -266,7 +266,7 @@ func diffBaseStyle(win *app.Window, actOps app.OpsMod, actSearch app.SearchMod, 
 		}
 		return mark, txt
 	}
-	s.Copy, s.Paste = win.Proc.CopyText, win.Proc.ReadClipboard
+	s.Copy, s.Paste, s.Others = win.Proc.CopyCode, win.Proc.ReadCode, shownEds(actEd)
 	s.Bindings = win.Proc.Keys().DiffEditBindings() // 和文件标签的编辑器一张键位表（改过的键一起变）
 	s.Fallback = func(cmd text.Command) bool {      // ged 自己不做的：跳改动（要会换文件）、暂存和丢弃，丢弃光标所在的那一块
 		if diffCommand(actOps, d, cmd) {
@@ -386,9 +386,9 @@ func diffEditItems(m menu, g *ged.Diff, sp ged.Spot) {
 		m.Item(i18n.T("撤销")).Shortcut(wui.Super, wui.KeyZ).Do(gedRun(g, "undo"))
 		m.Item(i18n.T("重做")).Shortcut(wui.Super|wui.Shift, wui.KeyZ).Do(gedRun(g, "redo"))
 		m.Separator()
-		m.Item(i18n.T("剪切")).Shortcut(wui.Super, wui.KeyX).Disabled(!picked || sp.Side != 1).Do(gedRun(g, "cut"))
+		m.Item(i18n.T("剪切")).Shortcut(wui.Super, wui.KeyX).Disabled(!caret || sp.Side != 1).Do(gedRun(g, "cut"))
 	}
-	m.Item(i18n.T("复制")).Shortcut(wui.Super, wui.KeyC).Disabled(!picked).Do(gedRun(g, "copy"))
+	m.Item(i18n.T("复制")).Shortcut(wui.Super, wui.KeyC).Disabled(!picked && !(caret && sp.Side == 1)).Do(gedRun(g, "copy"))
 	if edit {
 		m.Item(i18n.T("粘贴")).Shortcut(wui.Super, wui.KeyV).Disabled(!caret && !(picked && sp.Side == 1)).Do(gedRun(g, "paste"))
 	}

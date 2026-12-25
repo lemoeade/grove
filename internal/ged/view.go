@@ -47,8 +47,8 @@ type Style struct {
 	// 悬停提示由界面那边给。按钮放在专门让出来的一条里（HunkBarW 宽：并排在两栏中间，统一在最左边），不盖字。
 	HunkBar  func(bar wui.Element, i int, h Hunk)
 	HunkBarW float32
-	// Copy 接 ⌘C（编辑菜单的“复制”）复制选中的字；nil 不接。
-	Copy func(text string)
+	// Copy 接 ⌘C（编辑菜单的“复制”）复制的：选中的字，没选字时是光标所在的整行；nil 不接。
+	Copy func(c text.Copied)
 	// Keys 在视图有键盘焦点时先拿到按下的键（界面那边接 J / K 跳改动这类），接了返回 true；没接的视图自己接
 	// （↑ ↓ 翻页 Home End 滚动、Esc 取消选择）。
 	Keys func(ev InputEvent) bool
@@ -65,8 +65,10 @@ type Style struct {
 	Denied func()
 	// ReadOnly 是 Buf 只看不改（只读的文件、历史版本）：光标照样放、挪、选，查找、复制照样，打字、删、粘贴、撤销都不接。
 	ReadOnly bool
-	// Paste 接编辑菜单的“粘贴”：剪贴板里的字；nil 不接。
-	Paste func() string
+	// Paste 接编辑菜单的“粘贴”：剪贴板里的字和它是怎么拿来的；nil 不接。
+	Paste func() text.Copied
+	// Others 是同一个窗口里露着的别的编辑器：选中的字能拖过去（carry.go）；nil 是只在这个视图里拖。
+	Others func() []*Diff
 	// FindBar 往查找条（Diff.Find.Open 时在视图右上角）里放东西：输入框绑 Diff.Find.Text，变了就 Search().Set；
 	// ↩ / ⇧↩ 调 Search().Step，Esc 调 Search().Close。nil 不画（也不涂找到的字）。
 	FindBar func(bar wui.Element)
@@ -268,11 +270,12 @@ type editLayer struct {
 	search Search // 按查找条找到的几处（find.go）
 	occ    occurs // 涂别处一样的字（occur.go）
 	multiState
-	helping      // 打字、回车以后自己接着做的（helps.go）
-	drag         // 正按着左键拖着选（drag.go）
-	side    int  // 上次按在哪边（⌘A 全选那边，← → 横着滚那边）
-	focus   bool // 按下了：下一帧把键盘焦点给视图
-	anchor  int  // 选行的起点（⇧ 点、拖动从这算），-1 没有
+	helping        // 打字、回车以后自己接着做的（helps.go）
+	drag           // 正按着左键拖着选（drag.go）
+	land    landAt // 拖着的字松手会放在这里的哪（carry.go）
+	side    int    // 上次按在哪边（⌘A 全选那边，← → 横着滚那边）
+	focus   bool   // 按下了：下一帧把键盘焦点给视图
+	anchor  int    // 选行的起点（⇧ 点、拖动从这算），-1 没有
 	lsel    lineSel
 	// 就地编辑（edit.go）
 	editable     bool         // 这一帧给了 Style.Buf、没有 ReadOnly（能改）

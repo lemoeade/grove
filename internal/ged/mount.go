@@ -29,10 +29,11 @@ type mount struct {
 
 	findBar, hunkBar wui.Element // 正挂着的两条（hasFind / hasHunk 时）
 	hasFind, hasHunk bool
-	hovered          bool           // 指针在视图（连同上面两条）上
-	dropText         bool           // 刚接了一个会打出字的键：跟着来的字不要
-	stopWake         func()         // 取消排着的那次唤醒
-	moving           *wui.FrameLoop // 滚轮滑着、拖选按在外面时每帧刷新
+	hovered          bool                           // 指针在视图（连同上面两条）上
+	dropText         bool                           // 刚接了一个会打出字的键：跟着来的字不要
+	stopWake         func()                         // 取消排着的那次唤醒
+	shape            *wui.Signal[style.CursorShape] // 拖着选中的字时指针的形状，平常是 0
+	moving           *wui.FrameLoop                 // 滚轮滑着、拖选按在外面时每帧刷新
 }
 
 // hunkKey 是改动上那排按钮对着第几处、什么样的改动：变了才重建那排按钮。i 为 -1 时没有。
@@ -46,8 +47,8 @@ type hunkKey struct {
 // 改了 d（不是经视图的输入改的）以后要调 d.Refresh，不然不重画。一个 Diff 同时只能挂在一处，后挂的算数。
 func View(d *Diff, style func() Style) wui.Element {
 	m := &mount{d: d, c: wui.Current(), style: style,
-		dirty: wui.NewSignal(0), bg: newColor(), find: wui.NewSignal(false), hunk: wui.NewSignal(hunkKey{i: -1})}
-	m.root = wui.Box().Style(rootStyle(m.bg)).Label(wui.Untrack(style).Label).
+		dirty: wui.NewSignal(0), bg: newColor(), find: wui.NewSignal(false), hunk: wui.NewSignal(hunkKey{i: -1}), shape: newShape()}
+	m.root = wui.Box().Style(rootStyle(m.bg), shapeStyle(m.shape)).Label(wui.Untrack(style).Label).
 		Focusable().FocusRing(false).TextClient(m).Placer(m).Draw(m.draw).
 		OnKey(m.onKey).OnKeyUp(m.onKeyUp).OnPointer(m.onPointer).OnScroll(m.onScroll).OnHover(m.onHover).ObserveInput(m.observe).
 		OnFocus(func(bool) {
@@ -84,6 +85,10 @@ func View(d *Diff, style func() Style) wui.Element {
 
 func newColor() *wui.Signal[style.Color] { return wui.NewSignal(style.Color{}) }
 
+func newShape() *wui.Signal[style.CursorShape] { return wui.NewSignal(style.CursorShape(0)) }
+
+func shapeStyle(c *wui.Signal[style.CursorShape]) style.Attr { return style.Cursor(c) }
+
 func rootStyle(bg *wui.Signal[style.Color]) style.Attr {
 	return style.Of(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Overflow(style.Clip), style.Background(bg))
 }
@@ -112,6 +117,7 @@ func (m *mount) gone() {
 // 留着的话它还画在光标那里，不带修饰键的键都当成输入法的（见 onKey），→ 不动、⌫ 不删。
 func (d *Diff) unhook() {
 	d.drop()
+	d.putDown()
 	d.vp.drag, d.vp.hdrag, d.split.drag, d.mm.drag = false, 0, false, false
 	d.compose = ""
 }
@@ -510,15 +516,13 @@ func (m *mount) Command(name string, run bool) bool {
 	}
 	d := m.d
 	s := &d.style
-	picked := !d.sel.empty()
-	for _, e := range d.extra {
-		picked = picked || !e.empty()
-	}
 	switch name {
 	case "copy":
-		return picked && s.Copy != nil
-	case "cut", "delete":
-		return picked && m.canType()
+		return s.Copy != nil && d.CanCopy()
+	case "cut":
+		return m.canType()
+	case "delete":
+		return d.picked() && m.canType()
 	case "paste", "pasteAndMatchStyle":
 		return s.Paste != nil && m.canType()
 	case "undo":

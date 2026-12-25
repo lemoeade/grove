@@ -175,6 +175,12 @@ func (d *editLayer) CanEdit() bool { return d.editable }
 // HasSelection 是选着字（不是光标）。
 func (d *editLayer) HasSelection() bool { return !d.sel.empty() }
 
+// CanCopy 是复制得到东西：选了字，或者有光标（复制它所在的整行）。
+func (d *Diff) CanCopy() bool {
+	_, ok := d.caret(&d.style)
+	return ok || d.picked()
+}
+
 // FoldSize 是 rows[i] 那条折叠折了几行（不是折叠是 0）。
 func (d *diffLayer) FoldSize(i int) int {
 	if i < 0 || i >= d.nrows() || d.row(i).Kind != Fold {

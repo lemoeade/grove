@@ -8,14 +8,16 @@ import (
 	"github.com/lemoeade/grove/internal/text"
 )
 
-// 打字、回车以后编辑器自己接着做的几下：接着写注释和列表（goon.go）、补上结束标签（tags.go）、把 else / end / case 退一档
-// （outdent.go）。每个光标上先做完按键本来的那一下，再从头走一轮做这些：它们另成一步撤销，不合意按一次 ⌘Z 只撤掉它们。
+// 打字、回车、粘贴以后编辑器自己接着做的几下：接着写注释和列表（goon.go）、补上结束标签（tags.go）、把 else / end / case 退一档
+// （outdent.go）、把贴来的几行挪到那里的缩进（clip.go）。每个光标上先做完按键本来的那一下，再从头走一轮做这些：它们另成一步撤销，不合意按一次 ⌘Z 只撤掉它们。
 
 // Typing 是打字、回车以后要接着做哪几下（设置里各有开关），和这个文件里的标签怎么写。
 type Typing struct {
 	Continue  bool    // 在注释、Markdown 的列表和引用里回车时接着写它的记号
 	CloseTags bool    // 打完开始标签的 > 就补上结束标签
 	Tags      TagKind // 见 TagsIn
+	// PasteIndent 是贴几行代码时整块挪到那里的缩进（clip.go）
+	PasteIndent bool
 }
 
 // helping 是正在做、刚做完的这几下。

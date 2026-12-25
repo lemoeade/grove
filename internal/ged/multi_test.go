@@ -167,17 +167,17 @@ func TestMultiCursorCopyPaste(t *testing.T) {
 	g := geom{h: 400, lh: 20}
 	d, s := cursorsState(t, "^ab| ^cd|")
 	var copied string
-	s.Copy = func(t string) { copied = t }
+	s.Copy = func(c text.Copied) { copied = c.Text }
 	d.editInput(InputEvent{Kind: InputCommand, Text: "cut"}, g, s)
 	if copied != "ab\ncd" || cursorsText(d) != "| |" {
 		t.Fatalf("剪切：拷了 %q，剩 %q", copied, cursorsText(d))
 	}
-	s.Paste = func() string { return "1\n2" }
+	s.Paste = func() text.Copied { return text.Copied{Text: "1\n2"} }
 	d.editInput(InputEvent{Kind: InputCommand, Text: "paste"}, g, s)
 	if got := cursorsText(d); got != "1| 2|" {
 		t.Fatalf("一个光标一行：%q", got)
 	}
-	s.Paste = func() string { return "z" }
+	s.Paste = func() text.Copied { return text.Copied{Text: "z"} }
 	d.editInput(InputEvent{Kind: InputCommand, Text: "paste"}, g, s)
 	if got := cursorsText(d); got != "1z| 2z|" {
 		t.Fatalf("每处贴整段：%q", got)
@@ -396,7 +396,7 @@ func TestMultiCursor1000(t *testing.T) {
 	// 2) 退格
 	d.exec(editor.Backspace, d.sel.b, g, s)
 	// 3) 粘贴
-	s.Paste = func() string { return "K!" }
+	s.Paste = func() text.Copied { return text.Copied{Text: "K!"} }
 	d.editInput(InputEvent{Kind: InputCommand, Text: "paste"}, g, s)
 	// 4) 换行
 	d.exec(editor.Newline, d.sel.b, g, s)
@@ -533,7 +533,7 @@ func TestMultiCursorOverlap(t *testing.T) {
 	// CutToLineEnd 多光标把各处剪掉的文字按行拼进剪贴板
 	var copied string
 	d, s := cursorsState(t, "a|bc\nd|ef\ng|h")
-	s.Copy = func(text string) { copied = text }
+	s.Copy = func(c text.Copied) { copied = c.Text }
 	d.exec(editor.CutToLineEnd, d.sel.b, g, s)
 	if got := cursorsText(d); got != "a|\nd|\ng|" {
 		t.Errorf("CutToLineEnd 文本 = %q", got)
@@ -542,7 +542,7 @@ func TestMultiCursorOverlap(t *testing.T) {
 		t.Errorf("CutToLineEnd 剪贴板 = %q，要 %q", copied, "bc\nef\nh")
 	}
 	d, s = cursorsState(t, "ab|cd|ef") // 一行里的两个光标剪的是同一段
-	s.Copy = func(text string) { copied = text }
+	s.Copy = func(c text.Copied) { copied = c.Text }
 	if d.exec(editor.CutToLineEnd, d.sel.b, g, s); copied != "cdef" {
 		t.Errorf("同一行两个光标 CutToLineEnd 剪贴板 = %q，要 %q", copied, "cdef")
 	}

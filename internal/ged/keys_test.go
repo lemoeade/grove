@@ -368,7 +368,7 @@ func TestReadOnly(t *testing.T) {
 	d, s := editState(t, "ab|c\nd", "a.go")
 	s.ReadOnly = true
 	d.editable = false
-	s.Paste = func() string { return "X" }
+	s.Paste = func() text.Copied { return text.Copied{Text: "X"} }
 	ver := s.Buf.Version()
 	for _, cmd := range []editor.Command{editor.Backspace, editor.Newline, editor.DeleteLine, editor.MoveLinesDown, editor.ToggleComment, editor.Indent} {
 		if !d.runEdit(cmd, d.sel.b, g, s) {

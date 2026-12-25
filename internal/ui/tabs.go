@@ -366,8 +366,8 @@ func (m *area) textContent(d *docs.Doc, readOnly bool, focused func() bool) {
 	}
 	ed := gedFile(edActs{m.win, m.app, m.ed, m.hist, m.lsp, m.md, m.ops, m.palette, m.repos, m.search}, d, keys)
 	takeFocus(ed, func() bool { return focused() && m.focus.TakeFocus(app.FocusEditor) })
-	if !readOnly { // 别的应用拖来的文字插在光标处、访达拖来的文件照旧打开（DropOnDoc）；只读的不接，照旧是窗口打开文件
-		ed.OnDataDrop(app.DataDrop, act1(func(drop transfer.Drop) { m.app.DropOnDoc(d, drop) }))
+	if !readOnly { // 别的应用拖来的文字插在松手的地方、访达拖来的文件照旧打开（DropOnDoc）；只读的不接，照旧是窗口打开文件
+		takeDrops(ed, edViewOf(d).editor(), m.win.PointerAt, func(drop transfer.Drop, put func(string) bool) { m.app.DropOnDoc(d, drop, put) })
 	}
 }
 

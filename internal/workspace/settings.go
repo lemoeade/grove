@@ -40,9 +40,10 @@ type Settings struct {
 	// 默认开，存反面
 	NoStickyScroll bool `json:"noStickyScroll,omitempty"` // 不粘性滚动（默认开：滚动时把当前函数 / 类 / 标题吸在编辑器顶上，ui/gedfile.go 的 stickyOn）
 	NoWordComplete bool `json:"noWordComplete,omitempty"` // 敲字时不提示词补全（默认开：代码文件里敲字就列这个文件、开着的文件和符号索引里的词，app/langclient/wordcomplete.go；⌃Space 照样给）
-	// 打字、回车以后编辑器自己接着做的（ged/helps.go），按一次 ⌘Z 只撤掉它们
+	// 打字、回车、粘贴以后编辑器自己接着做的（ged/helps.go），按一次 ⌘Z 只撤掉它们
 	NoContinueLines bool `json:"noContinueLines,omitempty"`   // 在注释、Markdown 的列表和引用里回车时不接着写它的记号
 	NoCloseTags     bool `json:"noCloseTags,omitempty"`       // HTML、JSX 里打完开始标签不补上结束标签
+	NoPasteIndent   bool `json:"noPasteIndent,omitempty"`     // 贴几行代码时不挪它的缩进
 	NoHoverDef      bool `json:"noHoverDefinition,omitempty"` // 悬停时不显示定义（默认开：指针停在名字上给声明、注释和位置，app/langclient/hover.go）
 	ShowIgnored     bool `json:"showIgnored,omitempty"`       // 文件树里灰显被 .gitignore 忽略的文件和目录（放在设置的"文件树"页）
 	// 默认关，存正面

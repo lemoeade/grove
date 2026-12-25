@@ -2814,6 +2814,8 @@
   "在空的一行上再回车就结束；⌘Z 只撤掉补上的记号": "Return on an empty one ends it; ⌘Z takes back only the added marker",
   "补上结束标签": "Close tags",
   "HTML 和 JSX 里，打完开始标签的 > 就补": "In HTML and JSX, as soon as you type the > of an opening tag",
+  "粘贴时对齐缩进": "Match indentation on paste",
+  "几行代码整块挪到光标那里的缩进；⌘Z 只撤掉挪的缩进": "Moves a block of code to the indentation at the caret; ⌘Z takes back only that",
   "正在建符号索引，建好了跳到 %s 的定义…": "Building the symbol index; will go to the definition of %s when it’s ready…",
   "没找到 %s 的定义": "No definition found for %s",
   "跳到定义": "Go to Definition",

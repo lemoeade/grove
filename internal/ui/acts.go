@@ -65,7 +65,7 @@ type repoForSayActs interface {
 
 type areaActs interface {
 	sayActs
-	DropOnDoc(d *docs.Doc, drop transfer.Drop)
+	DropOnDoc(d *docs.Doc, drop transfer.Drop, put func(text string) bool)
 	DropOnTerm(r *app.Repo, p *app.TermPane, drop transfer.Drop)
 	Exec(id string)
 	Fail(title string, err error)

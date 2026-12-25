@@ -216,7 +216,7 @@ func TestMountCommands(t *testing.T) {
 	tt := mounted(d, func() Style {
 		d.SetBuffer(b, nil)
 		return Style{Code: th, Font: wui.Font{Size: 13}, Buf: b,
-			Copy: func(s string) { copied = s }, Paste: func() string { return "P" }}
+			Copy: func(c text.Copied) { copied = c.Text }, Paste: func() text.Copied { return text.Copied{Text: "P"} }}
 	}, 600, 400)
 	tt.Frame()
 	tt.ClickAt(charAt(t, d, 0, 0))
@@ -226,8 +226,9 @@ func TestMountCommands(t *testing.T) {
 			t.Errorf("%s 能不能做 = %v，应 %v", name, got, want)
 		}
 	}
-	can("copy", false)
-	can("cut", false)
+	can("copy", true) // 没选字：光标所在的整行
+	can("cut", true)
+	can("delete", false)
 	can("undo", false)
 	can("paste", true)
 	can("selectAll", true)

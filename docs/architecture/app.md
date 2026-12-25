@@ -24,7 +24,7 @@ function takes, ui's own view state, `internal/uikit`) is in [ui.md](ui.md).
   state.json (`Shared`) and the window's layout (`Lay`) (see [Multiple windows](#multiple-windows) and
   [state.md](state.md)), what main hands the window (`Main MainHooks`: the Settings / About windows and their callbacks,
   `LogDir`, `LastCrash`), the system hooks tests replace (`Host Host`: `Trash`, `OpenURL`, `ShowPath`, `InFinder`,
-  `OpenDialog`, `SaveDialog`, `Preview`, `clock`), the Output panel (`Output`, `BottomTab`), the
+  `OpenDialog`, `SaveDialog`, `Preview`, `Pointer`, `clock`), the Output panel (`Output`, `BottomTab`), the
   dialog stack (`dialogs`), the focus request (`focus`), the frame-phase queues (`after`, `ticked`), the save state
   (`save`: whether a `Flush` is queued and when the last one ran), terminal pane IDs (`lastPane`, unique across
   switches), ui's per-window view state (`View`, an `any` that `app` never looks into) and `Proc`. A new per-window
@@ -43,7 +43,7 @@ function takes, ui's own view state, `internal/uikit`) is in [ui.md](ui.md).
   shares, so what one window changes the others see: the keymap (`Proc.Keys()`, a `Keymap` that applies
   keybindings.json onto the command table), the local history stores, the Markdown image cache, the askpass server and
   its registry, the claimed terminal pids and the panes queued to claim one, the termd status, the
-  hunk caches, the files copied in a file tree (`CopiedFiles` / `SetCopiedFiles`), the settings page another window asked for (`WantSettingsPage` / `TakeSettingsPage`), the open Settings
+  hunk caches, the files copied in a file tree (`CopiedFiles` / `SetCopiedFiles`), how the text last copied in an editor was taken (`CopyCode` / `ReadCode`), the settings page another window asked for (`WantSettingsPage` / `TakeSettingsPage`), the open Settings
   window's view state (`SettingsViewSlot`, opaque to `app` like `Window.ViewSlot`) and the once-per-process launch log
   flag (`langclient.Env` keeps its own in the same way: the language server memory sample and the orphan sweep). `System` is the only package variable in `app` written after init
   (`pkg-vars-written/app` = 1); the command table is built in init and only has its keys applied by the keymap.

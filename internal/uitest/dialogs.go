@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -153,6 +154,11 @@ func OnOpenDialog(a *app.App, fn func(mygo.OpenDialogOptions) ([]string, error))
 
 // OnShowPath 换掉"用访达 / 默认程序打开目录或文件"。
 func OnShowPath(a *app.App, fn func(path string) error) { Host(a).ShowPath = fn }
+
+// SetPointer 换掉"指针在窗口里的哪"（别的应用拖着东西时界面问的）；ok 为假是问不到。
+func SetPointer(a *app.App, at wui.Point, ok bool) {
+	Host(a).Pointer = func() (wui.Point, bool) { return at, ok }
+}
 
 // OnOpenSettings 换掉"打开设置窗口"（main 给的；测试里没有）。
 func OnOpenSettings(a *app.App, fn func()) { Main(a).OpenSettings = fn }

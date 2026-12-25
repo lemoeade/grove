@@ -238,7 +238,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   as links, regular files and folders keep their permission bits (both are chmodded after they are written, since the
   mode given at creation is masked by the umask), and pipes and the like aren't copied and report an error.
 - Dragging a tree row onto an editor group opens it in that group (`OpenDropped`), and onto a terminal pastes the absolute path; neither writes to disk or asks.
-- Drops from other apps (`app/datadrop.go`): onto an editor, inserts the text or opens the file (`DropOnDoc`); onto a terminal, inserts the paths (`DropOnTerm` / `ShellFiles`).
+- Drops from other apps (`app/datadrop.go`): onto an editor, inserts the text where it is let go, or opens the file (`DropOnDoc`, `takeDrops`); onto a terminal, inserts the paths (`DropOnTerm` / `ShellFiles`).
 - Repository rows can be dragged to reorder (`RepoDrag`; Move Up / Move Down in the repository menu do the same),
   landing in `MoveRepo`: the repositories from the workspace file have their order written back to the
   `.code-workspace`'s `folders` (`workspace.Reorder`, swapping only those entries and leaving everything else as is;

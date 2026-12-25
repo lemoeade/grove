@@ -29,6 +29,12 @@ func (d *Diff) input(ev InputEvent, s *Style) bool {
 	if ev.Kind == InputPointerDown || ev.Kind == InputText || ev.Kind == InputCompose || ev.Kind == InputCommand {
 		d.keys.Cancel() // 按了和弦的第一个键以后点了一下、打了字（输入法）、复制粘贴了：不等第二个键了。滚轮不算（惯性滚动还在来）
 	}
+	if d.carry.armed && (ev.Kind == InputKeyDown || ev.Kind == InputText || ev.Kind == InputCommand) {
+		d.putDown() // 拖着的时候按了键：不放了
+		if ev.Key == wui.KeyEscape {
+			return true
+		}
+	}
 	g := d.geomNow(s)
 	inBar := ev.X >= g.ruler.X && g.content+d.tail(g) > g.h
 	onH := 0
@@ -46,7 +52,7 @@ func (d *Diff) input(ev InputEvent, s *Style) bool {
 	// 不然选到那里就不跟着指针了，在它们上面松开还收不到（selecting 一直留着，松开以后指针一动还在选）。
 	// 按下不算：按在它们上面的总归它们。
 	// 键盘的事件也带着指针的位置，不看：刚点了“丢弃这一块”、指针还停在上面时，⌘Z 和打字照样归视图。
-	pulling := (d.selecting || d.picking) && ev.Kind != InputPointerDown
+	pulling := (d.selecting || d.picking || d.carry.armed) && ev.Kind != InputPointerDown
 	if onPointer(ev) && !d.vp.drag && !d.mm.drag && !pulling && (d.barBox.W > 0 && d.barBox.Contains(wui.Point{X: ev.X, Y: ev.Y}) ||
 		d.search.box.W > 0 && d.search.box.Contains(wui.Point{X: ev.X, Y: ev.Y})) {
 		d.mm.on = false
@@ -96,12 +102,25 @@ func (d *Diff) input(ev InputEvent, s *Style) bool {
 			d.vp.clamp(g)
 			return true
 		}
+		if d.carry.armed {
+			d.carryTo(wui.Point{X: ev.X, Y: ev.Y}, ev.Mods, g, s)
+			return true
+		}
 		if pulling {
 			d.pull(wui.Point{X: ev.X, Y: ev.Y}, g, s)
 			return true
 		}
 		return e.hover(inBar, onH)
 	case InputPointerUp:
+		if d.carry.armed {
+			if ev.Canceled {
+				d.putDown()
+				return true
+			}
+			d.carryTo(wui.Point{X: ev.X, Y: ev.Y}, ev.Mods, g, s)
+			d.letGo()
+			return true
+		}
 		if d.vp.drag || pulling {
 			d.vp.drag = false
 			d.drop()
@@ -165,11 +184,11 @@ func (e received) menuCommand() bool {
 	d, s := e.d, e.s
 	switch e.Text {
 	case "copy":
-		t := d.copyText(d.snapSel())
-		if t == "" || s.Copy == nil {
+		c, ok := d.copied(s)
+		if !ok || s.Copy == nil {
 			return false
 		}
-		s.Copy(t)
+		s.Copy(c)
 		return true
 	case "selectAll":
 		d.collapse()
@@ -225,6 +244,10 @@ func (e received) press() bool {
 	d.side = side
 	if !e.pickLine(i, side) {
 		p, tail := d.spotAt(e.X, e.Y, side, g, e.s)
+		if e.Clicks == 1 && e.Mods&(wui.Super|wui.Shift|wui.Alt|wui.Ctrl) == 0 && d.onPicked(e.X, e.Y, side, p, tail, g, e.s) {
+			d.lift(wui.Point{X: e.X, Y: e.Y}, selection{side: side, a: p, b: p, tail: tail})
+			return true
+		}
 		e.pressText(side, p, tail)
 	}
 	return true

@@ -59,7 +59,7 @@ func TestDropOnDoc(t *testing.T) {
 	at.Select(0, 0)
 
 	a.Win().DropFocus(FocusEditor)
-	a.DropOnDoc(at, transfer.Drop{Data: transfer.TextData("拖来的\r\n"), Operation: transfer.Copy})
+	a.DropOnDoc(at, transfer.Drop{Data: transfer.TextData("拖来的\r\n"), Operation: transfer.Copy}, nil)
 	if got := at.Buf.String(); got != "拖来的\n"+before || !at.Modified() || !a.Win().WantsFocus(FocusEditor) {
 		t.Fatalf("插在光标处（换行收成 \\n）、标签改过、键盘给它：%q…", firstLine(got))
 	}
@@ -68,8 +68,21 @@ func TestDropOnDoc(t *testing.T) {
 		t.Fatal("撤销不回去")
 	}
 
+	// 知道松手的地方就放在那里，光标处不插
+	var put string
+	a.DropOnDoc(at, transfer.Drop{Data: transfer.TextData("x")}, func(t string) bool { put = t; return true })
+	if put != "x" || at.Buf.String() != before {
+		t.Fatalf("放在松手的地方：交出去 %q", put)
+	}
+	at.Select(0, 0)
+	a.DropOnDoc(at, transfer.Drop{Data: transfer.TextData("x")}, func(string) bool { return false })
+	if at.Buf.String() != "x"+before {
+		t.Fatal("放不了时插在光标处")
+	}
+	at.Buf.Undo()
+
 	at.SetReadOnly(true)
-	a.DropOnDoc(at, transfer.Drop{Data: transfer.TextData("x")})
+	a.DropOnDoc(at, transfer.Drop{Data: transfer.TextData("x")}, nil)
 	if at.Buf.String() != before {
 		t.Fatal("只读的也插了")
 	}
@@ -83,7 +96,7 @@ func TestDropOnDoc(t *testing.T) {
 	item := files.Items()[0]
 	b, _ := item.Read(transfer.FileList)
 	both := transfer.New(transfer.NewItem(transfer.Bytes(transfer.FileList, b), transfer.Bytes(transfer.Text, []byte("README.md"))))
-	a.DropOnDoc(at, transfer.Drop{Data: both, Operation: transfer.Copy})
+	a.DropOnDoc(at, transfer.Drop{Data: both, Operation: transfer.Copy}, nil)
 	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "README.md" || at.Buf.String() != before {
 		t.Fatalf("带文件的要打开文件：当前 %v", d)
 	}

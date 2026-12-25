@@ -107,7 +107,25 @@ type Host struct {
 	OpenDialog func(mygo.OpenDialogOptions) ([]string, error) // 系统的打开面板；默认 mygo.Dialog.Open，测试里换掉
 	SaveDialog func(mygo.SaveDialogOptions) (string, error)   // 系统的存储面板（导出设置）；默认 mygo.Dialog.Save，测试里换掉
 	ShowPath   func(path string) error                        // 用访达 / 默认程序打开目录或文件（关于窗口的日志目录、许可）；默认 mygo.Shell.OpenPath，测试里换掉
+	Pointer    func() (at ui.Point, ok bool)                  // 指针在窗口内容里的哪（界面的坐标，缩放除掉了）；默认问系统（Window.pointer），nil 是不知道
 	clock      func() time.Time                               // 测试换的钟；nil 为 time.Now
+}
+
+// PointerAt 是指针现在在窗口内容里的哪，不知道时 ok 为 false。别的应用拖进来时指针不归 mygo 管，要问系统。
+func (w *Window) PointerAt() (at ui.Point, ok bool) {
+	if w.Host.Pointer == nil {
+		return at, false
+	}
+	return w.Host.Pointer()
+}
+
+// pointer 是默认的 Host.Pointer：系统的指针减去窗口内容的左上角；窗口还没建（测试）时不知道。
+func (w *Window) pointer() (at ui.Point, ok bool) {
+	if w.Win == nil {
+		return at, false
+	}
+	p, b, zoom := mygo.Screen.CursorScreenPoint(), w.Win.ContentBounds(), float32(w.Shared.Settings.ZoomPercent())/100
+	return ui.Point{X: float32(p.X-b.X) / zoom, Y: float32(p.Y-b.Y) / zoom}, true
 }
 
 // MainHooks 是 main 给窗口的：外观和语言、设置 / 关于窗口、日志目录和上次崩溃。测试里多半是零值。
@@ -221,7 +239,7 @@ func New(wsPath, stateDir string) (*App, error) {
 func (a *App) defaults() {
 	a.W.Update = func(fn func()) { fn() }
 	a.W.Host.Trash, a.W.Host.OpenURL, a.W.Host.ShowPath, a.W.Host.InFinder = mygo.Shell.TrashItem, mygo.Shell.OpenExternal, mygo.Shell.OpenPath, mygo.Shell.ShowItemInFolder
-	a.W.Host.Preview = mygo.Shell.PreviewItem
+	a.W.Host.Preview, a.W.Host.Pointer = mygo.Shell.PreviewItem, a.W.pointer
 	a.W.Host.OpenDialog, a.W.Host.SaveDialog = mygo.Dialog.Open, mygo.Dialog.Save
 }
 

@@ -237,7 +237,7 @@ type edState struct {
 
 // typingOf 是在 d 里打字时编辑器要接着做哪几下。
 func typingOf(set *workspace.Settings, d *docs.Doc, lang *text.Language) ged.Typing {
-	return ged.Typing{Continue: !set.NoContinueLines, CloseTags: !set.NoCloseTags, Tags: ged.TagsIn(lang, d.Name())}
+	return ged.Typing{Continue: !set.NoContinueLines, CloseTags: !set.NoCloseTags, Tags: ged.TagsIn(lang, d.Name()), PasteIndent: !set.NoPasteIndent}
 }
 
 func (w *edWire) state() edState {
@@ -356,7 +356,7 @@ func (m *memo1[K, V]) get(key K, make func() V) V {
 func (w *edWire) baseStyle(font wui.Font) ged.Style {
 	d, g := w.d, w.g
 	s := gedEditorStyle(font, theme())
-	s.Copy, s.Paste = w.win.Proc.CopyText, w.win.Proc.ReadClipboard
+	s.Copy, s.Paste, s.Others = w.win.Proc.CopyCode, w.win.Proc.ReadCode, shownEds(w.ed)
 	s.Bindings = w.win.Proc.Keys().EditorBindings()
 	s.Guides = true
 	gedSticky(&s, g, func(_ int, now time.Time) (*outline.Tree, time.Duration) { return d.StickyOutline(now) })
@@ -730,15 +730,15 @@ func (w *edWire) menu(m menu) {
 		lspWriteItems(w.lsp, w.ed, m, d)
 		m.Separator()
 	}
-	write, picked := edWritable(d), g.HasSelection()
+	write := edWritable(d)
 	if write {
 		all := m.Item(i18n.T("更改所有匹配项")).Why(emptyWhy(d.Buf.Len() > app.MaxWholeTextBytes, "文件太大"))
 		edKey(all, text.SelectAllMatches).Do(func() { d.Run(text.SelectAllMatches) })
 		formatItem(w.ed.CurrentDoc, w.lsp.Format, m, d)
 		m.Separator()
 	}
-	m.Item(i18n.T("剪切")).Shortcut(wui.Super, wui.KeyX).Disabled(!picked || !write).Do(w.run("cut"))
-	m.Item(i18n.T("复制")).Shortcut(wui.Super, wui.KeyC).Disabled(!picked).Do(w.run("copy"))
+	m.Item(i18n.T("剪切")).Shortcut(wui.Super, wui.KeyX).Disabled(!write).Do(w.run("cut"))
+	m.Item(i18n.T("复制")).Shortcut(wui.Super, wui.KeyC).Disabled(!g.CanCopy()).Do(w.run("copy"))
 	m.Item(i18n.T("粘贴")).Shortcut(wui.Super, wui.KeyV).Disabled(!write).Do(w.run("paste"))
 	m.Separator()
 	item("palette.commands", "").Do(func() { w.app.Exec("palette.commands") })

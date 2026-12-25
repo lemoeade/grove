@@ -35,9 +35,10 @@ func TestRandomCommands(t *testing.T) {
 		}
 		src := strings.Join(ls, "\n")
 		buf, lang := text.NewBuffer(src), editor.LanguageFor([]string{"a.go", "a.txt", "a.py"}[r.IntN(3)])
-		clip := "x"
+		clip := text.Copied{Text: "x"}
 		s := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf, Wrap: r.IntN(3) == 0,
-			Copy: func(t string) { clip = t }, Paste: func() string { return clip }}
+			Copy: func(c text.Copied) { clip = c }, Paste: func() text.Copied { return clip }}
+		s.Continue, s.CloseTags, s.PasteIndent = true, true, true
 		d := NewEditor()
 		tt := mounted(d, func() Style { d.SetBuffer(buf, lang); return s }, 300, 200)
 		d.PlaceCaret(0, 0) // ui 一打开就放

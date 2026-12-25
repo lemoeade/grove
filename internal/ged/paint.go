@@ -309,6 +309,9 @@ func (c *cell) paintOver() {
 		c.paintNotes()
 		d.fold.paintEllipsis(c)
 	}
+	if c.side == 1 && d.land.on && d.land.p.line == c.line {
+		c.paintBar(min(d.land.p.off, c.l.size()), d.land.tail)
+	}
 	if c.side != 1 || d.buf == nil || !d.focused {
 		return
 	}

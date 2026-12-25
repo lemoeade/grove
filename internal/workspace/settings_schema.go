@@ -178,6 +178,7 @@ var settingsSchema = []Setting{
 	invertedField("noWordComplete", "敲字时提示补全", func(s *Settings) *bool { return &s.NoWordComplete }),
 	invertedField("noContinueLines", "回车接着写注释和列表", func(s *Settings) *bool { return &s.NoContinueLines }),
 	invertedField("noCloseTags", "补上结束标签", func(s *Settings) *bool { return &s.NoCloseTags }),
+	invertedField("noPasteIndent", "粘贴时对齐缩进", func(s *Settings) *bool { return &s.NoPasteIndent }),
 	invertedField("noHoverDefinition", "悬停时显示定义", func(s *Settings) *bool { return &s.NoHoverDef }),
 	toggleField("showIgnored", "显示被忽略的文件", func(s *Settings) *bool { return &s.ShowIgnored }),
 	invertedField("noLocalHistory", "本地历史", func(s *Settings) *bool { return &s.NoLocalHistory }),

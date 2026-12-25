@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/linediff"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/words"
 )
 
@@ -281,7 +282,7 @@ func (d *Diff) eachCursor(s *Style, f func(i int)) {
 	m.finish()
 	if len(d.cutParts) > 0 {
 		slices.Reverse(d.cutParts) // 按文件里的顺序拼
-		s.Copy(strings.Join(d.cutParts, "\n"))
+		s.Copy(text.Copied{Text: strings.Join(d.cutParts, "\n")})
 		d.cutParts = nil
 	}
 	d.placeGoals(all, prim, goals)

@@ -2,12 +2,14 @@ package app
 
 import (
 	"container/list"
+	"crypto/sha256"
 	"sync"
 	"time"
 
 	"github.com/lemoeade/grove/internal/askpass"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/procs"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // procState 是整个进程只有一份、几个窗口共用的可变状态：快捷键表、本地历史的库、Markdown 图片缓存、凭据提示的套接字和
@@ -28,8 +30,9 @@ type procState struct {
 
 	shells procs.Shells // 终端的 shell 各是哪个进程（都是这个进程的子进程，几个窗口只能一起认）
 
-	launchLogged bool     // 已经给第一个窗口打过启动用时（ready.go）
-	copied       []string // 文件树里 ⌘C 复制的文件 / 目录（绝对路径），在哪个窗口都能 ⌘V 粘贴；应用里记着，不读系统剪贴板；只在主线程上用
+	launchLogged bool       // 已经给第一个窗口打过启动用时（ready.go）
+	code         copiedCode // 编辑器里最近一次复制的字是怎么拿来的；只在主线程上用
+	copied       []string   // 文件树里 ⌘C 复制的文件 / 目录（绝对路径），在哪个窗口都能 ⌘V 粘贴；应用里记着，不读系统剪贴板；只在主线程上用
 
 	peek []*peekCache // 最近用过的几个标签的改动块（peek.go），前面的是最近的；只在主线程上用
 
@@ -70,6 +73,31 @@ func (p *Process) CopiedFiles() []string { return p.shared.copied }
 
 // SetCopiedFiles 记下文件树里 ⌘C 复制的文件 / 目录，等着在任何一个窗口里粘贴。
 func (p *Process) SetCopiedFiles(paths []string) { p.shared.copied = paths }
+
+// copiedCode 是编辑器里最近一次复制的：c 的 Text 空着（几十兆的字不多留一份），sum 是那些字的校验和。
+type copiedCode struct {
+	c   text.Copied
+	sum [sha256.Size]byte
+}
+
+// CopyCode 把编辑器里复制的字放进剪贴板，另外记着它是怎么拿来的（整行、原来的缩进）。
+func (p *Process) CopyCode(c text.Copied) {
+	p.CopyText(c.Text)
+	p.shared.code.sum = sha256.Sum256([]byte(c.Text))
+	c.Text = ""
+	p.shared.code.c = c
+}
+
+// ReadCode 是剪贴板里的字；还是编辑器里最近复制的那些时（哪个窗口复制的都算）带上它是怎么拿来的。
+func (p *Process) ReadCode() text.Copied {
+	t := p.ReadClipboard()
+	c := text.Copied{Text: t}
+	if t != "" && sha256.Sum256([]byte(t)) == p.shared.code.sum {
+		c = p.shared.code.c
+		c.Text = t
+	}
+	return c
+}
 
 // SettingAt 是设置窗口里的一处，都是中文原文：哪一页，这一页里叫什么的那一项（空的是整页）。
 type SettingAt struct{ Page, Label string }

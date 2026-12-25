@@ -220,6 +220,17 @@ code works with or without a mounted view:
   scrolling without moving: `pullOn` runs from the same frame loop as the wheel's glide (`mount.moving`), faster the
   farther out, and stops asking for frames once nothing is left to scroll. `⌥⇧` drags a block (`aimBlock`): one selection
   per row on screen, skipping rows too short to reach it unless all of them are.
+- **Dragging selected text (`carry.go`)**: a press on selected text leaves the selection alone until it is known what it is.
+  Released within 4 pt it is a click; past that the text is carried and a caret (`land`) shows where it will go. In the same
+  buffer it moves, with `⌥` it is copied; into another editor, out of a read-only text or out of a diff's old side it is
+  always copied. Esc or any key drops the drag, letting go inside the selection does nothing, and it is one undo step
+  (`take`). Several selections can't be dragged. mygo keeps the pointer with the element that was pressed, so the source
+  view does everything: `viewUnder` looks for the view below the pointer among `Style.Others` (`shownEds` in
+  `ui/edview.go`: the editors on screen) and draws the caret there.
+- **Text dropped by another app**: mygo reports entering, leaving and dropping, but not where the pointer is. `takeDrops`
+  (`ui/eddrop.go`) asks the system for it (`Host.Pointer`), every 33 ms while the drag is over the editor to draw the caret
+  (`HoverText`) and once more on release (`DropText`). If the position isn't known the text goes in at the caret. Files are
+  opened, never inserted, and a diff takes no text from other apps.
 - **Soft wrap (`wrap.go`, `linesums.go`)**: each row's height is `max(oldWrap, newWrap)` screen lines, stored in a
   Fenwick tree (`lineSums`, O(log n) update / prefix sum / row lookup). Unshaped lines use cell-width estimates;
   `etops` (estimated-only prefix sums) stays stable while scrolling so Markdown side-by-side sync never jitters as lines
@@ -262,7 +273,7 @@ code works with or without a mounted view:
   outdenting `case` / `else` / `end` (`outdent.go`). The key does its own work first, at every caret; what follows is noted
   with `later` and runs in a second pass over the carets (`helpOut`), which makes it an undo step of its own: one `⌘Z`
   takes back only what was added and puts the carets where typing had left them. If carets merged in the first pass, the
-  second one is skipped. `Style.Typing` says which are on (settings `noContinueLines`, `noCloseTags`) and how the file
+  second one is skipped. `Style.Typing` says which are on (settings `noContinueLines`, `noCloseTags`, `noPasteIndent`) and how the file
   writes tags (`TagsIn`: a plain `.ts` file has none, `<T>x` is an assertion there). The rules, chosen so that a wrong guess
   does nothing:
   - *Comments*: the marker is copied with its spacing (`//`, `///`, `#`, ` * `); directives (`//go:build`) and `#!` are not
@@ -277,6 +288,13 @@ code works with or without a mounted view:
   - *Outdenting*: only a line that still has the indentation Return gave it, with nothing else on it. `case` lines line up
     with the `switch` (Go, Swift) or with the first `case` of the same `switch`, Python's `else` with the nearest line
     that can have one. If the word goes on (`end` → `endpoint`), the indentation comes back.
+- **Copy and paste (`clip.go`)**: without a selection, copy and cut take the caret's whole line (every caret's), and pasting
+  that puts it above the current line with the caret where it was. The clipboard only holds text; that it was a whole line,
+  and the indentation its first line had, is a `text.Copied` that the app remembers next to it (`Process.CopyCode` /
+  `ReadCode`: a checksum tells whether the clipboard still holds the same text, in any window). Pasting several lines of
+  code then moves the block to the indentation at the caret, keeping the steps inside it. That runs as a second pass like
+  the other helpers, so one `⌘Z` keeps the text and takes back only the new indentation. Left alone: files without a
+  recognized language and the inside of multi-line strings; in Markdown, tabs and spaces are never converted.
 - **Multiple carets (`multi.go`)**: primary `sel` plus sorted, merged `extra` carets (`⌥`-click, `⌥⇧`-drag, `⌘D`, Add Cursor
   Above / Below, Select All Occurrences, Split Selection into Lines, Expand / Shrink Selection, Undo / Redo Selection).
   `⌥`-click on a caret that is already there removes it. `⌘D` and Select All Occurrences that start without a selection

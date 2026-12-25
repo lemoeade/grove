@@ -299,32 +299,18 @@ func (d *Diff) editInput(ev InputEvent, g geom, s *Style) (took, handled bool) {
 	case InputCommand:
 		switch ev.Text {
 		case "cut":
-			t := d.copyText(d.snapSel())
-			if !ok || t == "" {
+			if !ok || !d.cut(g, s) {
 				return false, true
 			}
-			if s.Copy != nil {
-				s.Copy(t)
-			}
-			d.eachCursor(s, func(int) { d.typeText(s, "", editOther) })
 		case "paste", "pasteAndMatchStyle":
 			if !ok || s.Paste == nil {
 				return false, true
 			}
-			// 几个光标、贴的字正好几行时一个光标一行，不然每个光标处都贴整段
-			if t := s.Paste(); t != "" {
-				parts := strings.Split(strings.TrimSuffix(textenc.LF(t), "\n"), "\n")
-				n := len(d.extra) + 1
-				d.eachCursor(s, func(i int) {
-					if n > 1 && len(parts) == n {
-						d.typeText(s, parts[i], editOther)
-					} else {
-						d.typeText(s, t, editOther)
-					}
-				})
+			if c := s.Paste(); c.Text != "" {
+				d.paste(s, c)
 			}
 		case "delete":
-			if !ok || d.copyText(d.snapSel()) == "" {
+			if !ok || !d.picked() {
 				return false, true
 			}
 			d.eachCursor(s, func(int) { d.typeText(s, "", editOther) })
@@ -339,18 +325,6 @@ func (d *Diff) editInput(ev InputEvent, g geom, s *Style) (took, handled bool) {
 	}
 	d.vp.clamp(g)
 	return true, true
-}
-
-// copyText 是复制的字：光标们（snapSel）选中的字按位置一行一个（没选字的光标不算）。
-func (d *diffLayer) copyText(all []selection) string {
-	all, _ = sortSels(all, len(all)-1)
-	var parts []string
-	for _, c := range all {
-		if !c.empty() {
-			parts = append(parts, d.textOf(c))
-		}
-	}
-	return strings.Join(parts, "\n")
 }
 
 // revealCaret 在光标挪过、改过字以后把它滚进视图（光标在折起来的段里时先展开那段）。

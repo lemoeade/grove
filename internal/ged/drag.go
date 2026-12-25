@@ -21,8 +21,9 @@ const (
 	dragBlock
 )
 
-// drag 是正按着左键拖着选。
+// drag 是正按着左键拖着选，或者拖着选中的字（carry.go）。
 type drag struct {
+	carry     carry
 	selecting bool // 正按着拖选字
 	picking   bool // 正按着在行号上拖着选行
 	unit      dragUnit
@@ -45,7 +46,7 @@ func (d *Diff) pull(at wui.Point, g geom, s *Style) {
 
 // pullOn 是过了 dt，指针还按在外面：往那边滚，选到的跟着。滚到头了、指针不在外面时什么都不做，返回 false。
 func (d *Diff) pullOn(dt time.Duration) bool {
-	if !d.out || !d.selecting && !d.picking || d.w <= 0 || d.lh <= 0 {
+	if !d.out || !d.selecting && !d.picking && !d.carry.on || d.w <= 0 || d.lh <= 0 {
 		return false
 	}
 	s := &d.style
@@ -104,8 +105,12 @@ func (d *Diff) textEdges(side int, g geom) (left, right float32) {
 	return left, right
 }
 
-// aim 让选中的字、行到指针（d.pointer，出去了算在边上）为止。
+// aim 让选中的字、行到指针（d.pointer，出去了算在边上）为止；拖着选中的字时是放在指针那里。
 func (d *Diff) aim(g geom, s *Style) {
+	if d.carry.on {
+		d.carryAim(g, s)
+		return
+	}
 	y := min(max(d.pointer.Y, 0), g.h-1)
 	if d.picking {
 		if i := d.vp.rowAt(y, g); i >= 0 && d.row(i).Kind != Fold {
