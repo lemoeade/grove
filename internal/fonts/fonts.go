@@ -14,7 +14,8 @@ import (
 )
 
 // Bundled 是 resources/fonts 里自带的等宽字体（带 Nerd Font 图标）。
-// 它要占应用自己约 20 MB 内存，所以系统里装了 Nerd Font 时优先用系统的。
+// 字体文件是映射进来的（fileData），不占 Go 的堆；Core Text 照它建的字体还是要占应用自己几 MB，
+// 所以系统里装了 Nerd Font 时优先用系统的。
 const Bundled = "JetBrainsMono Nerd Font"
 
 // systemNerdFonts 是常见的 Nerd Font 家族，按偏好排序；装了哪个就用哪个。
@@ -57,7 +58,7 @@ func Load() bool {
 				if e.IsDir() || !strings.HasSuffix(e.Name(), ".ttf") {
 					continue
 				}
-				data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+				data, err := fileData(filepath.Join(dir, e.Name()))
 				if err != nil {
 					continue
 				}

@@ -450,6 +450,10 @@ traps:
   multiple runs, and avoid large temporary buffers (`docs.ShrinkPhoto` avoids 195–390 MB intermediate RGBA buffers).
 - Never call `Bitmap.ReleasePixels` on visible images: mygo drops GPU textures after 2 s idle (0.5 s when covered),
   forcing 0.1–0.5 s main-thread re-decodes on wake. Keep scaled bitmaps (`ui/bitmaps.go`).
+- A font registered from memory is read in place for as long as the app runs, so bytes from `os.ReadFile` stay in Go's heap:
+  5 MB for the two bundled faces, about 7 MiB of `phys_footprint` with the collector's headroom. `fonts.Load` maps the files
+  read-only instead (`fileData`); file-backed pages aren't counted, and `runtime.Pinner` leaves a pointer outside the heap
+  alone.
 - Each active window holds 3 Metal drawables (~87 MB at 1920×992 @2×) plus driver memory, dropping to 1 drawable only
   after 2 s without a frame (covered windows draw nothing and drop to ~63 MiB, invalidating idle comparisons). Startup
   peaks (~200+ MiB) are drawables, not Go heap, which is why multi-window restore spaces windows by `Process.RestoreGap`

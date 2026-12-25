@@ -4,6 +4,10 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Launch and memory (#61):
+  - On a Mac without a Nerd Font installed, Grove uses about 8 MiB less memory: the bundled font is mapped from its
+    file instead of being read into memory (72 MiB → 64 MiB idle with one folder open).
+
 ## v0.7.0 — 2026-12-25
 
 - **Grove is an editor first.** It opens with the sidebar and the editor, and Git, history and terminals come when you ask
