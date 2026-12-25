@@ -4,6 +4,8 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+## v0.7.1 — 2026-12-25
+
 - Launch and memory (#61):
   - The window shows sooner from the second launch on. Grove remembers which monospace font it chose and no longer asks
     macOS about every installed font family before the first window is drawn (60–70 ms with 270 families installed). It
