@@ -173,6 +173,7 @@ func (ld *treeLoad) apply(rd *treeRead, err error, scan bool) {
 		rt.exclude, rt.excludeKey, rt.Excluded = rd.exclude, rd.excludeKey, rd.hidden
 		if had {
 			tr.a.LSP().LSPFilesListed(r, old, f.Paths)
+			tr.selNeighbor(r)
 		}
 	}
 	if st.Edit != nil && st.Edit.Repo == r {

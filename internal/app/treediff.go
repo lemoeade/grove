@@ -149,6 +149,7 @@ func (tr TreeMod) applyTreeDiff(r *Repo, d *treeDiff) {
 	made := t.AddEmpty(d.empty) // 先记进 Extra：去掉文件后空了的目录 Apply 就不收掉
 	reread := t.Reread()
 	if t.Apply(d.added, d.removed, d.unlinked, d.links) || made || reread {
+		tr.selNeighbor(r)
 		if tr.st().Edit != nil && tr.st().Edit.Repo == r {
 			tr.selectEditRow() // 输入框那行跟着挪了
 		}

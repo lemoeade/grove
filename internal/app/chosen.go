@@ -1,6 +1,9 @@
 package app
 
 import (
+	"errors"
+	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -78,6 +81,62 @@ func (tr TreeMod) ClearTreeChosen() {
 	if tr.st().Chosen.Len() > 1 {
 		tr.chooseCur()
 	}
+}
+
+// selNeighbor 是仓库 r 的文件列表刚换了：光标那行在磁盘上没了（在终端、别的程序里删掉的，移到废纸篓的），选中它旁边的那行
+// （nextTo），不然 ↑ ↓ 又从第一行开始。多选里还有在的就都留着；它是当前标签的文件、键盘又不在树上时也不动：树上标的是当前文件，
+// 标到别的文件上反而看错。要在行重算（TreeRows）之前调：旁边是哪一行，只有换之前的行知道。
+func (tr TreeMod) selNeighbor(r *Repo) {
+	s := tr.st()
+	if s.Sel.Root != r.Root || !s.Sel.gone() {
+		return
+	}
+	if d := tr.a.Ed().CurrentDoc(); !s.focused && d != nil && d.Root == r.Root && d.Rel == s.Sel.Path {
+		return
+	}
+	if slices.ContainsFunc(s.Chosen.Keys(), func(k FileKey) bool { return k != s.Sel && !k.gone() }) {
+		return
+	}
+	at := slices.IndexFunc(s.cache.rows, func(row TreeRow) bool { return row.Key() == s.Sel })
+	if row, ok := nextTo(s.cache.rows, at); ok { // at 是 -1：本来就没露着（收起来了、筛掉了）
+		tr.setTreeSel(rowOf(tr.TreeRows(), r, row.Path, row.Dir))
+	}
+}
+
+// nextTo 是没了的第 at 行旁边还在的那行：同一层下面的一行，没有就是上面的一行（同一层的，或所在的目录）；
+// 所在的目录也没了就看那个目录的旁边。
+func nextTo(rows []TreeRow, at int) (TreeRow, bool) {
+	stays := func(row TreeRow) bool { return row.Note == "" && !row.Edit && !row.Key().gone() }
+	for ; at >= 0; at = rows[at].Parent {
+		r, depth := rows[at].Repo, rows[at].Depth
+		for _, row := range rows[at+1:] {
+			if row.Repo != r || row.Depth < depth {
+				break
+			}
+			if row.Depth == depth && stays(row) {
+				return row, true
+			}
+		}
+		if p := rows[at].Parent; p >= 0 && !stays(rows[p]) {
+			continue
+		}
+		for i := at - 1; i >= 0 && rows[i].Repo == r; i-- {
+			if stays(rows[i]) {
+				return rows[i], true
+			}
+		}
+		break
+	}
+	return TreeRow{}, false
+}
+
+// gone 是这一行（文件、目录）在磁盘上没了；仓库行、说明行、输入框不算。
+func (k FileKey) gone() bool {
+	if k.Path == "" || k.Kind != "" {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(k.Root, filepath.FromSlash(k.Path)))
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // chooseCur 把多选换成只有光标那一行（没有光标就清空），⇧点从它选起。

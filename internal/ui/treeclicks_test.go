@@ -528,3 +528,64 @@ func TestTreeCursorAlone(t *testing.T) {
 		t.Errorf("⌘A 之后按两下 ⇧↓：%q", got)
 	}
 }
+
+// 选中的文件在别处删掉了（终端、别的程序），或者移到废纸篓了：选中它旁边的，↑ ↓ 从那里接着走，不回到第一行。
+func TestTreeSelAfterDelete(t *testing.T) {
+	one, two := testutil.NewRepo(t, "one"), testutil.NewRepo(t, "two")
+	for _, n := range []string{"d/1.txt", "d/2.txt", "d/3.txt", "e.txt", "f.txt", "g.txt", "h.txt"} {
+		one.Write(n, n+"\n")
+	}
+	one.Commit("初始提交")
+	two.Write("z.txt", "z\n")
+	two.Commit("初始提交")
+	k := newTreeKit(t, one.Root, two.Root)
+	uitest.FakeTrash(t, k.a)
+	r := k.repo("one")
+	k.a.Tree().Reveal(r, "d/2.txt")
+	k.a.Win().RequestFocus(app.FocusFiles)
+	k.wait("选中 d/2.txt", func() bool { k.tt.Frame(); return k.sel() == "d/2.txt" && k.a.Tree().TreeHasFocus() })
+	rm := func(want string, paths ...string) {
+		t.Helper()
+		for _, p := range paths {
+			if err := os.RemoveAll(filepath.Join(one.Root, filepath.FromSlash(p))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		k.a.Repos().RefreshRepo(r, app.WhyManual)
+		k.wait("删了 "+strings.Join(paths, "、")+" 选中 "+want, func() bool { k.tt.Frame(); return k.sel() == want })
+		if n := uitest.TreeChosen(k.a).PeekLen(); n != 1 {
+			t.Errorf("选中了 %d 行", n)
+		}
+	}
+	rm("d/3.txt", "d/2.txt") // 同一层下面的
+	rm("d/1.txt", "d/3.txt") // 下面没有了：上面的
+	k.tt.Key(0, wui.KeyDown)
+	k.tt.Frame()
+	if got := k.sel(); got != "e.txt" {
+		t.Errorf("再按 ↓ 到了 %s", got)
+	}
+	k.tt.Key(0, wui.KeyUp)
+	k.tt.Frame()
+	rm("e.txt", "d") // 目录也没了：目录旁边的
+
+	k.tt.Key(wui.Shift, wui.KeyDown) // 选两行，一起移到废纸篓
+	k.tt.Frame()
+	k.a.Tree().TrashChosen()
+	k.wait("问移到废纸篓", func() bool { return k.a.Win().Confirming() != nil })
+	k.a.Win().AnswerConfirm(k.a.Win().Confirming(), true)
+	k.wait("移走两个，选中 g.txt", func() bool { k.tt.Frame(); return k.sel() == "g.txt" })
+
+	// 键盘在编辑器里、删的是当前标签的文件：树上不标到别的文件上
+	d := k.a.Ed().OpenFile(r, "g.txt", true)
+	k.a.Win().RequestFocus(app.FocusEditor)
+	k.wait("读 g.txt", func() bool { k.tt.Frame(); return uitest.Ready(d) && !k.a.Tree().TreeHasFocus() })
+	if err := os.Remove(filepath.Join(one.Root, "g.txt")); err != nil {
+		t.Fatal(err)
+	}
+	k.a.Repos().RefreshRepo(r, app.WhyManual)
+	k.wait("树里没有 g.txt 了", func() bool { k.tt.Frame(); return !uitest.Files(r).Has("g.txt") })
+	k.tt.Frame()
+	if got := k.sel(); got != "-" {
+		t.Errorf("键盘在编辑器里时选到了 %s", got)
+	}
+}
