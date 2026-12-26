@@ -59,6 +59,9 @@ type Process struct {
 	// LsFiles 列仓库里的文件和模式（测试数调用次数）。
 	LsFiles func(ctx context.Context, root string) (git.Listing, error)
 
+	// InstallCLI 把 grove 命令装进登录 shell shell 的 PATH（clitool.go）。
+	InstallCLI func(ctx context.Context, shell string) (path string, onPath bool, err error)
+
 	// Updates 是这个进程的自动更新；测试和 go run 里为 nil（菜单项灰着，设置页写"这个构建没带自动更新"）。
 	Updates *UpdateHooks
 
@@ -87,8 +90,9 @@ var System = Process{
 		mygo.App.SetMenu(bar)
 		mygo.App.Dock.SetMenu(dock)
 	},
-	LsFiles: git.LsFilesModes,
-	Env:     langclient.NewEnv(),
+	LsFiles:    git.LsFilesModes,
+	InstallCLI: installCLI,
+	Env:        langclient.NewEnv(),
 
 	LintTimeout:     60 * time.Second,
 	RepoReadTimeout: 2 * time.Minute,
@@ -111,7 +115,7 @@ func newProcess() *Process {
 	return &p
 }
 
-// Offline 是 p 换掉碰系统的那几样：剪贴板是进程内的一个字符串（写了能读回来），放文件什么都不做，不上网取图，
+// Offline 是 p 换掉碰系统的那几样：剪贴板是进程内的一个字符串（写了能读回来），放文件什么都不做，不上网取图、不装 grove 命令，
 // 不起真的语言服务器（LSPOptions 为空时给一个什么都起不来的）。测试的 TestMain 用：app.System = app.System.Offline()。
 func (p Process) Offline() Process {
 	var mu sync.Mutex
@@ -120,6 +124,7 @@ func (p Process) Offline() Process {
 	p.ReadClipboard = func() string { mu.Lock(); defer mu.Unlock(); return clip }
 	p.CopyFiles = func([]string) {}
 	p.FetchImage = func(string) ([]byte, error) { return nil, errOffline }
+	p.InstallCLI = func(context.Context, string) (string, bool, error) { return "", false, errOffline }
 	p.MemTrim = 0 // 测试里不在背后跑整堆的 GC（测试会拖慢、计时的断言会抖）
 	return p
 }

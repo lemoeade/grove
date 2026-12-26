@@ -632,6 +632,9 @@ func buildCommands() []*Command {
 		&Command{ID: "app.settingsExport", Title: "导出设置…", Group: AppGroup, Run: func(a *App) { a.Prefs().ExportSettings(a.W.Win) }},
 		&Command{ID: "app.settingsImport", Title: "导入设置…", Group: AppGroup, Run: func(a *App) { a.Prefs().ImportSettings(a.W.Win) }},
 		&Command{ID: "app.settingsReset", Title: "恢复默认设置…", Writes: true, Group: AppGroup, Run: func(a *App) { a.Prefs().ResetSettings() }},
+	)
+	cs = append(cs, cliCommands()...)
+	cs = append(cs,
 
 		// 帮助：上面的搜索框是系统的
 		&Command{ID: "app.shortcuts", Title: "键盘快捷键", Group: "帮助", Chord: afterK(cmd, ui.KeyS), Run: func(a *App) {

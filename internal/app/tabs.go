@@ -48,6 +48,7 @@ type EditorState struct {
 	autoVer   map[*docs.Doc]autoSave // "停手后自动保存"：每个改过的文件最后一次改动（autosave.go）
 	autoAux   autoSaveState          // "停手后自动保存"的计时器与失败记录（autosave.go）
 	rules     core.Latest            // 重读 .editorconfig（editorconfig.go）
+	waits     []tabWait              // 等着标签关掉的 grove --wait（cliwait.go）
 	hot       hotState               // 没保存的改动备份到哪了（hotexit.go）
 }
 

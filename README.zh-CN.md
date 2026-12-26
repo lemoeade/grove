@@ -171,8 +171,10 @@ mygo 已在 `go.mod` 中声明，无需单独安装。如果本机 Go 版本较�
 
 ## 用法
 
-按 `⌘O` 打开文件夹，`.code-workspace` 文件用 文件 → 打开工作区文件… 打开。也可以在命令行中运行
-`open -a Grove <路径>`：文件夹和工作区文件都行，文件会开在有它仓库的那个窗口里。
+按 `⌘O` 打开文件夹，`.code-workspace` 文件用 文件 → 打开工作区文件… 打开。
+应用菜单里的 **安装命令行工具 grove** 把 `grove` 放进 `PATH`：`grove .` 打开文件夹，`grove main.go:12:5` 在有它仓库的窗口里打开文件并跳到
+那一行那一列，`grove --diff a b` 比较两个文件，`… | grove -` 打开别的命令的输出。想在 Grove 里写提交说明，运行
+`git config --global core.editor "grove --wait"`。不装也能用 `open -a Grove <路径>`。
 `⌘1–9` 跳转到对应序号的仓库，`` ⌃` `` 显示终端、再按一次收起，`⌘J` 显示或隐藏底栏，`⇧⌘J` 把底栏最大化（覆盖编辑器区，再按一下还原；双击底栏标题行的空白处也行）。
 完整快捷键见 [docs/shortcuts.md](docs/shortcuts.md)。
 

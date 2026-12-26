@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/lemoeade/grove/internal/app/langclient"
+	"github.com/lemoeade/grove/internal/cli"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
@@ -443,12 +444,45 @@ func (w *Windows) For(win *mygo.Window) *App { return cmp.Or(w.of(win), w.Focuse
 //
 // 拖进窗口里的（OnFileDrop）和"打开文件…"不走这里，都留在那个窗口：目录问要不要加进当前工作区（OpenArgs）。
 func (w *Windows) Route(paths []string) {
+	fs := make([]cli.File, len(paths))
+	for i, p := range paths {
+		fs[i].Path = p
+	}
+	w.route(fs, nil)
+}
+
+// Hand 打开终端里的 grove 命令交进来的（internal/cli）：分窗口同 Route，文件跳到写着的行列；--diff 开成一个比较标签；
+// 什么都没带就把刚才用的窗口叫到前面。
+func (w *Windows) Hand(req cli.Request) {
+	wait, err := cli.Attach(req)
+	if err != nil { // 那边已经 ⌃C 了：照开
+		log.Printf("grove --wait: %v", err)
+	}
+	if !req.Diff || len(req.Files) != 2 {
+		if len(req.Files) == 0 {
+			w.Show(w.Focused())
+		}
+		w.route(req.Files, wait)
+		return
+	}
+	left, right := req.Files[0].Path, req.Files[1].Path
+	to := cmp.Or(w.homeOf(right), w.homeOf(left), w.Focused())
+	if to == nil {
+		wait.Drop()
+		return
+	}
+	w.Show(to)
+	to.W.Update(func() { to.Ed().waitFor(to.Tree().CompareFiles(left, right), wait) })
+}
+
+func (w *Windows) route(fs []cli.File, wait *cli.Waiter) {
 	type part struct {
 		to    *App
-		paths []string
+		files []cli.File
 	}
 	var parts []part // 一个窗口一次交齐；最后交进来的那个文件的窗口留在最前面
-	for _, p := range paths {
+	for _, f := range fs {
+		p := f.Path
 		info, err := os.Stat(p)
 		switch {
 		case err == nil && !info.IsDir() && filepath.Ext(p) == ".code-workspace":
@@ -460,19 +494,21 @@ func (w *Windows) Route(paths []string) {
 			if err == nil {
 				to = cmp.Or(w.homeOf(p), to)
 			}
-			rest := []string{p}
+			rest := []cli.File{f}
 			if i := slices.IndexFunc(parts, func(f part) bool { return f.to == to }); i >= 0 {
-				rest = append(parts[i].paths, p)
+				rest = append(parts[i].files, f)
 				parts = slices.Delete(parts, i, i+1)
 			}
 			parts = append(parts, part{to, rest})
 		}
 	}
 	for _, f := range parts {
-		if f.to != nil {
-			w.Show(f.to)
-			f.to.W.Update(func() { f.to.Space().OpenArgs(f.paths, "") })
+		if f.to == nil {
+			wait.Drop()
+			continue
 		}
+		w.Show(f.to)
+		f.to.W.Update(func() { f.to.Space().openFiles(f.files, wait) })
 	}
 }
 

@@ -214,8 +214,10 @@ auto-updates, signing and DMG packaging.
 
 ## Usage
 
-Press `⌘O` to open a folder, or choose File → Open Workspace File… for a `.code-workspace` file. From the command line,
-`open -a Grove <path>` opens a folder, a workspace file, or any other file, which opens in the window that has its repository.
+Press `⌘O` to open a folder, or choose File → Open Workspace File… for a `.code-workspace` file. **Install “grove” Command**
+in the app menu puts `grove` on your `PATH`: `grove .` opens a folder, `grove main.go:12:5` a file at a line and
+column in the window that has its repository, `grove --diff a b` compares two files, and `… | grove -` opens what another command prints.
+To write commit messages in Grove, run `git config --global core.editor "grove --wait"`. `open -a Grove <path>` works without installing anything.
 `⌘1–9` jumps to the repo with that number, `` ⌃` `` shows the terminal and hides it again, `⌘J` shows or hides the bottom panel, and `⇧⌘J` maximizes the bottom panel over
 the editor area (press it again, or double-click the blank part of the panel's header, to restore).
 See [docs/shortcuts.md](docs/shortcuts.md) for the full shortcut list.

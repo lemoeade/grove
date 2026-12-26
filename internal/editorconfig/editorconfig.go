@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lemoeade/grove/internal/files"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // Name 是配置文件的名字。
@@ -153,7 +154,7 @@ func rules(kv map[string]string) (r Rules) {
 // parse 读一份配置；看不懂的行跳过，不因为一行写错整份不用。
 func parse(src string) *file {
 	f := &file{}
-	src = strings.TrimPrefix(src, "\uFEFF")
+	src = src[textenc.BOMLen(src):]
 	for line := range strings.Lines(src) {
 		line = strings.TrimSpace(line)
 		if line == "" || line[0] == '#' || line[0] == ';' {

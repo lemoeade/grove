@@ -8,6 +8,9 @@ What changed in each version, newest first.
   switch workspaces: they are back in their tabs, still unsaved, next time, and `⌘Z` leads back to the version on disk. If the file changed on
   disk meanwhile, the conflict bar shows and saving asks. Copies are kept in Grove's own folder, readable only by you; your files are never written.
   To be asked as before, turn off **Keep unsaved changes when quitting** in Settings.
+- **A `grove` command for the terminal**, put on your `PATH` by Install “grove” Command in the app menu or the Command Palette. `grove .` opens a
+  folder, `grove main.go:12:5` a file at a line and column, `grove --diff a b` compares two files and `… | grove -` opens what another command
+  prints. With `--wait` it returns once the file is closed, so Grove can be Git's editor: `git config --global core.editor "grove --wait"`.
 - **`.editorconfig` is followed.** Indentation applies as soon as a file opens; trailing whitespace, the final newline and line endings are put
   right when you save. What a project sets there comes before Grove's own settings, what it leaves out follows them, and an indentation picked in the
   status bar comes before both; its menu says when the indentation comes from `.editorconfig`. `charset` isn't read.

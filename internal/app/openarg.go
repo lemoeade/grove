@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/cli"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -40,6 +41,18 @@ func (sp SpaceMod) OpenArgs(paths []string, wd string) {
 		}
 	}
 	sp.askAdd(add)
+}
+
+// openFiles 依次打开外面交进来的文件（绝对路径）；wait 不为 nil 时有个 grove --wait 等它们关掉。
+func (sp SpaceMod) openFiles(fs []cli.File, wait *cli.Waiter) {
+	for _, f := range fs {
+		if _, err := os.Stat(f.Path); err != nil {
+			sp.a.SayNot(i18n.Tf("找不到 %s", f.Path))
+			wait.Closed()
+			continue
+		}
+		sp.a.Ed().openFrom(f, wait)
+	}
 }
 
 // OpenArg 打开一个绝对路径：文件开标签（仓库里的按仓库开，别的按外部文件开）；.code-workspace 换到那个工作区

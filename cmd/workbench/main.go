@@ -19,6 +19,8 @@
 // `Grove askpass <提示>` 是 git / ssh 要凭据时调的 helper（internal/askpass）：同样第一行就分出去，
 // 把提示经 unix 套接字交给开着的应用弹框，回答写到 stdout。Windows 上 git / ssh 直接调 `Grove.exe <提示>`，
 // 靠环境里的 WORKBENCH_ASKPASS_SOCK 认出来（askpass.HelperArgs）。
+//
+// `Grove cli <参数…>` 是终端里的 grove 命令（internal/cli、cli.go）：认完参数交给开着的那个，没开着就启动。
 package main
 
 import (
@@ -34,6 +36,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/askpass"
+	"github.com/lemoeade/grove/internal/cli"
 	"github.com/lemoeade/grove/internal/crash"
 	"github.com/lemoeade/grove/internal/fonts"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -51,6 +54,12 @@ func main() {
 	}
 	if args, ok := askpass.HelperArgs(os.Args[1:]); ok {
 		os.Exit(askpass.Main(args))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "cli" {
+		os.Exit(cliMain(os.Args[2:]))
+	}
+	if len(os.Args) == 3 && os.Args[1] == cliSend {
+		os.Exit(sendMain(os.Args[2]))
 	}
 	log.SetFlags(log.Ldate | log.Ltime)
 	// 堆比活着的多出一半就收（Go 默认是多出一倍）：忙的时候 Go 堆的峰值少三成左右，画一帧、搜索的用时量不出差别。
@@ -101,7 +110,13 @@ func main() {
 
 	in := newInbox(wsPath)
 	mygo.App.OnOpenFiles(func(paths []string) { in.deliver(paths, "") }) // 一次拖几个的一起来
-	mygo.App.OnSecondInstance(func(args []string, wd string) { in.deliver(app.Args(args), wd) })
+	mygo.App.OnSecondInstance(func(args []string, wd string) {
+		if req, ok := cli.FromArgs(args); ok {
+			in.hand(req)
+			return
+		}
+		in.deliver(app.Args(args), wd)
+	})
 
 	setupUpdates()
 
@@ -180,7 +195,9 @@ func main() {
 
 		a.W.Update(func() { a.Space().Greet(version.App) }) // 换了版本报版本号，上次崩了说一声
 		debugSecond(wins, a)
-		if len(args) > 0 { // 命令行参数（-psn_… 之类的开关不算）
+		if req, ok := cli.FromArgs(args); ok {
+			in.hand(req)
+		} else if len(args) > 0 { // 命令行参数（-psn_… 之类的开关不算）
 			wd, _ := os.Getwd()
 			in.deliver(app.Args(args), wd)
 		}
@@ -219,6 +236,7 @@ func setupLog() (dir, lastCrash string) {
 type inbox struct {
 	wins    *app.Windows // 窗口好了才有
 	pending []string
+	asks    []cli.Request // grove 命令交进来的
 	seen    map[string]time.Time
 }
 
@@ -248,7 +266,7 @@ func (in *inbox) deliver(paths []string, wd string) {
 		log.Printf("打开 %s", p)
 		fresh = append(fresh, p)
 	}
-	if in.wins == nil || len(in.wins.Apps) == 0 || in.wins.Restoring() {
+	if in.early() {
 		in.pending = append(in.pending, fresh...)
 		return
 	}
@@ -259,8 +277,27 @@ func (in *inbox) deliver(paths []string, wd string) {
 	in.wins.Route(fresh)
 }
 
+// early 是窗口还没好、还原的没开完：先攒着。
+func (in *inbox) early() bool {
+	return in.wins == nil || len(in.wins.Apps) == 0 || in.wins.Restoring()
+}
+
+// hand 派出 grove 命令交进来的，或者先攒着。
+func (in *inbox) hand(req cli.Request) {
+	if in.early() {
+		in.asks = append(in.asks, req)
+		return
+	}
+	in.wins.Hand(req)
+}
+
 // flush 把攒着的一次派出去。
 func (in *inbox) flush() {
+	asks := in.asks
+	in.asks = nil
+	for _, r := range asks {
+		in.wins.Hand(r)
+	}
 	if len(in.pending) > 0 {
 		paths := in.pending
 		in.pending = nil

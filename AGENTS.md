@@ -407,7 +407,7 @@ goes into `Layers` there first (then `go test ./internal/arch -run TestLayerDoc 
 need the same thing, move it down to a leaf rather than importing sideways. For what each package does, see
 [docs/architecture.md](docs/architecture.md#directories).
 
-- `cmd/workbench`: entry point, single instance, subcommand dispatch (`termd`, `askpass`), window wiring and auto-updates
+- `cmd/workbench`: entry point, single instance, subcommand dispatch (`termd`, `askpass`, `cli`), window wiring and auto-updates
 - `internal/app`: per-window state machine (`Window` / `Workspace`), module facades, command registry and `app.Windows`;
   `internal/app/problems` and `internal/app/langclient` are subpackages reaching `app` only through their `Host` interfaces
 - `internal/repo`: repository domain model (`app.Repo` alias), worktrees, op queue and per-repo attachments
@@ -417,7 +417,7 @@ need the same thing, move it down to a leaf rather than importing sideways. For 
   only mygo's public layout/drawing/input APIs
 - Leaf packages (`internal/core`, `text`, `textenc`, `shellrun`, `procs`, `safefile`, `langserver`, `keys`, `peer`, `emoji`,
   `i18n`, `css`, `fuzzy`, `globs`, `graph`, `highlight`, `linediff`, `words`, `fonts`, `version`, `crash`, `appicon`) and
-  logic packages (`git`, `files`, `docs`, `backup`, `editorconfig`, `search`, `watch`, `workspace`, `outline`, `mdprep`, `history`, `termd`,
+  logic packages (`git`, `files`, `docs`, `backup`, `cli`, `editorconfig`, `search`, `watch`, `workspace`, `outline`, `mdprep`, `history`, `termd`,
   `askpass`, `tasks`, `snippets`, `render`, `lsp`, `repo`): build no widgets and never depend on `app` or `ui`
 - `internal/arch` (structural ratchet tests), `internal/testutil` & `internal/uitest` (test helpers and UI driver),
   `tools/measure` (memory measurement scripts), `tools/release` (checks the files of a release), `tools/test.sh` (the whole

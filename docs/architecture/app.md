@@ -88,11 +88,11 @@ once.
 | palette | `Palette()` `PaletteMod` | `palette.go`, `palettefind.go`, `palettemix.go`, `palettenames.go`, `palettepeek.go`, `palettequery.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
 | filetree | `Tree()` `TreeMod` | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treeload.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `emptylazy.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`), `RepoTree` (`TreeOf(r)`) |
 | gitpanel | `Git()` `GitMod` | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `stashing.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`PanelOf(r)`) |
-| editors | `Ed()` `EdMod` | `tabs.go`, `docload.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `held.go`, `mdside.go`, `mdplace.go`, `peek.go`, `autosave.go`, `hotexit.go`, `editorconfig.go`, `edsession.go`, `lastedit.go` | `EditorState` (`Workspace.Editor`) |
+| editors | `Ed()` `EdMod` | `tabs.go`, `docload.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `held.go`, `mdside.go`, `mdplace.go`, `peek.go`, `autosave.go`, `hotexit.go`, `editorconfig.go`, `cliwait.go`, `edsession.go`, `lastedit.go` | `EditorState` (`Workspace.Editor`) |
 | repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `repoload.go`, `ready.go`, `wtwatch.go`, `docstatus.go` | the `Repo` values themselves (`internal/repo`) |
 | gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `conflictwhole.go`, `queue.go`, `ending.go`, `landed.go`, `putback.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `changeops.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `repoRebase` (`rebaseOf(r)`), `putBack` (`putBackOf(r)`), `wtMerge` (`wtMergeOf(r)`), `NetJobs` (`Workspace.Net`) |
 | worktrees | `Wt()` `WtMod` | `worktrees.go` | `Repo.Wt` |
-| workspaces | `Space()` `SpaceMod` | `workspaces.go`, `session.go`, `openarg.go`, `windows.go`, `recentws.go`, `emptyws.go`, `savews.go`, `allopen.go`, `updates.go` | the `Workspace` and the window registry, `QuitState` (`Workspace.Quit`), `SpaceState` (`Workspace.Space`) |
+| workspaces | `Space()` `SpaceMod` | `workspaces.go`, `session.go`, `openarg.go`, `windows.go`, `recentws.go`, `emptyws.go`, `savews.go`, `allopen.go`, `updates.go`, `clitool.go` | the `Workspace` and the window registry, `QuitState` (`Workspace.Quit`), `SpaceState` (`Workspace.Space`) |
 | settings | `Prefs()` `PrefsMod` | `settings.go`, `settingsfile.go`, `keybind.go` | `workspace.Settings` (state.json) |
 | markdown | `MD()` `MDMod` | `markdown.go`, `mdimages.go`, `mdimagenet.go`, `render.go`, `image.go`, `links.go` | the renderer (`Window.Rend`) |
 | window | `Win()` `WinMod` | `dialogs.go`, `focus.go`, `lists.go`, `zen.go`, `bottommax.go` | the dialog stack, focus request and list requests on `Window`, `ZenMode` (`Workspace.Zen`), `Workspace.BottomMax` |
@@ -598,6 +598,19 @@ can't tell these apart; those collected during a cold start are dispatched toget
   windows; the window of the last one ends up in front.
 - Nothing (Grove launched again without arguments): the window used last comes forward.
 
+The `grove` command (`internal/cli`, `cmd/workbench/cli.go`) goes to `Hand`, which uses the same rules and adds the line and column, `--diff`
+and `--wait`:
+
+- What is installed is a script that runs `Grove cli …`. That process checks the arguments, makes paths absolute and packs them into one argument
+  (`--cli=<JSON>`). The single instance lock can't be let go before a process ends and `--wait` has to stay, so a second process (`cli-send`) tries
+  the lock: with a Grove running the request is handed over, without one Grove is started with it through `open`.
+- `--wait` listens on a socket in a private folder; the window connects (`cli.Attach`) and `waitTick` (`cliwait.go`) looks on every beat whether
+  the tabs are still open. When the last one is closed it answers `done`, and the command returns 0. A window closed with unsaved changes, or Grove
+  gone, breaks the connection and the command returns 1, so Git drops the commit instead of using half a message.
+- Install “grove” Command (`clitool.go`, `cli.Install`) writes to the first of `/usr/local/bin`, `/opt/homebrew/bin`, `~/.local/bin` and `~/bin`
+  that is on the login shell's `PATH` and writable, else to `~/.local/bin`. A script of Grove's is updated in place, another program called
+  `grove` is left alone.
+
 Items dropped into a window (`OnFileDrop`) and "Open File…" skip `Route` and stay in that window (`OpenArgs`). How `OpenArg` treats folders:
 a repository already in the workspace jumps to its section; one that isn't asks whether to add it (recorded only in the session,
 the `.code-workspace` is not changed); in a window with an empty workspace, the folder is opened as the workspace.
@@ -617,8 +630,8 @@ is looked up in the background at most every 2 seconds: a `stat` on a lost netwo
 `main` in `cmd/workbench/main.go`, in order (windows are built in `windows.go` next to it, the `WORKBENCH_*` switches for
 measuring and debugging are in `debug.go`):
 
-1. Record `app.Launched` (for startup timing). If the first argument is `termd` / `askpass`, branch off as the terminal background
-   process / credential helper and go no further.
+1. Record `app.Launched` (for startup timing). If the first argument is `termd` / `askpass` / `cli`, branch off as the terminal background
+   process / credential helper / `grove` command and go no further.
 2. Version: the version number compiled in by `mygo build` is written to `version.App`.
 3. Single instance: `mygo.App.RequestSingleInstanceLock`. If it can't get the lock, it hands its arguments to the instance already
    running and exits. Instances with `WORKBENCH_STATE` set don't take the lock by default (tests and running several copies); set
