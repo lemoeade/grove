@@ -94,6 +94,7 @@ func editorRows(t settingsTable, host *app.Host, hist app.HistMod) []settingRow 
 		t.toggle(pageEditor, "noCloseTags", "HTML 和 JSX 里，打完开始标签的 > 就补"),
 		t.toggle(pageEditor, "noPasteIndent", "几行代码整块挪到光标那里的缩进；⌘Z 只撤掉挪的缩进"),
 		t.choice(pageEditor, "autoSave", "", autoSaveNames),
+		t.toggle(pageEditor, "noKeepUnsaved", "退出和换工作区时不问，下次打开还在；崩溃了也能恢复"),
 		t.toggle(pageEditor, "trimTrailing", "光标所在的行不动，Markdown 的硬换行留着"),
 		t.toggle(pageEditor, "finalNewline", ""),
 		t.toggle(pageEditor, "noLocalHistory", "能比较、恢复；大于 256 KB 的和二进制文件不记").as("记下每次保存"),

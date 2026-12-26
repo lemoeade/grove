@@ -48,6 +48,8 @@ type Settings struct {
 	ShowIgnored     bool `json:"showIgnored,omitempty"`       // 文件树里灰显被 .gitignore 忽略的文件和目录（放在设置的"文件树"页）
 	// 默认关，存正面
 	Minimap bool `json:"minimap,omitempty"` // 编辑器右边画小地图（ged/minimap.go）。它占 100pt，改动、查找到的、问题本来就标在滚动条上，所以默认不画
+	// 没保存的改动（默认开，存反面；app/hotexit.go）
+	NoKeepUnsaved bool `json:"noKeepUnsaved,omitempty"` // 不在状态目录里备份没保存的改动：退出、换工作区时照旧问存不存
 	// 本地历史（默认开，存反面；app/localhist.go）
 	NoLocalHistory bool `json:"noLocalHistory,omitempty"` // 不记本地历史（默认每次保存在状态目录的 history 里留一份）
 	HistoryDays    int  `json:"historyDays,omitempty"`    // 本地历史留几天：0 为 30，或 HistoryDayOpts 里别的

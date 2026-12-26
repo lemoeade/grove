@@ -313,7 +313,7 @@ test can't reach the real Trash or system panels by accident; a test that needs 
     than `Done` alone (150 ms debounce). Don't run real `go vet` / `tsc` / `cargo` in tests — use tiny shell commands or
     temp scripts with `Settings.Shell = "/bin/sh"`.
   - Native AppKit drag sessions cannot run in `Tester`; test `App.DropOnDoc` / `DropOnTerm` directly. On real windows,
-    unsaved tabs block `SIGTERM` (confirm temp `WORKBENCH_STATE`, then `kill -9` only your own PID), and ad hoc builds
+    with **Keep unsaved changes when quitting** off, unsaved tabs block `SIGTERM` (confirm temp `WORKBENCH_STATE`, then `kill -9` only your own PID), and ad hoc builds
     hang on unapproved removable volumes (use an internal-disk clone).
 - Other non-obvious mygo / Git / macOS traps live in [pitfalls.md](pitfalls.md).
 

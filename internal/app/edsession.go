@@ -1,6 +1,8 @@
 package app
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -123,6 +125,7 @@ func inGit(dir string) bool {
 // "最近打开"的顺序不因为这次重开而变。编辑器区的终端按号对上仓库的 Terms，对不上的标签丢掉、对不上的终端放回底栏。
 func (em EdMod) restoreTabs(s *workspace.Session) {
 	defer em.a.Term().settleEdTerms()
+	defer em.hotOrphans()
 	if s == nil || len(s.Tabs) == 0 {
 		return
 	}
@@ -168,7 +171,7 @@ func (em EdMod) openTabs(s *workspace.Session) (opened []*docs.Doc, active *docs
 		case first != nil && !first.Hex && first.IsFile():
 			d, mirror = em.mirrorOf(first), true
 		default:
-			if fi, err := os.Stat(t.Path); err == nil && !fi.IsDir() {
+			if fi, err := os.Stat(t.Path); err == nil && !fi.IsDir() || errors.Is(err, fs.ErrNotExist) && em.hotHas(t.Path) {
 				d = em.OpenPath(t.Path)
 				seen[t.Path] = d
 			}

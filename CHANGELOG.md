@@ -4,6 +4,10 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- **Unsaved changes survive quitting and crashes.** Grove no longer asks what to do with unsaved files when you quit, close a window or
+  switch workspaces: they are back in their tabs, still unsaved, next time, and `⌘Z` leads back to the version on disk. If the file changed on
+  disk meanwhile, the conflict bar shows and saving asks. Copies are kept in Grove's own folder, readable only by you; your files are never written.
+  To be asked as before, turn off **Keep unsaved changes when quitting** in Settings.
 - **Keyboard shortcuts follow VS Code.** Where both apps have a command, Grove's default is now VS Code's key on macOS, and keys
   that mean something else in VS Code are no longer in the way. Shortcuts you changed yourself stay as you set them.
   - `` ⌃` `` opens the terminal and gives it the keyboard, starting one when there is none; pressed again in the terminal it closes

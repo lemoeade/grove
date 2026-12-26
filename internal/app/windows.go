@@ -639,6 +639,7 @@ func (w *Windows) Closed(a *App) {
 		w.focused = nil
 	}
 	a.Term().SaveTermHist()
+	a.Ed().hotLeave(w.quitting != nil || w.ending || len(w.Apps) == 0 || a.Ws.WsPath != "")
 	a.Flush()
 	a.Close()
 	if a.W.Rend != nil { // 渲染器跟着窗口走（换工作区的 Close 不关它）
@@ -668,7 +669,7 @@ func (w *Windows) Closed(a *App) {
 // CanClose 在窗口 a 要关时调（OnClose）：没什么要问的、或已经问完了就让它关；否则拦下来先问（RequestLeave("")）。
 // 退出时关到它才发现有要问的（刚改的），就接着一个个问。
 func (w *Windows) CanClose(a *App) bool {
-	if a.Ws.Quit.Force || !a.Space().mustAsk() {
+	if a.Ws.Quit.Force || !a.Space().mustAsk(w.ending) {
 		return true
 	}
 	if w.ending {
@@ -698,7 +699,7 @@ func (w *Windows) RequestQuit() bool {
 // ask 问下一个要问的窗口；没有了返回 false。
 func (w *Windows) ask() bool {
 	for _, a := range w.Apps {
-		if a.Space().mustAsk() {
+		if a.Space().mustAsk(true) {
 			w.quitting = a
 			w.Show(a)
 			a.W.Update(func() { a.Space().RequestLeave("") })
@@ -721,9 +722,19 @@ func (sp SpaceMod) leaveDropped() {
 	}
 }
 
-// mustAsk 是关窗口（退出）前要不要问：有没保存的文件，或有 git 写命令在跑。
-func (sp SpaceMod) mustAsk() bool {
-	return sp.a.Ed().DirtyDocs() > 0 || len(sp.a.Ops().WritesRunning()) > 0
+// mustAsk 是关窗口（quitting：整个应用退出）前要不要问：有留不住的没保存的文件，或有 git 写命令在跑。
+func (sp SpaceMod) mustAsk(quitting bool) bool {
+	return len(sp.a.Ed().hotKeep(quitting || sp.staysUnsaved(true))) > 0 || len(sp.a.Ops().WritesRunning()) > 0
+}
+
+// staysUnsaved 是这个工作区里没保存的改动离开以后还回得来（closing：关窗口，不是换工作区）：有工作区的再打开它就在；
+// 空工作区的只有连窗口一起记下来（退出、关最后一个窗口）才回得来，几个窗口里关掉一个、换成别的工作区，都没有地方再打开它。
+func (sp SpaceMod) staysUnsaved(closing bool) bool {
+	if sp.a.Ws.WsPath != "" {
+		return true
+	}
+	w := sp.a.W.Windows
+	return closing && (w == nil || w.quitting != nil || w.ending || len(w.Apps) == 1 && !w.Restoring())
 }
 
 // sharedLSPHub 是所有窗口共用的语言服务器那一套（窗口注册表上的）；没有注册表（测试、New 之后还没进 Windows）时为 nil。

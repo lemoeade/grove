@@ -194,6 +194,24 @@ func ReadFileText(abs, root, rel string, fresh bool, enc textenc.Encoding) Loade
 	return l
 }
 
+// MissingFile 是磁盘上已经没有的文件 abs，按 enc 编码的空文字：没保存的改动要放回来（app/hotexit.go），⌘S 会重新建它。
+func MissingFile(abs string, enc textenc.Encoding) Loaded {
+	if !enc.Writable() {
+		enc = textenc.UTF8
+	}
+	return Loaded{Info: noFile(filepath.Base(abs)), Enc: enc, Editable: true, Buf: text.NewBuffer("")}
+}
+
+// noFile 是没有的文件的 FileInfo：时间是零值（NeedsOverwrite 不拦），权限位照新建的。
+type noFile string
+
+func (f noFile) Name() string     { return string(f) }
+func (noFile) Size() int64        { return 0 }
+func (noFile) Mode() fs.FileMode  { return 0o644 }
+func (noFile) ModTime() time.Time { return time.Time{} }
+func (noFile) IsDir() bool        { return false }
+func (noFile) Sys() any           { return nil }
+
 // Start 开始一次（重）读，返回这次的编号。
 func (d *Doc) Start() int {
 	n := d.Gen.Next()

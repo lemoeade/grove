@@ -128,6 +128,7 @@ about 79 MiB of memory when idle.
   Go menu, finds commits by message, author or hash. Older commits load as you scroll.
 - **Blame**: the end of the caret line shows the line's author and time (hover for the commit card, click to locate it in
   history), the status bar does too if you turn that on, and `⌃⌘B` opens the full blame column.
+- **Unsaved changes** survive quitting, switching workspaces and crashes: they are back in their tabs next time, still unsaved.
 - **Local history**: every save keeps a snapshot. **View File History** interleaves a file's Git commits and saved
   snapshots by time, and deleted files can be recovered from the Command Palette.
 

@@ -369,6 +369,7 @@ func (a *App) Close() {
 		a.Ed().dropHunks(d) // 改动块的缓存是进程共用的：不留这个窗口的标签
 	}
 	a.Ed().stopAutoSave()
+	a.Ed().hotStop()
 	a.LSP().LSPDetach()
 	a.Term().stopAgents()
 	a.Repos().stopWatching()

@@ -171,6 +171,7 @@ var settingsSchema = []Setting{
 	choiceField("whitespace", "显示空白字符", Whitespaces, func(s *Settings) *string { return &s.Whitespace }),
 	choiceField("problemText", "行尾显示问题", ProblemTexts, func(s *Settings) *string { return &s.ProblemText }),
 	choiceField("autoSave", "自动保存", AutoSaves, func(s *Settings) *string { return &s.AutoSave }),
+	invertedField("noKeepUnsaved", "退出时留着没保存的改动", func(s *Settings) *bool { return &s.NoKeepUnsaved }),
 	toggleField("trimTrailing", "保存时去掉行尾空白", func(s *Settings) *bool { return &s.TrimTrailing }),
 	toggleField("finalNewline", "保存时补上末尾换行", func(s *Settings) *bool { return &s.FinalNewline }),
 	invertedField("noStickyScroll", "粘性滚动", func(s *Settings) *bool { return &s.NoStickyScroll }),

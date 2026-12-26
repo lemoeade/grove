@@ -47,6 +47,7 @@ type EditorState struct {
 	Peek      Peek                   // 编辑器里就地看的那块改动（peek.go），一次只开一张
 	autoVer   map[*docs.Doc]autoSave // "停手后自动保存"：每个改过的文件最后一次改动（autosave.go）
 	autoAux   autoSaveState          // "停手后自动保存"的计时器与失败记录（autosave.go）
+	hot       hotState               // 没保存的改动备份到哪了（hotexit.go）
 }
 
 func (e *EditorState) init() { e.Sel = -1 }

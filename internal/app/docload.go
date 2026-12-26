@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -87,12 +89,20 @@ func (ld *docLoad) file() {
 		ver0 = buf0.Version()
 	}
 	mtime, size := d.Mtime, d.Size
+	kept := ld.em.hotReader(d) // 第一次读：上次没保存的改动在备份里就放回来
 	core.Spawn(func() {
 		var l docs.Loaded
+		b, back := kept()
+		if back && b.Forced != "" {
+			ld.enc = textenc.Encoding(b.Forced)
+		}
 		if ld.hex { // 十六进制视图：只读前 HexMax 字节
 			l = docs.ReadHexFile(ld.abs)
 		} else {
 			l = docs.ReadFileText(ld.abs, ld.root, ld.rel, ld.fresh, ld.enc)
+			if back && errors.Is(l.Err, fs.ErrNotExist) { // 文件已经不在了，没保存的字还在
+				l = docs.MissingFile(ld.abs, textenc.Encoding(b.Enc))
+			}
 		}
 		ld.hand(func() {
 			if buf0 != nil && d.Buf == buf0 && (buf0.Version() != ver0 || !mod0 && d.Modified()) && d.Gen.Is(ld.gen) {
@@ -104,7 +114,9 @@ func (ld *docLoad) file() {
 				}
 				return
 			}
-			d.ApplyFile(ld.gen, l, ld.em.mirrors(d)...)
+			if d.ApplyFile(ld.gen, l, ld.em.mirrors(d)...) && back {
+				ld.em.hotRestore(d, b)
+			}
 		})
 		ld.base(&l)
 	})

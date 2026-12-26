@@ -833,6 +833,9 @@ func (d *Doc) markSaved() {
 	saves.Add(1)
 }
 
+// Saves 是存盘和换换行一共几次（saves）：这两样都不动内容版本，按版本记账的要连它一起比。
+func Saves() uint64 { return saves.Load() }
+
 // SetEOL 把每一行的换行都换成 eol（"\n" / "\r\n"，状态栏换行那项选的）：内容没变，和磁盘上那份不一样时保存前算改过。
 // 混着几种换行的文件 LineEnding 是多数行的那种，选同一种也照样把少数行换过来。
 func (d *Doc) SetEOL(eol string) {

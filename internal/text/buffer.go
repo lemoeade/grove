@@ -90,6 +90,11 @@ func (b *Buffer) Reset(s string) { b.b.Reset(s) }
 // Set 把全文换成 s，一步撤销。
 func (b *Buffer) Set(s string) { b.b.Set(s) }
 
+// SetRaw 和 Set 一样把全文换成 s，每行的换行也照 s 里的（Set 让新换行跟着原来那几行的）。
+func (b *Buffer) SetRaw(s string) {
+	b.b.EditWithLineEndings(mygoEdits([]Edit{{Start: 0, End: b.Len(), Text: s}})...)
+}
+
 // Edit 按改动前的偏移一次改几处，一步撤销。
 func (b *Buffer) Edit(edits ...Edit) { b.b.Edit(mygoEdits(edits)...) }
 

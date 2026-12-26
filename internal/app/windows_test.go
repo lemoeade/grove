@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -426,6 +427,7 @@ func TestWindowsQuitSequence(t *testing.T) {
 	h := newWinHarness(t, dir)
 	h.w.Restore(ws[0])
 	a := h.w.Apps[0]
+	a.W.Shared.Settings.NoKeepUnsaved = true // 没保存的要问
 	b := h.w.Open(ws[1], a)
 	c := h.w.Open(ws[2], b)
 	h.idle()
@@ -511,6 +513,7 @@ func TestWindowsQuitWhileSwitching(t *testing.T) {
 	h := newWinHarness(t, t.TempDir())
 	h.w.Restore(ws[0])
 	a := h.w.Apps[0]
+	a.W.Shared.Settings.NoKeepUnsaved = true // 没保存的要问
 	h.idle()
 
 	slowOp(a, a.Ws.Repos[0])
@@ -551,6 +554,7 @@ func TestWindowsLastClosed(t *testing.T) {
 	h := newWinHarness(t, dir)
 	h.w.Restore(ws[0])
 	a := h.w.Apps[0]
+	a.W.Shared.Settings.NoKeepUnsaved = true // 没保存的要问
 	b := h.w.Open(ws[1], a)
 	h.idle()
 	h.close(b)
@@ -893,6 +897,7 @@ func TestWindowsQuitDuringRestore(t *testing.T) {
 	h.stagger()
 	h.w.Restore("")
 	a := h.w.Apps[0]
+	a.W.Shared.Settings.NoKeepUnsaved = true // 没保存的要问
 	h.idle()
 	h.open(a).Buf.Set("甲改了\n")
 	h.w.Ready(a)
@@ -1361,5 +1366,44 @@ func TestWindowsRenameFollowed(t *testing.T) {
 	h.idle()
 	if testutil.Exists(filepath.Join(roots[0], "README.md")) || testutil.ReadFile(t, filepath.Join(roots[0], "GUIDE.md")) != "没保存的\n" {
 		t.Errorf("存盘没写到新路径")
+	}
+}
+
+// 没保存的留得住：⌘Q 一个也不问，下次启动每个窗口里都还在。
+func TestWindowsQuitKeepsUnsaved(t *testing.T) {
+	ws, roots := winWorkspaces(t, "甲", "乙")
+	dir := t.TempDir()
+	h := newWinHarness(t, dir)
+	h.w.Restore(ws[0])
+	a := h.w.Apps[0]
+	b := h.w.Open(ws[1], a)
+	h.idle()
+	names := []string{h.open(a).Rel, h.open(b).Rel}
+	h.open(a).Buf.Set("甲改了\n")
+	h.open(b).Buf.Set("乙改了\n")
+	h.quit()
+	if len(h.w.Apps) != 0 {
+		t.Fatalf("⌘Q 没走成：%v", openPaths(h.w))
+	}
+	for i, r := range roots {
+		if got := readFile(t, r, names[i]); strings.Contains(got, "改了") {
+			t.Fatalf("动了用户的文件：%q", got)
+		}
+	}
+
+	h = newWinHarness(t, dir)
+	h.w.Restore("")
+	h.idle()
+	n := 0
+	for _, a := range h.w.Apps {
+		for _, d := range a.Ed().LiveDocs() {
+			h.wait("读好", func() bool { return !d.Loading })
+			if d.Modified() && strings.HasSuffix(d.Buf.String(), "改了\n") {
+				n++
+			}
+		}
+	}
+	if n != 2 {
+		t.Fatalf("放回来 %d 个，要 2 个（%d 个窗口）", n, len(h.w.Apps))
 	}
 }

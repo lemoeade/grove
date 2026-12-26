@@ -48,6 +48,7 @@ Terms in quotes are exact UI strings; the rest are the words to use in prose.
 | preview tab / pinned tab ("Pin Tab", "Open File (Pinned)") | 预览标签 / 固定标签（“固定打开文件”） | A tab opened with a single click that the next one replaces / a tab kept after double-clicking or editing. Avoid: temporary tab; 临时标签. Note: a bare "Preview" (预览) in the UI means the Markdown / SVG preview |
 | "Preview", "Locked Preview" (after a tab's name); "Go to Source Line"; "Open Image" | 预览、锁定的预览；转到这一行源码；打开图片 | The Markdown preview, in place or to the side, and the first items of its context menu. "The source" (源码) is the text the preview is made from. Avoid: raw, code view; 原文、代码视图 |
 | "Command Palette…", "Quick Open", "Go to Symbol…" | 命令面板、快速打开、跳到符号 | Command palette and quick open. Avoid: 命令选项板 |
+| "Keep unsaved changes when quitting" | 退出时留着没保存的改动 | Avoid: hot exit; 热退出 |
 | "Local history" | 本地历史 | The snapshot kept on every save. Avoid: timeline; 时间线 |
 | "Problems", "Output", "Terminal" | 问题、输出、终端 | The three tabs of the bottom panel ("Problems Panel" = 问题面板). Avoid: Diagnostics, Console; 诊断面板、控制台 |
 | "Show Inline Blame", "Status bar blame", "View File History" | 显示行内 blame、状态栏 blame、查看文件历史 | Caret-line end-of-line blame, status-bar blame item, and the file's interleaved commit + local-history view. |

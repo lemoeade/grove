@@ -32,7 +32,7 @@ var Layers = []Layer{
 			"internal/peer", "internal/procs", "internal/safefile", "internal/shellrun", "internal/text", "internal/textenc", "internal/version",
 			"internal/words"}},
 	{Name: "logic", Doc: "Domain logic: Git, files, documents, search, language servers, terminals in the background, settings and state. No widgets, no window.",
-		Pkgs: []string{"internal/askpass", "internal/docs", "internal/files", "internal/git", "internal/history", "internal/lsp", "internal/mdprep",
+		Pkgs: []string{"internal/askpass", "internal/backup", "internal/docs", "internal/files", "internal/git", "internal/history", "internal/lsp", "internal/mdprep",
 			"internal/outline", "internal/render", "internal/repo", "internal/search", "internal/snippets", "internal/tasks", "internal/termd",
 			"internal/watch", "internal/workspace"},
 		May: []string{"leaf"}},

@@ -114,7 +114,10 @@ func dialogsFit(t *testing.T, lang string, many bool) {
 		{name: "指纹", open: cred("The authenticity of host 'github.com (140.82.121.4)' can't be established.\nED25519 key fingerprint is SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU.\nThis key is not known by any other names.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ")},
 		{name: "别的问题", open: cred("One-time code for octo: "), typed: "1"},
 		{name: "关标签", open: func() { a.Win().ShowDialog(&app.CloseAsk{Doc: d}) }},
-		{name: "退出", open: func() { a.Space().RequestLeave("") }},
+		{name: "退出", open: func() {
+			a.W.Settings().NoKeepUnsaved = true // 没保存的要问
+			a.Space().RequestLeave("")
+		}},
 	}
 	seen := map[string]bool{}
 	for _, c := range cases {

@@ -20,7 +20,7 @@ is added. Packages of one layer may import each other.
 | **ui** | Views: built once, they read app state on every beat and change it only through commands and facade methods.<br>`ui` | leaf, logic, widget, app | yes |
 | **app** | The state machine of one window: state, commands and module facades. Builds no widgets and draws nothing.<br>`app`, `app/langclient`, `app/problems` | leaf, logic | no |
 | **widget** | Grove's own widgets on mygo's public API (editor / diff, Markdown preview, small interaction helpers). They take plain data and know nothing of app state.<br>`ged`, `gmd`, `uikit` | leaf | yes |
-| **logic** | Domain logic: Git, files, documents, search, language servers, terminals in the background, settings and state. No widgets, no window.<br>`askpass`, `docs`, `files`, `git`, `history`, `lsp`, `mdprep`, `outline`, `render`, `repo`, `search`, `snippets`, `tasks`, `termd`, `watch`, `workspace` | leaf | no |
+| **logic** | Domain logic: Git, files, documents, search, language servers, terminals in the background, settings and state. No widgets, no window.<br>`askpass`, `backup`, `docs`, `files`, `git`, `history`, `lsp`, `mdprep`, `outline`, `render`, `repo`, `search`, `snippets`, `tasks`, `termd`, `watch`, `workspace` | leaf | no |
 | **leaf** | Small seams and pure helpers that know nothing of Grove's domain: the standard library, each other and (where listed) a mygo data type.<br>`appicon`, `core`, `crash`, `css`, `emoji`, `fonts`, `fuzzy`, `globs`, `graph`, `highlight`, `i18n`, `keys`, `langserver`, `linediff`, `peer`, `procs`, `safefile`, `shellrun`, `text`, `textenc`, `version`, `words` | — | no |
 
 mygo packages that a package in a layer without widgets may import (for data types only; a package not listed imports none):

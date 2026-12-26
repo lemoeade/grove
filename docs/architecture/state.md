@@ -43,7 +43,8 @@ to the system's recent items: Grove's own Dock menu covers folders too, and syst
 - If it's the current workspace: show "Workspace … is already open" and do nothing. For a folder inside its repository, select
   that folder in the file tree.
 - If it's already open in another window: bring that window forward; this window doesn't change.
-- Otherwise `RequestLeave` checks, in order, for unsaved files (`LeaveDirty`), running git write commands (`LeaveWrites`) and
+- Otherwise `RequestLeave` checks, in order, for unsaved files that can't be kept (`LeaveDirty`, see [Unsaved
+  changes](editor.md#unsaved-changes)), running git write commands (`LeaveWrites`) and
   programs running in terminals (`LeaveJobs`, asked only when changing workspaces; closing a window or quitting just closes the
   terminals), asks for confirmation where needed, and only then calls `switchTo`. A second request while one is still being
   asked (switching workspaces, then ⌘Q) replaces it and dismisses its dialog. If the new workspace can't be opened, an error
@@ -176,6 +177,7 @@ several copies rely on this). It contains:
 | `window-state.json` | Position and size of each window (`WindowStates`, keyed by `StateKey`), read before `mygo.App.Run` |
 | `keybindings.json` | Custom shortcuts |
 | `history/` | Local history |
+| `backup/` | Unsaved changes, one file per workspace and path, until they are saved or discarded (see [editor.md](editor.md#unsaved-changes)) |
 | `termhist/` | Output replayed when terminals are reopened |
 | `snippets/` | User code snippets |
 | `lsp/` | One record per running language server process, so that ones a killed Grove left behind are stopped at the next start (see [lsp.md](lsp.md)) |
@@ -274,7 +276,7 @@ still read new files; they just don't use the new content. Keys not set in `sett
 **Switches that are on by default are stored inverted**, with `no` or `No` in the key name, so the default state writes nothing:
 
 - top-level `histNoGraph`;
-- in settings: `noDiagrams`, `noRemoteImages`, `noPreviewScrollSync`, `noEditorScrollSync`, `noStickyScroll`, `noWordComplete`,
+- in settings: `noDiagrams`, `noRemoteImages`, `noPreviewScrollSync`, `noEditorScrollSync`, `noKeepUnsaved`, `noStickyScroll`, `noWordComplete`,
   `noContinueLines`, `noCloseTags`, `noPasteIndent`, `noHoverDefinition`, `noLocalHistory`, `treeNoFollow`, `treeNoCompact`, `treeNoGuides`, `treeNoStatusColors`,
   `noInlineBlame`;
 - plus `treeIconsPlain` (icons are colored by default) and `solidSelection` (selected rows are faint by default).

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/askpass"
+	"github.com/lemoeade/grove/internal/backup"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/procs"
 	"github.com/lemoeade/grove/internal/text"
@@ -23,6 +24,12 @@ type procState struct {
 		sync.Mutex
 		stores map[string]*history.Store // 几个窗口同一个状态目录共用一个（锁在 Store 里）
 		pruned map[string]bool           // 这个进程里清理过的（几个窗口只清一次）
+	}
+
+	hot struct {
+		sync.Mutex
+		stores map[string]*backup.Store // 没保存的改动的备份，几个窗口同一个状态目录共用一个
+		owner  map[string]*Workspace    // 备份的文件名 → 哪个窗口的：两个空工作区的窗口都改着同一个文件时，后来的不盖前面的
 	}
 
 	images *imageCache
@@ -52,6 +59,8 @@ type procState struct {
 func newProcState() *procState {
 	s := &procState{images: &imageCache{lru: list.New(), m: map[imgCacheKey]*list.Element{}, squeezed: map[string]squeeze{}, sem: make(chan struct{}, imageFetchers), dec: make(chan struct{}, imageDecoders)}}
 	s.keys.defaults = map[*Command]keyDefault{}
+	s.hot.stores = map[string]*backup.Store{}
+	s.hot.owner = map[string]*Workspace{}
 	s.hist.stores = map[string]*history.Store{}
 	s.hist.pruned = map[string]bool{}
 	s.asks.owners = map[string]*askOwner{}

@@ -181,6 +181,7 @@ func TestLeave(t *testing.T) {
 	rb.Commit("b")
 	wsB := testutil.NamedWorkspace(t, "乙", rb.Root)
 	a, wait := newTestApp(t, ws)
+	a.W.Shared.Settings.NoKeepUnsaved = true // 没保存的要问
 	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))

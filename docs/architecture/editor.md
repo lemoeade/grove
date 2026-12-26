@@ -479,6 +479,27 @@ Replace preview (`app/replacepreview.go`): a diff-style tab with the original on
 - The "Undo" on the toast acts at once, and only while its replace is still the last one (`undoIfLast`); the command and the link ask first.
 - The stack isn't persisted; open files are undone with the editor's ⌘Z.
 
+## Unsaved changes
+
+Quitting, closing a window and switching workspaces don't ask about unsaved files: the text is kept and is back in its tab, still
+unsaved, the next time the workspace opens. The same copies bring it back after a crash. `internal/backup` stores them (one file per
+workspace and path under `<state folder>/backup/`, mode 0600: a header line in JSON, then the text with its own line endings);
+`app/hotexit.go` decides when.
+
+- `hotTick` runs on every beat and compares what should have a copy (modified, editable files) with what has one. A file is
+  written in the background `HotDelay` 1 second after the last edit, and at the latest every 5 seconds while typing goes on.
+  A copy that is no longer needed, because the file was saved, undone, renamed or closed without saving, is deleted by the
+  same comparison, so a new way to save or discard needs no code here.
+- `hotKeep` writes what is missing synchronously before leaving and returns what can't be kept; only that is asked about: the
+  setting is off (`noKeepUnsaved`), the write failed, the settings document, a file another window with no workspace already keeps, and everything when
+  there is no way back (one of several windows without a workspace, or switching away from one).
+- `docLoad.file` reads the copy together with the file and `hotRestore` puts it in as one edit, so `⌘Z` leads back to what is on
+  disk. If the file on disk isn't the version the edits were made on, the conflict bar shows and saving asks. A deleted file
+  opens with the unsaved text and `⌘S` creates it again. Copies without a tab in the session (a crash before the session was saved,
+  an edit made in a diff) get one (`hotOrphans`).
+- The user's file is never touched, and a window deletes only copies it wrote or restored itself. Copies of a workspace that is
+  never opened again stay.
+
 ## Local history
 
 `internal/history` only does storage: `Store{Dir, Now}`, one directory per file at `<state folder>/history/<first 12 hex digits of the path's sha256>/`, containing `index.json` plus content files (named by the millisecond timestamp `T`). Each entry has a `Why`: Save, On disk before save, Before restore, Renamed from, Refactor (a file a language server's refactor wrote to disk, or wrote back on undo), or Replace (the same for replacing across files).

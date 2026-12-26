@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -353,6 +354,7 @@ type Leave struct {
 	Waiting bool   // 选了中断，等在跑的 git 命令结束
 	alert   *Alert // 开始等时最上面的出错提示（早就开着的，比如克隆失败）：等完了还是它就接着走，换了新的才停
 	jobs    []string
+	unkept  []*docs.Doc // LeaveDirty 问的：离开以后留不住的（hotKeep）
 }
 
 // Leave 的步骤。
@@ -391,6 +393,7 @@ func (sp SpaceMod) leaveFor(t wsTarget) {
 		sp.a.Win().Dismiss(old)
 	}
 	sp.a.Ws.Quit.Leave = l
+	sp.a.Ed().hotRemember() // 上一次选过不保存的，这次重新问
 	sp.leaveNext()
 }
 
@@ -418,7 +421,8 @@ func (sp SpaceMod) leaveNext() {
 func (sp SpaceMod) leaveNeeds(l *Leave) bool {
 	switch l.Step {
 	case LeaveDirty:
-		return sp.a.Ed().DirtyDocs() > 0
+		l.unkept = sp.a.Ed().hotKeep(sp.staysUnsaved(l.To == ""))
+		return len(l.unkept) > 0
 	case LeaveWrites:
 		return len(sp.a.Ops().WritesRunning()) > 0
 	case LeaveJobs:
@@ -448,12 +452,10 @@ func (sp SpaceMod) LeaveQuestion() (title, msg string, buttons []string) {
 	case LeaveDirty:
 		var names []string
 		one := ""
-		for _, d := range sp.a.Ed().LiveDocs() {
-			if d.Modified() && d.Copy == 0 && len(names) < 3 {
-				names, one = append(names, d.FullTitle()), d.Title
-			}
+		for _, d := range l.unkept[:min(len(l.unkept), 3)] {
+			names, one = append(names, d.FullTitle()), d.Title
 		}
-		n := sp.a.Ed().DirtyDocs()
+		n := len(l.unkept)
 		if n == 1 {
 			title = i18n.Tf("切换前保存 %s？", one)
 			if quit {
@@ -497,15 +499,20 @@ func (sp SpaceMod) LeaveAnswer(i int) {
 	sp.a.Win().Dismiss(l)
 	if i <= 0 {
 		sp.a.Ws.Quit.Leave = nil
+		sp.a.Ed().hotRemember()
 		sp.leaveDropped()
 		return
 	}
 	switch l.Step {
 	case LeaveDirty:
+		if i == 1 {
+			sp.a.Ed().hotForget(l.unkept)
+		}
 		if i == 2 {
 			sp.a.Ed().SaveAll()
 			if sp.a.Ed().DirtyDocs() > 0 { // 有没存上的：WriteDoc 已经报了错，留下来
 				sp.a.Ws.Quit.Leave = nil
+				sp.a.Ed().hotRemember()
 				sp.leaveDropped()
 				return
 			}
@@ -545,6 +552,7 @@ func (sp SpaceMod) writesStopped() {
 	l.Waiting = false
 	if al := sp.a.Win().Alerting(); al != nil && al != l.alert {
 		sp.a.Ws.Quit.Leave = nil
+		sp.a.Ed().hotRemember()
 		sp.leaveDropped()
 		return
 	}
@@ -556,6 +564,7 @@ func (sp SpaceMod) writesStopped() {
 // 按 t 和它上次的会话建新的 Workspace 换上。Window（窗口、输出栏……）和命令面板的历史留着。
 func (sp SpaceMod) switchTo(t wsTarget) {
 	sp.a.Term().SaveTermHist()
+	kept := sp.a.Ed().hotLeave(sp.staysUnsaved(false))
 	sp.a.Flush()
 	open := sp.looseFiles() // 空工作区里开着的文件：是这个工作区里的就接着开着
 	sp.a.Close()            // 也作废了标签还在后台读的结果
@@ -581,5 +590,9 @@ func (sp SpaceMod) switchTo(t wsTarget) {
 	sp.a.Start()
 	sp.keepOpen(open)
 	sp.showDir(t.dir)
+	if kept > 0 { // 没问就换了：说一声没保存的改动在哪
+		sp.a.Say(i18n.Tn("原来的工作区里有 %d 个文件没保存，换回去还在", kept))
+		return
+	}
 	sp.a.Say(i18n.Tf("已打开工作区 %s", sp.a.Ws.WsName()))
 }
