@@ -83,7 +83,7 @@ func TestShortcutConflicts(t *testing.T) {
 	}
 	// 几个容易写错的显示写法
 	for id, want := range map[string]string{
-		"file.saveAll": "⌥⌘S", "nav.forward": "⌃⇧-", "diff.unified": "⌥⌘L", "repo.3": "⌘3", "commit": "⌘↩",
+		"file.saveAll": "⌥⌘S", "nav.forward": "⌃⇧-", "diff.unified": "⌃⌘L", "repo.3": "⌘3", "commit": "⌘↩",
 	} {
 		if got := Find(id).Keys(); got != want {
 			t.Errorf("%s 显示为 %q，应为 %q", id, got, want)
@@ -161,7 +161,7 @@ func TestMenuStructure(t *testing.T) {
 			repo = append(repo, it.Label+"|"+it.Accelerator)
 		}
 	}
-	if len(repo) != 6 || repo[0] != "alpha|Cmd+1" || repo[1] != "beta|Cmd+2" || repo[2] != "添加仓库…|Cmd+Shift+O" || repo[3] != "克隆仓库…|" {
+	if len(repo) != 6 || repo[0] != "alpha|Cmd+1" || repo[1] != "beta|Cmd+2" || repo[2] != "添加仓库…|Cmd+Alt+Shift+O" || repo[3] != "克隆仓库…|" {
 		t.Errorf("仓库菜单 = %q", repo)
 	}
 }
@@ -195,7 +195,7 @@ func TestTermMenuKeys(t *testing.T) {
 				t.Errorf("键盘在终端里 %v：%s 写了几处 %v", focused, k, ids)
 			}
 		}
-		want := map[string]string{"Cmd+D": "term.splitRight", "Cmd+Shift+D": "term.splitDown", "Cmd+W": "term.closePane"}
+		want := map[string]string{"Cmd+\\": "term.splitRight", "Cmd+Shift+D": "term.splitDown", "Cmd+W": "term.closePane"}
 		for k, id := range want {
 			if on := slices.Contains(got[k], id); on != focused {
 				t.Errorf("键盘在终端里 %v：菜单里写着 %s 的是 %v", focused, k, got[k])
@@ -216,7 +216,7 @@ func TestTermMenuKeys(t *testing.T) {
 	r := repo.New("/x/alpha")
 	a.Ws.Repos = []*Repo{r}
 	tab := a.Term().CurTermTab(r)
-	split, dup := Find("term.splitRight"), Find("tree.duplicate")
+	split, cmdD, dup := Find("term.splitRight"), Find("term.splitRightAlt"), Find("tree.duplicate")
 	ran := false
 	old := dup.Run
 	dup.Run = func(*App) { ran = true }
@@ -226,12 +226,15 @@ func TestTermMenuKeys(t *testing.T) {
 		t.Errorf("点了“向右拆分”：跑了创建副本 %v，%d 格", ran, tab.PaneCount())
 	}
 	// 按键：在文件树里是创建副本，在终端里是分屏
-	if a.RunKey(split.Mods, split.Key); !ran || tab.PaneCount() != 2 {
+	if a.RunKey(cmdD.Mods, cmdD.Key); !ran || tab.PaneCount() != 2 {
 		t.Errorf("文件树里的 ⌘D：跑了创建副本 %v，%d 格", ran, tab.PaneCount())
 	}
 	ran, a.Ws.Term.focused, a.Ws.Tree.focused = false, true, false
-	if a.RunKey(split.Mods, split.Key); ran || tab.PaneCount() != 3 {
+	if a.RunKey(cmdD.Mods, cmdD.Key); ran || tab.PaneCount() != 3 {
 		t.Errorf("终端里的 ⌘D：跑了创建副本 %v，%d 格", ran, tab.PaneCount())
+	}
+	if a.RunKey(split.Mods, split.Key); tab.PaneCount() != 4 {
+		t.Errorf("终端里的 ⌘\\：%d 格", tab.PaneCount())
 	}
 	// 终端的键现在做不了（还没有输出可找）也不漏给编辑器的查找
 	find := Find("term.find")
@@ -247,7 +250,7 @@ func TestTermCommandsInPalette(t *testing.T) {
 	for _, pc := range a.Palette().paletteCommands() {
 		listed[pc.cmd.ID] = true
 	}
-	for id, want := range map[string]bool{"term.find": true, "term.clear": true, "term.splitRight": true, "term.closePane": true, "term.findNext": false, "term.prevTabAlt": false} {
+	for id, want := range map[string]bool{"term.find": true, "term.clear": true, "term.splitRight": true, "term.closePane": true, "term.findNext": false, "term.prevPane": false} {
 		if listed[id] != want {
 			t.Errorf("命令面板里有没有 %s：%v", id, listed[id])
 		}
@@ -334,7 +337,7 @@ func TestEditorCommands(t *testing.T) {
 	}
 	for id, want := range map[string]string{
 		"editor.fold": "⌥⌘[", "editor.selectNext": "⌘D", "editor.addCursorBelow": "⌥⌘↓", "editor.toggleComment": "⌘/",
-		"editor.nextHunk": "⌘F8", "editor.foldAll": "⌘K ⌘0", "editor.toggleBlockComment": "⌘K ⌘/", "editor.redoSelection": "", "editor.findInSelection": "", "editor.findPrevious": "",
+		"editor.nextHunk": "⌘F8", "editor.foldAll": "⌘K ⌘0", "editor.toggleBlockComment": "⌥⇧A", "editor.redoSelection": "", "editor.findInSelection": "⌥⌘L",
 	} {
 		if got := Find(id).Hint; got != want {
 			t.Errorf("%s 显示的键 %q，应为 %q", id, got, want)

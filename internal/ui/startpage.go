@@ -77,7 +77,7 @@ func startPage(win *app.Window, wsp *app.Workspace, actApp areaActs, actEd app.E
 	})
 }
 
-// emptyPage 是空工作区（第一次用、⌥⌘N 新开的窗口，或最近的都打不开了）的主区，和起始页一个样子：几种打开的办法、最近的工作区。
+// emptyPage 是空工作区（第一次用、⇧⌘N 新开的窗口，或最近的都打不开了）的主区，和起始页一个样子：几种打开的办法、最近的工作区。
 // 整个窗口只有这里写"没有打开的工作区"。磁盘上找不到的工作区也列着，灰的，写着在哪：硬盘接回来就能点。
 // 正在克隆时换成它的进度（clonePage）：克隆好了就在这里打开。
 func emptyPage(net *app.NetJobs, actApp areaActs, actSpace app.SpaceMod, actOps app.OpsMod) {

@@ -136,7 +136,7 @@ func TestOpenEditors(t *testing.T) {
 	}
 
 	hoverOn(t, tt, "打开的编辑器")
-	mustClick(t, tt, all) // 两组都关（⇧⌘W 只关有键盘的那组）
+	mustClick(t, tt, all) // 两组都关（⌘K ⌘W 只关有键盘的那组）
 	if n := len(a.Ed().AllDocs()); n != 0 {
 		t.Fatalf("关闭全部以后还有 %d 个标签", n)
 	}

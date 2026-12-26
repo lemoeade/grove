@@ -67,10 +67,10 @@ func TestWorkbenchView(t *testing.T) {
 	mustText(t, tt, a.Term().Label(uitest.TermTabs(repo)[0]))
 
 	// Git 栏里点第一项未暂存的变更 → 预览 Diff 标签
-	tt.Key(wui.Cmd|wui.Shift, wui.KeyG)
+	tt.Key(wui.Ctrl|wui.Shift, wui.KeyG)
 	tt.Frame()
 	if uitest.SidebarMode(a) != workspace.ModeGit {
-		t.Fatalf("⇧⌘G 没切到 Git 栏: %q", uitest.SidebarMode(a))
+		t.Fatalf("⌃⇧G 没切到 Git 栏: %q", uitest.SidebarMode(a))
 	}
 	i := slices.IndexFunc(uitest.Status(repo).Changes, func(c git.Change) bool { return c.Kind == git.Unstaged })
 	ch := uitest.Status(repo).Changes[i]

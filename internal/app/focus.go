@@ -54,12 +54,12 @@ func (wi WinMod) RequestTermFocus(tab *TermTab) {
 }
 
 // RequestFocusOn 请求下一帧把键盘给 r 指名的那一个（提交信息框给哪个仓库、查找框给哪一格）。
-func (wi WinMod) RequestFocusOn(r FocusReq) { wi.a.W.focus = focusState{req: r, at: wi.now()} }
+func (wi WinMod) RequestFocusOn(r FocusReq) { wi.a.W.kbd.focus = focusState{req: r, at: wi.now()} }
 
 // expireFocus 撤掉等了 focusTTL 还没被拿走的请求（EndFrame 调：这一帧画完了它要的东西还是没拿）。
 func (wi WinMod) expireFocus() {
-	if f := wi.a.W.focus; f.req.To != FocusNone && wi.now().Sub(f.at) >= focusTTL {
-		wi.a.W.focus = focusState{}
+	if f := wi.a.W.kbd.focus; f.req.To != FocusNone && wi.now().Sub(f.at) >= focusTTL {
+		wi.a.W.kbd.focus = focusState{}
 	}
 }
 
@@ -72,54 +72,54 @@ func (wi WinMod) now() time.Time {
 }
 
 // Focusing 是还没被拿走的焦点请求（没有时 To 为 FocusNone）。
-func (wi WinMod) Focusing() FocusReq { return wi.a.W.focus.req }
+func (wi WinMod) Focusing() FocusReq { return wi.a.W.kbd.focus.req }
 
 // focusingTerm 是排着的焦点请求要把键盘给终端标签 tab（标签关了时要撤掉）。
 func (wi WinMod) focusingTerm(tab *TermTab) bool {
-	f := wi.a.W.focus.req
+	f := wi.a.W.kbd.focus.req
 	return f.To == FocusTerminal && f.Term == tab
 }
 
 // keepFocus 记下现在排着的请求，返回的函数把它放回去：一件事顺手要了键盘、而这回不该动键盘时（终端在后台自己退了）。
 func (wi WinMod) keepFocus() (restore func()) {
-	was := wi.a.W.focus
-	return func() { wi.a.W.focus = was }
+	was := wi.a.W.kbd.focus
+	return func() { wi.a.W.kbd.focus = was }
 }
 
 // WantsFocus 是有一个给 to 的请求在等着。
-func (wi WinMod) WantsFocus(to FocusTarget) bool { return wi.a.W.focus.req.To == to }
+func (wi WinMod) WantsFocus(to FocusTarget) bool { return wi.a.W.kbd.focus.req.To == to }
 
 // TakeFocus 拿走给 to 的请求：有就清掉、返回真，界面接着把焦点给它。
 func (wi WinMod) TakeFocus(to FocusTarget) bool {
-	if wi.a.W.focus.req.To != to {
+	if wi.a.W.kbd.focus.req.To != to {
 		return false
 	}
-	wi.a.W.focus = focusState{}
+	wi.a.W.kbd.focus = focusState{}
 	return true
 }
 
 // TakeTermFocus 拿走给终端标签 tab 的请求（inEditor：tab 在编辑器区；请求没指名标签时只给底栏的）。
 func (wi WinMod) TakeTermFocus(tab *TermTab, inEditor bool) bool {
-	f := wi.a.W.focus.req
+	f := wi.a.W.kbd.focus.req
 	if f.To != FocusTerminal || f.Term != tab && (f.Term != nil || inEditor) {
 		return false
 	}
-	wi.a.W.focus = focusState{}
+	wi.a.W.kbd.focus = focusState{}
 	return true
 }
 
 // TakeFocusOn 拿走正好是 r 的请求（提交信息框、查找框：指名的那一个画出来时）。
 func (wi WinMod) TakeFocusOn(r FocusReq) bool {
-	if wi.a.W.focus.req != r {
+	if wi.a.W.kbd.focus.req != r {
 		return false
 	}
-	wi.a.W.focus = focusState{}
+	wi.a.W.kbd.focus = focusState{}
 	return true
 }
 
 // DropFocus 撤掉给 to 的请求（给的东西没了、或这回不用给了）；请求的是别的就不动。
 func (wi WinMod) DropFocus(to FocusTarget) {
-	if wi.a.W.focus.req.To == to {
-		wi.a.W.focus = focusState{}
+	if wi.a.W.kbd.focus.req.To == to {
+		wi.a.W.kbd.focus = focusState{}
 	}
 }

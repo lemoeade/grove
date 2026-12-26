@@ -54,6 +54,11 @@ type docState struct {
 	warn      bool
 }
 
+// chordWaiting 是按了组合键的第一下 c、等着第二下时状态栏写的。
+func chordWaiting(c text.Binding) string {
+	return i18n.Tf("%s，等第二个键…", app.KeysOf(c.Mods, c.Key))
+}
+
 // docItemsOf 读出标签 d 在状态栏上的几项。窄时按 fit 先省掉次要的（缩进、换行、编码，再是语言、blame），
 // 状态一直在。
 func docItemsOf(indentLabel func(d *docs.Doc) string, repoOf func(d *docs.Doc) *app.Repo, termTabOf func(d *docs.Doc) (*app.Repo, *app.TermTab), d *docs.Doc, fit statusFit) (it docItems) {
@@ -61,7 +66,7 @@ func docItemsOf(indentLabel func(d *docs.Doc) string, repoOf func(d *docs.Doc) *
 		return it
 	}
 	if c := d.Chord(); c.Key != 0 {
-		it.chord = i18n.Tf("%s，等第二个键…", app.KeysOf(c.Mods, c.Key))
+		it.chord = chordWaiting(c)
 	}
 	it.image = imageStatus(d)
 	if d.Hex && d.Buf != nil { // 十六进制没有语言、缩进、换行、编码

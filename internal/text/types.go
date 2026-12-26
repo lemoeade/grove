@@ -113,8 +113,24 @@ func mygoEdits(es []Edit) []editor.Edit { return castSlice[editor.Edit](es) }
 
 // DefaultBindings 是编辑器默认的快捷键（整个进程一份，别改它）。
 var DefaultBindings = sync.OnceValue(func() []Binding {
-	return append(slices.Clip(castSlice[Binding](editor.DefaultBindings())), changeBindings...)
+	return slices.Concat(codeFirst, castSlice[Binding](editor.DefaultBindings()), codeBindings, changeBindings)
 })
+
+// codeFirst 和 codeBindings 是 VS Code 在 macOS 上有、mygo 的默认键里没有的：前一份排在 mygo 的前面，菜单和命令面板里写的是它
+// （⌥⇧A，不是 ⌘K ⌘/），后一份只是多一个键。
+var (
+	codeFirst = []Binding{
+		{Mods: ui.Alt | ui.Shift, Key: ui.KeyA, Command: ToggleBlockComment},
+	}
+	codeBindings = []Binding{
+		{Mods: ui.Alt | ui.Shift, Key: ui.KeyI, Command: SplitSelectionIntoLines},
+		{Mods: ui.Ctrl | ui.Shift | ui.Cmd, Key: ui.KeyRight, Command: SelectLarger},
+		{Mods: ui.Ctrl | ui.Shift | ui.Cmd, Key: ui.KeyLeft, Command: SelectSmaller},
+		{Key: ui.KeyF3, Command: FindNext}, {Mods: ui.Shift, Key: ui.KeyF3, Command: FindPrevious},
+		{Mods: ui.Alt, Key: ui.KeyF5, Command: NextHunk}, {Mods: ui.Alt | ui.Shift, Key: ui.KeyF5, Command: PreviousHunk},
+		{Mods: ui.Alt, Key: ui.KeyF3, Command: NextHunk}, {Mods: ui.Alt | ui.Shift, Key: ui.KeyF3, Command: PreviousHunk},
+	}
+)
 
 // CommandName 是编辑命令的英文名（"toggleComment" 这类），CommandNamed 反过来。
 func CommandName(c Command) string {

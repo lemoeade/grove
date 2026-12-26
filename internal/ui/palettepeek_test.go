@@ -101,7 +101,7 @@ func TestPalettePeek(t *testing.T) {
 	}
 
 	// @ 从光标所在的符号开始，往下挑，编辑器跟着
-	key(wui.Ctrl|wui.Shift, wui.KeyO)
+	key(wui.Cmd|wui.Shift, wui.KeyO)
 	items := uitest.PaletteItems(a)
 	sel := uitest.PaletteSel(a)
 	if len(items) != 100 || uitest.ItemText(items[sel]) != "F65" || g.ScrollY != at {

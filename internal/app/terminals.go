@@ -708,7 +708,7 @@ func (tm TermMod) paneOptions(r *Repo, p *TermPane, gen int, dir string) termina
 		NoExitMessage: true, // 退出了写在那一格底下（ui 的 exitedBar），回滚里不再补一行
 		// 查找条的"3 / 12"：找到几处、选着第几处变了，界面重读 SearchStatus
 		OnSearch: func(terminal.SearchStatus) { up(func() {}) },
-		// 窗口没登记的键（⌘D 分屏、⇧⌘[ ⇧⌘] 切标签）先到这里；编辑器自己要 ⌘D，所以不放到窗口上
+		// 窗口没登记的键（⌘D 分屏、⌥⌘↑ ⌥⌘↓ 换格）先到这里；编辑器自己要 ⌘D，所以不放到窗口上
 		OnKey: func(mods ui.Modifiers, key ui.Key) bool { return tm.termKey(r, p, mods, key) },
 		// 右键菜单：终端自己的拷贝、粘贴、全选、清屏后面接上对这一格的几样
 		ContextMenu: func(m *ui.Menu) { tm.paneMenu(r, p, gen, m) },
@@ -823,6 +823,24 @@ func (tm TermMod) showTerm(r *Repo) {
 	tm.focusBottom()
 }
 
+// TermShown 报告底栏开着、停在终端页（菜单里“终端”的勾）。
+func (tm TermMod) TermShown() bool { return tm.a.W.Lay.BottomBar && tm.a.W.BottomTab == BottomTerminal }
+
+// ToggleTerm 是 ⌃`，和 VS Code 一样看键盘在哪：底栏的终端开着、键盘在里面就收起底栏（键盘回编辑器，ui 的 keyboardBack）；
+// 不然打开底栏的终端页（一个终端都没有就开一个），把键盘给它。键盘在编辑器区的终端里时，要的也是底栏的。
+func (tm TermMod) ToggleTerm() {
+	if tm.TermShown() && tm.st().focused && tm.st().edTab == nil {
+		tm.a.Win().ToggleArea(&tm.a.W.Lay.BottomBar)
+		return
+	}
+	if r := tm.TermRepo(); tm.CurTermTab(r) == nil {
+		tm.NewTerminal(r, "")
+	} else {
+		tm.showTerm(r)
+		tm.a.MarkDirty()
+	}
+}
+
 // NewTerminal 在仓库里开一个新的终端标签（排在当前标签后面），shell 在 dir 里启动（空为仓库根）；
 // 切到这个仓库、打开底栏、把键盘给它（⌘T、"在此打开终端"）。
 func (tm TermMod) NewTerminal(r *Repo, dir string) { tm.NewTerminalProfile(r, dir, "") }
@@ -868,6 +886,18 @@ func (tm TermMod) StepTermTab(d int) {
 	}
 	n := len(TermsOf(r).Tabs)
 	tm.SelectTermTab(r, ((TermsOf(r).Sel+d)%n+n)%n)
+}
+
+// StepPane 把键盘给当前终端标签里的下一格（d = 1）/ 上一格（d = -1），从左到右、从上到下，到头了绕回来；只有一格时切标签。
+func (tm TermMod) StepPane(d int) {
+	r, tab, p := tm.ActivePane()
+	if tab == nil || tab.PaneCount() < 2 {
+		tm.StepTermTab(d)
+		return
+	}
+	all := tab.Root.Leaves()
+	n := len(all)
+	tm.GoToPane(r, tab, all[((slices.Index(all, p)+d)%n+n)%n])
 }
 
 // MoveTermTab 把终端标签从 from 挪到 to（拖标签）。

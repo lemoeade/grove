@@ -83,6 +83,12 @@ func TestChangeKeys(t *testing.T) {
 	wait("J 到 b.bin", func() bool { d := a.Ed().CurrentDoc(); return uitest.Rel(d) == "b.bin" && !uitest.Loading(d) })
 	tt.Frame()
 	tt.Frame()
+	for _, zen := range []bool{true, false} { // 窗口的组合键在卡片上也认，之后键盘还在卡片上
+		if chord(0, wui.KeyZ); a.Win().ZenOn() != zen {
+			t.Errorf("卡片上 ⌘K Z 之后禅模式 %v", !zen)
+		}
+		tt.Frame()
+	}
 	stage()
 	wait("暂存 b.bin", func() bool { tt.Frame(); return uitest.Idle(r)() && tt.HasText("这个文件的改动都暂存了") })
 	if got := staged(); got != "a.txt\nb.bin" {

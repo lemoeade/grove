@@ -249,7 +249,7 @@ func (km *Keymap) apply(list []Keybinding) []string {
 	for _, e := range es { // 按文件里的顺序：靠后的顶掉靠前的
 		u := e.c
 		u.Mods, u.Key, u.Custom, u.Shadowed = e.mods, e.key, true, ""
-		if editorOwn(u) {
+		if editorOwn(u) || u.Chord.Key != 0 {
 			u.Hint, u.hintKey = "", 0
 		}
 		if u.Key == 0 {
@@ -264,6 +264,16 @@ func (km *Keymap) apply(list []Keybinding) []string {
 				if editorOwn(o) {
 					o.Hint, o.hintKey = "", 0
 				}
+			}
+		}
+	}
+	for _, c := range Commands { // 窗口的组合键：没有单键时写着它；第一下给了别的命令的按不出来
+		if hasChord(c) && c.Key == 0 {
+			c.Hint = ""
+			if !slices.ContainsFunc(Commands, func(u *Command) bool {
+				return u.Custom && u.Mods == c.Chord.Mods && u.Key == c.Chord.Key && clash(u.Context, c.Context)
+			}) {
+				c.Hint = chordLabel(c.Chord)
 			}
 		}
 	}
@@ -388,7 +398,7 @@ func editorBindings(defs []text.Binding) []text.Binding {
 			out.add(text.Binding{Mods: c.Mods, Key: c.Key})
 		}
 	}
-	// 菜单栏的键也让给窗口：菜单项灰着时不写键（menu.go），按键会先到编辑器（⇧⌘U 没有可拉取的，编辑器拿它是重做光标）
+	// 菜单栏的键也让给窗口：菜单项灰着时不写键（menu.go），按键会先到编辑器（⇧⌘U 是输出面板，编辑器拿它是重做光标）
 	for _, c := range Commands {
 		if menuKey(c) && bindsFirst(defs, c) {
 			out.add(text.Binding{Mods: c.Mods, Key: c.Key})
@@ -465,10 +475,10 @@ func KeyConflict(c *Command, mods ui.Modifiers, key ui.Key) *Command {
 	return nil
 }
 
-// ChordsLost 是给 c 换成 mods+key 以后用不了的编辑器和弦有几条：第一个键是它的（⌘K ⌘0 这些），窗口先接走了。
+// ChordsLost 是给 c 换成 mods+key 以后用不了的和弦（编辑器的、窗口的）有几条：第一个键是它的（⌘K ⌘0 这些），窗口先接走了。
 func ChordsLost(c *Command, mods ui.Modifiers, key ui.Key) (n int) {
 	for _, o := range Commands {
-		if o != c && clash(c.Context, o.Context) && editorOwn(o) && !o.Custom && o.hintKey == 0 && strings.HasPrefix(o.Hint, keys.Label(mods, key)+" ") {
+		if o != c && clash(c.Context, o.Context) && (editorOwn(o) || o.Chord.Key != 0) && !o.Custom && o.hintKey == 0 && strings.HasPrefix(o.Hint, keys.Label(mods, key)+" ") {
 			n++
 		}
 	}
@@ -528,9 +538,11 @@ func (ps PrefsMod) rereadKeybindings() *Keymap {
 	return ps.a.W.Proc.Keys()
 }
 
-// oldIDs 是并进别的命令的旧命令名（v0.5.1 以前“终端”菜单里的分屏和终端里的 ⌘D 各登记了一遍）：文件里写着旧名字的当成现在的那条。
+// oldIDs 是并进别的命令的旧命令名（v0.5.1 以前“终端”菜单里的分屏和终端里的 ⌘D 各登记了一遍；v0.7.1 以前 ⌥⌘← / ⌥⌘→ 切终端标签）：文件里写着旧名字的当成现在的那条。
 var oldIDs = map[string]string{
 	"term.splitH": "term.splitRight", "term.splitV": "term.splitDown", "term.closeSplit": "term.closePane", "term.outputTab": "term.openText",
+	"term.prevTabAlt": "term.prevTab", "term.nextTabAlt": "term.nextTab",
+	"editor.findPrevious": "edit.findPrev",
 }
 
 // parseKeybindings 读 keybindings.json（JSONC）。不是数组才算整个读不了；数组里某一条类型不对（"key": 1）
@@ -598,7 +610,7 @@ func (ps PrefsMod) SetKeybinding(c *Command, mods ui.Modifiers, key ui.Key) {
 	km.saveDefaults()
 	d := km.defaults[c]
 	list := slices.DeleteFunc(slices.Clone(km.file), func(b Keybinding) bool { return b.Command == c.ID })
-	same := key == d.key && (key == 0 || mods == d.mods)
+	same := key == d.key && (key == 0 && d.hint == "" || key != 0 && mods == d.mods)
 	if editorOwn(c) {
 		same = key == d.hintKey && mods == d.hintMods && d.hintKey != 0 || key == 0 && d.hint == ""
 	}

@@ -4,6 +4,22 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- **Keyboard shortcuts follow VS Code.** Where both apps have a command, Grove's default is now VS Code's key on macOS, and keys
+  that mean something else in VS Code are no longer in the way. Shortcuts you changed yourself stay as you set them.
+  - `` ⌃` `` opens the terminal and gives it the keyboard, starting one when there is none; pressed again in the terminal it closes
+    the panel. It is **Terminal** in the View menu, next to the new **Output** (`⇧⌘U`).
+  - In a split terminal, `⌥⌘←` / `⌥⌘→` (or `⌥⌘↑` / `⌥⌘↓`) go from pane to pane; with a single pane they still switch tabs. `⌘\`
+    splits the terminal that has the keyboard, and `⌘D` still does too.
+  - Two-stroke keys work for commands of the window: `⌘K Z` Zen Mode, `⌘K ⌘W` Close All Tabs, `⌘K U` Close Saved Tabs, `⌘K ⌘\` Split
+    Down, `⌘K V` Markdown preview to the side, `⌘K ⌘S` Keyboard Shortcuts.
+  - Changed: Go to Symbol in File `⇧⌘O` (was `⌃⇧O`), Git sidebar `⌃⇧G` (was `⇧⌘G`), New Window `⇧⌘N` (was `⌥⌘N`).
+  - Moved out of the way: New Folder `⌥⌘N` (was `⇧⌘N`), Add Repository `⌥⇧⌘O` (was `⇧⌘O`), Pull `⌥⌘U` (was `⇧⌘U`), Unified / Side by
+    side `⌃⌘L` (was `⌥⌘L`), Open in Other Group `⌃⌘\` (was `⇧⌘\`), Close All Tabs `⌘K ⌘W` (was `⇧⌘W`).
+  - New: **Close Window** (`⇧⌘W`) and **Find Previous** (`⇧⌘G`, also `⇧F3`) in the menu bar. In the editor, `⌥⇧A` toggles a block comment,
+    `⌥⇧I` puts a caret at the end of each selected line, `⌃⇧⌘→` / `⌃⇧⌘←` grow and shrink the selection, `⌥F5` / `⌥⇧F5` go to the next /
+    previous change, `F3` finds the next match and `⌥⌘L` finds in the selection.
+  - Different on purpose: `⌘1–9` jump to a repository, `⌘0` is Actual Size, and `⌘W` in a terminal closes its pane.
+
 ## v0.7.1 — 2026-12-25
 
 - Launch and memory (#61):

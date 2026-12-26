@@ -57,7 +57,7 @@ func TestEditorTabSwitch(t *testing.T) {
 	press(wui.Ctrl|wui.Shift, wui.KeyTab, 0, "⌃⇧Tab（最久没用的）")
 }
 
-// 键盘在终端里时 ⇧⌘] / ⌥⌘→ 切的是终端标签，编辑器的标签不动（编辑器的见 TestEditorTabSwitch）。
+// 键盘在终端里时 ⇧⌘]、只有一格时的 ⌥⌘→ 切的是终端标签，编辑器的标签不动（编辑器的见 TestEditorTabSwitch）。
 func TestTermTabSwitch(t *testing.T) {
 	alpha, beta, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))

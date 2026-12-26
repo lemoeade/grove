@@ -4,11 +4,13 @@ This file is generated from the command registry (`internal/app/commands.go`) by
 
 ⌘P (Quick Open) and ⇧⌘P (Command Palette) are the same overlay: a name finds files, commands and repositories, input starting with `>` lists commands only, `>git ` runs a git command in the current repository (Git › Run Git Command… opens the palette with it already typed), `:line` jumps to a line in the current file, and `name:line` opens a file at that line; ⌥↩ on a file item opens it to the side. Esc closes dialogs and panels.
 
-The same key can mean different commands in different contexts, dispatched by the current tab: ⌥⌘F is the full-file diff in a Diff tab and Replace in a file tab. The editor's built-in ⇧⌘G (Find Previous) shares its key with the Git sidebar: it opens the Git sidebar; use ⇧↩ in the find bar for Find Previous. The editor's built-in ⇧⌘H (Replace) likewise yields to the sidebar's search and replace (all repositories); to replace only in the current file use ⌥⌘F.
+The same key can mean different commands in different contexts, dispatched by the current tab: ⌥⌘F is the full-file diff in a Diff tab and Replace in a file tab. The editor's built-in ⇧⌘H (Replace) yields to the sidebar's search and replace (all repositories); to replace only in the current file use ⌥⌘F.
+
+The defaults follow VS Code on macOS wherever both have the command. What differs on purpose: ⌘1–9 jump to a repository (VS Code: editor group), ⌘0 is Actual Size (VS Code: focus the sidebar), and ⌘W in a terminal closes its pane.
 
 ⌘-click in the terminal: a file path (`path:line[:col]`, relative to the shell's current directory; `~/` and `file://` also work) opens pinned in the editor at that line, a directory inside a repository is revealed in the file tree, and a URL opens in the system browser.
 
-While the keyboard is in a terminal, the keys in the Terminal section below belong to the terminal and override global and editor commands on the same key: ⌘W closes the focused pane (with a single pane it closes the tab, asking first if a command is running), ⌘K clears the screen, and ⌘F / ⌘G / ⇧⌘G search the terminal's scrollback. ⌃⇧` (new terminal tab) works wherever the keyboard is.
+While the keyboard is in a terminal, the keys in the Terminal section below belong to the terminal and override global and editor commands on the same key: ⌘W closes the focused pane (with a single pane it closes the tab, asking first if a command is running), ⌘K clears the screen, and ⌘F / ⌘G / ⇧⌘G search the terminal's scrollback. ⌃` shows the bottom panel's terminal and gives it the keyboard; pressed again from inside it, it closes the panel and the keyboard goes back to the editor. ⌃⇧` opens a new terminal tab. Both work wherever the keyboard is. In a split terminal ⌥⌘← / ⌥⌘→ (and ⌥⌘↑ / ⌥⌘↓) go from pane to pane; with a single pane ⌥⌘← / ⌥⌘→ switch terminal tabs.
 
 A menu bar item that cannot run right now is gray and shows no key (macOS would swallow it); pressing the key says why, when there is a reason to give.
 
@@ -19,33 +21,36 @@ A menu bar item that cannot run right now is gray and shows no key (macOS would 
 | Shortcut | Command |
 | --- | --- |
 | ⌘N | File › New File… |
-| ⇧⌘N | File › New Folder… |
+| ⌥⌘N | File › New Folder… |
 | ⌘O | File › Open Folder… |
-| ⌥⌘N | File › New Window |
+| ⇧⌘N | File › New Window |
 | ⌥⌘O | File › Open Folder in New Window… |
 | ⌘S | File › Save |
 | ⌥⌘S | File › Save All |
 | ⌘W | File › Close Tab |
-| ⇧⌘W | File › Close All Tabs |
-| ⌥⌘W | File › Close Saved Tabs |
+| ⌘K ⌘W | File › Close All Tabs |
+| ⌥⌘W / ⌘K U | File › Close Saved Tabs |
+| ⇧⌘W | File › Close Window |
 | ⇧⌘T | File › Reopen Closed Tab |
 | ⌘B | View › Sidebar |
 | ⌘J | View › Bottom Panel |
 | ⇧⌘J | View › Maximize Bottom Panel |
 | ⌥⌘B | View › Right Panel (History) |
-| ⌃⌘Z | View › Zen Mode |
+| ⌃⌘Z / ⌘K Z | View › Zen Mode |
 | ⌘= | View › Zoom In |
 | ⌘- | View › Zoom Out |
 | ⌘0 | View › Actual Size |
 | ⇧⌘E | View › File |
 | ⇧⌘F | View › Search |
-| ⇧⌘G | View › Git |
+| ⌃⇧G | View › Git |
 | ⇧⌘M | View › Problems Panel |
+| ⇧⌘U | View › Output |
+| ⌃` | View › Terminal |
 | ⌘\ | View › Split Editor Right |
-| ⌥⌘\ | View › Split Editor Down |
-| ⇧⌘\ | View › Open Another Copy in the Other Group |
+| ⌥⌘\ / ⌘K ⌘\ | View › Split Editor Down |
+| ⌃⌘\ | View › Open Another Copy in the Other Group |
 | ⇧⌘V | View › Markdown › Markdown / SVG Preview |
-| ⌥⇧⌘V | View › Markdown › Preview Markdown to the Side |
+| ⌥⇧⌘V / ⌘K V | View › Markdown › Preview Markdown to the Side |
 | ⌥Z | View › Soft Wrap |
 | ⌃⌘B | View › Show Blame Gutter |
 | ⇧⌘H | Edit › Search and Replace |
@@ -62,7 +67,7 @@ A menu bar item that cannot run right now is gray and shows no key (macOS would 
 | ⌃⇧` | Terminal › New Terminal |
 | ⌃⇧⌘` | Terminal › New Terminal in Editor Area |
 | ⇧⌘B | Terminal › Run Task… |
-| ⇧⌘U | Git › Pull |
+| ⌥⌘U | Git › Pull |
 | ⌥⌘P | Git › Push |
 | ⌘R | Git › Refresh All Repositories |
 | ⇧⌘R | Git › Fetch All |
@@ -77,8 +82,9 @@ A menu bar item that cannot run right now is gray and shows no key (macOS would 
 | ⌘7 | Repository › Jump to Repository 7 |
 | ⌘8 | Repository › Jump to Repository 8 |
 | ⌘9 | Repository › Jump to Repository 9 |
-| ⇧⌘O | Repository › Add Repository… |
+| ⌥⇧⌘O | Repository › Add Repository… |
 | ⌘, | App › Settings… |
+| ⌘K ⌘S | Help › Keyboard Shortcuts |
 
 ## Editor
 
@@ -87,10 +93,11 @@ A menu bar item that cannot run right now is gray and shows no key (macOS would 
 | ⌘F | Edit › Find… |
 | ⌥⌘F | Edit › Replace… |
 | ⌘G | Edit › Find Next |
+| ⇧⌘G | Edit › Find Previous |
 | ⌃G | Go › Go to Line… |
 | ⌥⌘← | Previous Tab (Alternate Keys) |
 | ⌥⌘→ | Next Tab (Alternate Keys) |
-| ⌃⇧O | Go to Symbol… |
+| ⇧⌘O | Go to Symbol… |
 | ⌘F12 | Go to Implementation |
 | ⇧F12 | Find References |
 | ⇧⌘Space | Signature Help |
@@ -113,7 +120,7 @@ A menu bar item that cannot run right now is gray and shows no key (macOS would 
 
 | Shortcut | Command |
 | --- | --- |
-| ⌥⌘L | View › Diff › Unified Diff |
+| ⌃⌘L | View › Diff › Unified Diff |
 | ⌥⌘F | View › Diff › Show Only Lines Around Changes |
 | ⌥J | Go › Next File |
 | ⌥K | Go › Previous File |
@@ -143,7 +150,7 @@ A menu bar item that cannot run right now is gray and shows no key (macOS would 
 
 | Shortcut | Command |
 | --- | --- |
-| ⌘D | Terminal › Split Terminal Right |
+| ⌘\ | Terminal › Split Terminal Right |
 | ⇧⌘D | Terminal › Split Terminal Down |
 | ⌘W | Terminal › Close This Pane |
 | ⌘F | Terminal › Find in Terminal… |
@@ -153,8 +160,11 @@ A menu bar item that cannot run right now is gray and shows no key (macOS would 
 | ⇧⌘G | Find Previous |
 | ⇧⌘[ | Previous Terminal Tab |
 | ⇧⌘] | Next Terminal Tab |
-| ⌥⌘← | Previous Terminal Tab |
-| ⌥⌘→ | Next Terminal Tab |
+| ⌥⌘← | Previous Terminal Pane |
+| ⌥⌘→ | Next Terminal Pane |
+| ⌥⌘↑ | Previous Terminal Pane |
+| ⌥⌘↓ | Next Terminal Pane |
+| ⌘D | Split Terminal Right |
 
 ## Commit Box
 
@@ -186,9 +196,9 @@ A menu bar item that cannot run right now is gray and shows no key (macOS would 
 
 ## Built into the editor (default keys)
 
-The editor's built-in commands (following mygo's default key table) are all in the ⇧⌘P Command Palette, searchable by their display name or their English id (such as `foldAll`), grouped like "Editor · Folding". While the editor has focus you can also press the keys in the table below (the editor handles them itself). Rows marked "—" are default keys whose first stroke is taken by the menu bar, so they can only be run from the Command Palette: ⇧⌘U (redo after undoing a selection change) is Pull, ⌥⌘L (find in selection) is the unified diff, and ⇧⌘G (Find Previous) is the Git sidebar.
+The editor's built-in commands (following mygo's default key table) are all in the ⇧⌘P Command Palette, searchable by their display name or their English id (such as `foldAll`), grouped like "Editor · Folding". While the editor has focus you can also press the keys in the table below (the editor handles them itself). Rows marked "—" are default keys whose first stroke is taken by the menu bar, so they can only be run from the Command Palette: ⇧⌘U (redo after undoing a selection change) is Output.
 
-Two-stroke keys (chords) start with ⌘K: press ⌘K, then the second key within 5 seconds (the status bar says it is waiting). The second key goes to the editor even when the menu bar uses it (⌘K ⌘0 folds everything, ⌘0 alone is Actual Size). A second key with ⌘ or ⌃ that completes no chord keeps its own meaning (⌘K ⌘S saves). A Diff has three of its own (stage, unstage, discard); they work anywhere in its tab, images and submodules included.
+Two-stroke keys (chords) start with ⌘K: press ⌘K, then the second key within 5 seconds (the status bar says it is waiting). The second key goes to the editor even when the menu bar uses it (⌘K ⌘0 folds everything, ⌘0 alone is Actual Size). A second key with ⌘ or ⌃ that completes no chord keeps its own meaning (⌘K ⌘P is Quick Open). A Diff has three of its own (stage, unstage, discard); they work anywhere in its tab, images and submodules included. The chords in the tables above this one (⌘K Z, ⌘K ⌘W, ⌘K ⌘S…) belong to the window and work wherever the keyboard is, except in a terminal, where ⌘K clears the screen.
 
 Commands that change text are unavailable in read-only tabs (history versions, big files); jumping to and reverting changes needs a HEAD comparison; Fold All, Fold Level N, Fold Recursively, Select All Occurrences and Split Selection into Lines scan the whole text and are unavailable on files over 1 MB.
 
@@ -215,13 +225,13 @@ Commands that change text are unavailable in read-only tabs (history versions, b
 | ⌘D | Multiple Cursors and Selection | Add Next Occurrence |
 | ⌃⌘D | Multiple Cursors and Selection | Add Previous Occurrence |
 | ⇧⌘L | Multiple Cursors and Selection | Select All Occurrences |
-| — | Multiple Cursors and Selection | Split Selection into Lines |
+| ⌥⇧I | Multiple Cursors and Selection | Split Selection into Lines |
 | ⌘L | Multiple Cursors and Selection | Select Line |
 | ⌃⇧→ | Multiple Cursors and Selection | Expand Selection |
 | ⌃⇧← | Multiple Cursors and Selection | Shrink Selection |
 | ⌘U | Multiple Cursors and Selection | Undo Selection Change |
 | — | Multiple Cursors and Selection | Redo Selection Change |
-| ⌃M | Multiple Cursors and Selection | Go to Matching Bracket |
+| ⇧⌘\ | Multiple Cursors and Selection | Go to Matching Bracket |
 | — | Multiple Cursors and Selection | Select to Matching Bracket |
 | ⌥↑ | Lines | Move Line Up |
 | ⌥↓ | Lines | Move Line Down |
@@ -234,7 +244,7 @@ Commands that change text are unavailable in read-only tabs (history versions, b
 | ⌘] | Lines | Indent Line |
 | ⌘[ | Lines | Outdent Line |
 | ⌘/ | Lines | Toggle Line Comment |
-| ⌘K ⌘/ | Lines | Toggle Block Comment |
+| ⌥⇧A | Lines | Toggle Block Comment |
 | — | Lines | Sort Lines Ascending |
 | — | Lines | Sort Lines Ascending (Case Insensitive) |
 | — | Lines | Reverse Lines |
@@ -247,9 +257,8 @@ Commands that change text are unavailable in read-only tabs (history versions, b
 | — | Case | Transform to kebab-case |
 | — | Case | Transform to camelCase |
 | — | Case | Transform to PascalCase |
-| — | Find | Find Previous |
 | ⌘E | Find | Use Selection for Find |
-| — | Find | Find in Selection |
+| ⌥⌘L | Find | Find in Selection |
 | F12 | Code | Go to Definition |
 | ⌘K ⌘I | Code | Show Hover |
 | ⌃Space | Code | Trigger Suggest |
@@ -273,5 +282,5 @@ The keys above are the defaults and can be changed: in Settings → Shortcuts se
 - `key` is modifiers plus a key joined by `+`, case-insensitive: modifiers `cmd` (`command`, `meta`, `⌘`), `ctrl` (`control`, `⌃`), `alt` (`option`, `opt`, `⌥`), `shift` (`⇧`); symbols written at the front need no `+` (`⇧⌘P`). Keys are `a`–`z`, `0`–`9`, `f1`–`f12`, `enter`, `escape` (`esc`), `backspace`, `tab`, `space`, `delete`, `insert`, `home`, `end`, `pageup`, `pagedown`, `left`, `right`, `up`, `down` and `` - = , . / ; ' [ ] \ ` `` (or `minus`, `equal`, `comma`, `period`, `slash`, `semicolon`, `quote`, `bracketleft`, `bracketright`, `backslash`, `backquote`).
 - Conflicts are counted per receiver: the window (global, Diff tab, editor), the terminal, the file tree, the commit box and the search results are each one receiver. Within one receiver the same key conflicts only if the contexts match or one of them is global (⌥⌘F being one command in Diff tabs and another in the editor is fine): the changed binding wins, the displaced command loses its key, and its row on the shortcuts page says what took it; if two entries in the file use the same key, the later one wins.
 - The editor's built-in commands (`editor.*`, the previous table) can be rebound too; once changed, mygo's default key stops working. So can the Diff's own keys (J, K and the three chords); a key without ⌘, ⌃ or ⌥ works only while the Diff is not being edited.
-- You can't assign chords (two-stroke keys like ⌘K ⌘0), and there are no `when` conditions. Giving ⌘K to a command of the window turns the editor's ⌘K chords off; the recorder says so before you save.
+- You can't assign chords (two-stroke keys like ⌘K ⌘0), and there are no `when` conditions. A command whose key you change loses its default chord too. Giving ⌘K to a command of the window turns the ⌘K chords off; the recorder says so before you save.
 - When the shortcuts page writes this file it rewrites it whole, one entry per line, so comments in the file are lost; entries it cannot understand are kept as they are and listed at the top of the shortcuts page, while the rest take effect. If the whole file cannot be read (it is not a JSON array) all default keys are used and the shortcuts page does not write to it, so nothing is overwritten; after you fix it in the editor and save, it takes effect immediately.

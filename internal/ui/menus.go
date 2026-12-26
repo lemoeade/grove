@@ -1228,7 +1228,7 @@ func formatItem(currentDoc func() *docs.Doc, format func(d *docs.Doc), m menu, d
 
 // splitItems 是标签和编辑器右键菜单里的"拆分"子菜单：把 d 搬进它那组某一边新分出的一组，键盘跟过去。
 // 放不下的方向灰；那组只有它一个（哪边都分不了）整项灰。⌘\ / ⌥⌘\（改过的键照改后的）只在 d 是键盘所在组的当前标签时标出来，
-// 不然按了分的是别的标签。文件标签后面跟一项“在另一组里再开一份”（镜像，⇧⌘\）。
+// 不然按了分的是别的标签。文件标签后面跟一项“在另一组里再开一份”（镜像，⌃⌘\）。
 func (c *ctxMenus) splitItems(m menu, d *docs.Doc) {
 	cur := c.ed.CurrentDoc() == d
 	split := func(it menuItem, s app.Side) {

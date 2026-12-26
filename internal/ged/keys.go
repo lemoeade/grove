@@ -16,7 +16,7 @@ import (
 // 就地编辑时的键：和 Grove 的编辑器（mygo 的 editor）用一张键位表（Style.Bindings 叠在 editor.DefaultBindings 上，
 // 改过的键两处一起变），认出是哪个命令以后 ged 自己做，多光标也一样。ged 不做的命令（补全、跳到定义、丢弃这一块……）
 // 交给 Style.Fallback，没给 Fallback 时键交回去。折叠只在单栏编辑器里认。和弦（⌘K ⌘L 这种）两边各认各的：Diff 里只有
-// 暂存、取消暂存、丢弃（text.ForDiff），单栏编辑器里是别的那些。
+// 暂存、取消暂存、丢弃（text.ForDiff），单栏编辑器里是别的那些；第二下先问窗口（Style.Chord：⌘K Z、⌘K ⌘W 这些是窗口的命令）。
 
 // keymap 是查键位表：记着按了一半的和弦（text.Keymap）。
 type keymap struct{ text.Keymap }
@@ -41,6 +41,13 @@ func (d *Diff) ChordKey(stroke text.Binding) bool {
 		return d.changeCommand(cmd, &d.style)
 	}
 	return cmd != editor.NoCommand && d.Command(cmd)
+}
+
+// CancelChord 不等和弦的第二个键了，返回刚才是不是真在等（有键盘焦点的视图才算）。
+func (d *Diff) CancelChord() bool {
+	on := d.keys.On && d.focused
+	d.keys.Cancel()
+	return on
 }
 
 // changeCommand 做 Diff 自己的命令：和弦的第一个键、没查到的吃掉，暂存、取消暂存、丢弃交给外面。

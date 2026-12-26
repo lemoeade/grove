@@ -155,11 +155,11 @@ func (a *App) keyInMenu(c *Command) bool {
 	return c.Key != 0 && a.keyOwner(c.Mods, c.Key) == c && (c.Context != Editor && c.Context != HistoryList || !a.Win().inSettings())
 }
 
-// closesFront 是在窗口 win 里点了命令 c 的菜单项（keyed：按的是它的键）该关掉的是 win 自己：设置、关于窗口里的“关闭标签”。
+// closesFront 是在窗口 win 里点了命令 c 的菜单项（keyed：按的是它的键）该关掉的是 win 自己：设置、关于窗口里的“关闭标签”和“关闭窗口”。
 // 那里没有标签，⌘W 关的是窗口，不是后面工作台窗口里的标签。键照着“关闭标签”的认：键盘之前在终端里时，⌘W 写在终端那条上。
 func (a *App) closesFront(c *Command, win *mygo.Window, keyed bool) bool {
 	shut := Find("file.close")
-	return a.Space().aside(win) && (c == shut || keyed && c.Mods == shut.Mods && c.Key == shut.Key)
+	return a.Space().aside(win) && (c == shut || c.ID == "file.closeWindow" || keyed && c.Mods == shut.Mods && c.Key == shut.Key)
 }
 
 // tabsBehind 是在设置、关于窗口里点了命令 c 的菜单项，c 关的却是后面工作台窗口里的一批标签：什么都不做。在设置窗口里它们本来就灰着

@@ -26,6 +26,7 @@ type DiffView interface {
 	Narrow() bool                    // 现在这么宽放不下两栏
 	Chord() text.Binding
 	ChordKey(stroke text.Binding) bool // 同 EditorView 的
+	CancelChord() bool
 }
 
 // DiffModel 是一个 Diff 标签的模型。

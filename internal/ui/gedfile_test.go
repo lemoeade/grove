@@ -136,8 +136,8 @@ func TestGedFileEdit(t *testing.T) {
 	}
 }
 
-// 两段键：⌘K 以后状态栏写着在等第二个键；第二下是菜单的键（⌘0 实际大小、⌘J 底栏）也归编辑器；接不成和弦的 ⌘S 照样保存；
-// ⌘K Z 开关软换行、不打字；5 秒没等到就算了。
+// 两段键：⌘K 以后状态栏写着在等第二个键；第二下是菜单的键（⌘0 实际大小、⌘J 底栏）也归编辑器；接不成和弦的 ⌥⌘S 照样保存；
+// ⌘K Z 是窗口的禅模式、不打字；5 秒没等到就算了。
 func TestGedFileChord(t *testing.T) {
 	a, tt, d, _, wait := openGedFile(t)
 	g := edViewOf(d).ed
@@ -174,17 +174,18 @@ func TestGedFileChord(t *testing.T) {
 	tt.Type("x")
 	tt.Frame()
 	first()
-	tt.Key(wui.Cmd, wui.KeyS)
-	idle("⌘K ⌘S")
-	wait("⌘K 以后 ⌘S 照样保存", func() bool { tt.Frame(); return !d.Modified() })
+	tt.Key(wui.Cmd|wui.Alt, wui.KeyS)
+	idle("⌘K ⌥⌘S")
+	wait("⌘K 以后 ⌥⌘S 照样保存全部", func() bool { tt.Frame(); return !d.Modified() })
 	tt.Key(0, wui.KeyBackspace)
 
-	wrap := a.MD().WrapOf(d)
-	first()
-	tt.TypeKeys("z")
-	idle("⌘K Z")
-	if a.MD().WrapOf(d) == wrap || uitest.Text(d) != src {
-		t.Fatalf("⌘K Z 该开关软换行、不打字：%v %q", a.MD().WrapOf(d), uitest.Text(d))
+	for _, zen := range []bool{true, false} {
+		first()
+		tt.TypeKeys("z")
+		idle("⌘K Z")
+		if a.Win().ZenOn() != zen || uitest.Text(d) != src {
+			t.Fatalf("⌘K Z 该开关禅模式、不打字：%v %q", a.Win().ZenOn(), uitest.Text(d))
+		}
 	}
 
 	first()

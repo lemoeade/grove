@@ -40,6 +40,7 @@ type EditorView interface {
 	FoldImports() bool
 	Chord() text.Binding
 	ChordKey(stroke text.Binding) bool
+	CancelChord() bool
 }
 
 // SetEditorView 是界面每帧画编辑器之前：画它的部件。
@@ -183,9 +184,16 @@ func (d *Doc) ChordKey(stroke text.Binding) bool {
 	return v != nil && v.ChordKey(stroke)
 }
 
+// CancelChord 不等和弦的第二个键了（它归窗口的命令，app/chords.go）。返回刚才是不是真在等：键盘已经不在这个视图里的不算。
+func (d *Doc) CancelChord() bool {
+	v := d.chords()
+	return v != nil && v.CancelChord()
+}
+
 type chorder interface {
 	Chord() text.Binding
 	ChordKey(stroke text.Binding) bool
+	CancelChord() bool
 }
 
 // chords 是认和弦的那个视图：单栏编辑器，或画着这个标签的 Diff，或没有文字的 Diff 的卡片；都没有是 nil。
@@ -233,6 +241,12 @@ func (d *Doc) CardTick(now time.Time) time.Duration {
 }
 
 func (c *cardKeys) Chord() text.Binding { return c.keys.Pending() }
+
+func (c *cardKeys) CancelChord() bool {
+	on := c.keys.On
+	c.keys.Cancel()
+	return on
+}
 
 func (c *cardKeys) ChordKey(stroke text.Binding) bool {
 	c.keys.Cancel()

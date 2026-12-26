@@ -253,9 +253,9 @@ func TestCommandWrites(t *testing.T) {
 		git.refresh git.command git.amend git.rebaseInteractive git.openWeb git.newBranch git.newWorktree git.refreshWorktrees
 		diff.unified diff.full diff.ignoreTrim diff.nextFile diff.prevFile diff.compareWithSel diff.nextHunk diff.prevHunk diff.peekHunk
 		file.new file.newFolder file.open file.openFolder file.openWsFile file.newWindow file.openFolderNewWindow file.openWsFileNewWindow file.saveWsAs
-		file.quickOpen file.close file.closeAll file.closeSaved file.reopen file.history file.localHistory file.restoreFromHistory
+		file.quickOpen file.close file.closeAll file.closeSaved file.closeWindow file.reopen file.history file.localHistory file.restoreFromHistory
 		file.revealCurrent tree.expandChangedAll search.openInEditor
-		term.find term.findNext term.findPrev term.splitRight term.splitDown term.prevTab term.nextTab term.prevTabAlt term.nextTabAlt
+		term.find term.findNext term.findPrev term.splitRight term.splitDown term.prevTab term.nextTab term.prevPane term.nextPane term.prevPaneAlt term.nextPaneAlt term.splitRightAlt
 		term.openText term.new term.newEditor term.newProfile term.rename term.copyAll task.run
 		repo.1 repo.2 repo.3 repo.4 repo.5 repo.6 repo.7 repo.8 repo.9 repo.add repo.clone repo.showHidden
 		app.about app.checkUpdates app.shortcuts app.settings app.settingsJSON app.settingsExport app.settingsImport

@@ -102,6 +102,8 @@ type Style struct {
 	Intercept func(ev InputEvent) bool
 	// Fallback 做 ged 自己不做的编辑器命令（多光标、补全、跳到定义……：界面那边交给 mygo 的 State），做了返回 true。
 	Fallback func(cmd editor.Command) bool
+	// Chord 在按了和弦的第一个键 first 以后先拿到下一个键 then：外面也有这样的和弦（⌘K ⌘W）、做了的返回 true；不是的照 Bindings 查。
+	Chord func(first, then text.Binding) bool
 	// Changed 在视图接了一个输入以后调（光标挪了、字改了：界面那边同步给 mygo 的 State），和弦等第二个键等过了头也叫一声。
 	Changed func()
 	// Placed 在视图照现在的样子摆好以后调（滚了、改了大小、重排了都算）：叠在上面的东西（补全列表、悬停卡、blame 那一列）

@@ -152,7 +152,7 @@ func TestMoveRepo(t *testing.T) {
 	wait("状态", idle(b.RepoFor(q.Root)))
 }
 
-// 用户挑的目录（⇧⌘O 多选、打开工作树、添加子模块）：rev-parse 在后台跑，调用当下列表不变（主线程不等 git），
+// 用户挑的目录（⌥⇧⌘O 多选、打开工作树、添加子模块）：rev-parse 在后台跑，调用当下列表不变（主线程不等 git），
 // 认完一起加：仓库的子目录加仓库根，不在仓库里的当普通文件夹，不在的报错。
 func TestAddRepoDirsAsync(t *testing.T) {
 	r1 := testutil.NewRepo(t, "one")

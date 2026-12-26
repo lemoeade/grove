@@ -22,7 +22,7 @@ func treeKeyCommands() []*Command {
 		{ID: "tree.trash", Title: "移到废纸篓…", Mods: cmd, Key: ui.KeyBackspace, Context: FileTree},
 		{ID: "tree.copy", Title: "复制文件", Short: "复制", Mods: cmd, Key: ui.KeyC, Context: FileTree},
 		{ID: "tree.paste", Title: "粘贴文件", Short: "粘贴", Mods: cmd, Key: ui.KeyV, Context: FileTree},
-		// ⌘D 键盘在终端里时是"向右拆分终端"，菜单里那时才写着（keyInMenu）；在文件树里时落到这里
+		// ⌘D 键盘在终端里时是拆分终端（term.splitRightAlt），在文件树里时落到这里
 		{ID: "tree.duplicate", Title: "创建副本", Writes: true, Mods: cmd, Key: ui.KeyD, Context: FileTree, Run: func(a *App) { a.Tree().DuplicateChosen() }},
 		// ⌘Z 在窗口里先被菜单栏"编辑"的撤销接走，键盘在文件树里时 treeCommands 接（没有菜单栏时文件树自己接），
 		// 这里只进文档；命令面板和菜单栏用的是"文件"里的 tree.undo

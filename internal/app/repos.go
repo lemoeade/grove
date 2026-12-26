@@ -382,7 +382,7 @@ func (rm ReposMod) MoveRepo(r *Repo, to int) {
 }
 
 // ChooseRepoDir 弹系统的选目录对话框，把选中的目录加进列表
-// （⇧⌘O、"仓库"菜单、侧栏的 + 按钮）。对话框会阻塞，所以在 goroutine 里开。
+// （⌥⇧⌘O、"仓库"菜单、侧栏的 + 按钮）。对话框会阻塞，所以在 goroutine 里开。
 func (rm ReposMod) ChooseRepoDir() {
 	openDialog(rm.a, rm.a.W.Win, mygo.OpenDialogOptions{
 		Title:       i18n.T("添加仓库"),

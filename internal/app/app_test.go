@@ -281,7 +281,7 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 	}
 	a.Exec("diff.unified")
 	if a.W.Lay.Diff != workspace.DiffUnified {
-		t.Fatal("⌥⌘L 没切到统一")
+		t.Fatal("⌃⌘L 没切到统一")
 	}
 
 	// 暂存之后未暂存的那项没了：标签留着，显示说明
@@ -443,11 +443,11 @@ func TestAreasAndState(t *testing.T) {
 	}
 	a.Exec("view.git")
 	if !a.W.Lay.Sidebar || a.W.Lay.SidebarMode != workspace.ModeGit {
-		t.Fatalf("⇧⌘G 后侧栏 %v %q", a.W.Lay.Sidebar, a.W.Lay.SidebarMode)
+		t.Fatalf("⌃⇧G 后侧栏 %v %q", a.W.Lay.Sidebar, a.W.Lay.SidebarMode)
 	}
 	a.Exec("view.git") // 再按一次关上
 	if a.W.Lay.Sidebar {
-		t.Fatal("再按 ⇧⌘G 应关侧栏")
+		t.Fatal("再按 ⌃⇧G 应关侧栏")
 	}
 	a.Exec("view.files")
 	if !a.W.Lay.Sidebar || a.W.Lay.SidebarMode != workspace.ModeFiles {

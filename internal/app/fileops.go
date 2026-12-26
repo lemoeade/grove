@@ -75,7 +75,7 @@ func (e *TreeEdit) Stem() int {
 	return utf8.RuneCountInString(name)
 }
 
-// FileOpTarget 是 ⌘N / ⇧⌘N 把新东西放在哪：文件树有焦点时按选中的那行（目录就是它，文件是它所在的目录，
+// FileOpTarget 是 ⌘N / ⌥⌘N 把新东西放在哪：文件树有焦点时按选中的那行（目录就是它，文件是它所在的目录，
 // 仓库行是仓库根；见 PasteDir），否则是当前标签的文件所在的目录，再不然是当前仓库的根。不往指向目录的链接里放
 // （files.Tree.OutsideLinks）。
 func (tr TreeMod) FileOpTarget() (*Repo, string) {
@@ -92,7 +92,7 @@ func (tr TreeMod) FileOpTarget() (*Repo, string) {
 	return tr.a.Ws.Current(), ""
 }
 
-// NewHere 是 ⌘N / ⇧⌘N：在 FileOpTarget 那里新建文件（folder 为 true 时是文件夹）。
+// NewHere 是 ⌘N / ⌥⌘N：在 FileOpTarget 那里新建文件（folder 为 true 时是文件夹）。
 func (tr TreeMod) NewHere(folder bool) {
 	r, dir := tr.FileOpTarget()
 	tr.StartNew(r, dir, folder)

@@ -290,8 +290,8 @@ func TestKeyboardBackFromPanels(t *testing.T) {
 	step("历史的搜索框里 ⌥⌘B", wui.Cmd|wui.Alt, wui.KeyB, "编辑器")
 }
 
-// 键盘在侧栏里时换页（⇧⌘E、⇧⌘G、⇧⌘F），跟到新的一页去，不会哪也不在；在编辑器里时换页不动它。
-// 照命令跑，不按键：真的窗口里这几个键是菜单栏先接，测试里没有菜单栏，编辑器会把 ⇧⌘G 当成查找上一处。
+// 键盘在侧栏里时换页（⇧⌘E、⌃⇧G、⇧⌘F），跟到新的一页去，不会哪也不在；在编辑器里时换页不动它。
+// 照命令跑，不按键：真的窗口里这几个键是菜单栏先接，测试里没有菜单栏。
 func TestKeyboardFollowsSidebarPages(t *testing.T) {
 	repo := testutil.NewRepo(t, "pages")
 	repo.Write("a.go", "package a\n\nfunc one() {}\n\nfunc two() {}\n")

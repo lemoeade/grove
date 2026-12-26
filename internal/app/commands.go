@@ -69,11 +69,13 @@ type Command struct {
 	Sub   string // 菜单里收进叫这个名字的子菜单（挨着的几条放一起），子菜单里写短名字；空 = 直接在菜单里
 	Sep   bool   // 菜单里在它前面画一条分隔线
 
-	Mods    ui.Modifiers
-	Key     ui.Key // 0 = 没有快捷键
+	Mods ui.Modifiers
+	Key  ui.Key // 0 = 没有快捷键
+	// Chord 是默认的组合键（⌘K Z、⌘K ⌘W，先后两下，和 VS Code 的一样）：由窗口分派（chords.go），可以和 Key 都有；改过键的命令没有它。
+	Chord   text.Binding
 	Context Context
 	Section string // 命令面板里分组的后半截（"编辑器 · 折叠"的"折叠"）；空 = 只写菜单或上下文
-	Hint    string // Key 为 0 时命令面板里显示的键：编辑器自己接的（mygo 的默认键），这里只显示、不登记
+	Hint    string // Key 为 0 时命令面板里显示的键：编辑器自己接的（mygo 的默认键）和组合键（Chord），这里只显示、不登记
 
 	Enabled func(a *App) bool // nil = 总能用
 	// Why 是 Git 操作、作用在源码上的命令现在不能做的原因（gitwhy.go、sourceWhy，空 = 能做）：不空时也算不能用，命令面板把它写在灰着的命令后面，
@@ -132,12 +134,12 @@ func hasTermTab(a *App) bool  { _, t, _ := a.Term().ActivePane(); return t != ni
 func hasProfiles(a *App) bool { return len(a.W.Shared.Settings.Profiles()) > 0 }
 func hasDoc(a *App) bool      { return a.Ed().CurrentDoc() != nil }
 
-// tabsInFront 是有标签，用户也不在设置窗口那边：那里没有标签，⇧⌘W、⌥⌘W 不该关掉后面工作台窗口里的。
+// tabsInFront 是有标签，用户也不在设置窗口那边：那里没有标签，⌘K ⌘W、⌥⌘W 不该关掉后面工作台窗口里的。
 func tabsInFront(a *App) bool { return hasDoc(a) && !a.Win().inSettings() }
 
 func onDiffTab(a *App) bool {
 	d := a.Ed().CurrentDoc()
-	return d != nil && d.IsDiffView() // 替换预览、比较也是 diff：J / K、⌥⌘L、⌥⌘F 照用
+	return d != nil && d.IsDiffView() // 替换预览、比较也是 diff：J / K、⌃⌘L、⌥⌘F 照用
 }
 
 // hasGitRepo 是列表里有 Git 仓库（不全是普通文件夹）。
@@ -223,7 +225,7 @@ func findIn(cmd text.Command, dir int) func(a *App) {
 // 查找、替换、跳到行自己换回源码，跳到符号在预览里滚，切标签和语言服务器的几条不碰源码。
 func (c *Command) onSourceOnly() bool {
 	switch c.ID {
-	case "edit.find", "edit.replace", "edit.findNext", "edit.goToLine", "editor.symbol", "view.prevTabAlt", "view.nextTabAlt",
+	case "edit.find", "edit.replace", "edit.findNext", "edit.findPrev", "edit.goToLine", "editor.symbol", "view.prevTabAlt", "view.nextTabAlt",
 		"lsp.restart", "lsp.stop", "lsp.log":
 		return false
 	case "view.softWrap", "view.blame":
@@ -322,6 +324,12 @@ func (r *cmdRegistry) ensureKeys(rev int) {
 			}
 		}
 	}
+	for _, c := range Commands {
+		if k := (keys.Combo{Mods: c.Chord.Mods, Key: c.Chord.Key}); hasChord(c) && !seen[k] { // 组合键的第一下
+			seen[k] = true
+			wk = append(wk, k)
+		}
+	}
 	r.winKeys, r.termKeys, r.runKeys = wk, tk, rk
 	r.keyRev, r.keyHead, r.keyLen = rev, head, n
 }
@@ -362,6 +370,11 @@ func findTermCommand(p *Process, mods ui.Modifiers, key ui.Key) *Command {
 
 func init() {
 	Commands = buildCommands()
+	for _, c := range Commands {
+		if c.Key == 0 && c.Chord.Key != 0 {
+			c.Hint = chordLabel(c.Chord)
+		}
+	}
 	cmdReg.init(Commands)
 }
 
@@ -372,13 +385,13 @@ func buildCommands() []*Command {
 	cs = append(cs, []*Command{
 		// 文件
 		{ID: "file.new", Title: "新建文件…", Group: "文件", Mods: cmd, Key: ui.KeyN, Enabled: hasRepo, Run: func(a *App) { a.Tree().NewHere(false) }},
-		{ID: "file.newFolder", Title: "新建文件夹…", Group: "文件", Mods: shift | cmd, Key: ui.KeyN, Enabled: hasRepo, Run: func(a *App) { a.Tree().NewHere(true) }},
+		{ID: "file.newFolder", Title: "新建文件夹…", Group: "文件", Mods: alt | cmd, Key: ui.KeyN, Enabled: hasRepo, Run: func(a *App) { a.Tree().NewHere(true) }},
 		{ID: "file.open", Title: "打开文件…", Group: "文件", Sep: true, Run: func(a *App) { a.Ed().ChooseFiles() }},
 		{ID: "file.openFolder", Title: "打开文件夹…", Group: "文件", Mods: cmd, Key: ui.KeyO, Run: func(a *App) { a.Space().ChooseFolder() }},
 		{ID: "file.openWsFile", Title: "打开工作区文件…", Group: "文件", Run: func(a *App) { a.Space().ChooseWsFile() }},
 		{ID: "file.clearRecent", Title: "清除最近工作区", Writes: true, Group: "文件", Enabled: func(a *App) bool { return len(a.W.Shared.RecentWs) > 0 }, Run: func(a *App) { a.Space().ClearRecentWs() }},
 		{ID: "file.saveWsAs", Title: "工作区另存为…", Group: "文件", Enabled: func(a *App) bool { return hasWs(a) && len(a.Ws.Repos) > 0 }, Run: func(a *App) { a.Space().SaveWsAs() }},
-		{ID: "file.newWindow", Title: "新建窗口", Group: "文件", Sep: true, Mods: alt | cmd, Key: ui.KeyN, Run: func(a *App) { a.Space().NewWindow() }},
+		{ID: "file.newWindow", Title: "新建窗口", Group: "文件", Sep: true, Mods: shift | cmd, Key: ui.KeyN, Run: func(a *App) { a.Space().NewWindow() }},
 		{ID: "file.openFolderNewWindow", Title: "在新窗口中打开文件夹…", Group: "文件", Mods: alt | cmd, Key: ui.KeyO, Run: func(a *App) { a.Space().ChooseFolderNewWindow() }},
 		{ID: "file.openWsFileNewWindow", Title: "在新窗口中打开工作区文件…", Group: "文件", Run: func(a *App) { a.Space().ChooseWsFileNewWindow() }},
 		{ID: "file.save", Title: "保存", Writes: true, Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyS,
@@ -390,10 +403,11 @@ func buildCommands() []*Command {
 		{ID: "file.saveAll", Title: "全部保存", Writes: true, Group: "文件", Mods: alt | cmd, Key: ui.KeyS,
 			Enabled: func(a *App) bool { return a.Ed().DirtyDocs() > 0 }, Run: func(a *App) { a.LSP().SaveEach() }},
 		{ID: "file.close", Title: "关闭标签", Short: "关闭", Group: "文件", Mods: cmd, Key: ui.KeyW, Run: func(a *App) { a.Ed().CloseCurrent() }},
-		{ID: "file.closeAll", Title: "关闭全部标签", Short: "关闭全部", Group: "文件", Mods: shift | cmd, Key: ui.KeyW,
+		{ID: "file.closeAll", Title: "关闭全部标签", Short: "关闭全部", Group: "文件", Chord: afterK(cmd, ui.KeyW),
 			Enabled: tabsInFront, Run: func(a *App) { a.Ed().CloseOthers(nil) }},
-		{ID: "file.closeSaved", Title: "关闭已保存的标签", Short: "关闭已保存的", Group: "文件", Mods: alt | cmd, Key: ui.KeyW,
+		{ID: "file.closeSaved", Title: "关闭已保存的标签", Short: "关闭已保存的", Group: "文件", Mods: alt | cmd, Key: ui.KeyW, Chord: afterK(0, ui.KeyU),
 			Enabled: tabsInFront, Run: func(a *App) { a.Ed().CloseSaved() }},
+		{ID: "file.closeWindow", Title: "关闭窗口", Group: "文件", Mods: shift | cmd, Key: ui.KeyW, Run: func(a *App) { a.Win().Close() }},
 		{ID: "file.reopen", Title: "重新打开关闭的标签", Group: "文件", Mods: shift | cmd, Key: ui.KeyT,
 			Enabled: func(a *App) bool { return a.Ed().CanReopen() }, Run: func(a *App) { a.Ed().ReopenClosed() }},
 	}...)
@@ -416,7 +430,7 @@ func buildCommands() []*Command {
 			Checked: func(a *App) bool { return a.Prefs().BottomOnRight() }, Run: func(a *App) { a.Prefs().ToggleBottomDock() }},
 		{ID: "view.right", Title: "右栏（历史）", Group: "视图", Mods: alt | cmd, Key: ui.KeyB,
 			Checked: func(a *App) bool { return a.W.Lay.RightBar }, Run: func(a *App) { a.Win().ToggleArea(&a.W.Lay.RightBar) }},
-		{ID: "view.zen", Title: "禅模式", Group: "视图", Mods: ctrl | cmd, Key: ui.KeyZ,
+		{ID: "view.zen", Title: "禅模式", Group: "视图", Mods: ctrl | cmd, Key: ui.KeyZ, Chord: afterK(0, ui.KeyZ),
 			Checked: func(a *App) bool { return a.Win().ZenOn() }, Run: func(a *App) { a.Win().ToggleZen() }},
 		{ID: "view.zoomIn", Title: "放大", Group: "视图", Sep: true, Mods: cmd, Key: ui.KeyEqual, Run: func(a *App) { a.Prefs().ZoomIn() }},
 		{ID: "view.zoomOut", Title: "缩小", Group: "视图", Mods: cmd, Key: ui.KeyMinus, Run: func(a *App) { a.Prefs().ZoomOut() }},
@@ -426,21 +440,22 @@ func buildCommands() []*Command {
 	}...)
 	cs = append(cs, searchViewCommands()...)
 	cs = append(cs, []*Command{
-		{ID: "view.git", Title: "Git", Group: "视图", Mods: shift | cmd, Key: ui.KeyG,
+		{ID: "view.git", Title: "Git", Group: "视图", Mods: ctrl | shift, Key: ui.KeyG,
 			Checked: sidebarIs(workspace.ModeGit), Run: func(a *App) { a.Win().ToggleSidebarMode(workspace.ModeGit) }},
 		{ID: "view.outline", Title: "大纲", Group: "视图",
 			Checked: sidebarIs(workspace.ModeOutline), Run: func(a *App) { a.Win().ToggleSidebarMode(workspace.ModeOutline) }},
 	}...)
 	cs = append(cs, problemsMenuCommands()...)
+	cs = append(cs, panelViewCommands()...)
 	cs = append(cs, []*Command{
 		{ID: "view.splitRight", Title: "向右拆分编辑器", Short: "向右拆分", Group: "视图", Sep: true, Mods: cmd, Key: ui.KeyBackslash,
 			Enabled: hasDoc, Run: func(a *App) { a.Ed().SplitEditor(true) }},
-		{ID: "view.splitDown", Title: "向下拆分编辑器", Short: "向下拆分", Group: "视图", Mods: alt | cmd, Key: ui.KeyBackslash,
+		{ID: "view.splitDown", Title: "向下拆分编辑器", Short: "向下拆分", Group: "视图", Mods: alt | cmd, Key: ui.KeyBackslash, Chord: afterK(cmd, ui.KeyBackslash),
 			Enabled: hasDoc, Run: func(a *App) { a.Ed().SplitEditor(false) }},
-		{ID: "view.openInOtherGroup", Title: "在另一组里再开一份", Group: "视图", Mods: shift | cmd, Key: ui.KeyBackslash,
+		{ID: "view.openInOtherGroup", Title: "在另一组里再开一份", Group: "视图", Mods: ctrl | cmd, Key: ui.KeyBackslash,
 			Enabled: func(a *App) bool { return a.Ed().CanMirror(a.Ed().CurrentDoc()) }, Run: func(a *App) { a.Ed().OpenMirrorCurrent() }},
 		{ID: "view.mergeGroups", Title: "合并所有编辑器组", Group: "视图", Enabled: func(a *App) bool { return a.Ed().Split() }, Run: func(a *App) { a.Ed().MergeGroups() }},
-		{ID: "diff.unified", Title: "统一 diff", Group: "视图", Sub: "Diff", Sep: true, Mods: alt | cmd, Key: ui.KeyL, Context: DiffTab,
+		{ID: "diff.unified", Title: "统一 diff", Group: "视图", Sub: "Diff", Sep: true, Mods: ctrl | cmd, Key: ui.KeyL, Context: DiffTab,
 			Enabled: func(a *App) bool { d := a.Ed().CurrentDoc(); return d != nil && !d.DiffModel.OneSided() },
 			Checked: func(a *App) bool { return a.Ed().DiffUnified(a.Ed().CurrentDoc()) }, Run: func(a *App) { a.Ed().ToggleLayout() }},
 		{ID: "diff.full", Title: "只看改动附近", Group: "视图", Sub: "Diff", Mods: alt | cmd, Key: ui.KeyF, Context: DiffTab,
@@ -452,7 +467,7 @@ func buildCommands() []*Command {
 		{ID: "view.markdownPreview", Title: "Markdown / SVG 预览", Group: "视图", Sub: "Markdown", Mods: shift | cmd, Key: ui.KeyV,
 			Enabled: func(a *App) bool { d := a.Ed().CurrentDoc(); return d != nil && d.CanPreview() },
 			Checked: func(a *App) bool { d := a.Ed().CurrentDoc(); return d != nil && d.Preview }, Run: func(a *App) { a.MD().TogglePreview() }},
-		{ID: "view.markdownSidePreview", Title: "在旁边预览 Markdown", Short: "在旁边预览", Group: "视图", Sub: "Markdown", Mods: alt | shift | cmd, Key: ui.KeyV,
+		{ID: "view.markdownSidePreview", Title: "在旁边预览 Markdown", Short: "在旁边预览", Group: "视图", Sub: "Markdown", Mods: alt | shift | cmd, Key: ui.KeyV, Chord: afterK(0, ui.KeyV),
 			Enabled: func(a *App) bool { return a.Ed().CanSidePreview() },
 			Checked: func(a *App) bool { return a.Ed().sidePreviewOn() }, Run: func(a *App) { a.Ed().ToggleSidePreview() }},
 		{ID: "view.markdownLockPreview", Title: "锁定 Markdown 预览", Short: "锁定预览", Group: "视图", Sub: "Markdown", // 锁定的并排预览不跟着换到别的 Markdown 标签
@@ -484,6 +499,7 @@ func buildCommands() []*Command {
 		{ID: "edit.find", Title: "查找…", Group: "编辑", Sep: true, Mods: cmd, Key: ui.KeyF, Context: Editor, Enabled: canFind, Run: findIn(text.Find, 0), ed: text.Find},
 		{ID: "edit.replace", Title: "替换…", Group: "编辑", Mods: alt | cmd, Key: ui.KeyF, Context: Editor, Enabled: canReplace, Run: replaceIn, ed: text.FindReplace},
 		{ID: "edit.findNext", Title: "查找下一个", Group: "编辑", Mods: cmd, Key: ui.KeyG, Context: Editor, Enabled: canFind, Run: findIn(text.FindNext, 1), ed: text.FindNext},
+		{ID: "edit.findPrev", Title: "查找上一个", Group: "编辑", Mods: shift | cmd, Key: ui.KeyG, Context: Editor, Enabled: canFind, Run: findIn(text.FindPrevious, -1), ed: text.FindPrevious},
 	}...)
 	cs = append(cs, searchEditCommands()...)
 	cs = append(cs, []*Command{
@@ -523,7 +539,7 @@ func buildCommands() []*Command {
 	cs = append(cs, []*Command{
 		// Git
 		{ID: "git.fetch", Title: "抓取（fetch --prune）", Writes: true, Group: "Git", Enabled: hasRepo, Why: repoWhy(FetchWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Fetch(p0) })},
-		{ID: "git.pull", Title: "拉取", Writes: true, Group: "Git", Mods: shift | cmd, Key: ui.KeyU,
+		{ID: "git.pull", Title: "拉取", Writes: true, Group: "Git", Mods: alt | cmd, Key: ui.KeyU,
 			Enabled: hasRepo, Why: repoWhy(PullWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Pull(p0) })},
 		{ID: "git.push", Title: "推送", Writes: true, Group: "Git", Mods: alt | cmd, Key: ui.KeyP, Enabled: hasRepo, Why: repoWhy(PushWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Push(p0) })},
 		{ID: "git.pushForce", Title: "强制推送（--force-with-lease）…", Writes: true, Danger: true, Group: "Git",
@@ -591,7 +607,7 @@ func buildCommands() []*Command {
 			Run:     func(a *App) { a.JumpRepo(i) }})
 	}
 	cs = append(cs,
-		&Command{ID: "repo.add", Title: "添加仓库…", Group: "仓库", Sep: true, Mods: shift | cmd, Key: ui.KeyO, Enabled: hasWs, Run: func(a *App) { a.Repos().ChooseRepoDir() }},
+		&Command{ID: "repo.add", Title: "添加仓库…", Group: "仓库", Sep: true, Mods: alt | shift | cmd, Key: ui.KeyO, Enabled: hasWs, Run: func(a *App) { a.Repos().ChooseRepoDir() }},
 		&Command{ID: "repo.clone", Title: "克隆仓库…", Group: "仓库", Run: func(a *App) { a.Ops().OpenClone() }}, // 空工作区也能克隆：克隆完当工作区打开
 		&Command{ID: "repo.showHidden", Title: "显示移除的工作区仓库", Group: "仓库",
 			Enabled: func(a *App) bool { return len(a.Repos().HiddenRepos()) > 0 }, Run: func(a *App) { a.Repos().ShowAllRepos() }},
@@ -618,13 +634,12 @@ func buildCommands() []*Command {
 		&Command{ID: "app.settingsReset", Title: "恢复默认设置…", Writes: true, Group: AppGroup, Run: func(a *App) { a.Prefs().ResetSettings() }},
 
 		// 帮助：上面的搜索框是系统的
-		&Command{ID: "app.shortcuts", Title: "键盘快捷键", Group: "帮助", Run: func(a *App) {
+		&Command{ID: "app.shortcuts", Title: "键盘快捷键", Group: "帮助", Chord: afterK(cmd, ui.KeyS), Run: func(a *App) {
 			a.W.Proc.WantSettingsPage("快捷键")
 			a.Exec("app.settings")
 		}},
 
-		// ⇧⌘O 是添加仓库，跳到符号换成 ⌃⇧O
-		&Command{ID: "editor.symbol", Title: "跳到符号…", Mods: ctrl | shift, Key: ui.KeyO, Context: Editor, Enabled: hasEditor,
+		&Command{ID: "editor.symbol", Title: "跳到符号…", Mods: shift | cmd, Key: ui.KeyO, Context: Editor, Enabled: hasEditor,
 			Run: func(a *App) { a.Palette().FindWith("@") }},
 	)
 	cs = append(cs, lspEditorCommands()...)
@@ -773,7 +788,6 @@ var editorTable = []struct {
 	{text.CamelCase, "转成 camelCase", "大小写", edits},
 	{text.PascalCase, "转成 PascalCase", "大小写", edits},
 
-	{text.FindPrevious, "查找上一个", "查找", 0},
 	{text.UseSelectionForFind, "用选中的文字查找", "查找", 0},
 	{text.FindInSelection, "在选区里查找", "查找", 0},
 
@@ -908,8 +922,11 @@ func windowKey(c *Command) bool {
 
 // RunKey 执行 mods+key 对应的、现在能用的第一个命令（如 ⌥⌘F：Diff 标签里是“只看改动附近”，文件标签里是替换；
 // ⌘W：键盘在终端里是关掉那一格，否则关标签；⌘D：终端里是分屏，文件树里是创建副本），返回有没有执行。键盘在终端里时终端的先。
-// 编辑器按了和弦的第一个键（⌘K）、正等着第二个时先问它：菜单先接到按键，⌘K ⌘0 的 ⌘0 到这里是"实际大小"。
+// 等着组合键的第二下时先看它（chordSecond）。编辑器按了和弦的第一个键（⌘K）、正等着第二个时先问它：菜单先接到按键，⌘K ⌘0 的 ⌘0 到这里是"实际大小"。
 func (a *App) RunKey(mods ui.Modifiers, key ui.Key) bool {
+	if a.chordSecond(mods, key) {
+		return true
+	}
 	if d := a.Ed().CurrentDoc(); d != nil && d.ChordKey(text.Binding{Mods: mods, Key: key}) {
 		a.W.Changed()
 		return true
@@ -921,6 +938,9 @@ func (a *App) RunKey(mods ui.Modifiers, key ui.Key) bool {
 	}
 	if a.Term().TermHasFocus() && findTermCommand(a.W.Proc, mods, key) != nil { // 现在做不了也不漏给别的命令：键盘在终端里
 		a.W.Changed()
+		return true
+	}
+	if a.chordFirst(mods, key) {
 		return true
 	}
 	return a.tellWhy(mods, key)

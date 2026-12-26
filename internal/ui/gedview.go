@@ -275,6 +275,7 @@ func diffBaseStyle(win *app.Window, actEd app.EdMod, actOps app.OpsMod, actSearc
 		line, _, ok := g.Caret()
 		return cmd == text.RevertHunk && ok && actOps.RevertDiffHunk(d, line)
 	}
+	s.Chord = actEd.RunChord
 	s.Denied = func() { actOps.SayDiffLocked(d) }
 	s.Guides = true                       // 和编辑器一样画缩进参考线
 	s.Changed = hook().changed            // 拖着选字、选行不经过 observe，自己说一声

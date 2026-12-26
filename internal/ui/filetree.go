@@ -231,7 +231,7 @@ func (t *fileTree) keys() {
 	on("tree.trash", t.tree.TrashChosen)
 	on("tree.openSide", t.tree.OpenSideChosen)
 	on("tree.quickLook", t.tree.QuickLookChosen)
-	on("tree.duplicate", t.tree.DuplicateChosen) // ⌘D：菜单里只有键盘在终端里时才写着它
+	on("tree.duplicate", t.tree.DuplicateChosen) // ⌘D：不在菜单里，键先到文件树
 	edit := map[string]func(){"tree.copy": t.tree.CopyChosen, "tree.paste": t.tree.PasteChosen, "tree.undoKey": func() { t.tree.UndoFile() }}
 	for id, fn := range edit {
 		on(id, fn)

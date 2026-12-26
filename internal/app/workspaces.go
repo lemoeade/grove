@@ -574,7 +574,7 @@ func (sp SpaceMod) switchTo(t wsTarget) {
 	sp.a.Ws = n.Ws                                                                      // Window（窗口、设置窗口、系统接口、输出栏、取消后留下锁文件的提示）留着
 	sp.a.W.after = nil                                                                  // 旧工作区排下的 AfterFrame 回调不带到新工作区
 	sp.a.Win().dismissIf(func(d Dialog) bool { _, alert := d.(*Alert); return !alert }) // 问的都是旧工作区里的东西；出错提示留着
-	sp.a.W.focus = focusState{}                                                         // 焦点请求说的也是旧工作区里的东西
+	sp.a.W.kbd.focus = focusState{}                                                     // 焦点请求说的也是旧工作区里的东西
 	if sp.a.W.Win != nil {
 		sp.a.W.Win.SetTitle(sp.Title())
 	}

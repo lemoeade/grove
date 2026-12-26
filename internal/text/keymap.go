@@ -51,11 +51,14 @@ func (k *Keymap) Lookup(mods ui.Modifiers, key ui.Key, bindings []Binding, plain
 		}
 	}
 	if prefix {
-		k.Chord, k.On, k.since = Binding{Mods: mods, Key: key}, true, time.Time{}
+		k.Begin(Binding{Mods: mods, Key: key})
 		return ChordPending
 	}
 	return NoCommand
 }
+
+// Begin 记下和弦的第一个键 b，从下一次 Tick 起算等第二个的时间。
+func (k *Keymap) Begin(b Binding) { k.Chord, k.On, k.since = b, true, time.Time{} }
 
 // Second 是和弦的第一个键后面接 mods+key 是哪个命令；没有这个和弦是 NoCommand。
 func (k *Keymap) Second(mods ui.Modifiers, key ui.Key, bindings []Binding, plain bool) Command {

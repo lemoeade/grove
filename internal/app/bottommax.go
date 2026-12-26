@@ -22,7 +22,7 @@ func (wi WinMod) ToggleBottomMax() {
 // showEditor 是要让编辑器区看得见（打开、切到编辑器标签）：底栏最大化着就还原。
 func (wi WinMod) showEditor() { wi.a.Ws.BottomMax = false }
 
-// ToggleSidebarMode 是 ⇧⌘E / ⇧⌘G：侧栏已经开在这个模式就关上，否则打开并切过去（⇧⌘F 总是打开搜索页、焦点给搜索框）。
+// ToggleSidebarMode 是 ⇧⌘E / ⌃⇧G：侧栏已经开在这个模式就关上，否则打开并切过去（⇧⌘F 总是打开搜索页、焦点给搜索框）。
 func (wi WinMod) ToggleSidebarMode(mode string) {
 	lay := &wi.a.W.Lay
 	if lay.Sidebar && lay.SidebarMode == mode {
@@ -49,6 +49,27 @@ func (wi WinMod) ToggleArea(area *bool) {
 		}
 	}
 	wi.a.MarkDirty()
+}
+
+// OutputShown 是底栏开着、停在"输出"。
+func (wi WinMod) OutputShown() bool {
+	return wi.a.W.Lay.BottomBar && wi.a.W.BottomTab == BottomOutput
+}
+
+// ToggleOutput 是 ⇧⌘U：底栏停在"输出"就收起，否则打开、翻过去（和问题面板的 ⇧⌘M 一样）。
+func (wi WinMod) ToggleOutput() {
+	if wi.OutputShown() {
+		wi.ToggleArea(&wi.a.W.Lay.BottomBar)
+		return
+	}
+	wi.ShowOutput()
+}
+
+// Close 关掉这个窗口（⇧⌘W）；没保存的照样问。
+func (wi WinMod) Close() {
+	if wi.a.W.Win != nil {
+		wi.a.W.Win.Close()
+	}
 }
 
 // ShowOutput 打开底栏、翻到"输出"。

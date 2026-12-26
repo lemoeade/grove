@@ -766,7 +766,7 @@ func (sp SpaceMod) aside(win *mygo.Window) bool {
 	return win != nil && sp.a.W.Windows != nil && sp.a.W.Windows.of(win) == nil
 }
 
-// NewWindow 开一个空工作区的新窗口（⌥⌘N）。
+// NewWindow 开一个空工作区的新窗口（⇧⌘N）。
 func (sp SpaceMod) NewWindow() {
 	if sp.a.W.Windows != nil {
 		sp.a.W.Windows.Open("", sp.a)

@@ -33,7 +33,7 @@ func TestLayoutShortcuts(t *testing.T) {
 		mode string
 		text string
 	}{
-		{wui.Cmd | wui.Shift, wui.KeyG, workspace.ModeGit, commitPlaceholder()},
+		{wui.Ctrl | wui.Shift, wui.KeyG, workspace.ModeGit, commitPlaceholder()},
 		{wui.Cmd | wui.Shift, wui.KeyF, workspace.ModeSearch, "在所有文件里搜文字"},
 		{wui.Cmd | wui.Shift, wui.KeyE, workspace.ModeFiles, "筛选文件"},
 	} {
@@ -43,7 +43,7 @@ func TestLayoutShortcuts(t *testing.T) {
 			t.Errorf("切到 %s 后 mode=%q，界面上没有 %q", k.mode, uitest.SidebarMode(a), k.text)
 		}
 	}
-	// ⇧⌘F 不像 ⇧⌘E / ⇧⌘G 那样开关：已经在搜索页也只是把焦点给搜索框
+	// ⇧⌘F 不像 ⇧⌘E / ⌃⇧G 那样开关：已经在搜索页也只是把焦点给搜索框
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
 	tt.Frame()
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyF)
@@ -99,7 +99,7 @@ func TestLayoutShortcuts(t *testing.T) {
 		}
 	}
 
-	// 隐藏的侧栏用 ⇧⌘G 叫出来，直接是 Git 栏
+	// 隐藏的侧栏用 ⌃⇧G 叫出来，直接是 Git 栏
 	tt.Key(wui.Cmd, wui.KeyB)
 	tt.Frame()
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyE)

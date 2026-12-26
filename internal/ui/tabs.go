@@ -102,6 +102,11 @@ func (m *area) groupCard(g *app.Group) {
 		if d == nil || !d.IsChangeDiff() || !box.Focused() {
 			return false
 		}
+		if first := d.Chord(); first.Key != 0 && m.ed.RunChord(first, text.Binding{Mods: k.Mods & keyMods, Key: k.Key}) { // ⌘K Z 这些窗口的组合键
+			d.CancelChord()
+			h.changed()
+			return true
+		}
 		ok := d.CardKey(text.Binding{Mods: k.Mods & keyMods, Key: k.Key}, m.win.Proc.Keys().DiffBindings(), func(cmd text.Command) bool { return diffCommand(m.ops, d, cmd) })
 		if ok {
 			h.changed()

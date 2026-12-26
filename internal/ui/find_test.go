@@ -230,7 +230,7 @@ func TestFindBarHistoryAndScope(t *testing.T) {
 	// 全选以后打开：不拿它当要找的字，选区按钮能按
 	d.Run(text.SelectAll)
 	key(wui.Cmd, wui.KeyF)
-	const scope = "在选区里查找"
+	const scope = "在选区里查找（⌥⌘L）"
 	if find().Text != "第 2 行" {
 		t.Fatalf("选着好几行按 ⌘F，框里成了 %q", find().Text)
 	}

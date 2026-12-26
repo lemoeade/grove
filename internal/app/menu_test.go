@@ -157,7 +157,7 @@ func TestMenuFollowsState(t *testing.T) {
 	a.Ws.Editor.Docs = []*docs.Doc{{Kind: docs.Diff, Document: &docs.Document{}}}
 	a.EndFrame()
 	check("Diff 标签", "file.close", false, "Cmd+W")
-	check("Diff 标签", "diff.unified", false, "Cmd+Alt+L")
+	check("Diff 标签", "diff.unified", false, "Cmd+Ctrl+L")
 	if mygo.App.Menu() != bar {
 		t.Error("只是灰和键变了，不该重建整个菜单")
 	}
@@ -172,7 +172,7 @@ func TestCloseFrontWindow(t *testing.T) {
 	a, b := h.w.Apps[0], h.w.Open(ws[1], nil)
 	a.W.Win, b.W.Win = new(mygo.Window), new(mygo.Window)
 	other := new(mygo.Window) // 设置、关于
-	tab, pane, all := Find("file.close"), Find("term.closePane"), Find("file.closeAll")
+	tab, pane, all, whole := Find("file.close"), Find("term.closePane"), Find("file.closeAll"), Find("file.closeWindow")
 	for _, c := range []struct {
 		name  string
 		cmd   *Command
@@ -182,7 +182,7 @@ func TestCloseFrontWindow(t *testing.T) {
 	}{
 		{"设置里按 ⌘W", tab, other, true, true}, {"设置里点关闭标签", tab, other, false, true},
 		{"设置里按 ⌘W，写在终端那条上", pane, other, true, true}, {"设置里点关闭终端", pane, other, false, false},
-		{"设置里按 ⇧⌘W", all, other, true, false},
+		{"设置里按 ⇧⌘W", whole, other, true, true}, {"设置里点关闭窗口", whole, other, false, true}, {"设置里点关闭全部", all, other, false, false},
 		{"前台的工作台窗口", tab, b.W.Win, true, false}, {"另一个工作台窗口", tab, a.W.Win, true, false}, {"没有窗口在前面", tab, nil, true, false},
 	} {
 		if got := b.closesFront(c.cmd, c.win, c.keyed); got != c.want {
@@ -196,7 +196,7 @@ func TestCloseFrontWindow(t *testing.T) {
 		win  *mygo.Window
 		want bool
 	}{
-		{"设置、关于里按 ⇧⌘W", all, other, true}, {"设置、关于里按 ⌥⌘W", saved, other, true}, {"设置、关于里按 ⌘W", tab, other, false},
+		{"设置、关于里点关闭全部", all, other, true}, {"设置、关于里按 ⌥⌘W", saved, other, true}, {"设置、关于里按 ⌘W", tab, other, false},
 		{"工作台窗口", all, b.W.Win, false}, {"没有窗口在前面", saved, nil, false},
 	} {
 		if got := b.tabsBehind(c.cmd, c.win); got != c.want {
@@ -222,16 +222,17 @@ func TestMenuKeysInSettings(t *testing.T) {
 	}
 	check("键盘在终端里", "term.closePane", true)
 	check("键盘在终端里", "file.close", false)
-	check("键盘在终端里", "file.closeAll", true)
+	check("键盘在终端里", "file.closeWindow", true)
 	check("键盘在终端里", "file.closeSaved", true)
 	a.Win().AtSettings(true)
 	for _, id := range []string{"term.closePane", "term.splitRight", "term.clear", "edit.find", "file.closeAll", "file.closeSaved"} {
 		check("在设置窗口里", id, false)
 	}
 	check("在设置窗口里", "file.close", true)
+	check("在设置窗口里", "file.closeWindow", true)
 	a.Win().AtSettings(false)
 	check("回来了", "term.closePane", true)
-	check("回来了", "file.closeAll", true)
+	check("回来了", "file.closeSaved", true)
 }
 
 // 灰着的菜单项不写键，按键就到窗口根上：能说原因的说，说不出的也算接了（⌥J 不在文件里打出 ∆、⌃- 不交给 shell）；

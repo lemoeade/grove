@@ -365,6 +365,7 @@ func (w *edWire) baseStyle(font wui.Font) ged.Style {
 	s.Fallback = func(cmd text.Command) bool {
 		return w.fallback(cmd)
 	}
+	s.Chord = w.ed.RunChord
 	s.Hover, s.NoteHover = act2(w.hover), act1(w.noteHover)
 	s.GutterClick = func(line int) bool { return w.ed.TogglePeek(d, line) }
 	s.NoteColor = faintInk(theme())

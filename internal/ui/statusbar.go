@@ -90,7 +90,11 @@ func statusBar(a *app.App) {
 		})
 		doc := docBar{cur: a.Ed().CurrentDoc}
 		doc.it = read(func() docItems {
-			return docItemsOf(a.MD().IndentLabel, a.Ed().RepoOf, a.Term().TermTabOf, doc.cur(), fit.Get())
+			it := docItemsOf(a.MD().IndentLabel, a.Ed().RepoOf, a.Term().TermTabOf, doc.cur(), fit.Get())
+			if c := a.Win().Chord(); c.Key != 0 { // 键盘不在编辑器里时按的 ⌘K
+				it.chord = chordWaiting(c)
+			}
+			return it
 		})
 		blameStatus(a.Hist(), a.Ed(), fit)
 		doc.notes(a.Hist(), a.Ops())

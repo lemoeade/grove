@@ -102,7 +102,7 @@ once.
 What stays on `App` (the module accessors and the methods in the core files `app.go`, `feedback.go`, `menu.go`, `frame.go`,
 `commands.go`, `bind.go`, `datadrop.go`, `splittree.go`, `process.go`, `procstate.go`, `paletteitem.go`, `rowcache.go`,
 `debounce.go`, `memtrim.go`, `probhost.go`, `langhost.go`, `probcommands.go`, `lspcommands.go`, `filelog.go`,
-`windowstate.go`) is the composition core:
+`windowstate.go`, `chords.go`) is the composition core:
 the command table and `Exec`, talking to the user (`Ask`, `AskDanger`, `Fail`, the `Say` methods),
 the frame phases (`BeginFrame`, `EndFrame`, `AfterFrame`), `MarkDirty`, the menu bar, the binding accessors and the dialog
 openers that span several modules. Reads that only look at
@@ -448,7 +448,7 @@ Generated from the registry:
   - **An item shows its key only while pressing it runs that item** (`keyInMenu`, `keyOwner`). The menu bar gets keys before
     whatever has the keyboard, and AppKit swallows the key of a gray item too (see
     [pitfalls](../pitfalls.md#keyboard-and-shortcuts)). So a gray item has no key, and a key several commands share is on the one
-    it means right now: ⌘W on Close Terminal while the keyboard is in a terminal and on Close Tab elsewhere, ⌘D on Split Right
+    it means right now: ⌘W on Close Terminal while the keyboard is in a terminal and on Close Tab elsewhere, ⌘\ on Split Right
     only in a terminal. In the Settings window the keys of the editor, the terminal and the history are on none (`inSettings`,
     whichever window Settings belongs to). Clicking an item runs it wherever the keyboard is.
   - **⌘W closes what is in front.** Settings and About have no tabs, and `Windows.For` hands their clicks to the workbench window
@@ -459,13 +459,19 @@ Generated from the registry:
   window root. With a menu bar, the menu receives key presses first, so menu shortcuts take precedence over the editor's
   shortcuts for the same key; without one (tests, `WORKBENCH_PLAIN`), the window-root registration catches them. The
   same key can mean different commands in different contexts (⌥⌘F is Show Only Lines Around Changes in a Diff and Replace in a file tab;
-  ⌘D splits in the terminal and duplicates in the file tree). A key pressed on an item of the menu bar goes through
+  ⌘\ splits the terminal or the editor, whichever has the keyboard). A key pressed on an item of the menu bar goes through
   `RunKey(mods, key)`, which picks the first command, in registration order, that can currently run (`keyOwner`). `RunKey` only
   dispatches commands that have a `Run`: the global / Diff / editor ones without `Local` (`windowKey`), plus those for
   the terminal and file tree. The window root and the terminal use `PressKey`: when nothing can run and the key belongs to an
   item of the menu bar (`menuKey`), it says why if the command knows, and takes the key either way, so ⌥J doesn't type ∆ into a
   file outside a Diff and ⌃- doesn't reach the shell. The few of these keys the editor widget has a default for, such as ⇧⌘U, are
   taken from it (`editorBindings`).
+- **Two-stroke keys** (`Command.Chord`, `app/chords.go`): ⌘K Z (Zen Mode), ⌘K ⌘W (Close All Tabs), ⌘K ⌘S (Keyboard Shortcuts) and
+  the others that VS Code has. The editor and the Diff have chords of their own that start with ⌘K, so whichever has the keyboard
+  records the first stroke, and nothing on the window records it a second time; the second stroke is offered to the window's commands
+  first (`Style.Chord` → `EdMod.RunChord`, or `chordSecond` when the menu bar got the key), then to the editor's own. Elsewhere `RunKey`
+  records it in `Window.kbd.chord`, and `windowChord` (`ui/view.go`) registers the second strokes while it waits. In a terminal ⌘K
+  clears the screen and there are no chords. A command whose key you change has no chord any more (`hasChord`).
 - **Tooltips**: `Tip(text, id)` appends the key in parentheses at the end of a sentence; `KeyText` / `KeyHint` give
   keys for use mid-sentence. The UI writes them when it builds an element; changing a shortcut changes
   `KeysRev`, which rebuilds the window's content.

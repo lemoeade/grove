@@ -164,13 +164,15 @@ traps:
   KeyUnknown` (only `Code` set); filter with `unnamedKey` in key-recording UIs.
 - On macOS, menu bar shortcuts intercept keys before the editor and terminal (`performKeyEquivalent` isn't overridden), so
   an editor binding whose first stroke is in the menu never arrives in real windows (even though it works in headless tests
-  without a menu bar): `⇧⌘G`, `⇧⌘H` and `⇧⌘\` shadow editor bindings that way. The second stroke of a chord has the same
+  without a menu bar): `⇧⌘U` and `⇧⌘H` shadow editor bindings that way. The second stroke of a chord has the same
   problem (`⌘0` of `⌘K ⌘0` reaches "Actual Size"), so `RunKey` first offers every key to an editor that waits for one
-  (`Doc.ChordKey`). Keys needed by a focused terminal (`⌘W`, `⇧⌘[`) must be registered in the command registry with
+  (`Doc.ChordKey`). The other way round, a chord of the window (`⌘K ⌘W`) has to be asked for before the editor's own second
+  strokes and before the menu item that has `⌘W` (`chordSecond`). Items with a system role (Quit `⌘Q`, Hide `⌘H`, Cut `⌘X`…) never reach `RunKey`, so no chord may end in
+  their keys: `⌘K ⌘Q` would quit. Keys needed by a focused terminal (`⌘W`, `⇧⌘[`) must be registered in the command registry with
   `Context: Terminal` *before* the global command so `RunKey` dispatches them first; `⌘K` and `⌘D`, which the window doesn't
   bind, reach their commands through `Options.OnKey`.
 - A mygo `MenuItem` can't show a key without registering it, and the menu then takes that key even when the focused element has
-  its own use for it. A key that means something else outside the terminal (`⌘D`, `⇧⌘D`) may only be in the menu while the
+  its own use for it. A key that means something else outside the terminal (`⌘\`, `⇧⌘D`) may only be in the menu while the
   keyboard is in a terminal, and has to be gone by the end of the frame in which the keyboard leaves: `syncTermKeys` calls
   `MenuItem.SetAccelerator` on the live items. Headless tests have no menu bar; check in a real window.
 - On macOS `⌃`-click is a secondary press: `OnClick` doesn't fire while `⌃` is held, `OnPressInside` / `OnPressOutside` do.

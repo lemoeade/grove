@@ -9,6 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/fonts"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/keys"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -109,8 +110,12 @@ func root(a *app.App) {
 	// 焦点在能打字的地方（编辑器、Diff）时 mygo 把 ⌥ 加字母留给打字（∆、Ω），不问上面的 Shortcut：它们没接的在这里补
 	// （⌥J 下一个文件、⌥Z 软换行）
 	altKeys := func(k wui.KeyEvent) bool {
+		if a.Win().Chord().Key != 0 && k.Key != wui.KeyUnknown { // 等着 ⌘K Z 的 Z：不打成字
+			return a.PressKey(k.Mods&keyMods, k.Key)
+		}
 		return k.Mods&wui.Alt != 0 && k.Mods&(wui.Super|wui.Ctrl) == 0 && a.PressKey(k.Mods, k.Key)
 	}
+	windowChord(a.Win(), a.PressKey)
 	keyboardBack(a.W, a.Ed(), a.Win())
 	mn := &ctxMenus{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), hist: a.Hist(), md: a.MD(), ops: a.Ops(), palette: a.Palette(),
 		repos: a.Repos(), search: a.Search(), space: a.Space(), term: a.Term(), tree: a.Tree(), focus: a.Win(), wt: a.Wt()}
@@ -129,6 +134,28 @@ func root(a *app.App) {
 		tabPicker(a.W.Settings(), a.Ed(), a.Term())
 	})
 	dialogs(a)
+}
+
+// windowChord 在窗口等着组合键的第二下时（⌘K Z，app/chords.go）登记能接上去的键：键盘哪也不在时没有元素把键交上来。
+// 等到时候（text.ChordWait）就不等了，Esc 也是。
+func windowChord(actWin app.WinMod, press func(wui.Modifiers, wui.Key) bool) {
+	h := hook()
+	when(func() bool { return actWin.Chord().Key != 0 }, func() {
+		for _, k := range append(actWin.ChordSeconds(actWin.Chord()), keys.Combo{Key: wui.KeyEscape}) {
+			wui.Shortcut(k.Mods, k.Key, act(func() { press(k.Mods, k.Key) }))
+		}
+		stop := func() {}
+		var tick func()
+		tick = func() {
+			if wait := actWin.ChordTick(h.c.Now()); wait > 0 { // 又按了一下 ⌘K：从头等
+				stop = h.c.After(wait, tick)
+			} else {
+				h.changed()
+			}
+		}
+		tick()
+		wui.OnCleanup(func() { stop() })
+	})
 }
 
 // panels 是窗口里开着哪些面板；built 分开第一次（Watch 建的时候先跑一遍，之前的是零值）和后来变了。

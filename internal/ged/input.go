@@ -146,6 +146,12 @@ func (e received) key() bool {
 	d, s := e.d, e.s
 	cmd := editor.NoCommand
 	if d.compose == "" { // 输入法正拼着字：键归它
+		if first := d.keys.Pending(); first.Key != 0 && s.Chord != nil && e.Key != wui.KeyUnknown {
+			if s.Chord(first, text.Binding{Mods: e.Mods & (wui.Shift | wui.Ctrl | wui.Alt | wui.Super), Key: e.Key}) {
+				d.keys.Cancel()
+				return true
+			}
+		}
 		cmd = d.keys.lookup(e.InputEvent, s, d.plain)
 	}
 	if !d.plain && (cmd == text.ChordPending || cmd == text.ChordDropped || text.ForDiff(cmd)) { // 有没有光标、新的一边是不是空的都一样

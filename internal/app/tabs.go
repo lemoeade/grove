@@ -778,8 +778,8 @@ func (em EdMod) RemoveDoc(d *docs.Doc) {
 func (em EdMod) CloseCurrent() {
 	if d := em.CurrentDoc(); d != nil {
 		em.CloseDoc(d)
-	} else if em.a.W.Win != nil {
-		em.a.W.Win.Close()
+	} else {
+		em.a.Win().Close()
 	}
 }
 
@@ -806,7 +806,7 @@ func (em EdMod) closeDocs(ds []*docs.Doc, keep *docs.Doc) {
 	}
 }
 
-// CloseOthers 关掉有键盘的这组里除 keep 之外没改过的标签；改过的、有命令在跑的终端留着并提示。keep 为 nil 就是关全部（⇧⌘W）。
+// CloseOthers 关掉有键盘的这组里除 keep 之外没改过的标签；改过的、有命令在跑的终端留着并提示。keep 为 nil 就是关全部（⌘K ⌘W）。
 func (em EdMod) CloseOthers(keep *docs.Doc) { em.closeDocs(em.st().Docs, keep) }
 
 // CloseSaved 关掉有键盘的这组里没改过的标签（包括预览标签），改过的留着（"关闭已保存的标签"，⌥⌘W）。
@@ -972,7 +972,7 @@ func (em EdMod) DiffUnified(d *docs.Doc) bool {
 	return em.a.W.Lay.Diff == workspace.DiffUnified
 }
 
-// ToggleLayout 把 diff 从现在看到的换成另一种（⌥⌘L 并排、统一），所有 Diff 标签都跟着。换成的正好是现在这么宽自己会排成的，
+// ToggleLayout 把 diff 从现在看到的换成另一种（⌃⌘L 并排、统一），所有 Diff 标签都跟着。换成的正好是现在这么宽自己会排成的，
 // 就回到看宽度定；不是的话记成选过的，变宽、变窄都不再换。
 func (em EdMod) ToggleLayout() {
 	d := em.CurrentDoc()

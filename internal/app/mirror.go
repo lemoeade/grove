@@ -7,7 +7,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// 同一个文件在两组里开（镜像标签）：view.openInOtherGroup（⇧⌘\）在另一组里再开一份，和正本共用一个 docs.Document
+// 同一个文件在两组里开（镜像标签）：view.openInOtherGroup（⌃⌘\）在另一组里再开一份，和正本共用一个 docs.Document
 // （缓冲区、对比基准、从磁盘读来的状态），光标、滚动、折叠、查找、预览各自的。读盘、保存、外部改动、换编码 / 语言 /
 // 缩进 / 换行落在共用的文档上，几份自然一起变；读完时别的几份的光标、还没跳的跳转跟着（docs.Doc.ApplyFile 的 mirrors）。打开文件（文件树、⌘P、跳转）
 // 找的是正本（Copy 为 0），镜像只从这条命令来。
@@ -111,7 +111,7 @@ func (em EdMod) OpenMirror(d *docs.Doc) *docs.Doc {
 	return m
 }
 
-// OpenMirrorCurrent 是 ⇧⌘\：当前标签在另一组里再开一份。
+// OpenMirrorCurrent 是 ⌃⌘\：当前标签在另一组里再开一份。
 func (em EdMod) OpenMirrorCurrent() { em.OpenMirror(em.CurrentDoc()) }
 
 // promoteCopy 是关掉正本 d 时把 Copy 最小的那份提成正本（它的 Key 变成正本的，会话里也跟着）；

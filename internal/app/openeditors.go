@@ -88,7 +88,7 @@ func (em EdMod) OpenEditorDetail(d *docs.Doc) string {
 	return s
 }
 
-// CloseAllEditors 是打开的编辑器头上的“关闭全部”：所有组的标签照“关闭全部标签”的规矩关（那个命令 ⇧⌘W 只关有键盘的那组），
+// CloseAllEditors 是打开的编辑器头上的“关闭全部”：所有组的标签照“关闭全部标签”的规矩关（那个命令 ⌘K ⌘W 只关有键盘的那组），
 // 改过的、终端还在跑的留着，合起来提示一次。
 func (em EdMod) CloseAllEditors() { em.closeDocs(em.AllDocs(), nil) }
 

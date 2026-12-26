@@ -101,7 +101,7 @@ func moduleOfFacade(nt *types.Named) *AppModule {
 // 落在拼装层的代码模块的规矩管不到，不能是漏登记落进来的。
 var CoreFiles = []string{"app.go", "feedback.go", "menu.go", "frame.go", "commands.go", "bind.go", "datadrop.go", "splittree.go", "process.go", "procstate.go",
 	"paletteitem.go", "rowcache.go", "debounce.go", "memtrim.go", "probhost.go", "langhost.go", "probcommands.go", "lspcommands.go",
-	"filelog.go", "windowstate.go"}
+	"filelog.go", "windowstate.go", "chords.go"}
 
 // moduleOfFile 是 app 的文件 base 属于哪个模块（nil 为拼装层：app.go、commands.go、frame.go……）。
 func moduleOfFile(base string) *AppModule {

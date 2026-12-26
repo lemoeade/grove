@@ -48,7 +48,7 @@ about 79 MiB of memory when idle.
   added. `⌘C` / `⌘X` without a selection take the whole line, and selected text can be dragged.
 - Several carets with `⌥`-click, `⌥⇧`-drag for a block, or `⌘D` for the next occurrence. **Go to Last Edit Location** in the Go
   menu returns to where you last changed something.
-- Drag tabs to an edge (or press `⌘\` / `⌥⌘\`) to split the editor area, and `⇧⌘\` to open a mirror tab of the same
+- Drag tabs to an edge (or press `⌘\` / `⌥⌘\`) to split the editor area, and `⌃⌘\` to open a mirror tab of the same
   file. Replaced preview tabs reopen where you left off.
 - One box for everything: `⌘P` finds files, commands and repositories by name, in English or Chinese. Git commands say
   which repo and branch they act on, and a command that changes something is never preselected, so Return can't push by
@@ -100,7 +100,7 @@ about 79 MiB of memory when idle.
 - **Editable diffs**: click into the right side of an unstaged, untracked or conflicted diff and type directly (`⌘S`
   saves, `J` / `K` or `⌘F8` / `⇧⌘F8` go from change to change and on to the next file, `⌥Z` toggles soft wrap,
   collapsed-lines bars show the enclosing function). A diff that has no room for two columns is shown unified until you
-  pick a layout (`⌥⌘L`). Stage, unstage or discard by hunk or by selected lines (`⌘K ⌥⌘S`, `⌘K ⌘N`, `⌘K ⌘R`), or act
+  pick a layout (`⌃⌘L`). Stage, unstage or discard by hunk or by selected lines (`⌘K ⌥⌘S`, `⌘K ⌘N`, `⌘K ⌘R`), or act
   on selected change rows from the keyboard (`Space` stages / unstages, `⌘⌫` discards).
 - **Commit box**: sits at the top of each repo as a single input line; once you type a message, the Commit button shows
   how many files it will commit (when nothing is staged, it commits all changes including untracked files), with `▾` for
@@ -214,7 +214,7 @@ auto-updates, signing and DMG packaging.
 
 Press `⌘O` to open a folder, or choose File → Open Workspace File… for a `.code-workspace` file. From the command line,
 `open -a Grove <path>` opens a folder, a workspace file, or any other file, which opens in the window that has its repository.
-`⌘1–9` jumps to the repo with that number, `⌘J` shows or hides the bottom panel, and `⇧⌘J` maximizes the bottom panel over
+`⌘1–9` jumps to the repo with that number, `` ⌃` `` shows the terminal and hides it again, `⌘J` shows or hides the bottom panel, and `⇧⌘J` maximizes the bottom panel over
 the editor area (press it again, or double-click the blank part of the panel's header, to restore).
 See [docs/shortcuts.md](docs/shortcuts.md) for the full shortcut list.
 
