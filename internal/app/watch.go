@@ -135,7 +135,7 @@ type refreshDelta struct {
 
 // afterRefresh 是读完一个仓库（新状态已经放进 r）之后各模块跟上的流水线，顺序是有意的，别打乱：
 // 语言服务器换分支 → Git 面板丢掉没了的 stash、文件树换子模块状态 → 跟上进行中的 rebase 和放回时有冲突的贮藏 → 历史的选中留在原来那行 →
-// 普通文件夹 / 仓库互换 → worktree → 引用历史 → 文件树的增量 → 改动标记 → 这个仓库的标签 → Git 面板的选中。
+// 普通文件夹 / 仓库互换 → worktree → 引用历史 → 文件树的增量 → 改动标记 → 这个仓库的标签 → 标签的 .editorconfig → Git 面板的选中。
 func (rm ReposMod) afterRefresh(r *Repo, d refreshDelta) {
 	if d.moved {
 		rm.a.LSP().LSPReloadRoot(r.Root) // langclient
@@ -163,6 +163,7 @@ func (rm ReposMod) afterRefresh(r *Repo, d refreshDelta) {
 	}
 	FilesOf(r).Version++               // 文件树上的改动标记跟着状态变
 	rm.a.Ed().syncDocs(r, d.checkBase) // editors
+	rm.a.Ed().syncRules()              // editors
 	rm.a.Git().syncChangeSel()         // gitpanel
 }
 

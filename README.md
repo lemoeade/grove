@@ -50,6 +50,7 @@ about 79 MiB of memory when idle.
   menu returns to where you last changed something.
 - Drag tabs to an edge (or press `⌘\` / `⌥⌘\`) to split the editor area, and `⌃⌘\` to open a mirror tab of the same
   file. Replaced preview tabs reopen where you left off.
+- A project's `.editorconfig` sets indentation, trailing whitespace, the final newline and line endings.
 - One box for everything: `⌘P` finds files, commands and repositories by name, in English or Chinese. Git commands say
   which repo and branch they act on, and a command that changes something is never preselected, so Return can't push by
   accident. `⇧⌘P` lists commands and settings only, the ones you used last first. `:` and `@` show the line or symbol in the

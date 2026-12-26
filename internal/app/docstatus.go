@@ -25,15 +25,30 @@ func restoreLook(d *docs.Doc, lang, indent string) {
 	}
 }
 
-// DocIndent 是 d 现在用的缩进，写法同设置里的（"" 跟文件里用的、"tab"、"2"、"4"、"8"）：这个文件选过的，没选跟设置。
+// DocIndent 是 d 现在用的缩进，写法同设置里的（"" 跟文件里用的、"tab"、"2"、"4"、"8"）：这个文件选过的，没选按项目的
+// .editorconfig，那里没定的跟设置。
 func (rm ReposMod) DocIndent(d *docs.Doc) string {
 	switch d.Indent {
 	case "":
-		return rm.a.W.Shared.Settings.Indent
+		return rm.baseIndent(d)
 	case docs.IndentAuto:
 		return ""
 	}
 	return d.Indent
+}
+
+// baseIndent 是没给 d 选过时的缩进：.editorconfig 定的，没定的跟设置。
+func (rm ReposMod) baseIndent(d *docs.Doc) string {
+	if s, ok := rm.a.MD().ruleIndent(d); ok {
+		return s
+	}
+	return rm.a.W.Shared.Settings.Indent
+}
+
+// RuleIndent 是 .editorconfig 给 d 定的缩进（"" 为没定），picked 是状态栏里给它另选过。
+func (rm ReposMod) RuleIndent(d *docs.Doc) (indent string, picked bool) {
+	s, _ := rm.a.MD().ruleIndent(d)
+	return s, d.Indent != ""
 }
 
 // SetDocLang 是状态栏语言菜单里选的（"" 为按文件名认，docs.PlainLang 为纯文本）。
@@ -44,10 +59,10 @@ func (rm ReposMod) SetDocLang(d *docs.Doc, name string) {
 	}
 }
 
-// SetDocIndent 是状态栏缩进菜单里选的这个文件的缩进（写法同设置里的，"" 为跟文件里用的）：和设置一样的不另记。
+// SetDocIndent 是状态栏缩进菜单里选的这个文件的缩进（写法同设置里的，"" 为跟文件里用的）：和没选时一样的不另记。
 func (rm ReposMod) SetDocIndent(d *docs.Doc, indent string) {
 	switch {
-	case indent == rm.a.W.Shared.Settings.Indent:
+	case indent == rm.baseIndent(d):
 		d.Indent = ""
 	case indent == "":
 		d.Indent = docs.IndentAuto

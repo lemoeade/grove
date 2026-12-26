@@ -367,8 +367,18 @@ func indentMenu(repos app.ReposMod, m menu, d *docs.Doc) {
 		return
 	}
 	cur := repos.DocIndent(d)
+	rule, picked := repos.RuleIndent(d)
+	if rule != "" { // 项目定的排在最前面，另选过的点它就跟回去
+		name := i18n.Tf("%s 个空格", rule)
+		if n, ok := indentNames[rule]; ok {
+			name = i18n.T(n)
+		}
+		m.Item(i18n.Tf("按 .editorconfig：%s", name)).Checked(!picked).Do(func() { repos.SetDocIndent(d, rule) })
+		m.Separator()
+	}
 	for _, v := range workspace.Indents {
-		m.Item(i18n.T(indentNames[v])).Checked(v == cur).Do(func() {
+		on := v == cur && (rule == "" || picked)
+		m.Item(i18n.T(indentNames[v])).Checked(on).Do(func() {
 			if v != cur {
 				repos.SetDocIndent(d, v)
 			}

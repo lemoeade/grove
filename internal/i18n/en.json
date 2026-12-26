@@ -3208,6 +3208,8 @@
   "推送（git push），远端还没有这个分支": "Push (git push), the remote doesn’t have this branch yet",
   "没查到实现：%s": "Couldn’t look up implementations: %s",
   "没查到类型定义：%s": "Couldn’t look up the type definition: %s",
+  "%s 个空格": "%s spaces",
+  "按 .editorconfig：%s": "From .editorconfig: %s",
   "退出时留着没保存的改动": "Keep unsaved changes when quitting",
   "退出和换工作区时不问，下次打开还在；崩溃了也能恢复": "Quitting or switching workspaces doesn’t ask, and the changes are there next time, even after a crash",
   "原来的工作区里有 %d 个文件没保存，换回去还在": "%d files in the previous workspace are unsaved and will be there when you switch back",

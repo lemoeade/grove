@@ -42,7 +42,7 @@ var AppModules = []AppModule{
 		State: []string{"TreeState", "RepoTree"}},
 	{Name: "gitpanel", Facade: "GitMod", Files: []string{"changes.go", "gitchosen.go", "untracked.go", "wtstate.go", "stash.go", "stashing.go", "commit.go", "gitcommands.go"},
 		State: []string{"GitPanel", "RepoPanel"}},
-	{Name: "editors", Facade: "EdMod", Files: []string{"tabs.go", "docload.go", "groups.go", "tabswitch.go", "openeditors.go", "mirror.go", "held.go", "mdside.go", "mdplace.go", "peek.go", "autosave.go", "hotexit.go", "edsession.go", "lastedit.go"},
+	{Name: "editors", Facade: "EdMod", Files: []string{"tabs.go", "docload.go", "groups.go", "tabswitch.go", "openeditors.go", "mirror.go", "held.go", "mdside.go", "mdplace.go", "peek.go", "autosave.go", "hotexit.go", "editorconfig.go", "edsession.go", "lastedit.go"},
 		State: []string{"EditorState"}},
 	{Name: "repos", Facade: "ReposMod", Files: []string{"repos.go", "watch.go", "repoload.go", "ready.go", "wtwatch.go", "docstatus.go"}},
 	{Name: "gitops", Facade: "OpsMod", Files: []string{"ops.go", "gitrefs.go", "conflicts.go", "conflictwhole.go", "queue.go", "ending.go", "landed.go", "putback.go", "rebase.go", "clone.go", "gitdaily.go", "submodules.go",

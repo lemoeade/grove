@@ -20,7 +20,7 @@ is added. Packages of one layer may import each other.
 | **ui** | Views: built once, they read app state on every beat and change it only through commands and facade methods.<br>`ui` | leaf, logic, widget, app | yes |
 | **app** | The state machine of one window: state, commands and module facades. Builds no widgets and draws nothing.<br>`app`, `app/langclient`, `app/problems` | leaf, logic | no |
 | **widget** | Grove's own widgets on mygo's public API (editor / diff, Markdown preview, small interaction helpers). They take plain data and know nothing of app state.<br>`ged`, `gmd`, `uikit` | leaf | yes |
-| **logic** | Domain logic: Git, files, documents, search, language servers, terminals in the background, settings and state. No widgets, no window.<br>`askpass`, `backup`, `docs`, `files`, `git`, `history`, `lsp`, `mdprep`, `outline`, `render`, `repo`, `search`, `snippets`, `tasks`, `termd`, `watch`, `workspace` | leaf | no |
+| **logic** | Domain logic: Git, files, documents, search, language servers, terminals in the background, settings and state. No widgets, no window.<br>`askpass`, `backup`, `docs`, `editorconfig`, `files`, `git`, `history`, `lsp`, `mdprep`, `outline`, `render`, `repo`, `search`, `snippets`, `tasks`, `termd`, `watch`, `workspace` | leaf | no |
 | **leaf** | Small seams and pure helpers that know nothing of Grove's domain: the standard library, each other and (where listed) a mygo data type.<br>`appicon`, `core`, `crash`, `css`, `emoji`, `fonts`, `fuzzy`, `globs`, `graph`, `highlight`, `i18n`, `keys`, `langserver`, `linediff`, `peer`, `procs`, `safefile`, `shellrun`, `text`, `textenc`, `version`, `words` | — | no |
 
 mygo packages that a package in a layer without widgets may import (for data types only; a package not listed imports none):
@@ -212,6 +212,8 @@ Other documents: [product scope](product.md), [testing](testing.md), [releasing]
 | `internal/watch/` | File watching: one `Watcher` per repository wrapping the HintsOnly mode of `mygo.WatchFiles`, reporting two kinds of hints, "the working tree changed" and "git changed" |
 | `internal/graph/` | The lane algorithm for the commit graph; pure algorithm, touches neither git nor the UI |
 | `internal/outline/` | Outline: parses Markdown headings and Go (`go/parser`); other languages are recognized by per-line regexes or brace nesting; computes the pinned lines for sticky scroll (`sticky.go`) |
+| `internal/backup/` | Copies of unsaved text, one file per workspace and path; when they are written and put back lives in `app/hotexit.go` |
+| `internal/editorconfig/` | Reads `.editorconfig` files into the rules for one file |
 | `internal/history/` | Local history storage: one folder per file, containing `index.json` and content files; when snapshots are taken and how restoring works lives in `app/localhist.go` |
 | `internal/termd/` | The terminal background process: frame protocol (`proto.go`), `Server`, sessions (pty + shell + headless terminal), the app-side `client.go`, a home-grown pty (`pty_unix.go`), `Spawn` |
 | `internal/peer/` | `Check`: is the process at the other end of a unix socket this user's (peer credentials on macOS / Linux, the process token on Windows); used by `termd` and `askpass` |

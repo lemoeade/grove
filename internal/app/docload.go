@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/editorconfig"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/textenc"
 )
@@ -93,6 +94,7 @@ func (ld *docLoad) file() {
 	core.Spawn(func() {
 		var l docs.Loaded
 		b, back := kept()
+		rules := (&editorconfig.Reader{}).For(ld.abs)
 		if back && b.Forced != "" {
 			ld.enc = textenc.Encoding(b.Forced)
 		}
@@ -105,6 +107,9 @@ func (ld *docLoad) file() {
 			}
 		}
 		ld.hand(func() {
+			if d.Gen.Is(ld.gen) {
+				setRules(d, rules)
+			}
 			if buf0 != nil && d.Buf == buf0 && (buf0.Version() != ver0 || !mod0 && d.Modified()) && d.Gen.Is(ld.gen) {
 				d.Loading, d.SlowLoad = false, false
 				// 读的时候还存过盘：读到的是那之前的，不能和现在的比（同 syncFile）

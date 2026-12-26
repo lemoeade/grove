@@ -180,16 +180,12 @@ func (md MDMod) EditorFont() ui.Font {
 	return f
 }
 
-// EditorOptions 把设置里的软换行（WrapOf）和缩进（状态栏里给这个文件选过的优先）套到 d 的编辑器上；
+// EditorOptions 把设置里的软换行（WrapOf）和缩进（ReposMod.DocIndent）套到 d 的编辑器上；
 // 界面每帧画编辑器前调。
 func (md MDMod) EditorOptions(d *docs.Doc) {
-	s := &md.a.W.Shared.Settings
-	o, indent := docs.EditorOpts{SoftWrap: md.WrapOf(d)}, d.Indent
-	if indent == "" {
-		indent = s.Indent
-	}
+	o, indent := docs.EditorOpts{SoftWrap: md.WrapOf(d)}, md.a.Repos().DocIndent(d)
 	switch indent {
-	case "", docs.IndentAuto:
+	case "":
 		o.TabSize, o.Indent = 0, text.IndentAuto
 	case "tab":
 		o.TabSize, o.Indent = 0, text.IndentTabs
@@ -220,30 +216,37 @@ type indentMemo struct {
 
 func indentExtKey() docs.ExtKey[indentMemo] { return docs.ExtKey[indentMemo]{Name: "app.indent"} }
 
-// IndentOf 是 d 现在的缩进宽度、是不是用 Tab：这个文件在状态栏里选的，没选跟设置；设置是自动时看文件里用的，看不出来按语言的
-// 习惯（text.Buffer.Indent，编辑器里按 Tab 打的也是它）。用 Tab 时的宽度是语言说的，不认识的语言是 4。
+// IndentOf 是 d 现在的缩进宽度、是不是用 Tab：这个文件在状态栏里选的，没选按 .editorconfig，再跟设置；设置是自动时看文件里用的，看不出来按语言的
+// 习惯（text.Buffer.Indent，编辑器里按 Tab 打的也是它）。用 Tab 时的宽度是 .editorconfig 或语言说的，都没有是 4。
 func (md MDMod) IndentOf(d *docs.Doc) (size int, tabs bool) {
 	switch s := md.a.Repos().DocIndent(d); s {
 	case "":
-		if d.Buf == nil {
-			return 4, false
-		}
-		m := docs.Ext(d, indentExtKey())
-		if v, l := d.Buf.Version(), d.Buf.Language(); m.buf != d.Buf || m.ver != v || m.lang != l {
-			*m = indentMemo{buf: d.Buf, ver: v, lang: l}
-			m.size, m.tabs = d.Buf.Indent()
-		}
-		return m.size, m.tabs
+		size, tabs = md.usedIndent(d)
 	case "tab":
-		size = 4
+		size, tabs = 4, true
 		if d.Buf != nil {
 			if n, _, _ := text.LanguageIndent(d.Buf.Language()); n > 0 {
 				size = n
 			}
 		}
-		return size, true
 	default:
 		size, _ = strconv.Atoi(s)
-		return size, false
 	}
+	if n := rulesOf(d).Tab; tabs && n > 0 {
+		size = n
+	}
+	return size, tabs
+}
+
+// usedIndent 是 d 的文字里用的缩进，看不出来按语言的习惯。
+func (md MDMod) usedIndent(d *docs.Doc) (size int, tabs bool) {
+	if d.Buf == nil {
+		return 4, false
+	}
+	m := docs.Ext(d, indentExtKey())
+	if v, l := d.Buf.Version(), d.Buf.Language(); m.buf != d.Buf || m.ver != v || m.lang != l {
+		*m = indentMemo{buf: d.Buf, ver: v, lang: l}
+		m.size, m.tabs = d.Buf.Indent()
+	}
+	return m.size, m.tabs
 }

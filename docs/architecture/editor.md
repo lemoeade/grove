@@ -479,6 +479,20 @@ Replace preview (`app/replacepreview.go`): a diff-style tab with the original on
 - The "Undo" on the toast acts at once, and only while its replace is still the last one (`undoIfLast`); the command and the link ask first.
 - The stack isn't persisted; open files are undone with the editor's ⌘Z.
 
+## `.editorconfig`
+
+`internal/editorconfig` reads the files (from the file's folder up to one with `root = true`; the nearest file and the last matching section win) and
+turns them into `Rules`; `app/editorconfig.go` applies them. The rules are read in the background together with the file (`docLoad.file`) and
+again after every read of the repository (`syncRules`), and hang on the tab as an attachment. Files outside the repositories pick up a changed
+`.editorconfig` when they are opened again.
+
+- Indentation: the status bar's choice for the file, then `.editorconfig`, then the setting (`ReposMod.DocIndent`). With only `indent_style` or
+  only `indent_size` given, the other half is what the file uses. `tab_width` is how wide a tab is drawn.
+- On save (`TidyDoc`): `trim_trailing_whitespace` and `insert_final_newline` replace the two settings, with the same exceptions (the caret's line,
+  Markdown's two spaces), and `end_of_line` (`lf`, `crlf`) converts the lines that differ. Opening a file or changing `.editorconfig` never
+  changes a file.
+- Not read: `charset`, `end_of_line = cr`, `max_line_length` and keys other editors added.
+
 ## Unsaved changes
 
 Quitting, closing a window and switching workspaces don't ask about unsaved files: the text is kept and is back in its tab, still

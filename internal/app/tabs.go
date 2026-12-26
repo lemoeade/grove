@@ -47,6 +47,7 @@ type EditorState struct {
 	Peek      Peek                   // 编辑器里就地看的那块改动（peek.go），一次只开一张
 	autoVer   map[*docs.Doc]autoSave // "停手后自动保存"：每个改过的文件最后一次改动（autosave.go）
 	autoAux   autoSaveState          // "停手后自动保存"的计时器与失败记录（autosave.go）
+	rules     core.Latest            // 重读 .editorconfig（editorconfig.go）
 	hot       hotState               // 没保存的改动备份到哪了（hotexit.go）
 }
 
@@ -668,15 +669,6 @@ func (em EdMod) reopenAs(d *docs.Doc, enc textenc.Encoding) {
 	}
 	d.ForcedEnc = enc
 	em.readDoc(d, true)
-}
-
-// TidyDoc 按设置（保存时去掉行尾空白 / 补上末尾换行）整理要保存的 d，光标所在的行不动；返回动了几行。
-func (em EdMod) TidyDoc(d *docs.Doc) int {
-	s := &em.a.W.Shared.Settings
-	if !s.TrimTrailing && !s.FinalNewline {
-		return 0
-	}
-	return d.Tidy(docs.Tidy{Trim: s.TrimTrailing, Newline: s.FinalNewline, Keep: d.CursorLines()})
 }
 
 // SaveAll 马上保存所有组里改过的标签（退出确认里的"全部保存"），不等格式化；⌥⌘S 是 SaveEach。
